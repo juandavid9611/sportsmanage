@@ -627,6 +627,9 @@ class JmanageInfraStack(Stack):
                 "MEMBERSHIPS_TABLE_NAME": memberships_table.table_name,
                 "PAYMENT_SUBMISSION_TABLE_NAME": payment_submission_table.table_name,
                 "BANK_ADJUSTMENT_TABLE_NAME": bank_adjustment_table.table_name,
+                # a request paid by the job moves its linked shop order (order events / mark paid)
+                "ORDER_TABLE_NAME": order_table.table_name,
+                "PRODUCT_TABLE_NAME": product_table.table_name,
                 "BUCKET_NAME": "jmanage-bucket",
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
                 **{k: environment[k] for k in ("SLACK_WEBHOOK_URL", "ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY")},
@@ -640,6 +643,8 @@ class JmanageInfraStack(Stack):
         memberships_table.grant_read_write_data(payment_scheduler)
         payment_submission_table.grant_read_write_data(payment_scheduler)
         bank_adjustment_table.grant_read_write_data(payment_scheduler)
+        order_table.grant_read_write_data(payment_scheduler)
+        product_table.grant_read_data(payment_scheduler)
 
         # 1am US Eastern = 06:00 UTC
         events.Rule(self, "PaymentSchedulerRule",

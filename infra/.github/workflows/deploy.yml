@@ -69,7 +69,7 @@ jobs:
           BUILD_DIR=".lambda_build"
           ZIP_NAME="lambda_function.zip"
           SRC_DIRS="api builders core repositories services utils"
-          ROOT_PY_FILES="app.py auth.py di.py JWTBearer.py"
+          ROOT_PY_FILES="app.py auth.py di.py JWTBearer.py scheduled_handler.py"
 
           rm -rf "$BUILD_DIR" && mkdir -p "$BUILD_DIR"
 
@@ -88,6 +88,9 @@ jobs:
           find "$BUILD_DIR" -name "*.pyc" -delete 2>/dev/null || true
 
           (cd "$BUILD_DIR" && zip -qr "../$ZIP_NAME" .)
+          # The PaymentScheduler Lambda (deployed from this same zip) imports scheduled_handler: a zip
+          # without it fails every run with Runtime.ImportModuleError.
+          unzip -l "$ZIP_NAME" | grep -q " scheduled_handler.py$" || { echo "::error::scheduled_handler.py is missing from the Lambda zip"; exit 1; }
           echo "✅ Lambda zip built ($(du -sh $ZIP_NAME | cut -f1))"
 
       - name: Configure AWS credentials
