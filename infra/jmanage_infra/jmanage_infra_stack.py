@@ -301,6 +301,25 @@ class JmanageInfraStack(Stack):
             ("tournament_index", "tournament_id", "date"),
         ])
 
+        # ── Club Finance (bank accounts, expenses, budget, installment submissions) ──
+        # Every table: key `id`, `account_id_index` (tenant) from club_table, plus the lookups below.
+        bank_account_table = club_table("BankAccount")
+        bank_adjustment_table = club_table("BankAccountAdjustment", [
+            ("bank_account_id_index", "bank_account_id", "id"),
+        ])
+        expense_table = club_table("Expense")
+        expense_payment_table = club_table("ExpensePayment", [
+            ("expense_id_index", "expense_id", "id"),
+            ("bank_account_id_index", "bank_account_id", "id"),
+        ])
+        budget_item_table = club_table("BudgetItem")
+        budget_quantity_table = club_table("BudgetQuantity", [
+            ("account_month_index", "account_id", "month"),
+        ])
+        payment_submission_table = club_table("PaymentSubmission", [
+            ("payment_request_id_index", "payment_request_id", "id"),
+        ])
+
         # ── Tournaments Feature ──────────────────────────────────────────
 
         tournament_table = dynamodb.Table(
@@ -564,6 +583,13 @@ class JmanageInfraStack(Stack):
                 "MATCH_STATUS_GSI": "status_index",
                 "NOTIFICATION_TABLE_NAME": notification_table.table_name,
                 "DONATION_TABLE_NAME": donation_table.table_name,
+                "BANK_ACCOUNT_TABLE_NAME": bank_account_table.table_name,
+                "BANK_ADJUSTMENT_TABLE_NAME": bank_adjustment_table.table_name,
+                "EXPENSE_TABLE_NAME": expense_table.table_name,
+                "EXPENSE_PAYMENT_TABLE_NAME": expense_payment_table.table_name,
+                "BUDGET_ITEM_TABLE_NAME": budget_item_table.table_name,
+                "BUDGET_QUANTITY_TABLE_NAME": budget_quantity_table.table_name,
+                "PAYMENT_SUBMISSION_TABLE_NAME": payment_submission_table.table_name,
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
@@ -599,6 +625,8 @@ class JmanageInfraStack(Stack):
                 "NOTIFICATION_TABLE_NAME": notification_table.table_name,
                 "USER_TABLE_NAME": user_table.table_name,
                 "MEMBERSHIPS_TABLE_NAME": memberships_table.table_name,
+                "PAYMENT_SUBMISSION_TABLE_NAME": payment_submission_table.table_name,
+                "BANK_ADJUSTMENT_TABLE_NAME": bank_adjustment_table.table_name,
                 "BUCKET_NAME": "jmanage-bucket",
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
                 **{k: environment[k] for k in ("SLACK_WEBHOOK_URL", "ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY")},
@@ -610,6 +638,8 @@ class JmanageInfraStack(Stack):
         notification_table.grant_read_write_data(payment_scheduler)
         user_table.grant_read_write_data(payment_scheduler)
         memberships_table.grant_read_write_data(payment_scheduler)
+        payment_submission_table.grant_read_write_data(payment_scheduler)
+        bank_adjustment_table.grant_read_write_data(payment_scheduler)
 
         # 1am US Eastern = 06:00 UTC
         events.Rule(self, "PaymentSchedulerRule",
@@ -748,6 +778,13 @@ class JmanageInfraStack(Stack):
         club_match_table.grant_read_write_data(api);
         notification_table.grant_read_write_data(api);
         donation_table.grant_read_write_data(api);
+        bank_account_table.grant_read_write_data(api);
+        bank_adjustment_table.grant_read_write_data(api);
+        expense_table.grant_read_write_data(api);
+        expense_payment_table.grant_read_write_data(api);
+        budget_item_table.grant_read_write_data(api);
+        budget_quantity_table.grant_read_write_data(api);
+        payment_submission_table.grant_read_write_data(api);
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")
         pool.grant(api, "cognito-idp:AdminGetUser")
