@@ -2072,5 +2072,6 @@
   "label_search_expense_placeholder": "Buscar por detalle, beneficiario o categoría...",
   "label_total_income": "Total ingresos",
   "label_total_expense": "Total egresos pagados",
-  "label_net_balance": "Balance neto"
+  "label_net_balance": "Balance neto",
+  "label_expense_self_approval_hint": "Si el espacio de trabajo tiene más de un admin, otro admin debe aprobar este egreso porque lo solicitaste tú."
 }

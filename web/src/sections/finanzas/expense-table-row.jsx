@@ -59,7 +59,7 @@ export function ExpenseTableRow({ expense, detailsHref, editHref, onDelete }) {
 
       <TableCell align="right" sx={{ px: 1 }}>
         <Stack direction="row" justifyContent="flex-end">
-          {expense.status === 'pendiente' && (
+          {expense.status === 'pendiente' && !(expense.paid_amount > 0) && (
             <IconButton component={RouterLink} href={editHref}>
               <Iconify icon="solar:pen-bold" />
             </IconButton>

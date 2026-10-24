@@ -57,7 +57,7 @@ export function ExpenseEditView() {
   // Once an expense has moved past pendiente, only the approve/reject/mark-paid
   // workflow is allowed to change it — editing it here would let anyone
   // rewrite the amount or account behind an already-approved or paid record.
-  if (expense.status !== 'pendiente') {
+  if (expense.status !== 'pendiente' || expense.paid_amount > 0) {
     return <ExpenseEditViewError title={t('label_expense_not_editable')} />;
   }
 

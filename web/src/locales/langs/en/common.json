@@ -2072,5 +2072,6 @@
   "label_search_expense_placeholder": "Search by detail, beneficiary or category...",
   "label_total_income": "Total income",
   "label_total_expense": "Total paid expenses",
-  "label_net_balance": "Net balance"
+  "label_net_balance": "Net balance",
+  "label_expense_self_approval_hint": "If the workspace has more than one admin, another admin must approve this expense because you requested it."
 }
