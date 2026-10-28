@@ -1,0 +1,23 @@
+import { Helmet } from 'react-helmet-async';
+import { useTranslation } from 'react-i18next';
+
+import { CONFIG } from 'src/config-global';
+
+import { AmplifySignInView } from 'src/sections/auth/amplify';
+
+// ----------------------------------------------------------------------
+
+export default function Page() {
+  const { t } = useTranslation();
+  const metadata = { title: `${t('sign_in')} | Amplify - ${CONFIG.site.name}` };
+
+  return (
+    <>
+      <Helmet>
+        <title> {metadata.title}</title>
+      </Helmet>
+
+      <AmplifySignInView />
+    </>
+  );
+}
