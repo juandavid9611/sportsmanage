@@ -1,0 +1,397 @@
+# jmanage — Architecture & Core Concepts
+
+A guide for working across the three parts of the **jmanage** monorepo
+(product name: **SportsManage**). Each part has its own `CLAUDE.md` with
+local commands and conventions; this document ties them together so a new
+feature can be reasoned about end-to-end.
+
+```
+jmanage/
+├── api/      # FastAPI backend (Python 3.12) — runs on AWS Lambda
+├── web/      # React 18 + Vite SPA — deployed on Vercel
+├── infra/    # AWS CDK (Python) — provisions everything
+├── docs/     # shared docs, plans, MIGRATION.md
+├── tools/    # helper scripts
+└── .github/workflows/   # path-filtered CI (api, infra, web)
+```
+
+The three parts are deployed independently (path-filtered workflows) but
+share the AWS resources provisioned by `infra/` (DynamoDB tables, Cognito
+User Pool, S3 bucket). The api zip is read by CDK from
+`../api/lambda_function.zip` (relative to `infra/`), so `api/` and `infra/`
+must stay side by side at the repository root.
+
+---
+
+## 1. Product domain
+
+SportsManage is a multi-tenant SaaS for managing sports clubs / academies.
+The domain hierarchy is:
+
+```
+Account                       (a club / organization, top-level tenant)
+└── Workspace                 (a team or division within the account)
+    └── User memberships      (a User has a role per Workspace)
+```
+
+Major sub-domains (one folder per domain on both api and web):
+
+| Domain          | What it represents                                                   |
+|-----------------|----------------------------------------------------------------------|
+| **Tour**        | Trips / outings / activities the club organizes                      |
+| **Calendar**    | Calendar events (training, matches, etc.) — can spawn a Tour         |
+| **Tournament**  | Tournaments → Groups → Teams → Players → Matches → Match events      |
+| **PaymentRequest** | Invoicing — fees, dues, late penalties; processed nightly        |
+| **Order / Product** | E-commerce shop (club store)                                    |
+| **Votation**    | Monthly player-of-the-month voting                                   |
+| **File**        | File manager (S3-backed)                                             |
+| **Notification**| Multi-channel (in-app, email via Courier, push via OneSignal)        |
+
+---
+
+## 2. Multi-tenancy model
+
+Every entity in the system is scoped to an `account_id`. This is the
+fundamental tenancy boundary.
+
+### Account → Workspace → Membership
+
+- **Account**: top-level tenant. `Account` table keyed by `id`. Has
+  `settings` (timezone, language, currency), `subscription` (plan, status),
+  `branding` (logo, colors).
+- **Workspace**: a sub-grouping inside an account (often a team).
+  `Workspace` table keyed by `id`, with `account_id_index` GSI.
+- **Membership**: the user-to-account-and-workspace link, with a per-membership
+  role. **Memberships are the source of truth**, not Cognito custom attributes
+  (those are stale by design).
+  - PK = `USER#{user_sub}`
+  - SK = `ACCOUNT#{account_id}#WORKSPACE#{workspace_id}`
+  - GSI `byAccount` (`ACCOUNT_ID` PK, `USER_ID` SK)
+  - GSI `byWorkspace` (`WORKSPACE_ID` PK, `USER_ID` SK)
+  - Status: `active` / `disabled`. Roles: `admin`, `user` (account-level);
+    `admin`, `coach`, etc. (workspace-level)
+
+### How tenancy is enforced
+
+**On every request**, the API resolves a tuple `(user_sub, account_id, role)`:
+
+1. `get_current_user` — validates the Cognito JWT, returns `claims`.
+2. `get_user_accounts` — queries the Memberships table for `USER#{sub}` and
+   returns `{account_ids, accounts_roles, user_id}`. **This is a real-time
+   lookup, not from JWT claims**, to avoid stale data after role changes.
+3. `get_account_id` — picks the active account from the `X-Account-Id`
+   header, then falls back to the `account_id` query param, then to the
+   first membership. Rejects if the user has no membership for it.
+4. `PermissionChecker(["admin"])` — account-level role guard, used as
+   `Depends()`.
+5. `WorkspacePermissionChecker(["admin"])` — workspace-level role guard
+   (resolves `workspace_id` from query param, looks up role via
+   MembershipService).
+
+Everything that follows in the request handler **must** filter or write
+with `account_id` — this is the bug-prone seam, so always:
+
+- Repos accept `account_id` and reject cross-tenant reads (e.g.
+  `tour_repo.get(tour_id, account_id)` returns `None` if the item's
+  `account_id` doesn't match).
+- Each entity table has an `account_id_index` GSI so list-by-account is a
+  query, not a scan.
+- S3 keys are prefixed with `{env}/accounts/{account_id}/...` (see
+  `repositories/s3_keys.py`).
+
+### How the frontend selects the account
+
+`AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
+
+1. Fetches Cognito session → user attributes.
+2. Calls `GET /accounts/my-accounts` to list memberships.
+3. Picks `activeAccountId` from `localStorage.activeAccountId` (validated
+   against current memberships) or the first one.
+4. Sets `axiosInstance.defaults.headers.common['x-account-id']` so every
+   subsequent request carries the active account.
+
+`WorkspaceProvider` (`src/workspace/workspace-provider.jsx`) does the
+analogous thing for the active workspace, persisting selection to
+`localStorage.selectedWorkspaceId` and (via `changeWorkspaceMembership`)
+calling `PUT /memberships/my-workspace` to persist server-side.
+
+---
+
+## 3. Backend (`api/`)
+
+FastAPI 0.115+ on Python 3.12, deployed as a single AWS Lambda via
+`Mangum(app)`. See `api/CLAUDE.md` for run/package commands.
+
+### Layered structure
+
+```
+api/           routers + Pydantic schemas (one file per domain)
+api/schemas/   request/response DTOs
+services/      business logic — no HTTP, no DB
+repositories/  DynamoDB (one file per entity) + S3 adapter
+builders/      complex object construction (e.g., tour_builder.py)
+core/          cross-cutting: logging, error handlers, middleware, casing
+utils/         helpers (datetime, env, slack alerts)
+migrations/    one-off scripts run manually (NOT auto-applied)
+di.py          manual factory functions, the only place that wires services
+auth.py        JWT validation + permission dependencies
+app.py         FastAPI app factory + router registration
+```
+
+When adding a new domain: create the router in `api/`, schemas in
+`api/schemas/`, service in `services/`, repo in `repositories/`, wire them
+together in `di.py`, register the router in `app.py`, add the DynamoDB
+table + GSIs in `infra/jmanage_infra/jmanage_infra_stack.py`.
+
+### Dependency injection (`di.py`)
+
+Plain factory functions, no IoC framework. Each service gets its repo(s)
+via constructor injection. Routers reference factories via `Depends()`:
+
+```python
+@router.get("")
+async def list_tournaments(
+    account_id: str = Depends(get_account_id),
+    svc: TournamentService = Depends(get_tournament_service),
+):
+    return svc.list_tournaments(account_id)
+```
+
+Circular deps are broken by passing **getter functions** instead of
+instances — see `UserService(... get_account_svc=get_account_service)`.
+
+### API conventions
+
+- **Routers** declare permissions with `dependencies=[Depends(ADMIN)]` or
+  `dependencies=[Depends(WorkspacePermissionChecker([...]))]`.
+- **Account scope** is always `Depends(get_account_id)`; workspace scope is
+  passed as an explicit `workspace_id: str = Query(...)` parameter where
+  needed.
+- **camelCase ↔ snake_case**: Pydantic models (especially newer ones like
+  `ProductOut`, `FileOut`) use `camel_alias` from `core/casing.py` so the
+  API speaks camelCase to the frontend while Python stays snake_case
+  internally. Older schemas (e.g. tours) hard-code camelCase field names.
+- **Errors** are normalized by `core/error_handlers.py`. Every response
+  includes a `request_id`. 5xx responses and validation errors page Slack
+  via `utils/slack_alerts.alert_with_stack`.
+- **Request context** (`core/request_context.py`): every request gets a UUID
+  request id and `request.state` is populated with `user_id` and
+  `account_id` for structured logging.
+
+### Storage conventions (DynamoDB)
+
+Most tables follow the simple `{ id: PK }` shape with an
+`account_id_index` GSI. Two notable exceptions:
+
+- **Memberships** uses composite `PK = USER#{sub}, SK = ACCOUNT#{a}#WORKSPACE#{w}`.
+- **Product** uses composite `pk/sk` plus four GSIs (`GSI1_CategoryNewest`,
+  `GSI2_Featured`, `GSI3_Price`, `GSI5_TagSearch`) for shop search/sort.
+
+### S3 conventions
+
+`KeyBuilder` in `repositories/s3_keys.py` is the single source of truth
+for S3 paths. All keys are prefixed `{env}/accounts/{account_id}/...`. The
+adapter generates presigned PUT URLs (client uploads directly) and
+presigned GET URLs (returned in API responses).
+
+### Background work
+
+`scheduled_handler.py` is a **second Lambda entry point** wired by CDK to
+an EventBridge cron (06:00 UTC = 1am US Eastern). It runs
+`payment_request_service.process_overdue_payments()` and Slack-alerts on
+failure.
+
+---
+
+## 4. Frontend (`web/`)
+
+React 18 + Vite SPA based on **Minimal UI Kit v6.0.1**. The kit conventions
+shape the folder layout — keep them.
+
+### Source layout
+
+```
+src/config-global.js   global config from VITE_* env vars
+src/auth/              Amplify auth context + route guards
+  context/amplify/auth-provider.jsx   the AuthProvider (Cognito session, account bootstrap)
+  guard/auth-guard.jsx                redirect guard
+  guard/role-based-guard.jsx          role-gated UI
+src/workspace/         WorkspaceProvider (active workspace persisted in localStorage)
+src/actions/           SWR hooks + mutation functions, one file per domain
+src/utils/axios.js     axiosInstance + endpoints map (single base URL)
+src/sections/          feature UI organized by domain
+src/pages/             thin route-level wrappers around sections
+src/routes/sections/   route trees (auth, dashboard, main)
+src/routes/paths.js    path constants — always reference, never hard-code URLs
+src/components/        shared UI primitives
+src/layouts/           layout shells (dashboard, auth, main)
+src/theme/             MUI theme customization
+src/hooks/             cross-cutting hooks
+```
+
+### Path alias
+
+`src/` resolves to `./src/` via `vite.config.js`. **Always** import as
+`src/utils/...`, never relative paths.
+
+### Data flow pattern
+
+Each domain in `src/actions/` follows this shape:
+
+```js
+// useGetX — SWR read hook
+export function useGetTournaments(status) {
+  const { data, isLoading, error } = useSWR(`${URL}${params}`, fetcher);
+  return useMemo(() => ({ tournaments: data?.items || [], ... }), [...]);
+}
+
+// createX/updateX/deleteX — async mutation + SWR cache invalidation
+export async function createTournament(data) {
+  const res = await axiosInstance.post(URL, data);
+  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+  return res.data;
+}
+```
+
+Forms use **react-hook-form + Zod** for validation. The dashboard layout
+lazy-loads page chunks via `React.lazy` + `Suspense`.
+
+### Auth bootstrap
+
+On app load:
+
+1. `AuthProvider.checkUserSession` — calls `fetchAuthSession()` from
+   Amplify; sets `Authorization: Bearer <idToken>` on `axiosInstance`.
+2. Calls `getMyAccounts()` (i.e. `GET /accounts/my-accounts`) to load
+   memberships and pick `activeAccountId` (validated against
+   `localStorage`).
+3. Sets `axiosInstance.defaults.headers.common['x-account-id']`.
+4. Stashes `{accountIds, accountsRoles, accounts, activeAccountId}` on the
+   user context for the rest of the app.
+
+`WorkspaceProvider` is mounted inside `AuthProvider` so it can react to
+`authenticated` and load workspaces lazily.
+
+### Notifications
+
+In-app notifications use **MagicBell** (key in
+`VITE_MAGICBELL_API_KEY`). Push uses **OneSignal**
+(`VITE_ONESIGNAL_APP_ID`, `VITE_ONESIGNAL_SAFARI_WEB_ID`).
+
+---
+
+## 5. Infrastructure (`infra/`)
+
+Single CDK stack: `jmanage_infra/jmanage_infra_stack.py`. Stack takes an
+`env_name` (`dev` | `prod`) which controls the Slack webhook, OneSignal
+keys, base action URL, and log level.
+
+### What it provisions
+
+- **DynamoDB** — one table per entity, all `PAY_PER_REQUEST`. Most tables
+  use `RemovalPolicy.RETAIN` and `point_in_time_recovery=True` for prod
+  data safety. GSI naming convention: `account_id_index` for tenant-scoped
+  list queries; entity-specific GSIs as needed (see Tournament Match table
+  with `tournament_index`, `matchweek_index`, `status_index`).
+- **Cognito** — one User Pool, two clients (`jmanage-web`, `jmanage-api`).
+  Custom attributes `role`, `account_ids`, `accounts_roles` exist but
+  **are not authoritative** — Memberships table is.
+- **Lambda** — two functions:
+  - `jmanage-api-{env}` — main API, handler `app.handler`, 120s, 512MB,
+    Function URL with `AUTH_TYPE=NONE` (the API does its own JWT auth).
+  - `jmanage-payment-scheduler-{env}` — scheduled handler, EventBridge
+    cron at 06:00 UTC.
+- **S3** — bucket `jmanage-bucket` (referenced by env var `BUCKET_NAME`,
+  not provisioned in this stack — confirm it exists out-of-band).
+
+### Deployment flow
+
+1. Make code changes in `api/`.
+2. `cd api && ./package_for_lambda.sh` (requires Docker — uses
+   the `lambci/lambda-base` image to compile native deps for AL2).
+3. `cd infra && cdk deploy`.
+
+In CI (GitHub Actions) a push to `develop` / `main` does this per part:
+`api-deploy.yml` builds the zip and updates the Lambda code, and
+`infra-deploy.yml` builds the zip from `api/` in the same checkout and runs
+`cdk deploy` (`develop` -> dev, `main` -> prod).
+
+The web app is deployed separately (Vercel), so its release cycle is
+independent.
+
+---
+
+## 6. Cross-cutting concerns / where things live
+
+| Concern               | Backend                              | Frontend                          |
+|-----------------------|--------------------------------------|-----------------------------------|
+| Auth                  | `auth.py` + Cognito JWT              | `src/auth/` + Amplify             |
+| Tenancy: account      | `get_account_id` dependency          | `axios x-account-id` header       |
+| Tenancy: workspace    | `WorkspacePermissionChecker`         | `WorkspaceProvider`               |
+| Casing translation    | `core/casing.py` (`camel_alias`)     | natural camelCase in JS           |
+| Errors / 5xx alerts   | `core/error_handlers.py` → Slack     | axios interceptor, Sonner toasts  |
+| Logging               | `core/logging_config.py` + middleware| `console` only                    |
+| File uploads          | Presigned PUT URLs (`s3_adapter`)    | direct browser upload to S3       |
+| In-app notifications  | `notification_orchestator` + DDB     | MagicBell client                  |
+| Email                 | Courier (`courier_email_impl`)       | —                                 |
+| Push                  | OneSignal (`onesignal_impl`)         | `react-onesignal`                 |
+| Background jobs       | `scheduled_handler.py` + EventBridge | —                                 |
+
+---
+
+## 7. Adding a new feature — checklist
+
+When the new feature is a new domain entity (most common case):
+
+1. **Infra** (`infra/jmanage_infra/jmanage_infra_stack.py`)
+   - Add the DynamoDB table + `account_id_index` GSI.
+   - Add the table name to the `api` Lambda's `environment` dict.
+   - Add a `grant_read_write_data(api)` line.
+   - Add a `CfnOutput` for the table name.
+
+2. **Backend** (`api/`)
+   - `repositories/<entity>_repo_ddb.py` — DynamoDB-only, account-scoped reads.
+   - `repositories/ddb_session.py` — add `<entity>_table()` getter.
+   - `services/<entity>_service.py` — business logic, takes the repo.
+   - `api/schemas/<entity>.py` — Pydantic Create/Update/Out models (use
+     `CamelModel` if the schema is new — see `api/schemas/products.py`).
+   - `api/<entity>.py` — FastAPI router with `PermissionChecker` and
+     `Depends(get_account_id)` on every endpoint.
+   - `di.py` — add `get_<entity>_service()` factory.
+   - `app.py` — `app.include_router(<entity>_router)`.
+   - If using S3, add a `KeyBuilder` method in `repositories/s3_keys.py`.
+
+3. **Frontend** (`web/`)
+   - `src/utils/axios.js` — add `<entity>: '/<entity>'` to `endpoints`.
+   - `src/actions/<entity>.js` — SWR hooks + mutation functions.
+   - `src/sections/<entity>/` — UI components.
+   - `src/pages/dashboard/<entity>/` — page wrappers.
+   - `src/routes/sections/dashboard.jsx` — register lazy-loaded routes.
+   - `src/routes/paths.js` — add path constants.
+
+4. **Deploy**
+   - `cd api && ./package_for_lambda.sh`
+   - `cd infra && cdk diff && cdk deploy`
+   - Push web changes (Vercel auto-deploys).
+
+---
+
+## 8. Conventions worth knowing
+
+- **Tenancy is non-negotiable.** Every read/write must filter by
+  `account_id`. The repo layer is the last line of defense; don't bypass it.
+- **Memberships > JWT claims.** Roles change at runtime; always re-query
+  Memberships, never trust `cognito:groups` or custom attributes for
+  authorization.
+- **Don't instantiate repos in routers.** Always go through `di.py`.
+- **camelCase on the wire.** New schemas should use `CamelModel` so
+  Pydantic generates camelCase aliases. Older schemas with hardcoded
+  camelCase field names (e.g. `tours.py`) are the exception, not the
+  pattern to copy.
+- **S3 paths via `KeyBuilder`.** Never concatenate S3 keys by hand —
+  the path-traversal scrubbing and `{env}/accounts/...` prefix matter.
+- **Migrations are manual.** `migrations/*.py` are run by hand; nothing
+  in the deploy pipeline applies them.
+- **Front-end imports use `src/...` alias.** Never relative.
+- **Presigned URLs for uploads.** Files don't flow through the API; the
+  client uploads to S3 directly.
