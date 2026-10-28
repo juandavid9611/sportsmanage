@@ -2,7 +2,7 @@
 """One-off: rebuild the materialized `stats` fields on Tournament /
 TournamentTeam / TournamentPlayer items by walking every match and event.
 
-Usage (from jmanage-api/):
+Usage (from api/):
     source .venv/bin/activate
     python -m migrations.recompute_tournament_stats              # all tournaments
     python -m migrations.recompute_tournament_stats --id trn_xx  # one tournament

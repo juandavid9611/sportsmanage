@@ -554,7 +554,7 @@ class JmanageInfraStack(Stack):
         api = lambda_.Function(self, "API",
             function_name=f"jmanage-api-{env_name}",
             runtime=lambda_.Runtime.PYTHON_3_12,
-            code=lambda_.Code.from_asset("../jmanage-api/lambda_function.zip"),
+            code=lambda_.Code.from_asset("../api/lambda_function.zip"),
             handler="app.handler",
             environment={
                 "PAYMENT_REQUEST_TABLE_NAME": payment_request_table.table_name,
@@ -616,7 +616,7 @@ class JmanageInfraStack(Stack):
         payment_scheduler = lambda_.Function(self, "PaymentScheduler",
             function_name=f"jmanage-payment-scheduler-{env_name}",
             runtime=lambda_.Runtime.PYTHON_3_12,
-            code=lambda_.Code.from_asset("../jmanage-api/lambda_function.zip"),
+            code=lambda_.Code.from_asset("../api/lambda_function.zip"),
             handler="scheduled_handler.handler",
             timeout=Duration.seconds(300),
             memory_size=256,

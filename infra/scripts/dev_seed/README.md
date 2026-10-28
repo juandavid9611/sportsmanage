@@ -24,7 +24,7 @@ y para tener usuarios de prueba fijos en el User Pool de dev.
 
 ## Que necesitas
 
-1. Python con boto3 (por ejemplo el venv de la API: `jmanage-api/.venv/bin/python`; el venv de infra no trae boto3).
+1. Python con boto3 (por ejemplo el venv de la API: `api/.venv/bin/python`; el venv de infra no trae boto3).
 2. Un perfil de AWS (`--profile`) con:
    - lectura en prod: `cloudformation:DescribeStacks`, `cloudformation:ListStackResources`, `dynamodb:Scan` sobre las tablas de prod, `s3:GetObject` sobre `prod/*` del bucket;
    - escritura en dev: `dynamodb:BatchWriteItem`/`PutItem`/`GetItem`/`Scan` sobre las tablas dev, `s3:PutObject` sobre `dev/*`, y `cognito-idp:AdminCreateUser`, `AdminSetUserPassword`, `AdminGetUser` sobre el pool dev.
@@ -32,10 +32,10 @@ y para tener usuarios de prueba fijos en el User Pool de dev.
 
 ## Orden de operaciones
 
-Todo desde `jmanage-infra/scripts/dev_seed/`:
+Todo desde `infra/scripts/dev_seed/`:
 
 ```bash
-PY=../../../jmanage-api/.venv/bin/python
+PY=../../../api/.venv/bin/python
 
 # 0. Pruebas locales (no tocan AWS)
 PYTHONPATH=. $PY -m unittest discover -s tests -t .

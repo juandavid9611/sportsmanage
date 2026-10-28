@@ -18,14 +18,16 @@ Single CDK stack (`jmanage_infra/jmanage_infra_stack.py`) that provisions all AW
 
 **Resources provisioned:**
 - DynamoDB tables — one per entity (User, Tour, Calendar, Workspace, Membership, Product, Order, Account, File, Tournament, TournamentTeam, TournamentPlayer, TournamentMatch, TournamentMatchEvent). Each has an `account_id_index` GSI for tenant-scoped queries.
-- AWS Lambda — Python 3.12, loaded from `../jmanage-api/lambda_function.zip`
+- AWS Lambda — Python 3.12, loaded from `../api/lambda_function.zip`
 - Cognito User Pool + two clients (web, api)
 - S3 bucket (`jmanage-bucket`)
 
 ## Deployment flow
 
-`jmanage-api` and `jmanage-infra` must be sibling directories. CDK reads the Lambda zip from `../jmanage-api/lambda_function.zip`.
+`api/` and `infra/` live side by side in the monorepo. CDK reads the Lambda zip from `../api/lambda_function.zip` (relative to `infra/`).
 
-1. Make changes in `jmanage-api/`
-2. `cd ../jmanage-api && ./package_for_lambda.sh` (requires Docker)
-3. `cd ../jmanage-infra && cdk deploy`
+1. Make changes in `api/`
+2. `cd ../api && ./package_for_lambda.sh` (requires Docker)
+3. `cd ../infra && cdk deploy`
+
+In CI this is done by `.github/workflows/infra-deploy.yml` (builds the zip from `api/`, then `cdk deploy`).
