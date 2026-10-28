@@ -1,0 +1,5 @@
+# Dependencies to RUN THE TESTS locally and in CI. Not packaged into the Lambda zip.
+# No AWS account needed: DynamoDB and S3 are faked by moto (see tests/conftest.py).
+-r requirements.txt
+pytest==9.2.0
+moto[dynamodb,s3]==5.2.5
