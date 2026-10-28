@@ -1,8 +1,15 @@
 name: Deploy Infra
 
+# Path-filtered: only runs when something under infra/ (or this file) changes
+# (or when started by hand with workflow_dispatch).
+# develop -> dev stack, main -> prod stack. The Lambda zip is built from api/ in
+# this same checkout (CDK reads it from ../api/lambda_function.zip, relative to infra/).
 on:
   push:
     branches: [main, develop]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra-deploy.yml'
   workflow_dispatch:
     inputs:
       environment:
@@ -16,37 +23,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      # Checkout infra into a named subdir so relative paths work
-      - name: Checkout infra
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          path: jmanage-infra
-
-      # Checkout API alongside infra so CDK can find ../jmanage-api/lambda_function.zip
-      # Use the API branch with the same name as the infra branch being deployed
-      # (develop -> develop, main -> main). Fall back to the API default branch
-      # if no such ref exists (e.g. workflow_dispatch from a feature branch).
-      - name: Resolve API ref
-        id: api_ref
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          API_REPO: ${{ github.repository_owner }}/jmanage-api
-          INFRA_REF: ${{ github.ref_name }}
-        run: |
-          if git ls-remote --exit-code --heads "https://x-access-token:${GH_TOKEN}@github.com/${API_REPO}.git" "$INFRA_REF" >/dev/null 2>&1; then
-            echo "ref=$INFRA_REF" >> "$GITHUB_OUTPUT"
-          else
-            echo "API branch '$INFRA_REF' not found; using default branch"
-            echo "ref=" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Checkout API
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/jmanage-api
-          path: jmanage-api
-          ref: ${{ steps.api_ref.outputs.ref }}
-          token: ${{ secrets.GH_PAT }}
 
       - uses: actions/setup-python@v5
         with:
@@ -60,15 +38,18 @@ jobs:
         run: npm install -g aws-cdk
 
       - name: Install CDK Python dependencies
-        working-directory: jmanage-infra
+        working-directory: infra
         run: pip install -r requirements.txt --quiet
 
       - name: Build Lambda zip
-        working-directory: jmanage-api
+        working-directory: api
         run: |
           BUILD_DIR=".lambda_build"
           ZIP_NAME="lambda_function.zip"
           SRC_DIRS="api builders core repositories services utils"
+          # NOTE: scheduled_handler.py is intentionally NOT listed here (known packaging gap:
+          # the zip omits it). Kept identical to the pre-monorepo workflow on purpose; the owner
+          # is handling that fix separately. Keep this list in sync with api-deploy.yml.
           ROOT_PY_FILES="app.py auth.py di.py JWTBearer.py"
 
           rm -rf "$BUILD_DIR" && mkdir -p "$BUILD_DIR"
@@ -98,7 +79,7 @@ jobs:
           aws-region: ${{ secrets.AWS_REGION }}
 
       - name: CDK Deploy
-        working-directory: jmanage-infra
+        working-directory: infra
         env:
           CDK_ENV: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }}
           SLACK_WEBHOOK_URL_DEV: ${{ secrets.SLACK_WEBHOOK_URL_DEV }}

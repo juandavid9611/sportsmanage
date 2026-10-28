@@ -1,12 +1,20 @@
 name: Deploy API
 
+# Path-filtered: only runs when something under api/ (or this file) changes.
+# develop -> jmanage-api-dev, main -> jmanage-api-prod.
 on:
   push:
     branches: [develop, main]
+    paths:
+      - 'api/**'
+      - '.github/workflows/api-deploy.yml'
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
     steps:
       - uses: actions/checkout@v4
 
@@ -19,6 +27,9 @@ jobs:
           BUILD_DIR=".lambda_build"
           ZIP_NAME="lambda_function.zip"
           SRC_DIRS="api builders core repositories services utils"
+          # NOTE: scheduled_handler.py is intentionally NOT listed here (known packaging gap:
+          # the zip omits it). Kept identical to the pre-monorepo workflow on purpose; the owner
+          # is handling that fix separately. Keep this list in sync with infra-deploy.yml.
           ROOT_PY_FILES="app.py auth.py di.py JWTBearer.py"
 
           rm -rf "$BUILD_DIR" && mkdir -p "$BUILD_DIR"

@@ -1,0 +1,35 @@
+name: Web CI
+
+# Light check for pull requests that touch web/. It does NOT deploy:
+# Vercel's Git integration builds and deploys the web (Root Directory = web).
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/web-ci.yml'
+
+jobs:
+  lint-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          # web/ keeps both yarn.lock (current) and package-lock.json (stale: it lacks
+          # react-onesignal), so install from yarn.lock.
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Lint
+        run: yarn lint
+
+      - name: Build
+        run: yarn build
