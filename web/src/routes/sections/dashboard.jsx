@@ -1,0 +1,251 @@
+import { lazy, Suspense } from 'react';
+import { Outlet } from 'react-router-dom';
+
+import { CONFIG } from 'src/config-global';
+import { DashboardLayout } from 'src/layouts/dashboard';
+
+import { LoadingScreen } from 'src/components/loading-screen';
+
+import { AuthGuard } from 'src/auth/guard';
+import { ClubOnlyGuard } from 'src/auth/guard/club-only-guard';
+import { AdminOnlyGuard } from 'src/auth/guard/admin-only-guard';
+import { TournamentOnlyGuard } from 'src/auth/guard/tournament-only-guard';
+
+// ----------------------------------------------------------------------
+
+const IndexPage = lazy(() => import('src/pages/dashboard'));
+const CalendarPage = lazy(() => import('src/pages/dashboard/calendar'));
+// Analytics
+const OverviewAnalyticsPage = lazy(() => import('src/pages/dashboard/analytics'));
+const TopAnalyticsPage = lazy(() => import('src/pages/dashboard/analytics/top'));
+const LateArrivesAnalyticsPage = lazy(() => import('src/pages/dashboard/analytics/late-arrives'));
+// Club Tournaments (Torneos del Club)
+const ClubTournamentsPage = lazy(() => import('src/pages/dashboard/club-tournaments'));
+// Invoice
+const InvoiceListPage = lazy(() => import('src/pages/dashboard/invoice/list'));
+const InvoiceCreatePage = lazy(() => import('src/pages/dashboard/invoice/new'));
+const InvoiceEditPage = lazy(() => import('src/pages/dashboard/invoice/edit'));
+const UserInvoiceListPage = lazy(() => import('src/pages/dashboard/invoice/user-list'));
+// User
+const UserListPage = lazy(() => import('src/pages/dashboard/user/list'));
+const UserEditPage = lazy(() => import('src/pages/dashboard/user/edit'));
+const OwnUserEditPage = lazy(() => import('src/pages/dashboard/user/own-edit'));
+// Tour
+const TourDetailsPage = lazy(() => import('src/pages/dashboard/tour/details'));
+const TourListPage = lazy(() => import('src/pages/dashboard/tour/list'));
+const TourCreatePage = lazy(() => import('src/pages/dashboard/tour/new'));
+const TourEditPage = lazy(() => import('src/pages/dashboard/tour/edit'));
+// Product
+const ProductDetailsPage = lazy(() => import('src/pages/dashboard/product/details'));
+const ProductListPage = lazy(() => import('src/pages/dashboard/product/list'));
+const ProductCreatePage = lazy(() => import('src/pages/dashboard/product/new'));
+const ProductEditPage = lazy(() => import('src/pages/dashboard/product/edit'));
+// Shop
+const ProductShopListPage = lazy(() => import('src/pages/dashboard/shop/list'));
+const ProductShopDetailsPage = lazy(() => import('src/pages/dashboard/shop/details'));
+const ProductShopCheckoutPage = lazy(() => import('src/pages/dashboard/shop/checkout'));
+// Order
+const OrderListPage = lazy(() => import('src/pages/dashboard/order/list'));
+const OrderDetailsPage = lazy(() => import('src/pages/dashboard/order/details'));
+// File manager
+const FileManagerPage = lazy(() => import('src/pages/dashboard/file-manager'));
+// Attendance
+const AttendancePage = lazy(() => import('src/pages/dashboard/attendance'));
+const VotationCreatePage = lazy(() => import('src/pages/dashboard/attendance/votation/new'));
+const VotationDetailPage = lazy(() => import('src/pages/dashboard/attendance/votation/detail'));
+// Votaciones
+const VotacionesPage = lazy(() => import('src/pages/dashboard/votaciones/index'));
+const VotacionesNewPage = lazy(() => import('src/pages/dashboard/votaciones/new'));
+const VotacionesDetailPage = lazy(() => import('src/pages/dashboard/votaciones/detail'));
+// Guide
+const GuidePage = lazy(() => import('src/pages/dashboard/guide'));
+// Tournament
+const TournamentListPage = lazy(() => import('src/pages/dashboard/tournament/list'));
+const TournamentCreatePage = lazy(() => import('src/pages/dashboard/tournament/new'));
+const TournamentDetailsPage = lazy(() => import('src/pages/dashboard/tournament/details'));
+const TournamentEditPage = lazy(() => import('src/pages/dashboard/tournament/edit'));
+const TournamentMatchDetailPage = lazy(() => import('src/pages/dashboard/tournament/match-detail'));
+// Team Owner
+const TeamOwnerPage = lazy(() => import('src/pages/team-owner'));
+// Training Sessions
+const TrainingSessionListPage = lazy(() => import('src/pages/dashboard/training-sessions/list'));
+const TrainingSessionNewPage = lazy(() => import('src/pages/dashboard/training-sessions/new'));
+const TrainingSessionEditPage = lazy(() => import('src/pages/dashboard/training-sessions/edit'));
+const TrainingSessionDetailsPage = lazy(() => import('src/pages/dashboard/training-sessions/details'));
+const FinanzasListPage = lazy(() => import('src/pages/dashboard/finanzas/list'));
+const FinanzasNewPage = lazy(() => import('src/pages/dashboard/finanzas/new'));
+const FinanzasEditPage = lazy(() => import('src/pages/dashboard/finanzas/edit'));
+const FinanzasDetailsPage = lazy(() => import('src/pages/dashboard/finanzas/details'));
+const FinanzasAccountsPage = lazy(() => import('src/pages/dashboard/finanzas/accounts'));
+const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summary'));
+// ----------------------------------------------------------------------
+
+const layoutContent = (
+  <DashboardLayout>
+    <Suspense fallback={<LoadingScreen />}>
+      <Outlet />
+    </Suspense>
+  </DashboardLayout>
+);
+
+export const dashboardRoutes = [
+  {
+    path: 'dashboard',
+    element: CONFIG.auth.skip ? <>{layoutContent}</> : <AuthGuard>{layoutContent}</AuthGuard>,
+    children: [
+      { element: <IndexPage />, index: true },
+      {
+        path: 'analytics',
+        children: [
+          { element: <OverviewAnalyticsPage />, index: true },
+          { path: 'top', element: <TopAnalyticsPage /> },
+          { path: 'late-arrives', element: <LateArrivesAnalyticsPage /> },
+        ],
+      },
+      {
+        path: 'club-tournaments',
+        element: (
+          <ClubOnlyGuard>
+            <ClubTournamentsPage />
+          </ClubOnlyGuard>
+        ),
+      },
+      { path: 'calendar', element: <CalendarPage /> },
+      {
+        path: 'invoice',
+        children: [
+          { element: <InvoiceListPage />, index: true },
+          { path: 'list', element: <InvoiceListPage /> },
+          { path: ':id/edit', element: <InvoiceEditPage /> },
+          { path: 'new', element: <InvoiceCreatePage /> },
+          { path: 'user-list', element: <UserInvoiceListPage /> },
+        ],
+      },
+      {
+        path: 'user',
+        children: [
+          { element: <UserListPage />, index: true },
+          { path: 'list', element: <UserListPage /> },
+          { path: ':id/edit', element: <UserEditPage /> },
+          { path: ':id/own-edit', element: <OwnUserEditPage /> },
+        ],
+      },
+      {
+        path: 'tour',
+        children: [
+          { element: <TourListPage />, index: true },
+          { path: 'list', element: <TourListPage /> },
+          { path: ':id', element: <TourDetailsPage /> },
+          { path: 'new', element: <TourCreatePage /> },
+          { path: ':id/edit', element: <TourEditPage /> },
+        ],
+      },
+      {
+        path: 'product',
+        element: (
+          <AdminOnlyGuard>
+            <Outlet />
+          </AdminOnlyGuard>
+        ),
+        children: [
+          { element: <ProductListPage />, index: true },
+          { path: 'list', element: <ProductListPage /> },
+          { path: ':id', element: <ProductDetailsPage /> },
+          { path: 'new', element: <ProductCreatePage /> },
+          { path: ':id/edit', element: <ProductEditPage /> },
+        ],
+      },
+      {
+        path: 'shop',
+        children: [
+          { element: <ProductShopListPage />, index: true },
+          { path: 'list', element: <ProductShopListPage /> },
+          { path: ':id', element: <ProductShopDetailsPage /> },
+          { path: 'checkout', element: <ProductShopCheckoutPage /> },
+        ],
+      },
+      {
+        path: 'order',
+        element: (
+          <AdminOnlyGuard>
+            <Outlet />
+          </AdminOnlyGuard>
+        ),
+        children: [
+          { element: <OrderListPage />, index: true },
+          { path: 'list', element: <OrderListPage /> },
+          { path: ':id', element: <OrderDetailsPage /> },
+        ],
+      },
+      {
+        path: 'attendance',
+        children: [
+          { element: <AttendancePage />, index: true },
+          { path: 'votation/new', element: <VotationCreatePage /> },
+          { path: 'votation/:votationId', element: <VotationDetailPage /> },
+        ],
+      },
+      {
+        path: 'votaciones',
+        children: [
+          { element: <VotacionesPage />, index: true },
+          { path: 'new', element: <VotacionesNewPage /> },
+          { path: ':votationId', element: <VotacionesDetailPage /> },
+        ],
+      },
+      { path: 'file-manager', element: <FileManagerPage /> },
+      { path: 'guide', element: <GuidePage /> },
+      {
+        path: 'tournament',
+        element: (
+          <TournamentOnlyGuard>
+            <Outlet />
+          </TournamentOnlyGuard>
+        ),
+        children: [
+          { element: <TournamentListPage />, index: true },
+          { path: 'list', element: <TournamentListPage /> },
+          { path: 'new', element: <TournamentCreatePage /> },
+          { path: ':id', element: <TournamentDetailsPage /> },
+          { path: ':id/edit', element: <TournamentEditPage /> },
+          { path: ':id/matches/:matchId', element: <TournamentMatchDetailPage /> },
+        ],
+      },
+      { path: 'team-owner', element: <TeamOwnerPage /> },
+      {
+        path: 'training-sessions',
+        element: (
+          <ClubOnlyGuard>
+            <Outlet />
+          </ClubOnlyGuard>
+        ),
+        children: [
+          { element: <TrainingSessionListPage />, index: true },
+          { path: 'new', element: <TrainingSessionNewPage /> },
+          { path: ':id', element: <TrainingSessionDetailsPage /> },
+          { path: ':id/edit', element: <TrainingSessionEditPage /> },
+        ],
+      },
+      {
+        path: 'finanzas',
+        // La plata de todo el club, no un cobro individual como en Pagos —
+        // a diferencia de ese módulo, acá solo un admin puede entrar.
+        element: (
+          <ClubOnlyGuard>
+            <AdminOnlyGuard>
+              <Outlet />
+            </AdminOnlyGuard>
+          </ClubOnlyGuard>
+        ),
+        children: [
+          { element: <FinanzasListPage />, index: true },
+          { path: 'new', element: <FinanzasNewPage /> },
+          { path: 'accounts', element: <FinanzasAccountsPage /> },
+          { path: 'summary', element: <FinanzasSummaryPage /> },
+          { path: ':id', element: <FinanzasDetailsPage /> },
+          { path: ':id/edit', element: <FinanzasEditPage /> },
+        ],
+      },
+    ],
+  },
+];
