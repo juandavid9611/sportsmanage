@@ -1,0 +1,53 @@
+name: Infra CI
+
+# Offline check for pull requests that touch infra/. It synthesizes the CDK stack for the base
+# and for the PR head and compares them (tools/synth_diff.py). It fails with "needs owner review"
+# when something is removed/replaced, a table changes its key schema or name, or an existing table
+# gets more than one new GSI. No AWS credentials and no secrets: the stack is synthesized with dummy values.
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - 'tools/synth_diff.py'
+      - 'api/tests/finance/conftest.py'
+      - '.github/workflows/infra-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  infra-ci:
+    name: infra-ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout head (the PR)
+        uses: actions/checkout@v4
+        with:
+          path: head
+
+      - name: Checkout base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: head/infra/requirements.txt
+
+      - name: Install CDK libraries
+        run: pip install -r head/infra/requirements.txt pytest
+
+      - name: Synth diff (base vs head)
+        run: |
+          set +e
+          python head/tools/synth_diff.py --base base --head head --summary-file "$RUNNER_TEMP/synth-diff.md"
+          status=$?
+          if [ -f "$RUNNER_TEMP/synth-diff.md" ]; then cat "$RUNNER_TEMP/synth-diff.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ "$status" -eq 1 ]; then echo "::error::CDK diff needs owner review (see the job summary)"; fi
+          exit "$status"
+
+      - name: API test tables match the stack
+        run: python -m pytest head/infra/tests/unit/test_api_fixture_sync.py -q

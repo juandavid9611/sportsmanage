@@ -10,6 +10,7 @@ on:
 
 jobs:
   lint-and-build:
+    name: web-ci
     runs-on: ubuntu-latest
     defaults:
       run:

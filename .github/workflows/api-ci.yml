@@ -1,0 +1,35 @@
+name: API CI
+
+# Fast feedback for pull requests that touch api/. It does NOT deploy and needs no AWS account
+# or secrets: DynamoDB and S3 are faked by moto, see api/tests/conftest.py.
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - '.github/workflows/api-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  api-ci:
+    name: api-ci
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: api/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests (no AWS variables, no credentials)
+        # env -i: start from an empty environment, like a clean machine.
+        run: env -i HOME=/tmp/emptyhome PATH="$PATH" python -m pytest tests -q
