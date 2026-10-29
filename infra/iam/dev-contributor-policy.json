@@ -1,0 +1,104 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DevDynamoDbDataOnly",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:DescribeTable",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:UpdateItem"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:us-west-2:<ACCOUNT_ID>:table/JmanageInfraStack-dev-*",
+        "arn:aws:dynamodb:us-west-2:<ACCOUNT_ID>:table/JmanageInfraStack-dev-*/index/*"
+      ]
+    },
+    {
+      "Sid": "ListTableNamesToFindTheDevOnes",
+      "Effect": "Allow",
+      "Action": "dynamodb:ListTables",
+      "Resource": "*"
+    },
+    {
+      "Sid": "DevCognitoUserPoolOnly",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:AdminCreateUser",
+        "cognito-idp:AdminDeleteUser",
+        "cognito-idp:AdminDisableUser",
+        "cognito-idp:AdminEnableUser",
+        "cognito-idp:AdminGetUser",
+        "cognito-idp:AdminSetUserPassword",
+        "cognito-idp:AdminUpdateUserAttributes",
+        "cognito-idp:ListUsers",
+        "cognito-idp:SignUp"
+      ],
+      "Resource": "arn:aws:cognito-idp:us-west-2:<ACCOUNT_ID>:userpool/<DEV_USER_POOL_ID>"
+    },
+    {
+      "Sid": "DevBucketObjectsUnderDevPrefix",
+      "Effect": "Allow",
+      "Action": [
+        "s3:DeleteObject",
+        "s3:GetObject",
+        "s3:PutObject"
+      ],
+      "Resource": "arn:aws:s3:::jmanage-bucket/dev/*"
+    },
+    {
+      "Sid": "DevBucketListOnlyDevPrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::jmanage-bucket",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": ["dev/*"]
+        }
+      }
+    },
+    {
+      "Sid": "ReadDevApiLambdaLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:DescribeLogStreams",
+        "logs:FilterLogEvents",
+        "logs:GetLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-west-2:<ACCOUNT_ID>:log-group:/aws/lambda/jmanage-api-dev",
+        "arn:aws:logs:us-west-2:<ACCOUNT_ID>:log-group:/aws/lambda/jmanage-api-dev:*"
+      ]
+    },
+    {
+      "Sid": "DenyEveryDynamoDbTableThatIsNotDev",
+      "Effect": "Deny",
+      "Action": [
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:CreateTable",
+        "dynamodb:DeleteItem",
+        "dynamodb:DeleteTable",
+        "dynamodb:DescribeTable",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:UpdateItem",
+        "dynamodb:UpdateTable"
+      ],
+      "NotResource": [
+        "arn:aws:dynamodb:us-west-2:<ACCOUNT_ID>:table/JmanageInfraStack-dev-*",
+        "arn:aws:dynamodb:us-west-2:<ACCOUNT_ID>:table/JmanageInfraStack-dev-*/index/*"
+      ]
+    }
+  ]
+}
