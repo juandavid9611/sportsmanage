@@ -11,6 +11,10 @@ on:
 
 jobs:
   deploy:
+    # Safety guard (free GitHub plan: branch protection is not enforced on private repos).
+    # Only the owner can deploy PROD; a push to main by anyone else skips this job.
+    # It prevents accidents, it is not a security boundary (a collaborator can edit this file).
+    if: ${{ github.ref_name != 'main' || github.actor == 'juandavid9611' }}
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -31,7 +31,14 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
    it from the Root Directory; verify with a docs-only commit, and note it only compares with the previous commit). Check that the production branch is `main` and the dev preview domain still
    points at `develop`. Environment variables (`VITE_*`) stay in the Vercel project.
    Install command: yarn (the lockfile in use is `web/yarn.lock`).
-5. **Branch protection** on `main` and `develop` of the new repo (Settings > Branches, or Rulesets). Apply the
+5. **Branch protection** on `main` and `develop` of the new repo (Settings > Branches, or Rulesets).
+   **Status (2026-10-29): the ruleset `protect-develop-main` exists but is NOT enforced.** The repo is private
+   on the free plan; GitHub only enforces rulesets/branch protection on private repos with a paid plan (the
+   API answers "Upgrade to GitHub Pro or make this repository public"). Decision: stay on free for now.
+   Stopgap: the prod deploy jobs run only for `github.actor == 'juandavid9611'`; the partner works through PRs
+   by agreement. Upgrade (GitHub Pro on the personal account, or an organization on Team) before he starts
+   changing `api/` or `infra/` for real; the ruleset then activates by itself. The checklist below is what it
+   enforces. Apply the
    same settings to both branches. This is what stops the partner from merging unreviewed changes into
    `api/` or `infra/` (see `.github/CODEOWNERS`). Checklist:
    - [ ] Require a pull request before merging

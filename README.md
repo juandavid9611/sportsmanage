@@ -132,8 +132,9 @@ You can change, test and review API code **without an AWS account**.
 3. Read **[`api/CONTRIBUTING.md`](./api/CONTRIBUTING.md)** before your first change: where a new endpoint goes,
    how to write a test, the rules about money, tenants and permissions, and the PR checklist. It also explains
    how to add a DynamoDB table safely.
-4. Open a pull request into `develop`. CI (`api-ci`) runs the tests on every PR and the owner reviews it:
-   changes under `api/` and `infra/` cannot be merged without the owner's approval.
+4. Open a pull request into `develop`. CI (`api-ci`) runs the tests on every PR and the owner reviews it.
+   By team agreement, changes under `api/` and `infra/` are not merged without the owner's approval (GitHub
+   does not enforce this on the free plan, see the note under "Flow").
 
 When do you need AWS access? Only to run the API **against real dev data** (`python app.py` with a `.env`).
 The owner can give you a dev-only identity: see [`docs/dev-aws-access.md`](./docs/dev-aws-access.md). Never use prod
@@ -176,10 +177,15 @@ Flow:
 3. After the owner approves and merges, `develop` deploys to **dev**: test there.
 4. The owner opens a release PR **`develop` -> `main`**. Merging deploys **prod**.
 
-Never push directly to `main` or `develop` and never force-push. (The owner,
-who is the repository admin, is the only one allowed to bypass this.)
+Never push directly to `main` or `develop` and never force-push.
 
-What each workflow does (the deploys are path-filtered, so a change only deploys its own part; the CI checks run on every PR because branch protection requires them):
+> **Not enforced by GitHub.** The repository is private on the free plan, where branch protection and rulesets
+> are not applied (the ruleset `protect-develop-main` exists and starts working if the plan is upgraded). Two
+> things replace it: the rule above is a team agreement, and the prod deploy jobs only run for the owner
+> (`github.actor` guard in `api-deploy.yml` and `infra-deploy.yml`), so a push to `main` by anyone else deploys
+> nothing to prod. The guard prevents accidents; it is not a security boundary.
+
+What each workflow does (the deploys are path-filtered, so a change only deploys its own part; the CI checks run on every PR so they can be required once branch protection is enforced):
 
 | Workflow | Runs when | Does |
 |----------|-----------|------|
