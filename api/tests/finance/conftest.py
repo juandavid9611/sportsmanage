@@ -1,8 +1,9 @@
 """Shared fixtures for the finance tests: a moto DynamoDB with every table and GSI the module uses.
 
-The schemas mirror jmanage-infra (`PaymentRequest` as deployed, the new finance tables as defined
-in plans/finance-backend.md section 5), so conditions, transactions and index queries behave like
-production. Use the `finance_db` fixture; tables are created fresh for every test.
+The schemas mirror the CDK stack (infra/jmanage_infra/jmanage_infra_stack.py, `club_table` helper), so
+conditions, transactions and index queries behave like production. KEEP `TABLES` IN SYNC with the stack:
+infra/tests/unit/test_api_fixture_sync.py checks it offline (and the infra-ci workflow runs it).
+Use the `finance_db` fixture; tables are created fresh for every test.
 """
 import os
 
@@ -30,10 +31,17 @@ TABLES = {
     "ExpensePayment": ("EXPENSE_PAYMENT_TABLE_NAME", [
         ("expense_id_index", "expense_id", "id", S),
         ("bank_account_id_index", "bank_account_id", "id", S),
+        ("account_id_index", "account_id", "id", S),
     ]),
     "BudgetItem": ("BUDGET_ITEM_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
-    "BudgetQuantity": ("BUDGET_QUANTITY_TABLE_NAME", [("account_month_index", "account_id", "month", S)]),
-    "PaymentSubmission": ("PAYMENT_SUBMISSION_TABLE_NAME", [("payment_request_id_index", "payment_request_id", "id", S)]),
+    "BudgetQuantity": ("BUDGET_QUANTITY_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("account_month_index", "account_id", "month", S),
+    ]),
+    "PaymentSubmission": ("PAYMENT_SUBMISSION_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("payment_request_id_index", "payment_request_id", "id", S),
+    ]),
 }
 
 
