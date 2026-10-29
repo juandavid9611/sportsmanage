@@ -43,7 +43,6 @@ The first usable slice remains one tournament plus its account/workspace and req
 | Tournaments — `TournamentMatch` | Tournament index, all pages | Preserve teams, scores, dates and statuses. | Validate teams/groups/bracket links. Importing via status transitions would change stats and can generate card fines/messages; use raw database writes. [Source][match] |
 | Tournaments — `TournamentMatchEvent` | Match index for every included match | Preserve IDs, event order, players/team references and types. | No direct account selector: select through matches. Verify all parents and totals. Do not call event-create APIs, which apply aggregate deltas and send notifications. [Source][event] |
 | Invitations — `TournamentInvitation` | Excluded from initial dataset because identity/invitation workflows are out of scope | Do not sync invitations or invoke acceptance. | Accepted invitations contribute notification audiences, so audience fidelity is not guaranteed when this table is omitted. Source tokens need not be copied for ordinary development. If this domain is later selected, evaluate its Cognito/access effects separately. [Source][invitation] · [Audience][audience] |
-| Donations — `Donation` | Excluded from account/tournament refresh | Leave contributions and fixed campaign-total record untouched. | This is global data with no account isolation. If donation development later needs a copy, replace its complete selected campaign data and aggregate deliberately; do not replay contribution APIs and increment totals again. [Source][donation] |
 
 Exclusions narrow the selected dataset; they do not sanitize or mutate included business records. If an included record points to excluded data that a requested feature needs, expand the explicit selection or report the feature limitation. Do not fabricate a passing completeness result.
 
@@ -58,7 +57,7 @@ Exclusions narrow the selected dataset; they do not sanitize or mutate included 
 | No outbound effects | Copied real contact data must not cause emails/push during loading or later development. Apply delivery suppression or a test-recipient restriction to local/hosted dev API actions. Import raw storage rows rather than business APIs. This does not require changes to production background jobs. [Email][email] · [Push][in-app] |
 | Useful result | Existing dev login can open the imported account; selected feature screens load; relationships and relevant counts/totals match; repeated refresh does not create duplicates; unrelated dev data remains unchanged. |
 
-Refresh intentionally discards modifications within its previewed selected dataset. Records created by developers after an import also need a clear ownership/deletion rule; the original imported-key list alone will miss them. Shared global User, Notification and Donation rows must never be inferred as disposable solely from account selection.
+Refresh intentionally discards modifications within its previewed selected dataset. Records created by developers after an import also need a clear ownership/deletion rule; the original imported-key list alone will miss them. Shared global User and Notification rows must never be inferred as disposable solely from account selection.
 
 **Accepted limitations, not prerequisites for the first job**
 
@@ -94,7 +93,6 @@ Source inventory: 19 CDK table declarations and matching API bindings. Earlier o
 [event]: ../api/services/tournament_match_event_service.py:52
 [invitation]: ../api/services/tournament_invitation_service.py:232
 [audience]: ../api/services/tournament_audience.py:11
-[donation]: ../api/repositories/donation_repo_ddb.py:5
 [aws-pages]: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Query.Pagination.html
 [aws-batch]: https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html
 [email]: ../api/services/notification_orchestator.py:125

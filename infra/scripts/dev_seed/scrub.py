@@ -127,11 +127,6 @@ RULES: dict[str, list[tuple[str, str]]] = {
         ("content", "text_placeholder"),
         ("action_url", "drop"),
     ],
-    "donation": [
-        ("donor_name", "name"),
-        ("message", "text"),
-        ("created_by_user_id", "user_id"),
-    ],
     "tournament": [("logo_url", "s3_public")],
     "tournament_team": [
         ("manager_name", "name"),
