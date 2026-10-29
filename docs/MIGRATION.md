@@ -50,15 +50,13 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
    never runs stays "Expected" and blocks the merge. If that bites (for example a docs-only PR), either make
    the three workflows run on every pull request (remove `paths:`) or use a ruleset with path-aware required
    workflows. Decide when you enable the protection and test with a docs-only PR.
-6. **Open PRs**: only one is open today (read-only `gh pr list` on the three repos at preparation time):
-   - `jmanage-web` **#194** "feat(pagos): pagos en cuotas (abonos parciales)", branch `feat/pagos-cuotas`,
-     base `develop`, author danieeelr10-ops. No open PRs in `jmanage-api` or `jmanage-infra`.
-   - `jmanage-web` #177 (`feat/finanzas-club`) is already CLOSED (replaced by merged #192
-     `feat/finanzas-club-clean`).
-   To move #194 the author must re-create it against the new repo: in a fresh clone of the monorepo,
-   `git switch -c feat/pagos-cuotas develop`, then bring the commits in with the old repo as a remote and
-   `git format-patch` / `git am --directory=web` (or cherry-pick after
-   `git filter-repo --to-subdirectory-filter web` on that branch only), push and open a new PR into `develop`.
+6. **Open PRs**: none. `jmanage-web` #194 (installments, by danieeelr10-ops) was merged into the old
+   `develop` on 2026-10-29 and promoted to `main` by #195, after the import; it was ported into `web/` as one
+   patch (`git diff 0c28ded origin/develop | git apply --directory=web`), and `web/`'s tree hash equals the old
+   repo's (`d72c142`). #177 is CLOSED (replaced by merged #192).
+   Anything merged in an old repo after that point must be ported the same way: compare the old repo's tip
+   with the last imported commit, apply the diff under `web/` (or `api/`, `infra/`), and check the tree hash
+   (`git rev-parse HEAD:web` vs the old `git rev-parse origin/develop^{tree}`).
    Re-check `gh pr list` on all three repos right before the cut-over in case new ones appeared.
 7. **Tell the partner to re-clone** the new repo (do not try to reuse the old clones/worktrees) and to
    recreate his local `.env` files (api, web, infra) from the owner's values; `.env` files are not in git.
