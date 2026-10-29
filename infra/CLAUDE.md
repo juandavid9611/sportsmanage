@@ -31,3 +31,10 @@ Single CDK stack (`jmanage_infra/jmanage_infra_stack.py`) that provisions all AW
 3. `cd ../infra && cdk deploy`
 
 In CI this is done by `.github/workflows/infra-deploy.yml` (builds the zip from `api/`, then `cdk deploy`).
+
+## Changing infra safely (no AWS account needed)
+
+See "Adding or changing a DynamoDB table" in [`../api/CONTRIBUTING.md`](../api/CONTRIBUTING.md#5-adding-or-changing-a-dynamodb-table-or-any-infra).
+Short version: `make infra-synth` to check, `make synth-diff BASE=<other checkout>` to compare, never `cdk deploy`
+locally (GitHub Actions deploys after merge), never rename or re-key an existing table. The `infra-ci`
+check fails with "needs owner review" on removals/replacements.
