@@ -2073,5 +2073,22 @@
   "label_total_income": "Total ingresos",
   "label_total_expense": "Total egresos pagados",
   "label_net_balance": "Balance neto",
-  "label_expense_self_approval_hint": "Si el espacio de trabajo tiene más de un admin, otro admin debe aprobar este egreso porque lo solicitaste tú."
+  "label_expense_self_approval_hint": "Si el espacio de trabajo tiene más de un admin, otro admin debe aprobar este egreso porque lo solicitaste tú.",
+  "partial": "Parcial",
+  "label_allow_installments": "Permitir pago en cuotas",
+  "label_installment_amount": "¿Cuánto estás abonando?",
+  "label_remaining_balance": "Saldo restante",
+  "label_installments_to_review": "Abonos por revisar",
+  "label_installments_paid_so_far": "Abonado",
+  "label_installments_in_review": "En revisión",
+  "label_installments_none_to_review": "No hay abonos por revisar",
+  "label_installment_reject": "Rechazar",
+  "label_installment_approve": "Aprobar",
+  "label_installment_approved": "Abono aprobado",
+  "label_installment_rejected": "Abono rechazado",
+  "label_installment_max": "No puede superar el saldo restante",
+  "label_max_installments": "Cantidad máxima de cuotas",
+  "label_max_installments_required": "Indica 2 cuotas o más",
+  "label_installment_last": "En la última cuota debes pagar todo el saldo restante",
+  "label_installment_min": "Ingresa un monto mayor a 0"
 }

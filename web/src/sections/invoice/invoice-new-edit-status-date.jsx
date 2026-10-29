@@ -3,6 +3,7 @@ import { useFormContext } from 'react-hook-form';
 
 import Stack from '@mui/material/Stack';
 import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -35,19 +36,31 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
         value={`PR-${values.paymentRequestId?.slice(-6) || '1996JD'}`}
       />
 
-      <Field.Select
-        disabled={disableFields}
-        fullWidth
-        name="status"
-        label={t('status')}
-        InputLabelProps={{ shrink: true }}
-      >
-        {['paid', 'pending', 'overdue', 'approval_pending'].map((option) => (
-          <MenuItem key={option} value={option} sx={{ textTransform: 'capitalize' }}>
-            {t(option)}
-          </MenuItem>
-        ))}
-      </Field.Select>
+      {/* 'partial' lo calcula el backend al aprobar un abono — no es una opción
+          que el admin pueda elegir a mano, así que se muestra como texto. */}
+      {values.status === 'partial' ? (
+        <TextField
+          disabled
+          fullWidth
+          label={t('status')}
+          value={t('partial')}
+          InputLabelProps={{ shrink: true }}
+        />
+      ) : (
+        <Field.Select
+          disabled={disableFields}
+          fullWidth
+          name="status"
+          label={t('status')}
+          InputLabelProps={{ shrink: true }}
+        >
+          {['paid', 'pending', 'overdue', 'approval_pending'].map((option) => (
+            <MenuItem key={option} value={option} sx={{ textTransform: 'capitalize' }}>
+              {t(option)}
+            </MenuItem>
+          ))}
+        </Field.Select>
+      )}
 
       <Field.DatePicker name="createDate" label={t('create_date')} disabled={disableFields} />
       <Field.DatePicker name="dueDate" label={t('due_date')} disabled={disableFields} />

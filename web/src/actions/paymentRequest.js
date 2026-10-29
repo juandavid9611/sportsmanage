@@ -68,7 +68,7 @@ export function useGetPaymentRequest(id) {
 export async function createPaymentRequests(paymentRequestsData, workspaceId) {
   const url = workspaceId ? `${URL}?workspace_id=${workspaceId}` : URL;
   const res = await axiosInstance.post(url, paymentRequestsData);
-  mutate((key) => key.startsWith(URL));
+  mutate((key) => typeof key === 'string' && key.startsWith(URL));
   return res;
 }
 
@@ -76,7 +76,7 @@ export async function updatePaymentRequest(id, paymentRequestData, workspaceId, 
   paymentRequestData.id = id;
   const url = workspaceId ? `${URL}/${id}?workspace_id=${workspaceId}` : `${URL}/${id}`;
   const res = await axiosInstance.put(url, paymentRequestData);
-  mutate((key) => key.startsWith(URL));
+  mutate((key) => typeof key === 'string' && key.startsWith(URL));
   invalidateOrder(orderId);
   return res;
 }
@@ -84,14 +84,25 @@ export async function updatePaymentRequest(id, paymentRequestData, workspaceId, 
 export async function deletePaymentRequest(id, workspaceId) {
   const url = workspaceId ? `${URL}/${id}?workspace_id=${workspaceId}` : `${URL}/${id}`;
   const res = await axiosInstance.delete(url);
-  mutate((key) => key.startsWith(URL));
+  mutate((key) => typeof key === 'string' && key.startsWith(URL));
   return res.data;
 }
 
-export async function requestPaymentRequestApproval(id, file_names, workspaceId, orderId) {
-  const url = workspaceId ? `${URL}/${id}/request_approval?workspace_id=${workspaceId}` : `${URL}/${id}/request_approval`;
-  const res = await axiosInstance.post(url, file_names);
-  mutate((key) => key.startsWith(URL));
+// Contrato en juandavid9611/jmanage-web#190 (el backend habla camelCase). Crea
+// un abono en pending_review; no toca paidAmount hasta que el admin lo apruebe
+// con reviewPaymentSubmission.
+export async function submitPaymentProof(id, { amount, fileNames }, workspaceId, orderId) {
+  const url = workspaceId ? `${URL}/${id}/submit_payment?workspace_id=${workspaceId}` : `${URL}/${id}/submit_payment`;
+  const res = await axiosInstance.post(url, { amount, fileNames });
+  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+  invalidateOrder(orderId);
+  return res.data;
+}
+
+export async function reviewPaymentSubmission(id, submissionId, approve, workspaceId, orderId) {
+  const url = workspaceId ? `${URL}/${id}/review_payment?workspace_id=${workspaceId}` : `${URL}/${id}/review_payment`;
+  const res = await axiosInstance.post(url, { submissionId, approve });
+  mutate((key) => typeof key === 'string' && key.startsWith(URL));
   invalidateOrder(orderId);
   return res.data;
 }

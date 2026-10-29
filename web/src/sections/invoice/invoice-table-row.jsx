@@ -91,6 +91,7 @@ export function InvoiceTableRow({
               (row.status === 'pending' && 'warning') ||
               (row.status === 'overdue' && 'error') ||
               (row.status === 'approval_pending' && 'secondary') ||
+              (row.status === 'partial' && 'info') ||
               'default'
             }
           >

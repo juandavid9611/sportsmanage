@@ -21,6 +21,7 @@ import { useSetState } from 'src/hooks/use-set-state';
 
 import { sumBy } from 'src/utils/helper';
 import { fIsAfter, fIsBetween } from 'src/utils/format-time';
+import { getRemainingAmount } from 'src/utils/payment-request';
 
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -272,6 +273,11 @@ export function UserInvoiceListView() {
       count: getInvoiceLength('pending'),
     },
     {
+      value: 'partial',
+      color: 'info',
+      count: getInvoiceLength('partial'),
+    },
+    {
       value: 'overdue',
       color: 'error',
       count: getInvoiceLength('overdue'),
@@ -359,6 +365,18 @@ export function UserInvoiceListView() {
                 price={getTotalAmount('pending')}
                 icon="solar:sort-by-time-bold-duotone"
                 color={theme.vars.palette.warning.main}
+              />
+
+              <InvoiceAnalytic
+                title={t('partial')}
+                total={getInvoiceLength('partial')}
+                percent={getPercentByStatus('partial')}
+                price={sumBy(
+                  tableData.filter((item) => item.status === 'partial'),
+                  getRemainingAmount
+                )}
+                icon="solar:wallet-money-bold-duotone"
+                color={theme.vars.palette.info.main}
               />
 
               <InvoiceAnalytic
