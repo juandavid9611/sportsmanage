@@ -31,8 +31,25 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
    it from the Root Directory; verify with a docs-only commit, and note it only compares with the previous commit). Check that the production branch is `main` and the dev preview domain still
    points at `develop`. Environment variables (`VITE_*`) stay in the Vercel project.
    Install command: yarn (the lockfile in use is `web/yarn.lock`).
-5. **Branch protection** on `main` and `develop` of the new repo (Settings > Branches / Rulesets): require a
-   pull request with 1 approval, admins exempt (bypass), so the partner cannot push directly.
+5. **Branch protection** on `main` and `develop` of the new repo (Settings > Branches, or Rulesets). Apply the
+   same settings to both branches. This is what stops the partner from merging unreviewed changes into
+   `api/` or `infra/` (see `.github/CODEOWNERS`). Checklist:
+   - [ ] Require a pull request before merging
+   - [ ] Required approvals: **1**
+   - [ ] **Require review from Code Owners** (needs `.github/CODEOWNERS`, already in the repo)
+   - [ ] Dismiss stale approvals when new commits are pushed (recommended)
+   - [ ] Require status checks to pass before merging, and select: `api-ci`, `web-ci`, `infra-ci`
+         (the job names; a check only shows up in the list after it has run once, open a throwaway PR
+         touching `api/`, `web/` and `infra/` to make them appear)
+   - [ ] Require branches to be up to date before merging (recommended)
+   - [ ] Do not allow bypassing the above settings, **except** you as the admin: leave
+         "Do not allow bypassing" OFF / add yourself as a bypass actor, so admins are exempt
+   - [ ] Block force pushes (Allow force pushes: OFF)
+   - [ ] Block deletions (Allow deletions: OFF)
+   Caveat: path-filtered workflows do not run when a PR does not touch their paths, and a required check that
+   never runs stays "Expected" and blocks the merge. If that bites (for example a docs-only PR), either make
+   the three workflows run on every pull request (remove `paths:`) or use a ruleset with path-aware required
+   workflows. Decide when you enable the protection and test with a docs-only PR.
 6. **Open PRs**: only one is open today (read-only `gh pr list` on the three repos at preparation time):
    - `jmanage-web` **#194** "feat(pagos): pagos en cuotas (abonos parciales)", branch `feat/pagos-cuotas`,
      base `develop`, author danieeelr10-ops. No open PRs in `jmanage-api` or `jmanage-infra`.

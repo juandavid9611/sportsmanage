@@ -1,0 +1,10 @@
+# Code owners: with "Require review from Code Owners" enabled in branch protection,
+# a PR that touches these paths needs the owner's approval before it can be merged.
+# The LAST matching pattern wins, so the explicit lines below only restate the intent.
+
+*               @juandavid9611
+
+/api/           @juandavid9611
+/infra/         @juandavid9611
+/.github/       @juandavid9611
+/docs/plans/    @juandavid9611
