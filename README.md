@@ -18,7 +18,8 @@ jmanage/
 ├── infra/    AWS CDK (Python): DynamoDB tables, Cognito, Lambda functions, S3.
 ├── docs/     Shared docs: plans/, shared-dev-data-risk-matrix.md, MIGRATION.md
 ├── tools/    Helper scripts (e.g. run the local API against prod data, read-only)
-├── .github/workflows/   CI: api-deploy.yml, infra-deploy.yml, web-ci.yml
+├── .github/workflows/   CI: api-ci.yml, infra-ci.yml, web-ci.yml (PR checks), api-deploy.yml, infra-deploy.yml (deploys)
+├── Makefile             Shortcuts: make help
 ├── ARCHITECTURE.md      Architecture and core concepts across the 3 parts
 └── CLAUDE.md            Guidance for Claude Code (the AI assistant) in this repo
 ```
@@ -109,12 +110,38 @@ reads `SLACK_WEBHOOK_URL_DEV|PROD`, `ONESIGNAL_APP_ID_DEV|PROD` and
 `ONESIGNAL_REST_API_KEY_DEV|PROD` from the environment (names only here).
 You normally do not run `cdk deploy` yourself: CI does it (see below).
 
+No AWS account? `make infra-synth` synthesizes the stack offline with dummy values for
+`SLACK_WEBHOOK_URL_DEV`, `ONESIGNAL_APP_ID_DEV`, `ONESIGNAL_REST_API_KEY_DEV` (and the `_PROD` ones) and a dummy
+`api/lambda_function.zip` (removed afterwards). `make synth-diff BASE=<other checkout>` compares two trees.
+
+## Working on the API
+
+You can change, test and review API code **without an AWS account**.
+
+1. Prerequisites: Git, **Python 3.12** and `make` (nothing else, no AWS CLI, no Docker, no `.env`).
+2. From the repo root:
+   ```bash
+   make api-venv      # creates api/.venv and installs api/requirements-dev.txt (once)
+   make api-test      # runs the whole test suite (~460 tests, about 30 seconds)
+   ```
+   Run `make help` to see every command. The tests fake DynamoDB and S3 with `moto`, so they never touch AWS.
+3. Read **[`api/CONTRIBUTING.md`](./api/CONTRIBUTING.md)** before your first change: where a new endpoint goes,
+   how to write a test, the rules about money, tenants and permissions, and the PR checklist. It also explains
+   how to add a DynamoDB table safely.
+4. Open a pull request into `develop`. CI (`api-ci`) runs the tests on every PR and the owner reviews it:
+   changes under `api/` and `infra/` cannot be merged without the owner's approval.
+
+When do you need AWS access? Only to run the API **against real dev data** (`python app.py` with a `.env`).
+The owner can give you a dev-only identity: see [`docs/dev-aws-access.md`](./docs/dev-aws-access.md). Never use prod
+credentials or prod table names. You never deploy by hand: merging to `develop` deploys dev through GitHub Actions
+(and `main` is production).
+
 ## Tests and checks
 
 ```bash
-# api  (pytest and moto are not in requirements.txt; install them once in your venv)
+# api  (no AWS needed; or simply: make api-test)
 cd api
-pip install pytest moto
+pip install -r requirements-dev.txt
 python -m pytest tests -q
 
 # web  (there is no unit-test framework; lint + build are the gate)
@@ -154,6 +181,8 @@ What each workflow does (all path-filtered, so a change only deploys its own par
 |----------|-----------|------|
 | `api-deploy.yml`   | push to `develop` / `main` touching `api/**` | builds `lambda_function.zip`, updates Lambda `jmanage-api-dev` (develop) or `jmanage-api-prod` (main), notifies Slack |
 | `infra-deploy.yml` | push to `develop` / `main` touching `infra/**`, or manually (Run workflow, choose dev/prod) | builds the zip from `api/`, runs `cdk deploy` for dev (develop) or prod (main), notifies Slack |
+| `api-ci.yml`       | pull request touching `api/**` | installs `requirements-dev.txt`, runs the API tests with no AWS variables. Does not deploy |
+| `infra-ci.yml`     | pull request touching `infra/**` | synthesizes the CDK stack for base and PR offline (`tools/synth_diff.py`), fails with "needs owner review" on removals/replacements. No AWS credentials |
 | `web-ci.yml`       | pull request touching `web/**` | `yarn install --frozen-lockfile`, lint, build. Does not deploy: Vercel builds the web |
 
 A change to a new DynamoDB table needs an infra deploy **before** the api code

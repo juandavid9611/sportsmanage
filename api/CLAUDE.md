@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 source .venv/bin/activate
 python app.py                  # Run locally on port 8085 (uvicorn, hot reload)
+make api-test                  # (repo root) run the tests, no AWS needed; see CONTRIBUTING.md
 
 # Package for Lambda deployment (requires Docker)
 ./package_for_lambda.sh        # Produces lambda_function.zip
