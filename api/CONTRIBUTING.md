@@ -89,7 +89,7 @@ without the new fields.
 8. **JWT verification only checks the signature** (`JWTBearer.py`: no expiry, issuer or audience check).
    It is a known security gap that the owner will fix. Do not copy this pattern in new code.
 9. **No secrets in code.** Read config from environment variables. The infra stack still hard-codes a
-   Courier token in `infra/jmanage_infra/jmanage_infra_stack.py`: it is a known problem, do not copy it
+   Courier token in `infra/sportsmanage_infra/sportsmanage_infra_stack.py`: it is a known problem, do not copy it
    and never paste keys in code, tests, docs or commit messages. Never commit `.env`.
 10. **Deploy order and environments.** New table: infra first, then API. A push to `develop` deploys
     DEV, a push to `main` deploys PRODUCTION (real clubs' money). Dev and prod share one AWS account.
@@ -112,7 +112,7 @@ PRs into `api/` and `infra/` need the owner's approval (CODEOWNERS). Small PRs g
 
 You can do all of this without an AWS account. The deploy is done by GitHub Actions, not by you.
 
-1. **Define the table** in `infra/jmanage_infra/jmanage_infra_stack.py` with the `club_table` helper
+1. **Define the table** in `infra/sportsmanage_infra/sportsmanage_infra_stack.py` with the `club_table` helper
    (partition key `id`, GSI `account_id_index`, pay-per-request, `RemovalPolicy.RETAIN` and
    point-in-time recovery are built in). Extra lookups go in its list of GSIs:
    `bank_adjustment_table = club_table("BankAccountAdjustment", [("bank_account_id_index", "bank_account_id", "id")])`.

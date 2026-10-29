@@ -73,7 +73,7 @@ Refresh intentionally discards modifications within its previewed selected datas
 
 Source inventory: 19 CDK table declarations and matching API bindings. Earlier offline probes confirmed notification delivery paths, a truncated payment query, the effect of reused IDs in a single table, and the duplicate automatic/manual fee path. They did not access AWS or send messages. Live resource identities, IAM, deployed revisions, sizes and source data drift remain unverified. Execution will require that preflight, but this document adds no Cognito or S3 synchronization project.
 
-[infra]: ../infra/jmanage_infra/jmanage_infra_stack.py:23
+[infra]: ../infra/sportsmanage_infra/sportsmanage_infra_stack.py:23
 [bindings]: ../api/repositories/ddb_session.py:8
 [account]: ../api/services/account_service.py:17
 [workspace]: ../api/repositories/workspace_repo_ddb.py:37
@@ -101,7 +101,7 @@ Source inventory: 19 CDK table declarations and matching API bindings. Earlier o
 [in-app]: ../api/repositories/notifications/ddb_impl.py:14
 [user-profile]: ../api/services/user_service.py:31
 [user-list]: ../api/services/user_service.py:439
-[bucket-config]: ../infra/jmanage_infra/jmanage_infra_stack.py:515
+[bucket-config]: ../infra/sportsmanage_infra/sportsmanage_infra_stack.py:515
 [s3-adapter]: ../api/repositories/s3_adapter.py:49
 [recompute]: ../api/services/tournament_aggregator.py:342
 [auto-charge]: ../api/api/tournaments.py:593

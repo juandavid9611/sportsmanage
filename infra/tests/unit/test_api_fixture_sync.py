@@ -1,7 +1,7 @@
 """The moto fixture of the API tests must mirror the CDK stack (table keys and GSIs).
 
 api/tests/finance/conftest.py::TABLES describes the finance tables for the tests. If someone
-changes a table in jmanage_infra_stack.py and forgets the fixture, the API tests would pass
+changes a table in sportsmanage_infra_stack.py and forgets the fixture, the API tests would pass
 against a table that does not exist in AWS. This check runs offline (no AWS): it synthesizes the
 stack with tools/synth_diff.py and compares names of GSIs, their keys and the env var of each table.
 """

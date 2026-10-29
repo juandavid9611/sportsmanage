@@ -4,7 +4,7 @@
     python tools/synth_diff.py --base /path/to/base-checkout --head /path/to/head-checkout
     python tools/synth_diff.py --head .            # only synthesizes head, prints the resources
 
-It imports infra/jmanage_infra/jmanage_infra_stack.py of each checkout (dev AND prod stack),
+It imports infra/sportsmanage_infra/sportsmanage_infra_stack.py of each checkout (dev AND prod stack),
 synthesizes it with dummy environment variables and a dummy api/lambda_function.zip, and compares
 the CloudFormation templates, ignoring asset hashes and S3 keys. Needs `aws-cdk-lib`
 (`pip install -r infra/requirements.txt`), nothing else. It never talks to AWS.
@@ -62,13 +62,16 @@ def _synth_child(root: str, out_json: str) -> None:
     sys.path.insert(0, str(infra))
     try:
         import aws_cdk as cdk
-        from jmanage_infra.jmanage_infra_stack import JmanageInfraStack
+        try:
+            from sportsmanage_infra.sportsmanage_infra_stack import SportsManageInfraStack as Stack
+        except ImportError:  # a base checkout from before the rename
+            from jmanage_infra.jmanage_infra_stack import JmanageInfraStack as Stack
 
         result = {}
         for env_name, stack_id in (("dev", "JmanageInfraStack-dev"), ("prod", "JmanageInfraStack")):
             outdir = tempfile.mkdtemp(prefix="synth-")
             app = cdk.App(outdir=outdir)
-            JmanageInfraStack(app, stack_id, env_name)
+            Stack(app, stack_id, env_name)
             assembly = app.synth()
             result[env_name] = json.loads(Path(assembly.directory, f"{stack_id}.template.json").read_text())
         Path(out_json).write_text(json.dumps(result))

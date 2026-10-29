@@ -10,7 +10,7 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
 
 ## Manual steps, in order
 
-1. **Create the PRIVATE GitHub repository** (for example `juandavid9611/jmanage`). The three
+1. **Create the PRIVATE GitHub repository** (for example `juandavid9611/sportsmanage`). The three
    current repos are PUBLIC; the new one must be private. Do not add a README/license on creation.
 2. **Push `main` and `develop`** from the staging folder (`git remote add origin <ssh-url>`; use the
    `github-personal` SSH host alias). Push only these two branches, no tags needed.
@@ -75,8 +75,8 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
 10. **Clean up the ~50 old worktree folders** next to `jmanage-api`/`jmanage-web`/`jmanage-infra` in
     `/Users/juan.arevalo/repos/jmanage/` with `git worktree list` / `git worktree remove` from each old repo
     (one at a time; check for unpushed work first), then `git worktree prune`. The old
-    `jmanage-v2` scaffold is empty and can be deleted. Move `/Users/juan.arevalo/repos/jmanage-monorepo` to
-    its final place (or re-clone from GitHub).
+    `jmanage-v2` scaffold is empty and can be deleted. The staging folder was renamed to
+    `/Users/juan.arevalo/repos/sportsmanage`; keep it there (or re-clone from GitHub).
 
 ## Things that behave differently after the move
 

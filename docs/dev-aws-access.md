@@ -18,7 +18,7 @@ Template: [`infra/iam/dev-contributor-policy.json`](../infra/iam/dev-contributor
      dev Lambda: `aws lambda get-function-configuration --function-name jmanage-api-dev --query 'Environment.Variables.USER_POOL_ID'`
      (do not copy the other variables of that output; they include secrets).
 2. Create an IAM user (or an IAM Identity Center permission set) for the contributor and attach the policy
-   (name it `jmanage-dev-contributor`). Prefer a user with no console access and one access key, or SSO if you use it.
+   (name it `sportsmanage-dev-contributor`). Prefer a user with no console access and one access key, or SSO if you use it.
 3. Send the access key to him through a password manager, never by chat/email in clear text.
 4. Review it every few months, and delete the key when he stops needing it. If a key leaks: deactivate it in IAM at once.
 5. Check the table name prefix once with your admin profile (`aws dynamodb list-tables`): dev tables must start with
@@ -47,9 +47,9 @@ the `AccessDenied` message, which names the missing action.
 1. Install the AWS CLI v2, then create a named profile (never put these keys in the repo or in `.env`):
 
    ```bash
-   aws configure --profile jmanage-dev
+   aws configure --profile sportsmanage-dev
    # AWS Access Key ID / Secret: from the owner, Default region: us-west-2, Output: json
-   export AWS_PROFILE=jmanage-dev     # in the terminal where you run the API
+   export AWS_PROFILE=sportsmanage-dev     # in the terminal where you run the API
    ```
 
 2. Confirm you are the right identity, then confirm you reach DEV and only DEV:

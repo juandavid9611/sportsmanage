@@ -1,4 +1,4 @@
-# api (jmanage-api)
+# api
 Management Tool
 
 Steps to deploy:

@@ -117,7 +117,7 @@ jobs:
 
           PAYLOAD=$(jq -n \
             --arg color "$COLOR" \
-            --arg text "$ICON *jmanage-infra* · \`$DEPLOY_ENV\` — CDK deploy *$JOB_STATUS*" \
+            --arg text "$ICON *sportsmanage-infra* · \`$DEPLOY_ENV\` — CDK deploy *$JOB_STATUS*" \
             --arg footer "Branch: \`$BRANCH\`  ·  By $ACTOR  ·  <$RUN_URL|View run>" \
             '{attachments:[{color:$color,text:$text,footer:$footer}]}')
 

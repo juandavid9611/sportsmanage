@@ -1,4 +1,4 @@
-# Root .gitignore for the jmanage monorepo.
+# Root .gitignore for the SportsManage monorepo.
 # Each part (api/, web/, infra/) also keeps its own .gitignore; these rules are
 # the union of the three, anchored to the right folder where a name is ambiguous.
 

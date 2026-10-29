@@ -14,7 +14,7 @@ cdk ls           # List stacks
 
 ## Architecture
 
-Single CDK stack (`jmanage_infra/jmanage_infra_stack.py`) that provisions all AWS resources. The stack accepts an `env_name` parameter (`dev` or `prod`) which controls environment-specific config (log level, Slack webhook).
+Single CDK stack (`sportsmanage_infra/sportsmanage_infra_stack.py`) that provisions all AWS resources. The stack accepts an `env_name` parameter (`dev` or `prod`) which controls environment-specific config (log level, Slack webhook).
 
 **Resources provisioned:**
 - DynamoDB tables — one per entity (User, Tour, Calendar, Workspace, Membership, Product, Order, Account, File, Tournament, TournamentTeam, TournamentPlayer, TournamentMatch, TournamentMatchEvent). Each has an `account_id_index` GSI for tenant-scoped queries.

@@ -1,9 +1,13 @@
-# jmanage (SportsManage)
+# SportsManage
 
-jmanage is a multi-tenant SaaS for running sports clubs and academies:
+SportsManage is a multi-tenant SaaS for running sports clubs and academies:
 members, calendar and training sessions, tournaments (groups, teams,
 players, matches), payments and invoicing, a club shop, voting, finance and
-notifications. The product name is **SportsManage**.
+notifications.
+
+> **Naming.** The project used to be called *jmanage*. The name stays in a few deployed AWS identifiers
+> because renaming them would make CloudFormation replace live resources (see `docs/NAMING.md`). Do not
+> "fix" them.
 
 This single repository holds everything. If you are new, read this file first,
 then `ARCHITECTURE.md` (how the pieces fit together), then the `CLAUDE.md` of
@@ -12,7 +16,7 @@ the part you will work on.
 ## Repository layout
 
 ```
-jmanage/
+sportsmanage/
 ├── api/      FastAPI backend (Python 3.12). Deployed as one AWS Lambda.
 ├── web/      React 18 + Vite single-page app (Minimal UI kit, MUI). Deployed on Vercel.
 ├── infra/    AWS CDK (Python): DynamoDB tables, Cognito, Lambda functions, S3.
@@ -211,8 +215,8 @@ Example: change a label in the web app.
 
 1. Get the code and a branch:
    ```bash
-   git clone <repo-url> jmanage
-   cd jmanage
+   git clone <repo-url> sportsmanage
+   cd sportsmanage
    git switch develop
    git pull
    git switch -c fix/my-first-change

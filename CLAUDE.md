@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working anywhere inside the `jmanage`
+Guidance for Claude Code when working anywhere inside the `sportsmanage`
 monorepo. It has three parts, each with its own `CLAUDE.md` with run/build
 commands and local conventions — read those for tactical details:
 

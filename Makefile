@@ -1,4 +1,4 @@
-# Convenience commands for the jmanage monorepo. Run `make help`.
+# Convenience commands for the SportsManage monorepo. Run `make help`.
 # Nothing here needs AWS credentials. Run from the repo root.
 
 .DEFAULT_GOAL := help

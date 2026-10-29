@@ -1,6 +1,6 @@
 """Shared fixtures for the finance tests: a moto DynamoDB with every table and GSI the module uses.
 
-The schemas mirror the CDK stack (infra/jmanage_infra/jmanage_infra_stack.py, `club_table` helper), so
+The schemas mirror the CDK stack (infra/sportsmanage_infra/sportsmanage_infra_stack.py, `club_table` helper), so
 conditions, transactions and index queries behave like production. KEEP `TABLES` IN SYNC with the stack:
 infra/tests/unit/test_api_fixture_sync.py checks it offline (and the infra-ci workflow runs it).
 Use the `finance_db` fixture; tables are created fresh for every test.

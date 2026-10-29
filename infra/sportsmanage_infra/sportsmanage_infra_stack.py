@@ -15,7 +15,7 @@ from aws_cdk import (
 )
 from constructs import Construct
 
-class JmanageInfraStack(Stack):
+class SportsManageInfraStack(Stack):
 
     def __init__(self, scope: Construct, construct_id: str, env_name: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)

@@ -1,12 +1,12 @@
-# jmanage — Architecture & Core Concepts
+# SportsManage — Architecture & Core Concepts
 
-A guide for working across the three parts of the **jmanage** monorepo
-(product name: **SportsManage**). Each part has its own `CLAUDE.md` with
+A guide for working across the three parts of the **SportsManage** monorepo
+(formerly *jmanage*, see `docs/NAMING.md`). Each part has its own `CLAUDE.md` with
 local commands and conventions; this document ties them together so a new
 feature can be reasoned about end-to-end.
 
 ```
-jmanage/
+sportsmanage/
 ├── api/      # FastAPI backend (Python 3.12) — runs on AWS Lambda
 ├── web/      # React 18 + Vite SPA — deployed on Vercel
 ├── infra/    # AWS CDK (Python) — provisions everything
@@ -141,7 +141,7 @@ app.py         FastAPI app factory + router registration
 When adding a new domain: create the router in `api/`, schemas in
 `api/schemas/`, service in `services/`, repo in `repositories/`, wire them
 together in `di.py`, register the router in `app.py`, add the DynamoDB
-table + GSIs in `infra/jmanage_infra/jmanage_infra_stack.py`.
+table + GSIs in `infra/sportsmanage_infra/sportsmanage_infra_stack.py`.
 
 ### Dependency injection (`di.py`)
 
@@ -282,7 +282,7 @@ In-app notifications use **MagicBell** (key in
 
 ## 5. Infrastructure (`infra/`)
 
-Single CDK stack: `jmanage_infra/jmanage_infra_stack.py`. Stack takes an
+Single CDK stack: `sportsmanage_infra/sportsmanage_infra_stack.py`. Stack takes an
 `env_name` (`dev` | `prod`) which controls the Slack webhook, OneSignal
 keys, base action URL, and log level.
 
@@ -343,7 +343,7 @@ independent.
 
 When the new feature is a new domain entity (most common case):
 
-1. **Infra** (`infra/jmanage_infra/jmanage_infra_stack.py`)
+1. **Infra** (`infra/sportsmanage_infra/sportsmanage_infra_stack.py`)
    - Add the DynamoDB table + `account_id_index` GSI.
    - Add the table name to the `api` Lambda's `environment` dict.
    - Add a `grant_read_write_data(api)` line.

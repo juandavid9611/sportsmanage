@@ -1,4 +1,4 @@
-"""Run the LOCAL jmanage-api against PROD data, read-only.
+"""Run the LOCAL API against PROD data, read-only.
 
 Usage (from the api/ folder of the monorepo, with the API venv active):
   cd api && source .venv/bin/activate
