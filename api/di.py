@@ -48,8 +48,6 @@ from services.budget_service import BudgetService
 from services.votation_service import VotationService
 from services.tournament_invitation_service import TournamentInvitationService
 from repositories.tournament_invitation_repo_ddb import TournamentInvitationRepo
-from repositories.donation_repo_ddb import DonationRepo
-from services.donation_service import DonationService
 from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
@@ -314,10 +312,6 @@ def get_tournament_stats_service() -> TournamentStatsService:
     team_repo = TournamentTeamRepo()
     player_repo = TournamentPlayerRepo()
     return TournamentStatsService(match_repo, event_repo, team_repo, player_repo)
-
-
-def get_donation_service() -> DonationService:
-    return DonationService(DonationRepo())
 
 
 def get_training_session_service() -> TrainingSessionService:
