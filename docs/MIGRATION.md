@@ -39,17 +39,16 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
    - [ ] **Require review from Code Owners** (needs `.github/CODEOWNERS`, already in the repo)
    - [ ] Dismiss stale approvals when new commits are pushed (recommended)
    - [ ] Require status checks to pass before merging, and select: `api-ci`, `web-ci`, `infra-ci`
-         (the job names; a check only shows up in the list after it has run once, open a throwaway PR
-         touching `api/`, `web/` and `infra/` to make them appear)
+         (the check names; a check only shows up in the list after it has run once, so open any
+         throwaway PR first: the three CI workflows run on every PR, there is no `paths:` filter)
    - [ ] Require branches to be up to date before merging (recommended)
    - [ ] Do not allow bypassing the above settings, **except** you as the admin: leave
          "Do not allow bypassing" OFF / add yourself as a bypass actor, so admins are exempt
    - [ ] Block force pushes (Allow force pushes: OFF)
    - [ ] Block deletions (Allow deletions: OFF)
-   Caveat: path-filtered workflows do not run when a PR does not touch their paths, and a required check that
-   never runs stays "Expected" and blocks the merge. If that bites (for example a docs-only PR), either make
-   the three workflows run on every pull request (remove `paths:`) or use a ruleset with path-aware required
-   workflows. Decide when you enable the protection and test with a docs-only PR.
+   Note: the three CI workflows deliberately have no `paths:` filter. A required check that never runs stays
+   "Expected" and blocks the merge, which is what a docs-only PR would hit with a filter. Do not add the
+   filter back while these checks are required. The deploy workflows keep their filters.
 6. **Open PRs**: none. `jmanage-web` #194 (installments, by danieeelr10-ops) was merged into the old
    `develop` on 2026-10-29 and promoted to `main` by #195, after the import; it was ported into `web/` as one
    patch (`git diff 0c28ded origin/develop | git apply --directory=web`), and `web/`'s tree hash equals the old
@@ -78,7 +77,7 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
 
 ## Things that behave differently after the move
 
-- Workflows are path-filtered: pushing only `web/` no longer triggers any AWS deploy; pushing `api/` and
+- Deploy workflows are path-filtered: pushing only `web/` no longer triggers any AWS deploy; pushing `api/` and
   `infra/` together triggers both workflows at once (both can touch the same Lambda; if that is a problem,
   deploy infra first, then the API).
 - `infra-deploy.yml` builds the Lambda zip from `api/` in the same commit (before: the API branch with the

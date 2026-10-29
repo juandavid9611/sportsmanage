@@ -1,12 +1,11 @@
 name: API CI
 
-# Fast feedback for pull requests that touch api/. It does NOT deploy and needs no AWS account
+# Fast feedback for every pull request. It does NOT deploy and needs no AWS account
 # or secrets: DynamoDB and S3 are faked by moto, see api/tests/conftest.py.
+# No `paths:` filter on purpose: this check is REQUIRED by branch protection, and a required check
+# that never runs (for example on a docs-only PR) blocks the merge forever.
 on:
   pull_request:
-    paths:
-      - 'api/**'
-      - '.github/workflows/api-ci.yml'
 
 permissions:
   contents: read

@@ -179,15 +179,15 @@ Flow:
 Never push directly to `main` or `develop` and never force-push. (The owner,
 who is the repository admin, is the only one allowed to bypass this.)
 
-What each workflow does (all path-filtered, so a change only deploys its own part):
+What each workflow does (the deploys are path-filtered, so a change only deploys its own part; the CI checks run on every PR because branch protection requires them):
 
 | Workflow | Runs when | Does |
 |----------|-----------|------|
 | `api-deploy.yml`   | push to `develop` / `main` touching `api/**` | builds `lambda_function.zip`, updates Lambda `jmanage-api-dev` (develop) or `jmanage-api-prod` (main), notifies Slack |
 | `infra-deploy.yml` | push to `develop` / `main` touching `infra/**`, or manually (Run workflow, choose dev/prod) | builds the zip from `api/`, runs `cdk deploy` for dev (develop) or prod (main), notifies Slack |
-| `api-ci.yml`       | pull request touching `api/**` | installs `requirements-dev.txt`, runs the API tests with no AWS variables. Does not deploy |
-| `infra-ci.yml`     | pull request touching `infra/**` | synthesizes the CDK stack for base and PR offline (`tools/synth_diff.py`), fails with "needs owner review" on removals/replacements. No AWS credentials |
-| `web-ci.yml`       | pull request touching `web/**` | `yarn install --frozen-lockfile`, lint, build. Does not deploy: Vercel builds the web |
+| `api-ci.yml`       | every pull request | installs `requirements-dev.txt`, runs the API tests with no AWS variables. Does not deploy |
+| `infra-ci.yml`     | every pull request | synthesizes the CDK stack for base and PR offline (`tools/synth_diff.py`), fails with "needs owner review" on removals/replacements. No AWS credentials |
+| `web-ci.yml`       | every pull request | `yarn install --frozen-lockfile`, lint, build. Does not deploy: Vercel builds the web |
 
 A change to a new DynamoDB table needs an infra deploy **before** the api code
 that uses it reaches the same environment.

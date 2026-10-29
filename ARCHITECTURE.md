@@ -12,10 +12,10 @@ sportsmanage/
 ├── infra/    # AWS CDK (Python) — provisions everything
 ├── docs/     # shared docs, plans, MIGRATION.md
 ├── tools/    # helper scripts
-└── .github/workflows/   # path-filtered CI (api, infra, web)
+└── .github/workflows/   # CI on every PR (api, infra, web); deploys are path-filtered
 ```
 
-The three parts are deployed independently (path-filtered workflows) but
+The three parts are deployed independently (path-filtered deploy workflows) but
 share the AWS resources provisioned by `infra/` (DynamoDB tables, Cognito
 User Pool, S3 bucket). The api zip is read by CDK from
 `../api/lambda_function.zip` (relative to `infra/`), so `api/` and `infra/`

@@ -28,10 +28,10 @@ Makefile             `make help`: api-venv, api-test, web-*, infra-synth, synth-
 
 - Run commands from inside the part you are changing (`cd api`, `cd web`,
   `cd infra`); each part keeps its own venv / `node_modules` / `.env`.
-- Path-filtered CI: a change under `api/**` deploys only the API, under
-  `infra/**` only the infra stack, under `web/**` runs lint + build (Vercel
-  deploys the web). A change that touches several parts triggers several
-  workflows.
+- Path-filtered deploys: a change under `api/**` deploys only the API, under
+  `infra/**` only the infra stack, under `web/**` nothing in AWS (Vercel
+  builds the web). A change that touches several parts triggers several
+  deploy workflows. The three CI checks (`api-ci`, `infra-ci`, `web-ci`) run on EVERY pull request.
 - Branches: `develop` deploys the dev environment, `main` deploys prod.
   Work goes through a PR into `develop`, then a release PR `develop` -> `main`.
 - A feature that needs infra + api + web (for example a new DynamoDB table)

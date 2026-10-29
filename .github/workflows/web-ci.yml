@@ -1,12 +1,11 @@
 name: Web CI
 
-# Light check for pull requests that touch web/. It does NOT deploy:
+# Light check for every pull request. It does NOT deploy:
 # Vercel's Git integration builds and deploys the web (Root Directory = web).
+# No `paths:` filter on purpose: this check is REQUIRED by branch protection, and a required check
+# that never runs (for example on a docs-only PR) blocks the merge forever.
 on:
   pull_request:
-    paths:
-      - 'web/**'
-      - '.github/workflows/web-ci.yml'
 
 jobs:
   lint-and-build:

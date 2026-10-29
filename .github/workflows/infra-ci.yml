@@ -1,16 +1,12 @@
 name: Infra CI
 
-# Offline check for pull requests that touch infra/. It synthesizes the CDK stack for the base
+# Offline check for every pull request (no `paths:` filter: it is REQUIRED by branch protection, and a
+# required check that never runs blocks the merge). It synthesizes the CDK stack for the base
 # and for the PR head and compares them (tools/synth_diff.py). It fails with "needs owner review"
 # when something is removed/replaced, a table changes its key schema or name, or an existing table
 # gets more than one new GSI. No AWS credentials and no secrets: the stack is synthesized with dummy values.
 on:
   pull_request:
-    paths:
-      - 'infra/**'
-      - 'tools/synth_diff.py'
-      - 'api/tests/finance/conftest.py'
-      - '.github/workflows/infra-ci.yml'
 
 permissions:
   contents: read
