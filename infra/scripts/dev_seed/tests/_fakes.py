@@ -45,11 +45,7 @@ class FakeCF:
         class P:
             def paginate(self, StackName):
                 cf.calls.append("list_stack_resources")
-                return [{"StackResourceSummaries": [{
-                    "ResourceType": "AWS::DynamoDB::Table",
-                    "LogicalResourceId": "Donation1A2B3C4D",
-                    "PhysicalResourceId": _table_name(StackName, "donation"),
-                }]}]
+                return [{"StackResourceSummaries": []}]
         return P()
 
 

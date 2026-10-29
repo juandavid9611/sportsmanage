@@ -71,11 +71,6 @@ class ConfirmTests(unittest.TestCase):
         summary = seed.run(args(confirm=True), F.FakeSession(F.FakeCF(), F.FakeDynamo(prod_data()), s3))
         self.assertEqual(summary["assets"]["missing"], 1)
 
-    def test_donation_table_resolved_from_stack_resources(self):
-        cf = F.FakeCF()
-        seed.run(args(), F.FakeSession(cf, F.FakeDynamo(prod_data())))
-        self.assertIn("list_stack_resources", cf.calls)
-
     def test_tables_filter(self):
         ddb = F.FakeDynamo(prod_data())
         summary = seed.run(args(tables=["product"]), F.FakeSession(F.FakeCF(), ddb))

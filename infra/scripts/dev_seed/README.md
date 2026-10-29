@@ -132,14 +132,13 @@ vuelven a copiar `prod/` -> `dev/` (los objetos de S3 en dev **nunca** se borran
 | TournamentTeam, TournamentPlayer, TournamentMatch | no tienen `account_id`: se resuelven por `tournament_id` -> torneos de la cuenta |
 | TournamentMatchEvent | por `match_id` -> partidos de torneos de la cuenta |
 | Notification | por `user_email` -> emails de los usuarios de la cuenta (en dev, el email falso) |
-| Donation | **omitida con aviso**: es una campana global sin atributo de cuenta ni padre |
 
 ### Que se borra en un reset y que nunca
 
 - Se borra (solo con `--reset --confirm --i-understand-this-deletes`): filas de dev de las tablas anteriores, salvo
   `User`/`Account`, que pertenezcan a la cuenta y cuya clave primaria no este en el snapshot de prod. Antes de borrar,
   cada fila se vuelve a verificar contra la regla de propiedad.
-- **Nunca** se borra: filas `User` y `Account`; filas de otras cuentas; Donation; objetos S3; las **personas** de
+- **Nunca** se borra: filas `User` y `Account`; filas de otras cuentas; objetos S3; las **personas** de
   `create_dev_users.py` (usuarios con email `dev.*@example.test` y el dueno, sus membresias en la cuenta y los workspaces que esas
   membresias referencian), para que los logins sigan funcionando; la cuenta `dev-torneos`.
 - Tope de seguridad: si el reset borraria mas del 50% de las filas de la cuenta en dev, aborta antes de escribir nada
@@ -199,7 +198,6 @@ Todos los valores son falsos y deterministas (mismo valor real -> mismo valor fa
 | Order | `customer.*` (nombre, email, telefono, avatar, IP, id), `shipping_address.full_address/company`, `payment.card_number`, notas de `history`/`provider_check`/`delivery_check`, `items[].cover_url` |
 | Product | `reviews[]` (nombre, comentario, avatar, adjuntos); `cover_url`/`images` se reescriben `prod/` -> `dev/` |
 | Notification | `user_email`, `title`/`content` (texto de relleno), `action_url` (vacia) |
-| Donation | `donor_name`, `message`, `created_by_user_id` |
 | File | `name` (se anonimiza, conserva la extension), `url` y `tags` (se vacian) |
 | Tournament / TournamentTeam / TournamentPlayer | `logo_url` (se reescribe); equipo: `manager_name`, `contact_email`, `contact_phone`, `documents` (se vacia), `manager_user_ids`/`owner_user_id`; jugador: `name`, `id_number`, `avatar_url` |
 | TournamentInvitation | `email`, `token` (los tokens reales son secretos vivos: se reemplazan), `accepted_by_user_id` |
@@ -226,7 +224,7 @@ cualquier string que empiece con `prod/` o sea una URL presignada de S3 se vacia
   documentos de equipo, archivos (`files/`) e imagenes de tours. Contienen PII o pueden contenerla; las
   referencias se vacian.
 - **URLs presignadas** guardadas en datos (ej. `avatarUrl` de bookers): estan vencidas y atan a prod; se vacian.
-- **Texto libre**: descripciones de pagos, comentarios, notas, mensajes de donacion se vacian o se reemplazan.
+- **Texto libre**: descripciones de pagos, comentarios, notas, mensajes se vacian o se reemplazan.
 - **Datos de salud**: `rh` y `eps` se vacian.
 - **Si se copian** (publicos, sin PII): logos de cuentas/torneos/equipos e imagenes de producto, server-side
   de `prod/accounts/...` a `dev/accounts/...` dentro del mismo bucket (`jmanage-bucket`).
@@ -249,7 +247,7 @@ El password debe tener 12+ caracteres con minuscula, mayuscula, numero y simbolo
 
 ## Agregar una tabla nueva
 
-1. Agrega el `CfnOutput` de la tabla en el stack (o su ID logico se resuelve por `list_stack_resources`, como `Donation`).
+1. Agrega el `CfnOutput` de la tabla en el stack (o, si no tiene output, su ID logico se agrega a `LOGICAL_IDS` y se resuelve por `list_stack_resources`).
 2. En `seed_dev_from_prod.py`, agrega la clave en `TABLE_OUTPUTS` (hay una asercion que exige que coincida con `RULES`).
 3. En `scrub.py`, agrega la entrada en `RULES` con lista de `(ruta, tipo)`. Rutas: `a.b`, `lista.*` (cada elemento),
    `""` (el item completo). Tipos de valor: `email name phone document address company ip card token reference text
@@ -268,4 +266,3 @@ El password debe tener 12+ caracteres con minuscula, mayuscula, numero y simbolo
   no personales). Si algun nombre de equipo incluye un nombre de persona, no se detecta.
 - El prefijo `dev/` del bucket compartido se escribe con la credencial del perfil; el bucket es el mismo para
   prod y dev (`jmanage-bucket`), solo cambia el prefijo.
-- La tabla `Donation` no tiene `CfnOutput`; se resuelve por recursos del stack (si cambia el ID logico, falla con un mensaje claro).

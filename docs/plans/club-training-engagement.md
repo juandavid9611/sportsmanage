@@ -24,7 +24,7 @@ Keep the PR's UI; replace the three localStorage mocks (`training-sessions.js`, 
 - **Out:** D. AI financial assistant (`sections/ai-assistant/*`, `actions/financial-assistant.js`, `pages/dashboard/ai-assistant`, nav entries, route, locale keys, `@anthropic-ai/sdk`). It also calls Anthropic from the browser with a key in localStorage.
 
 ## Lay of the land
-- Account type: `settings.account_type` (`club` default / `tournament`), `jmanage-api/api/schemas/accounts.py:9`; **not enforced anywhere in the API**. Web reads it inline (`layout.jsx:49-50`, `donation/index.jsx:17-18`) and only hides `clubOnly` nav items (`layout.jsx:212-218`). Only real route guard template: `src/pages/dashboard/donation/index.jsx:22`.
+- Account type: `settings.account_type` (`club` default / `tournament`), `jmanage-api/api/schemas/accounts.py:9`; **not enforced anywhere in the API**. Web reads it inline (`layout.jsx:49-50`) and only hides `clubOnly` nav items (`layout.jsx:212-218`). (The only existing route-guard template lived in the donation page, which was removed.)
 - API template: Votations — `api/votations.py`, `api/schemas/votations.py`, `services/votation_service.py`, `repositories/votation_repo_ddb.py`, getter in `repositories/ddb_session.py` (~l.70), factory in `di.py` (~l.225), router in `app.py` (~l.24/68).
 - Auth: `WorkspacePermissionChecker` needs `?workspace_id=` in the query on every call (incl. POST/PUT). Hierarchy admin>coach>user; `team_owner` is NOT in the hierarchy, so it must be named explicitly. Account-admin bypass is commented out, so admins need a workspace membership.
 - Calendar: `calendar_service.create` always builds a Tour (`builders/tour_builder.py`, `calendarEventId`); `delete` (~l.68) does not touch links; schema `PutCalendarEvent` has no match field. Event ids are server-assigned.
@@ -84,7 +84,7 @@ Keep the PR's UI; replace the three localStorage mocks (`training-sessions.js`, 
 
 ### 6. Club-only route guards and nav roles — jmanage-web
 - **Files:**
-  - new hook `src/hooks/use-account-type.js` (same expression as `layout.jsx:49-50`) and a `ClubOnlyGuard` modeled on `pages/dashboard/donation/index.jsx:22`; wrap the training-sessions, club-tournaments and Compromiso analytics routes in `src/routes/sections/dashboard.jsx`.
+  - new hook `src/hooks/use-account-type.js` (same expression as `layout.jsx:49-50`) and a `ClubOnlyGuard`; wrap the training-sessions, club-tournaments and Compromiso analytics routes in `src/routes/sections/dashboard.jsx`.
   - `src/layouts/config-nav-dashboard.jsx` / `config-nav-team-owner.jsx` — make coaches see Training sessions; nav `roles` are matched against `user.role`, not the workspace role, so use the pattern the calendar/attendance entries use.
   - Chrome consistency: check container widths (`maxWidth={false}` in dashboard) per the project rule.
 - **Verification:** with a tournament-type account, navigating by URL to each club route redirects; coach sees the nav entry.

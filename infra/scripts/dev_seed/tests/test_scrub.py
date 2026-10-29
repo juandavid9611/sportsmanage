@@ -214,11 +214,7 @@ class OtherTableTests(unittest.TestCase):
             "votes": {UID2: UID}, "winner_id": UID, "created_by": UID2})
         assert_no_raw(self, vot)
 
-    def test_donation_file_roster(self):
-        don = self.s.scrub_item("donation", {"id": "d", "donor_name": "REALNAME", "message": "REALNAME", "amount_cop": 1000,
-                                             "created_by_user_id": UID, "anonymous": False})
-        assert_no_raw(self, don)
-        self.assertEqual(don["amount_cop"], 1000)
+    def test_file_roster(self):
         f = self.s.scrub_item("file", {"id": "f", "name": "REALNAME-cedula.pdf", "url": "prod/accounts/a/files/f/c.pdf", "tags": ["REALNAME"], "size": 3})
         assert_no_raw(self, f)
         self.assertTrue(f["name"].endswith(".pdf"))
