@@ -1,0 +1,15 @@
+# Known findings, accepted ONLY so that `make secrets-scan` and CI are quiet about OLD history.
+# Each line is a gitleaks fingerprint: <commit>:<file>:<rule>:<line>. No secret values here.
+# These are real credentials that were committed (the old repos were public until 2026-10-30):
+#   - infra stack: hard-coded Courier tokens (rotate them in Courier, then move them to env vars)
+#   - api/migrations/tournament_smoke_test.py: an expired DEV admin ID token
+#   - web overview-app-view.jsx (Jan 2025): an old client key
+# Fixing them does not remove them from git history. Rotate first, then delete the matching line below.
+# New findings are NOT listed here on purpose: they must fail CI.
+920b49ea25fb5ce08d948eff9d42c6a18f9e89a6:api/migrations/tournament_smoke_test.py:jwt:24
+5bc6374539ba5810fd424e2b99f11bbf5529a386:infra/jmanage_infra/jmanage_infra_stack.py:generic-api-key:112
+a4df9f587beb272299638e8a929f9962cb49a3ea:infra/jmanage_infra/jmanage_infra_stack.py:generic-api-key:506
+f84f4a75a1473723d7a6dbbca4a64e9acd33659a:infra/jmanage_infra/jmanage_infra_stack.py:generic-api-key:510
+26d807b34858e67445f6102e8339b4c2661bf763:web/src/sections/overview/app/view/overview-app-view.jsx:generic-api-key:50
+8306a743548a6f4abcb3ae98e30bafed47448fdb:web/src/sections/overview/app/view/overview-app-view.jsx:generic-api-key:57
+15047875a8f9d505016ad7d966a823a91f92a477:web/src/sections/overview/app/view/overview-app-view.jsx:generic-api-key:100

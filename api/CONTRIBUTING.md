@@ -152,3 +152,18 @@ Rules for infra changes:
   function names (`JmanageInfraStack-dev-*` vs `JmanageInfraStack-*`, `jmanage-api-dev` vs `-prod`). A wrong
   environment variable or profile can touch real data: that is why Daniel's optional dev identity
   (`docs/dev-aws-access.md`) is restricted to dev names.
+
+## 6. Secrets and Claude Code
+
+- Never commit `.env` files, keys, tokens or passwords. Run **`make hooks`** once after cloning: it blocks `.env`
+  files before they are committed. CI also scans every PR (`secret-scan`); `make secrets-scan` runs the same scan
+  locally (needs Docker).
+- If you do commit a secret, tell the owner at once. Deleting it in a later commit does NOT remove it from git
+  history: the credential must be rotated.
+- Claude Code in this repo reads `.claude/settings.json`: it cannot run `cdk deploy`, push to `main`/`develop`,
+  force-push, merge PRs, trigger workflows, run AWS write/IAM commands or read `.env` files, and it asks before
+  other pushes, any `aws` command and edits to `.github/`, `infra/`, `.claude/`, `.githooks/` and `Makefile`.
+  Do not weaken these rules to make a command go through; ask the owner instead.
+- Your PR gets labels automatically (`api`, `web`, `infra`, ...) and a Slack ping to the owner. The label
+  `owner-review` means it touches infra, CI, tools or these guardrails.
+

@@ -1,0 +1,35 @@
+# Labels applied to every pull request by .github/workflows/labeler.yml, from the files it changes.
+# Used by actions/labeler v5. A label is removed again if the PR stops touching those paths.
+
+api:
+  - changed-files:
+      - any-glob-to-any-file: 'api/**'
+
+web:
+  - changed-files:
+      - any-glob-to-any-file: 'web/**'
+
+infra:
+  - changed-files:
+      - any-glob-to-any-file: 'infra/**'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: '.github/**'
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'docs/**'
+          - '**/*.md'
+
+# Anything that can change what runs in AWS, how deploys behave, or what Claude is allowed to do.
+owner-review:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'infra/**'
+          - '.github/**'
+          - 'tools/**'
+          - '.claude/**'
+          - '.githooks/**'
+          - 'Makefile'

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Local guard against committing secrets. Enable once per clone with `make hooks`.
+# 1. Refuses env files (.env, .env.local, ...). `.env.example` is fine.
+# 2. If gitleaks is installed, scans the staged changes (CI runs the same scan on the pull request).
+# Bypass in an emergency with `git commit --no-verify` (CI still scans the PR).
+set -eu
+
+blocked=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.env(\.|$)' | grep -vE '\.env\.example$' || true)
+if [ -n "$blocked" ]; then
+  echo "Refusing to commit environment files (they hold secrets):" >&2
+  echo "$blocked" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <file>" >&2
+  exit 1
+fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact=100 --no-banner || {
+    echo "gitleaks found a possible secret in the staged changes (values are hidden above)." >&2
+    exit 1
+  }
+fi
