@@ -243,13 +243,6 @@ class SportsManageInfraStack(Stack):
             projection_type=dynamodb.ProjectionType.ALL,
         )
 
-        donation_table = dynamodb.Table(self, "Donation",
-            partition_key=dynamodb.Attribute(name="id", type=dynamodb.AttributeType.STRING),
-            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
-            removal_policy=RemovalPolicy.RETAIN,
-            point_in_time_recovery=True,
-        )
-
         # ── Votations Feature ───────────────────────────────────────────
 
         votation_table = dynamodb.Table(
@@ -582,7 +575,6 @@ class SportsManageInfraStack(Stack):
                 "MATCH_MATCHWEEK_GSI": "matchweek_index",
                 "MATCH_STATUS_GSI": "status_index",
                 "NOTIFICATION_TABLE_NAME": notification_table.table_name,
-                "DONATION_TABLE_NAME": donation_table.table_name,
                 "BANK_ACCOUNT_TABLE_NAME": bank_account_table.table_name,
                 "BANK_ADJUSTMENT_TABLE_NAME": bank_adjustment_table.table_name,
                 "EXPENSE_TABLE_NAME": expense_table.table_name,
@@ -777,7 +769,6 @@ class SportsManageInfraStack(Stack):
         club_roster_table.grant_read_write_data(api);
         club_match_table.grant_read_write_data(api);
         notification_table.grant_read_write_data(api);
-        donation_table.grant_read_write_data(api);
         bank_account_table.grant_read_write_data(api);
         bank_adjustment_table.grant_read_write_data(api);
         expense_table.grant_read_write_data(api);

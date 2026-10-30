@@ -26,8 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import safety  # noqa: E402
 from scrub import DEFAULT_SALT, RULES, Scrubber, key_attrs, pii_report  # noqa: E402
 
-# Clave de tabla -> nombre del CfnOutput en el stack. La tabla Donation no tiene output;
-# se resuelve por list_stack_resources (ver resolve_tables).
+# Clave de tabla -> nombre del CfnOutput en el stack. Una tabla sin output se resuelve por
+# list_stack_resources con LOGICAL_IDS (ver resolve_tables).
 TABLE_OUTPUTS: dict[str, str] = {
     "user": "UserTableName",
     "account": "AccountTableName",
@@ -51,9 +51,8 @@ TABLE_OUTPUTS: dict[str, str] = {
     "club_roster": "ClubRosterEntryTableName",
     "club_match": "ClubMatchTableName",
     "notification": "NotificationTableName",
-    "donation": "",  # sin output: se busca por ID logico "Donation"
 }
-LOGICAL_IDS = {"donation": "Donation"}
+LOGICAL_IDS: dict[str, str] = {}  # clave de tabla -> ID logico, solo para tablas sin CfnOutput
 
 assert set(TABLE_OUTPUTS) == set(RULES), "RULES y TABLE_OUTPUTS deben cubrir las mismas tablas"
 
@@ -173,7 +172,7 @@ DIRECT_ATTR: dict[str, str] = {
 BY_TOURNAMENT = {"tournament_team", "tournament_player", "tournament_match"}  # via tournament_id
 BY_MATCH = {"tournament_match_event"}                                         # via match_id
 # Sin atributo de cuenta ni padre: se omiten con aviso.
-SKIPPED_TABLES = {"donation": "campana global sin atributo de cuenta"}
+SKIPPED_TABLES: dict[str, str] = {}
 # Tablas donde un reset NUNCA borra (se comparten entre cuentas o son la cuenta misma).
 NO_DELETE = {"user", "account"}
 MAX_DELETE_FRACTION = 0.5

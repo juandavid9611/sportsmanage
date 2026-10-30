@@ -79,7 +79,6 @@ export const endpoints = {
   tournaments: '/tournaments',
   notifications: '/notifications',
   votations: '/votations',
-  donations: '/donations',
   trainingSessions: '/training-sessions',
   clubTournaments: '/club-tournaments',
   bankAccounts: '/bank-accounts',

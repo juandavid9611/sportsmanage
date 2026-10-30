@@ -28,7 +28,6 @@ from api.expenses import router as expenses_router
 from api.invitations import router as invitations_router
 from api.public_invitations import router as public_invitations_router
 from api.admin_invitations import router as admin_invitations_router
-from api.donations import router as donations_router
 from api.training_sessions import router as training_sessions_router
 from api.club_tournaments import router as club_tournaments_router
 from core.error_handlers import install_error_handlers
@@ -82,7 +81,6 @@ def create_app() -> FastAPI:
     app.include_router(invitations_router)
     app.include_router(public_invitations_router)
     app.include_router(admin_invitations_router)
-    app.include_router(donations_router)
     app.include_router(training_sessions_router)
     app.include_router(club_tournaments_router)
     app.include_router(bank_accounts_router)

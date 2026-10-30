@@ -55,7 +55,6 @@ def prod_data():
         p("tournament_match_event"): [{"id": "e1", "match_id": "m1"}, {"id": "e2", "match_id": "m2"}],
         p("notification"): [{"id": "n1", "user_email": "r1@gmail.com", "title": "REAL1"},
                             {"id": "n2", "user_email": "r3@gmail.com", "title": "REAL3"}],
-        p("donation"): [{"id": "d1", "donor_name": "REAL1"}],
     }
 
 
@@ -95,8 +94,7 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(summary["tables"]["tournament_team"]["written"], 1)
         self.assertEqual(summary["tables"]["tournament_match_event"]["written"], 1)
         self.assertEqual(summary["tables"]["notification"]["written"], 1)
-        self.assertEqual(summary["skipped"], {"donation": "campana global sin atributo de cuenta"})
-        self.assertNotIn("donation", summary["tables"])
+        self.assertEqual(summary["skipped"], {})
         self.assertEqual(len(self.ddb.data[d("account")]), 1)
         for table, item in self.ddb.puts:
             self.assertTrue(table.startswith(f"{DEV}-"))
