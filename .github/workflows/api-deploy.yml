@@ -2,6 +2,11 @@ name: Deploy API
 
 # Path-filtered: only runs when something under api/ (or this file) changes.
 # develop -> jmanage-api-dev, main -> jmanage-api-prod.
+#
+# If the same push ALSO changes infra/ (or infra-deploy.yml), this workflow does nothing: infra-deploy
+# builds the same zip from api/ and ships it together with the new tables / env vars / permissions in one
+# CloudFormation update. That avoids two deploys updating the same Lambda at once, and avoids new code
+# running before its table name exists. See "Adding or changing a DynamoDB table" in api/CONTRIBUTING.md.
 on:
   push:
     branches: [develop, main]
@@ -9,12 +14,51 @@ on:
       - 'api/**'
       - '.github/workflows/api-deploy.yml'
 
+# One API deploy at a time per environment. A newer queued run replaces an older queued one: safe, a newer
+# commit contains the older one's api/ changes. (Deliberately NOT shared with infra-deploy: GitHub keeps
+# one pending run per group, so a pending infra run could be cancelled by an API run and an infra change lost.)
+concurrency:
+  group: api-deploy-${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      infra_changed: ${{ steps.diff.outputs.infra_changed }}
+    steps:
+      - name: Does this push also change infra?
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          changed=false
+          # Same paths that start infra-deploy.yml. A new branch has no "before" commit: deploy the API.
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            if files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename'); then
+              if grep -Eq '^(infra/|\.github/workflows/infra-deploy\.yml$)' <<<"$files"; then changed=true; fi
+            else
+              echo "::warning::could not compare $BEFORE...$AFTER; deploying the API anyway"
+            fi
+          fi
+          echo "infra_changed=$changed" >> "$GITHUB_OUTPUT"
+          if [ "$changed" = "true" ]; then
+            echo "This push also changes infra/: Deploy Infra ships the API code too, so this workflow stops here."
+          fi
+
   deploy:
+    needs: gate
+    # Skip when infra-deploy covers this push (see the header comment).
     # Safety guard (free GitHub plan: branch protection is not enforced on private repos).
     # Only the owner can deploy PROD; a push to main by anyone else skips this job.
     # It prevents accidents, it is not a security boundary (a collaborator can edit this file).
-    if: ${{ github.ref_name != 'main' || github.actor == 'juandavid9611' }}
+    if: ${{ needs.gate.outputs.infra_changed != 'true' && (github.ref_name != 'main' || github.actor == 'juandavid9611') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -70,10 +114,23 @@ jobs:
           ONESIGNAL_APP_ID_PROD: ${{ secrets.ONESIGNAL_APP_ID_PROD }}
           ONESIGNAL_REST_API_KEY_PROD: ${{ secrets.ONESIGNAL_REST_API_KEY_PROD }}
         run: |
-          aws lambda update-function-code \
-            --function-name "$FUNCTION_NAME" \
-            --zip-file fileb://lambda_function.zip \
-            --output text
+          # An infra deploy from another push may be updating this same function (CloudFormation). AWS then
+          # answers ResourceConflictException; wait and retry (up to ~5 min) instead of failing the deploy.
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            if out=$(aws lambda update-function-code \
+                --function-name "$FUNCTION_NAME" \
+                --zip-file fileb://lambda_function.zip \
+                --output text 2>&1); then
+              echo "$out"
+              break
+            fi
+            echo "$out"
+            if ! grep -q "ResourceConflictException" <<<"$out" || [ "$attempt" -eq 15 ]; then
+              exit 1
+            fi
+            echo "Function is being updated by another deploy; retrying in 20s (attempt $attempt)"
+            sleep 20
+          done
 
           aws lambda wait function-updated \
             --function-name "$FUNCTION_NAME"

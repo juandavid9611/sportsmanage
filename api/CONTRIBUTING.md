@@ -130,9 +130,16 @@ You can do all of this without an AWS account. The deploy is done by GitHub Acti
 6. **Open the PR.** The `infra-ci` check runs the same diff and fails with "needs owner review" when a
    resource is removed or replaced, a table key schema or name changes, or an existing table gets more
    than one new GSI (DynamoDB allows one GSI per update: split it in separate PRs). Adding a table is fine.
-7. **After the merge:** push to `develop` runs the infra deploy to DEV, then the API deploy. Test on dev.
-   A release PR `develop` -> `main` repeats this on PRODUCTION; infra must go out before the API code
-   that uses the new table (if both are in the same push, ask the owner to deploy infra first).
+7. **After the merge:** the push to `develop` deploys DEV. The API only learns the table name from the
+   environment variable that the infra deploy puts on the Lambda, so the table, the variable and the
+   permission must exist before code uses them. The workflows handle it:
+   - A push that changes `infra/` runs **Deploy Infra only**. It builds the API zip from the same commit and
+     ships code, table, variable and permission together. `Deploy API` detects the `infra/` change and stops.
+   - A push that changes only `api/` runs **Deploy API only**.
+   - If the new code needs a table that is NOT in the same push (it was merged earlier), make sure that
+     infra deploy already succeeded first. Safest for big changes: two small PRs, infra first, then the code.
+   Test on dev, then a release PR `develop` -> `main` repeats this on PRODUCTION. Missing a table name only
+   breaks the new endpoints (the table getters read the variable on each call), never the existing ones.
 
 Rules for infra changes:
 

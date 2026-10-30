@@ -189,7 +189,7 @@ What each workflow does (the deploys are path-filtered, so a change only deploys
 
 | Workflow | Runs when | Does |
 |----------|-----------|------|
-| `api-deploy.yml`   | push to `develop` / `main` touching `api/**` | builds `lambda_function.zip`, updates Lambda `jmanage-api-dev` (develop) or `jmanage-api-prod` (main), notifies Slack |
+| `api-deploy.yml`   | push to `develop` / `main` touching `api/**`, unless the same push also touches `infra/**` (then Deploy Infra ships the API code) | builds `lambda_function.zip`, updates Lambda `jmanage-api-dev` (develop) or `jmanage-api-prod` (main), notifies Slack |
 | `infra-deploy.yml` | push to `develop` / `main` touching `infra/**`, or manually (Run workflow, choose dev/prod) | builds the zip from `api/`, runs `cdk deploy` for dev (develop) or prod (main), notifies Slack |
 | `api-ci.yml`       | every pull request | installs `requirements-dev.txt`, runs the API tests with no AWS variables. Does not deploy |
 | `infra-ci.yml`     | every pull request | synthesizes the CDK stack for base and PR offline (`tools/synth_diff.py`), fails with "needs owner review" on removals/replacements. No AWS credentials |

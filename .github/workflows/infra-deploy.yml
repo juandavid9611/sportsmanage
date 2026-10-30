@@ -19,6 +19,15 @@ on:
         type: choice
         options: [dev, prod]
 
+# One infra deploy at a time per environment (two `cdk deploy` on the same stack fail with
+# UPDATE_IN_PROGRESS). A newer queued run replaces an older queued one: safe, a newer commit contains
+# the older one's infra/ changes. Not shared with api-deploy on purpose: api-deploy skips itself when the
+# same push changes infra/ (this workflow ships the API code too), and a shared group could cancel a
+# pending infra run in favour of an API one.
+concurrency:
+  group: infra-deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     # Safety guard (free GitHub plan: branch protection is not enforced on private repos).

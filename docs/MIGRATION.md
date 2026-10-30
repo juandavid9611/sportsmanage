@@ -85,8 +85,10 @@ Branches `feat/*`, `fix/*`, etc. of the old repos were deliberately NOT imported
 ## Things that behave differently after the move
 
 - Deploy workflows are path-filtered: pushing only `web/` no longer triggers any AWS deploy; pushing `api/` and
-  `infra/` together triggers both workflows at once (both can touch the same Lambda; if that is a problem,
-  deploy infra first, then the API).
+  `infra/` together runs **Deploy Infra only** (it ships the API code from the same commit; `Deploy API`
+  detects the `infra/` change and stops), so the two never update the same Lambda at once. Each workflow also
+  has its own concurrency group per environment, and the API deploy retries on `ResourceConflictException`
+  if an infra deploy from another push is still updating the function.
 - `infra-deploy.yml` builds the Lambda zip from `api/` in the same commit (before: the API branch with the
   same name, falling back to the default branch).
 - `scheduled_handler.py` is still missing from the Lambda zip (`ROOT_PY_FILES` unchanged on purpose, see the
