@@ -27,6 +27,7 @@ import { useRouter } from 'src/routes/hooks';
 
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
+import { UploadError, uploadErrorKey } from 'src/utils/upload-errors';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
@@ -258,6 +259,14 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     [currentInvoice?.id, currentInvoice?.orderId, selectedWorkspace?.id, t]
   );
 
+  const uploadErrorMessage = useCallback(
+    (error) => {
+      const key = uploadErrorKey(error, { online: navigator.onLine });
+      return key ? t(key) : error?.message || t('label_file_upload_error');
+    },
+    [t]
+  );
+
   const handleUploadFiles = useCallback(
     async (event) => {
       if (installmentError) {
@@ -287,7 +296,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         toast.promise(allPromises, {
           loading: t('label_loading'),
           success: () => t('label_all_files_uploaded'),
-          error: t('label_file_upload_error'),
+          error: (error) => uploadErrorMessage(error),
         });
         // Hay que esperar a que de verdad terminen de subir antes de avisarle
         // al backend del abono — si no, el registro puede quedar apuntando a
@@ -305,7 +314,8 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         router.push(paths.dashboard.user.invoice.invoiceList);
       } catch (error) {
         console.error(t('label_file_upload_error'), error);
-        toast.error(error.message);
+        // Los fallos de la subida ya los avisó toast.promise con su motivo.
+        if (!(error instanceof UploadError)) toast.error(error.message);
       } finally {
         setUploading(false);
       }
@@ -320,6 +330,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
       installmentsEnabled,
       parsedInstallment,
       remainingBalance,
+      uploadErrorMessage,
       t,
     ]
   );

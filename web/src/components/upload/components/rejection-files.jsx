@@ -1,8 +1,11 @@
+import { useTranslation } from 'react-i18next';
+
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 
 import { fData } from 'src/utils/format-number';
+import { rejectionErrorKey } from 'src/utils/upload-errors';
 
 import { varAlpha } from 'src/theme/styles';
 
@@ -11,6 +14,8 @@ import { fileData } from '../../file-thumbnail';
 // ----------------------------------------------------------------------
 
 export function RejectionFiles({ files }) {
+  const { t } = useTranslation();
+
   if (!files.length) {
     return null;
   }
@@ -39,7 +44,7 @@ export function RejectionFiles({ files }) {
 
             {errors.map((error) => (
               <Box key={error.code} component="span" sx={{ typography: 'caption' }}>
-                - {error.message}
+                - {rejectionErrorKey(error.code) ? t(rejectionErrorKey(error.code)) : error.message}
               </Box>
             ))}
           </Box>

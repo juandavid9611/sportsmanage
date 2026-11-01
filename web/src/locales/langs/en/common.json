@@ -2090,5 +2090,13 @@
   "label_max_installments": "Maximum number of installments",
   "label_max_installments_required": "Enter 2 installments or more",
   "label_installment_last": "The last installment must cover the whole remaining balance",
-  "label_installment_min": "Enter an amount greater than 0"
+  "label_installment_min": "Enter an amount greater than 0",
+  "label_upload_error_offline": "No connection: check your internet and tap Upload again. Your receipt is still selected.",
+  "label_upload_error_network": "The receipt could not be sent: the connection dropped or is too slow. Try again with a better signal or Wi-Fi.",
+  "label_upload_error_too_large": "The file is too large. Use a lighter photo or screenshot.",
+  "label_upload_error_expired": "The upload link expired or was rejected. Tap Upload again to get a new one.",
+  "label_upload_error_server": "The file server did not respond properly. Try again in a few minutes.",
+  "label_upload_rejected_too_large": "The file exceeds the allowed size. Use a lighter photo or screenshot.",
+  "label_upload_rejected_type": "Unsupported format: upload an image (JPG, PNG, HEIC).",
+  "label_upload_rejected_count": "You can only upload one file at a time."
 }
