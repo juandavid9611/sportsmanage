@@ -2096,6 +2096,7 @@
   "label_upload_error_too_large": "The file is too large. Use a lighter photo or screenshot.",
   "label_upload_error_expired": "The upload link expired or was rejected. Tap Upload again to get a new one.",
   "label_upload_error_server": "The file server did not respond properly. Try again in a few minutes.",
+  "label_upload_error_unreadable": "The file could not be read on your phone. Choose it again or take a screenshot and upload that instead.",
   "label_upload_rejected_too_large": "The file exceeds the allowed size. Use a lighter photo or screenshot.",
   "label_upload_rejected_type": "Unsupported format: upload an image (JPG, PNG, HEIC).",
   "label_upload_rejected_count": "You can only upload one file at a time."

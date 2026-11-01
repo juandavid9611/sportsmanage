@@ -2,11 +2,17 @@
 // probarlos con `node --test`. Safari reporta cualquier fallo de red o de CORS
 // de fetch como el TypeError "Load failed", que no le dice nada a la persona.
 
+const UPLOAD_ERROR_MESSAGES = {
+  http: (status) => `S3 upload failed (${status})`,
+  network: () => 'S3 upload network error',
+  read: () => 'Could not read the file before uploading',
+};
+
 export class UploadError extends Error {
   constructor(code, status) {
-    super(code === 'http' ? `S3 upload failed (${status})` : 'S3 upload network error');
+    super(UPLOAD_ERROR_MESSAGES[code](status));
     this.name = 'UploadError';
-    this.code = code; // 'network' (fetch rechazó) | 'http' (S3 respondió con error)
+    this.code = code; // 'network' (fetch rechazó) | 'http' (S3 respondió con error) | 'read' (no se pudo leer el archivo)
     this.status = status;
   }
 }
@@ -15,6 +21,7 @@ export class UploadError extends Error {
 // subida (por ejemplo un 409 del backend, que ya trae su propio mensaje).
 export function uploadErrorKey(error, { online = true } = {}) {
   if (!(error instanceof UploadError)) return null;
+  if (error.code === 'read') return 'label_upload_error_unreadable';
   if (!online) return 'label_upload_error_offline';
   if (error.code === 'network') return 'label_upload_error_network';
   if (error.status === 413) return 'label_upload_error_too_large';

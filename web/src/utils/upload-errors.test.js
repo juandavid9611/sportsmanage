@@ -7,14 +7,17 @@ import assert from 'node:assert/strict';
 import { uploadFileToS3 } from '../actions/filesS3.js';
 import { UploadError, uploadErrorKey, rejectionErrorKey } from './upload-errors.js';
 
-const file = { name: 'comprobante.jpg', type: 'image/jpeg' };
+const bytes = new ArrayBuffer(8);
+const file = { name: 'comprobante.jpg', type: 'image/jpeg', arrayBuffer: async () => bytes };
+const noSleep = async () => {};
+const URL_S3 = 'https://bucket.s3.amazonaws.com/k';
 
 async function failWith(fetchImpl) {
   const original = globalThis.fetch;
   globalThis.fetch = fetchImpl;
   let caught;
   try {
-    await uploadFileToS3(file, 'https://bucket.s3.amazonaws.com/k');
+    await uploadFileToS3(file, URL_S3, { sleep: noSleep });
   } catch (error) {
     caught = error;
   } finally {
@@ -67,4 +70,90 @@ test('rejectionErrorKey traduce los códigos de react-dropzone', () => {
   assert.equal(rejectionErrorKey('file-invalid-type'), 'label_upload_rejected_type');
   assert.equal(rejectionErrorKey('too-many-files'), 'label_upload_rejected_count');
   assert.equal(rejectionErrorKey('otro'), null);
+});
+
+// --- Lectura previa y reintentos ---------------------------------------------
+
+async function run(fetchImpl, f = file) {
+  const calls = [];
+  const sleeps = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (...args) => {
+    calls.push(args);
+    return fetchImpl(calls.length, ...args);
+  };
+  let result;
+  let caught;
+  try {
+    result = await uploadFileToS3(f, URL_S3, { sleep: async (ms) => sleeps.push(ms) });
+  } catch (error) {
+    caught = error;
+  } finally {
+    globalThis.fetch = original;
+  }
+  return { calls, sleeps, result, caught };
+}
+
+const ok = { ok: true, status: 200 };
+
+test('éxito directo: un solo PUT con los bytes leídos y el Content-Type del archivo', async () => {
+  const { calls, sleeps, result, caught } = await run(async () => ok);
+  assert.equal(caught, undefined);
+  assert.equal(result, ok);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], URL_S3);
+  assert.equal(calls[0][1].method, 'PUT');
+  assert.equal(calls[0][1].body, bytes);
+  assert.deepEqual(calls[0][1].headers, { 'Content-Type': 'image/jpeg' });
+  assert.deepEqual(sleeps, []);
+});
+
+test('éxito al segundo intento tras un fallo de red, mismo PUT a la misma URL', async () => {
+  const { calls, sleeps, result, caught } = await run(async (n) => {
+    if (n === 1) throw new TypeError('Load failed');
+    return ok;
+  });
+  assert.equal(caught, undefined);
+  assert.equal(result, ok);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][0], URL_S3);
+  assert.equal(calls[1][1].body, bytes);
+  assert.deepEqual(sleeps, [1000]);
+});
+
+test('la red falla 3 veces: error de red tras exactamente 3 intentos y esperas 1 s y 3 s', async () => {
+  const { calls, sleeps, caught } = await run(async () => {
+    throw new TypeError('Load failed');
+  });
+  assert.ok(caught instanceof UploadError);
+  assert.equal(caught.code, 'network');
+  assert.equal(calls.length, 3);
+  assert.deepEqual(sleeps, [1000, 3000]);
+});
+
+test('un 403 de S3 no se reintenta y conserva el status', async () => {
+  const { calls, sleeps, caught } = await run(async () => ({ ok: false, status: 403 }));
+  assert.ok(caught instanceof UploadError);
+  assert.equal(caught.code, 'http');
+  assert.equal(caught.status, 403);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(sleeps, []);
+});
+
+test('si no se puede leer el archivo: error "read" y fetch nunca se llama', async () => {
+  const unreadable = {
+    ...file,
+    arrayBuffer: async () => {
+      throw new DOMException('not readable', 'NotReadableError');
+    },
+  };
+  const { calls, caught } = await run(async () => ok, unreadable);
+  assert.ok(caught instanceof UploadError);
+  assert.equal(caught.code, 'read');
+  assert.equal(calls.length, 0);
+});
+
+test('uploadErrorKey: lectura fallida tiene su propio aviso, incluso sin conexión', () => {
+  assert.equal(uploadErrorKey(new UploadError('read'), { online: true }), 'label_upload_error_unreadable');
+  assert.equal(uploadErrorKey(new UploadError('read'), { online: false }), 'label_upload_error_unreadable');
 });

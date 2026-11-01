@@ -2,19 +2,52 @@
 // eslint-disable-next-line import/extensions
 import { UploadError } from '../utils/upload-errors.js';
 
-export async function uploadFileToS3(file, presignedUrl) {
-  let res;
+// Esperas entre intentos (ms): 3 intentos en total, con 1 s y luego 3 s de pausa.
+const RETRY_DELAYS_MS = [1000, 3000];
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Lee los bytes del archivo ANTES de enviarlos. En iPhone el selector puede
+// entregar un archivo de iCloud o temporal que ya no se puede leer; si eso pasa
+// durante el PUT, fetch lo reporta igual que una red caída ("Load failed").
+// Una sola copia en memoria (el campo tiene tope de 3 MB) y se reutiliza en cada
+// reintento; el ArrayBuffer se envía tal cual, sin armar otro Blob.
+async function readFileBytes(file) {
   try {
-    res = await fetch(presignedUrl, {
-      method: 'PUT',
-      body: file,
-      headers: {
-        'Content-Type': file.type,
-      },
+    if (typeof file.arrayBuffer === 'function') return await file.arrayBuffer();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(file);
     });
   } catch (error) {
-    // fetch rechaza por red caída o por CORS (Safari: TypeError "Load failed").
-    throw new UploadError('network');
+    throw new UploadError('read');
+  }
+}
+
+// Reintenta solo si fetch rechaza (red). Repetir el PUT a la misma URL
+// prefirmada es seguro: reemplaza el mismo objeto, no crea otro. Una respuesta
+// HTTP de S3 (403, 500...) NO se reintenta. `sleep` es inyectable para las pruebas.
+export async function uploadFileToS3(file, presignedUrl, { sleep = defaultSleep } = {}) {
+  const body = await readFileBytes(file);
+
+  let res;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // Content-Type debe coincidir con el de la URL prefirmada.
+      // eslint-disable-next-line no-await-in-loop
+      res = await fetch(presignedUrl, {
+        method: 'PUT',
+        body,
+        headers: { 'Content-Type': file.type },
+      });
+      break;
+    } catch (error) {
+      // fetch rechaza por red caída o por CORS (Safari: TypeError "Load failed").
+      if (attempt >= RETRY_DELAYS_MS.length) throw new UploadError('network');
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(RETRY_DELAYS_MS[attempt]);
+    }
   }
   // fetch solo rechaza por errores de red — un 403/500 de S3 llega como una
   // respuesta normal, así que hay que revisarla o "se subió" aunque no.
