@@ -105,8 +105,9 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
+  // Cuentas de TODO el club (finanzas del club): un abono se acredita a cualquiera de ellas.
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    selectedWorkspace?.id
+    !!selectedWorkspace?.id
   );
 
   const defaultValues = useMemo(

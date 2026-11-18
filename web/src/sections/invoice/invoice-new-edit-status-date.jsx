@@ -16,7 +16,8 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
   const { t } = useTranslation();
   const { watch } = useFormContext();
   const { selectedWorkspace } = useWorkspace();
-  const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
+  // Cuentas de TODO el club (finanzas del club): se puede acreditar a cualquiera desde cualquier categoría.
+  const { bankAccounts } = useGetBankAccounts(!!selectedWorkspace?.id);
 
   const values = watch();
   const selectableAccounts = bankAccounts.filter(

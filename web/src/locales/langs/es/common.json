@@ -2168,5 +2168,8 @@
   "label_budget_item_reactivate": "Reactivar ítem",
   "label_budget_item_link": "Ítem de presupuesto (opcional)",
   "label_budget_item_quantity": "Cantidad que estás pagando",
-  "label_budget_item_quantity_helper": "El total se calcula solo (costo x cantidad); puedes ajustarlo."
+  "label_budget_item_quantity_helper": "El total se calcula solo (costo x cantidad); puedes ajustarlo.",
+  "label_finance_category": "Categoría",
+  "label_finance_all_categories": "Todas",
+  "label_finance_category_helper": "Categoría del club donde queda registrado"
 }

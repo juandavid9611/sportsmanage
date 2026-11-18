@@ -17,7 +17,6 @@ import DialogActions from '@mui/material/DialogActions';
 
 import { markExpensePaid } from 'src/actions/expenses';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
@@ -45,8 +44,8 @@ function getSchema(t, pendingBalance) {
 
 export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
   const { t } = useTranslation();
-  const { selectedWorkspace } = useWorkspace();
-  const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
+  // Cualquier cuenta del club, sin importar la categoría del egreso ni la seleccionada.
+  const { bankAccounts } = useGetBankAccounts();
   const activeAccounts = bankAccounts.filter((account) => account.is_active);
 
   // Cuenta prevista del egreso (o la del último pago): se propone, pero se puede cambiar. Solo si sigue activa.
@@ -97,9 +96,7 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
           amount: data.amount > 0 ? data.amount : undefined,
           paid_at: dayjs(data.paid_at).format('YYYY-MM-DD'),
           idempotency_key: idempotencyKey,
-        },
-        selectedWorkspace?.id
-      );
+        });
       toast.success(t('label_expense_paid'));
       onClose();
     } catch (error) {

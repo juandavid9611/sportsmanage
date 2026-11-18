@@ -9,6 +9,7 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { AuthGuard } from 'src/auth/guard';
 import { ClubOnlyGuard } from 'src/auth/guard/club-only-guard';
 import { AdminOnlyGuard } from 'src/auth/guard/admin-only-guard';
+import { ClubFinanceGuard } from 'src/auth/guard/club-finance-guard';
 import { TournamentOnlyGuard } from 'src/auth/guard/tournament-only-guard';
 
 // ----------------------------------------------------------------------
@@ -229,13 +230,13 @@ export const dashboardRoutes = [
       },
       {
         path: 'finanzas',
-        // La plata de todo el club, no un cobro individual como en Pagos —
-        // a diferencia de ese módulo, acá solo un admin puede entrar.
+        // La plata de todo el club, no un cobro individual como en Pagos: entra quien sea admin
+        // de al menos una categoría del club, y ve lo mismo en cualquier categoría (2026-11-18).
         element: (
           <ClubOnlyGuard>
-            <AdminOnlyGuard>
+            <ClubFinanceGuard>
               <Outlet />
-            </AdminOnlyGuard>
+            </ClubFinanceGuard>
           </ClubOnlyGuard>
         ),
         children: [

@@ -182,7 +182,8 @@ export function getNavData(t, language) {
           title: t('label_finanzas'),
           path: paths.dashboard.finanzas.root,
           icon: <Iconify icon="solar:wallet-money-bold-duotone" />,
-          roles: ['admin'],
+          // Sin `roles`: lo decide `financeAdmin` (admin de alguna categoría del club), ver layout.jsx.
+          financeAdmin: true,
           clubOnly: true,
           children: [
             { title: t('label_expenses'), path: paths.dashboard.finanzas.root },

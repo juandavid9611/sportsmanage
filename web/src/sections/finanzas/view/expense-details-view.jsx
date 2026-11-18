@@ -26,7 +26,6 @@ import { fCurrency } from 'src/utils/format-number';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetExpense, rejectExpense, approveExpense } from 'src/actions/expenses';
 
 import { Label } from 'src/components/label';
@@ -40,6 +39,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { useClubFinance } from '../use-club-finance';
 import { getApproveErrorMessage } from '../expense-approve-error';
 import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
 
@@ -62,11 +62,11 @@ export function ExpenseDetailsView() {
   const { t } = useTranslation();
   const { id } = useParams();
   const { user } = useAuthContext();
-  const { selectedWorkspace, workspaceRole } = useWorkspace();
-  const { expense, expenseLoading } = useGetExpense(id, selectedWorkspace?.id);
-  const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
+  // Finanzas del club: el detalle no depende de la categoría seleccionada.
+  const { isFinanceAdmin: isAdmin, categoryNameOf } = useClubFinance();
+  const { expense, expenseLoading } = useGetExpense(id);
+  const { bankAccounts } = useGetBankAccounts();
 
-  const isAdmin = workspaceRole === 'admin';
   const accountName = bankAccounts.find((account) => account.id === expense?.account_id)?.name;
 
   const approveConfirm = useBoolean();
@@ -78,7 +78,7 @@ export function ExpenseDetailsView() {
   const handleApprove = async () => {
     setSubmitting(true);
     try {
-      await approveExpense(expense.id, selectedWorkspace?.id);
+      await approveExpense(expense.id);
       toast.success(t('label_expense_approved'));
       approveConfirm.onFalse();
     } catch (error) {
@@ -92,7 +92,7 @@ export function ExpenseDetailsView() {
   const handleReject = async () => {
     setSubmitting(true);
     try {
-      await rejectExpense(expense.id, rejectReason, selectedWorkspace?.id);
+      await rejectExpense(expense.id, rejectReason);
       toast.success(t('label_expense_rejected'));
       rejectDialog.onFalse();
       setRejectReason('');
@@ -131,7 +131,7 @@ export function ExpenseDetailsView() {
   // The API rejects editing (409) once any payment exists; the edit screen
   // itself only opens for pendiente, so mirror both rules here.
   const canEdit = expense.status === 'pendiente' && !(expense.paid_amount > 0);
-  // The API answers 409 "Needs another admin" when a workspace has more than
+  // The API answers 409 "Needs another admin" when the CLUB has more than
   // one admin and the requester approves their own expense. The admin count
   // isn't known here, so keep the button and explain instead of hiding it.
   const isOwnRequest = !!user?.sub && expense.requested_by === user.sub;
@@ -171,6 +171,7 @@ export function ExpenseDetailsView() {
 
         <Divider sx={{ mb: 2 }} />
 
+        <Row label={t('label_finance_category')} value={categoryNameOf(expense.workspace_id)} />
         <Row label={t('label_expense_team')} value={t(`label_expense_team_${expense.team}`)} />
         <Row
           label={t('label_expense_category')}

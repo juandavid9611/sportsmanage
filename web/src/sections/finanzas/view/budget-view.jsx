@@ -24,8 +24,7 @@ import { fCurrency } from 'src/utils/format-number';
 
 import { useGetExpenses } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useWorkspace } from 'src/workspace/workspace-provider';
-import { useGetPaymentRequests } from 'src/actions/paymentRequest';
+import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
 import {
   updateBudgetItem,
   useGetBudgetItems,
@@ -44,14 +43,21 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { BudgetCatalog } from '../budget-catalog';
 import { BudgetItemRow } from '../budget-item-row';
+import { useClubFinance } from '../use-club-finance';
 import { BudgetItemDialog } from '../budget-item-dialog';
+import { FinanceCategoryFilter } from '../finance-category-filter';
+import {
+  ALL_CATEGORIES,
+  filterByCategory,
+  replaceSelectionFor,
+  changedQuantityLines,
+} from '../club-finance';
 import {
   toggleItem,
   previousMonth,
   copySelection,
   setItemQuantity,
   isSameSelection,
-  selectionToPayload,
   computeBudgetStatus,
   summarizeCollections,
   quantitiesToSelection,
@@ -78,8 +84,10 @@ function Stat({ label, value, color }) {
 export function BudgetView() {
   const { t } = useTranslation();
   const settings = useSettingsContext();
-  const { selectedWorkspace } = useWorkspace();
-  const workspaceId = selectedWorkspace?.id;
+  // Presupuesto de todo el club (no cambia al cambiar de categoría). El filtro "Categoría" solo
+  // cambia lo que se ve: ítems, egresos y cobros de esa categoría ("Todas" por defecto).
+  const { categories, categoryNameOf } = useClubFinance();
+  const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
 
   const [tab, setTab] = useState('month');
   const [month, setMonth] = useState(dayjs().format('YYYY-MM'));
@@ -90,17 +98,28 @@ export function BudgetView() {
   const [itemDialog, setItemDialog] = useState(null); // null | { item: obj | null }
   const [deactivateTarget, setDeactivateTarget] = useState(null);
 
-  const { budgetItems, budgetItemsLoading, budgetItemsError } = useGetBudgetItems(workspaceId);
+  const { budgetItems: allItems, budgetItemsLoading, budgetItemsError } = useGetBudgetItems();
   const {
     budgetQuantities,
     budgetQuantitiesLoaded,
     budgetQuantitiesError,
-  } = useGetBudgetQuantities(month, workspaceId);
+  } = useGetBudgetQuantities(month);
   const { budgetQuantities: previousQuantities, budgetQuantitiesLoaded: previousLoaded } =
-    useGetBudgetQuantities(previousMonth(month), workspaceId);
-  const { expenses, expensesLoading, expensesError } = useGetExpenses(workspaceId);
-  const { paymentRequests, paymentRequestsLoading, paymentRequestsError } =
-    useGetPaymentRequests(workspaceId);
+    useGetBudgetQuantities(previousMonth(month));
+  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
+  const {
+    paymentRequests: allPaymentRequests,
+    paymentRequestsLoading,
+    paymentRequestsError,
+  } = useGetClubPaymentRequests();
+
+  // La selección del mes ({itemId: quantity}) es de TODO el club; lo filtrado es lo que se muestra.
+  const budgetItems = useMemo(() => filterByCategory(allItems, categoryId), [allItems, categoryId]);
+  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
+  const paymentRequests = useMemo(
+    () => filterByCategory(allPaymentRequests, categoryId, 'group'),
+    [allPaymentRequests, categoryId]
+  );
 
   const savedSelection = useMemo(() => quantitiesToSelection(budgetQuantities), [budgetQuantities]);
   const selection = draft || savedSelection;
@@ -125,6 +144,7 @@ export function BudgetView() {
 
   // Ítems activos, más los desactivados que ese mes tienen cantidad (histórico legible).
   const visibleItems = budgetItems.filter((item) => item.is_active || selection[item.id] > 0);
+  // "Copiar mes anterior" con un filtro puesto solo copia los ítems de esa categoría.
   const previousSelection = useMemo(
     () => copySelection(previousQuantities, budgetItems),
     [previousQuantities, budgetItems]
@@ -159,14 +179,22 @@ export function BudgetView() {
   );
 
   const handleCopyPrevious = useCallback(() => {
-    setDraft(previousSelection);
+    setDraft((prev) =>
+      replaceSelectionFor(
+        prev || savedSelection,
+        previousSelection,
+        budgetItems.map((item) => item.id)
+      )
+    );
     toast.success(t('label_budget_copied', { month: previousMonth(month) }));
-  }, [previousSelection, month, t]);
+  }, [previousSelection, savedSelection, budgetItems, month, t]);
 
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      await saveBudgetQuantities(month, selectionToPayload(selection, budgetItems), workspaceId);
+      // Solo las líneas que cambiaron (de cualquier categoría, aunque el filtro haya cambiado a mitad
+      // de edición): lo demás no se manda, así no se pisa lo que otro admin guardó entretanto.
+      await saveBudgetQuantities(month, changedQuantityLines(selection, savedSelection, allItems));
       setDraft(null);
       toast.success(t('label_budget_saved'));
     } catch (error) {
@@ -174,33 +202,34 @@ export function BudgetView() {
     } finally {
       setSaving(false);
     }
-  }, [month, selection, budgetItems, workspaceId, t]);
+  }, [month, selection, savedSelection, allItems, t]);
 
   const handleDeactivate = useCallback(async () => {
     try {
-      await deactivateBudgetItem(deactivateTarget.id, workspaceId);
+      await deactivateBudgetItem(deactivateTarget.id);
       toast.success(t('label_budget_item_deactivated'));
     } catch (error) {
       toast.error(error.message);
     } finally {
       setDeactivateTarget(null);
     }
-  }, [deactivateTarget, workspaceId, t]);
+  }, [deactivateTarget, t]);
 
   const handleReactivate = useCallback(
     async (item) => {
       try {
-        await updateBudgetItem(
-          item.id,
-          { category: item.category, name: item.name, unit_cost: item.unit_cost, is_active: true },
-          workspaceId
-        );
+        await updateBudgetItem(item.id, {
+          category: item.category,
+          name: item.name,
+          unit_cost: item.unit_cost,
+          is_active: true,
+        });
         toast.success(t('update_success'));
       } catch (error) {
         toast.error(error.message);
       }
     },
-    [workspaceId, t]
+    [t]
   );
 
   const openCreateItem = useCallback(() => setItemDialog({ item: null }), []);
@@ -217,7 +246,8 @@ export function BudgetView() {
 
   const { totals, outOfBudget } = status;
   const noItems = budgetItems.length === 0;
-  const emptyMonth = budgetQuantitiesLoaded && Object.keys(selection).length === 0;
+  const emptyMonth =
+    budgetQuantitiesLoaded && !budgetItems.some((item) => Number(selection[item.id]) > 0);
 
   const monthTab = (
     <Stack spacing={3}>
@@ -393,6 +423,7 @@ export function BudgetView() {
                   key={item.id}
                   item={item}
                   status={statusByItem[item.id]}
+                  categoryLabel={categoryNameOf(item.workspace_id)}
                   onToggle={handleToggle}
                   onChangeQuantity={handleChangeQuantity}
                 />
@@ -459,6 +490,9 @@ export function BudgetView() {
           { name: t('label_finanzas'), href: paths.dashboard.finanzas.root },
           { name: t('label_budget') },
         ]}
+        action={
+          <FinanceCategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} />
+        }
         sx={{ mb: { xs: 3, md: 4 } }}
       />
 
@@ -472,6 +506,7 @@ export function BudgetView() {
       ) : (
         <BudgetCatalog
           items={budgetItems}
+          categoryNameOf={categoryNameOf}
           onAdd={openCreateItem}
           onEdit={(item) => setItemDialog({ item })}
           onDeactivate={setDeactivateTarget}
@@ -483,7 +518,6 @@ export function BudgetView() {
         <BudgetItemDialog
           open
           item={itemDialog.item}
-          workspaceId={workspaceId}
           onClose={() => setItemDialog(null)}
         />
       )}

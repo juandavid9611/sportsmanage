@@ -26,7 +26,6 @@ import { sumBy } from 'src/utils/helper';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 import { deleteExpense, useGetExpenses, approveExpense } from 'src/actions/expenses';
 
 import { Label } from 'src/components/label';
@@ -48,9 +47,12 @@ import {
   TablePaginationCustom,
 } from 'src/components/table';
 
+import { useClubFinance } from '../use-club-finance';
 import { ExpenseTableRow } from '../expense-table-row';
 import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
 import { getApproveErrorMessage } from '../expense-approve-error';
+import { FinanceCategoryFilter } from '../finance-category-filter';
+import { ALL_CATEGORIES, filterByCategory } from '../club-finance';
 import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
 
 // ----------------------------------------------------------------------
@@ -66,6 +68,7 @@ const STATUS_TABS = [
 function get_table_head(t) {
   return [
     { id: 'detail', label: t('label_expense_detail') },
+    { id: 'category_name', label: t('label_finance_category') },
     { id: 'beneficiary_name', label: t('label_beneficiary') },
     { id: 'expense_date', label: t('label_expense_date') },
     { id: 'total_amount', label: t('label_total_amount'), align: 'right' },
@@ -80,28 +83,35 @@ export function ExpenseListView() {
   const { t } = useTranslation();
   const theme = useTheme();
   const table = useTable({ defaultOrderBy: 'expense_date' });
-  const { selectedWorkspace, workspaceRole } = useWorkspace();
-  const isAdmin = workspaceRole === 'admin';
+  // Egresos de todo el club: no cambian al cambiar de categoría; "Categoría" es un filtro en pantalla.
+  const { isFinanceAdmin: isAdmin, categories, categoryNameOf } = useClubFinance();
 
-  const { expenses, expensesLoading, expensesError } = useGetExpenses(selectedWorkspace?.id);
-  const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
+  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
+  const { bankAccounts } = useGetBankAccounts();
+  const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
+  // Las tarjetas y pestañas cuentan solo la categoría filtrada ("Todas" = el club entero).
+  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [approveTarget, setApproveTarget] = useState(null);
   const [approving, setApproving] = useState(false);
   const [markPaidTarget, setMarkPaidTarget] = useState(null);
 
-  // Nombre de la cuenta en cada fila (también sirve para ordenar por esa columna).
+  // Nombre de la cuenta y de la categoría en cada fila (también sirven para ordenar por esas columnas).
   const expensesWithAccount = useMemo(() => {
     const names = Object.fromEntries(bankAccounts.map((account) => [account.id, account.name]));
-    return expenses.map((expense) => ({ ...expense, account_name: names[expense.account_id] || '' }));
-  }, [expenses, bankAccounts]);
+    return expenses.map((expense) => ({
+      ...expense,
+      account_name: names[expense.account_id] || '',
+      category_name: categoryNameOf(expense.workspace_id),
+    }));
+  }, [expenses, bankAccounts, categoryNameOf]);
 
   const filters = useSetState({ query: '', status: 'all', account_id: 'all' });
 
   useEffect(() => {
     table.onResetPage();
-  }, [filters.state.query, filters.state.status, filters.state.account_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filters.state.query, filters.state.status, filters.state.account_id, categoryId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dataFiltered = applyFilter({ inputData: expensesWithAccount, filters: filters.state });
 
@@ -112,7 +122,10 @@ export function ExpenseListView() {
   );
 
   const canReset =
-    !!filters.state.query || filters.state.status !== 'all' || filters.state.account_id !== 'all';
+    !!filters.state.query ||
+    filters.state.status !== 'all' ||
+    filters.state.account_id !== 'all' ||
+    categoryId !== ALL_CATEGORIES;
 
   const notFound = !dataFiltered.length;
 
@@ -138,7 +151,7 @@ export function ExpenseListView() {
   const handleApprove = useCallback(async () => {
     setApproving(true);
     try {
-      await approveExpense(approveTarget.id, selectedWorkspace?.id);
+      await approveExpense(approveTarget.id);
       toast.success(t('label_expense_approved'));
     } catch (error) {
       toast.error(getApproveErrorMessage(error, t));
@@ -146,18 +159,18 @@ export function ExpenseListView() {
       setApproving(false);
       setApproveTarget(null);
     }
-  }, [approveTarget, selectedWorkspace?.id, t]);
+  }, [approveTarget, t]);
 
   const handleDelete = useCallback(async () => {
     try {
-      await deleteExpense(deleteTarget.id, selectedWorkspace?.id);
+      await deleteExpense(deleteTarget.id);
       toast.success(t('delete_success'));
     } catch (error) {
       toast.error(error.message);
     } finally {
       setDeleteTarget(null);
     }
-  }, [deleteTarget, selectedWorkspace?.id, t]);
+  }, [deleteTarget, t]);
 
   if (expensesLoading) return <LoadingScreen />;
 
@@ -291,6 +304,14 @@ export function ExpenseListView() {
               sx={{ flex: 1 }}
             />
 
+            <FinanceCategoryFilter
+              value={categoryId}
+              onChange={setCategoryId}
+              categories={categories}
+              size="medium"
+              sx={{ minWidth: 200 }}
+            />
+
             <TextField
               select
               value={filters.state.account_id}
@@ -310,7 +331,10 @@ export function ExpenseListView() {
               <Button
                 color="error"
                 startIcon={<Iconify icon="solar:trash-bin-trash-bold" />}
-                onClick={() => filters.setState({ query: '', status: 'all', account_id: 'all' })}
+                onClick={() => {
+                  filters.setState({ query: '', status: 'all', account_id: 'all' });
+                  setCategoryId(ALL_CATEGORIES);
+                }}
               >
                 {t('clear')}
               </Button>
@@ -319,7 +343,7 @@ export function ExpenseListView() {
 
           <Box sx={{ position: 'relative' }}>
             <Scrollbar sx={{ minHeight: 444 }}>
-              <Table size={table.dense ? 'small' : 'medium'} sx={{ minWidth: 960 }}>
+              <Table size={table.dense ? 'small' : 'medium'} sx={{ minWidth: 1080 }}>
                 <TableHeadCustom
                   order={table.order}
                   orderBy={table.orderBy}
@@ -334,6 +358,7 @@ export function ExpenseListView() {
                       key={row.id}
                       expense={row}
                       accountName={row.account_name}
+                      categoryLabel={row.category_name}
                       isAdmin={isAdmin}
                       detailsHref={paths.dashboard.finanzas.details(row.id)}
                       editHref={paths.dashboard.finanzas.edit(row.id)}

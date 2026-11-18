@@ -22,12 +22,13 @@ import { fCurrency } from 'src/utils/format-number';
 
 import { useGetBudgetItems } from 'src/actions/budgets';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 import { createExpense, updateExpense, processExpenseProofImages } from 'src/actions/expenses';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 
+import { defaultCategoryId } from './club-finance';
+import { useClubFinance } from './use-club-finance';
 import { EXPENSE_CATEGORY_OPTIONS as CATEGORY_OPTIONS } from './expense-categories';
 
 // ----------------------------------------------------------------------
@@ -37,6 +38,8 @@ const TEAM_OPTIONS = ['masculino', 'femenino', 'master', 'general'];
 function getExpenseSchema(t) {
   return zod.object({
     team: zod.string().min(1),
+    // Categoría del club (workspace) donde queda el egreso: por defecto la actual; se puede cambiar.
+    workspace_id: zod.string().min(1, { message: t('category_required') }),
     category: zod.string().min(1, { message: t('title_required') }),
     subcategory: zod.string().optional(),
     detail: zod.string().min(1, { message: t('title_required') }),
@@ -56,9 +59,9 @@ function getExpenseSchema(t) {
 export function ExpenseNewEditForm({ currentExpense }) {
   const { t } = useTranslation();
   const router = useRouter();
-  const { selectedWorkspace } = useWorkspace();
-  const { budgetItems } = useGetBudgetItems(selectedWorkspace?.id);
-  const { bankAccounts, bankAccountsLoading } = useGetBankAccounts(selectedWorkspace?.id);
+  const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
+  const { budgetItems } = useGetBudgetItems();
+  const { bankAccounts, bankAccountsLoading } = useGetBankAccounts();
 
   const schema = useMemo(() => getExpenseSchema(t), [t]);
 
@@ -67,6 +70,11 @@ export function ExpenseNewEditForm({ currentExpense }) {
     resolver: zodResolver(schema),
     defaultValues: {
       team: currentExpense?.team || 'general',
+      workspace_id: defaultCategoryId({
+        current: currentExpense?.workspace_id,
+        selectedId: selectedWorkspaceId,
+        categories,
+      }),
       category: currentExpense?.category || '',
       subcategory: currentExpense?.subcategory || '',
       detail: currentExpense?.detail || '',
@@ -91,6 +99,15 @@ export function ExpenseNewEditForm({ currentExpense }) {
 
   const proofImages = watch('proof_images');
   const watchedCategory = watch('category');
+  const watchedWorkspaceId = watch('workspace_id');
+
+  // Si la categoría actual todavía no había cargado al abrir el formulario, se propone en cuanto llega.
+  useEffect(() => {
+    if (!watchedWorkspaceId) {
+      const fallback = defaultCategoryId({ selectedId: selectedWorkspaceId, categories });
+      if (fallback) setValue('workspace_id', fallback);
+    }
+  }, [watchedWorkspaceId, selectedWorkspaceId, categories, setValue]);
   const watchedBudgetItemId = watch('budget_item_id');
   const watchedBudgetQuantity = watch('budget_quantity');
 
@@ -166,6 +183,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
       proof_images: images,
       budget_item_id: budgetItemId,
       account_id: accountId,
+      workspace_id: workspaceId,
       ...rest
     } = data;
     const basePayload = {
@@ -184,7 +202,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
       const isRetryOrEdit = !!expenseId;
 
       if (!expenseId) {
-        const created = await createExpense(basePayload, selectedWorkspace?.id);
+        const created = await createExpense(basePayload, workspaceId);
         expenseId = created.id;
         // Remembered so that if anything below fails, clicking Save again
         // retries against this same expense instead of creating another one.
@@ -193,12 +211,13 @@ export function ExpenseNewEditForm({ currentExpense }) {
 
       const newFiles = images?.filter((image) => image instanceof File);
       if (isRetryOrEdit || newFiles?.length) {
-        const uploadedPaths = await processExpenseProofImages(expenseId, images, selectedWorkspace?.id);
-        await updateExpense(
-          expenseId,
-          { ...basePayload, proof_images: uploadedPaths },
-          selectedWorkspace?.id
-        );
+        const uploadedPaths = await processExpenseProofImages(expenseId, images);
+        // workspace_id en el cuerpo = mover el egreso de categoría (si no cambió, no pasa nada).
+        await updateExpense(expenseId, {
+          ...basePayload,
+          workspace_id: workspaceId,
+          proof_images: uploadedPaths,
+        });
       }
 
       toast.success(t(currentExpense ? 'update_success' : 'create_success'));
@@ -212,6 +231,24 @@ export function ExpenseNewEditForm({ currentExpense }) {
     <Form methods={methods} onSubmit={onSubmit}>
       <Card sx={{ p: 3 }}>
         <Stack spacing={3}>
+          <Field.Select
+            name="workspace_id"
+            label={t('label_finance_category')}
+            helperText={t('label_finance_category_helper')}
+          >
+            {categories.map((category) => (
+              <MenuItem key={category.id} value={category.id}>
+                {category.name}
+              </MenuItem>
+            ))}
+            {/* La categoría guardada aunque ya no esté en la lista (p. ej. aún cargando). */}
+            {watchedWorkspaceId && !categories.some((category) => category.id === watchedWorkspaceId) && (
+              <MenuItem value={watchedWorkspaceId}>
+                {categoryNameOf(watchedWorkspaceId) || watchedWorkspaceId}
+              </MenuItem>
+            )}
+          </Field.Select>
+
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3}>
             <Field.Select name="team" label={t('label_expense_team')} sx={{ flex: 1 }}>
               {TEAM_OPTIONS.map((team) => (
@@ -246,7 +283,12 @@ export function ExpenseNewEditForm({ currentExpense }) {
                 <MenuItem value="">—</MenuItem>
                 {categoryBudgetItems.map((item) => (
                   <MenuItem key={item.id} value={item.id}>
-                    {item.name} ({fCurrency(item.unit_cost)})
+                    {item.name}
+                    {/* El presupuesto es del club: se aclara si el ítem es de otra categoría. */}
+                    {item.workspace_id !== watchedWorkspaceId && categoryNameOf(item.workspace_id)
+                      ? ` · ${categoryNameOf(item.workspace_id)}`
+                      : ''}{' '}
+                    ({fCurrency(item.unit_cost)})
                   </MenuItem>
                 ))}
               </Field.Select>

@@ -19,7 +19,7 @@ import { EmptyContent } from 'src/components/empty-content';
 // ----------------------------------------------------------------------
 // Catálogo de ítems fijos: se define una vez y cada mes solo se eligen los que aplican.
 
-export function BudgetCatalog({ items, onAdd, onEdit, onDeactivate, onReactivate }) {
+export function BudgetCatalog({ items, categoryNameOf, onAdd, onEdit, onDeactivate, onReactivate }) {
   const { t } = useTranslation();
 
   const sorted = [...items].sort((a, b) => Number(b.is_active) - Number(a.is_active));
@@ -64,6 +64,11 @@ export function BudgetCatalog({ items, onAdd, onEdit, onDeactivate, onReactivate
                   </Typography>
                   {!item.is_active && (
                     <Label variant="soft">{t('label_budget_item_inactive')}</Label>
+                  )}
+                  {categoryNameOf?.(item.workspace_id) && (
+                    <Label variant="soft" color="default">
+                      {categoryNameOf(item.workspace_id)}
+                    </Label>
                   )}
                 </Stack>
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>

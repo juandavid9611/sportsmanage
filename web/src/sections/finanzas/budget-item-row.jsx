@@ -28,7 +28,7 @@ function Figure({ label, value, color }) {
   );
 }
 
-export function BudgetItemRow({ item, status, onToggle, onChangeQuantity }) {
+export function BudgetItemRow({ item, status, categoryLabel, onToggle, onChangeQuantity }) {
   const { t } = useTranslation();
   const included = !!status;
 
@@ -53,6 +53,11 @@ export function BudgetItemRow({ item, status, onToggle, onChangeQuantity }) {
                 {item.name}
               </Typography>
               {!item.is_active && <Label variant="soft">{t('label_budget_item_inactive')}</Label>}
+              {categoryLabel && (
+                <Label variant="soft" color="default">
+                  {categoryLabel}
+                </Label>
+              )}
             </Stack>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               {item.category} · {fCurrency(item.unit_cost)}

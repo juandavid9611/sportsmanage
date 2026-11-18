@@ -28,6 +28,7 @@ const STATUS_COLOR = {
 export function ExpenseTableRow({
   expense,
   accountName,
+  categoryLabel,
   isAdmin,
   detailsHref,
   editHref,
@@ -49,6 +50,16 @@ export function ExpenseTableRow({
           {expense.category}
           {expense.subcategory ? ` · ${expense.subcategory}` : ''}
         </Typography>
+      </TableCell>
+
+      <TableCell>
+        {categoryLabel ? (
+          <Label variant="soft" color="default">
+            {categoryLabel}
+          </Label>
+        ) : (
+          '—'
+        )}
       </TableCell>
 
       <TableCell>{expense.beneficiary_name || '—'}</TableCell>

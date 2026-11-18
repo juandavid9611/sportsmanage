@@ -11,6 +11,10 @@ import axiosInstance, { fetcher, endpoints } from 'src/utils/axios';
 //
 // El costo unitario siempre se lee del catálogo actual; presupuestado = unit_cost x quantity se
 // calcula en el cliente (ver sections/finanzas/budget-logic.js).
+//
+// El presupuesto es DEL CLUB (2026-11-18): ítems y cantidades de todas las categorías, sin la
+// categoría seleccionada en la clave de SWR. Cada ítem guarda su categoría (`workspace_id`), que se
+// elige al crear y se puede cambiar al editar; el filtro por categoría se hace en la pantalla.
 
 const ITEMS_URL = endpoints.budgetItems;
 const QUANTITIES_URL = endpoints.budgetQuantities;
@@ -19,9 +23,8 @@ const revalidate = (baseUrl) => mutate((key) => typeof key === 'string' && key.s
 
 // ── Catálogo de ítems ──────────────────────────────────────────────────
 
-export function useGetBudgetItems(workspaceId) {
-  const url = workspaceId ? `${ITEMS_URL}?workspace_id=${workspaceId}` : null;
-  const { data, isLoading, error, isValidating } = useSWR(url, fetcher);
+export function useGetBudgetItems(enabled = true) {
+  const { data, isLoading, error, isValidating } = useSWR(enabled ? ITEMS_URL : null, fetcher);
 
   return useMemo(
     () => ({
@@ -34,37 +37,37 @@ export function useGetBudgetItems(workspaceId) {
   );
 }
 
+// workspaceId = categoría del club donde queda el ítem.
 export async function createBudgetItem(itemData, workspaceId) {
-  const url = workspaceId ? `${ITEMS_URL}?workspace_id=${workspaceId}` : ITEMS_URL;
-  const res = await axiosInstance.post(url, itemData);
+  const res = await axiosInstance.post(ITEMS_URL, itemData, {
+    params: { workspace_id: workspaceId },
+  });
   revalidate(ITEMS_URL);
   return res.data;
 }
 
-// itemData: { category, name, unit_cost, is_active? }
-export async function updateBudgetItem(id, itemData, workspaceId) {
-  const url = workspaceId ? `${ITEMS_URL}/${id}?workspace_id=${workspaceId}` : `${ITEMS_URL}/${id}`;
-  const res = await axiosInstance.put(url, itemData);
+// itemData: { category, name, unit_cost, is_active?, workspace_id? } (workspace_id = moverlo de categoría)
+export async function updateBudgetItem(id, itemData) {
+  const res = await axiosInstance.put(`${ITEMS_URL}/${id}`, itemData);
   revalidate(ITEMS_URL);
   return res.data;
 }
 
 // Borrado lógico (is_active=false): el histórico de meses pasados queda legible.
-export async function deactivateBudgetItem(id, workspaceId) {
-  const url = workspaceId ? `${ITEMS_URL}/${id}?workspace_id=${workspaceId}` : `${ITEMS_URL}/${id}`;
-  const res = await axiosInstance.delete(url);
+export async function deactivateBudgetItem(id) {
+  const res = await axiosInstance.delete(`${ITEMS_URL}/${id}`);
   revalidate(ITEMS_URL);
   return res.data;
 }
 
 // ── Cantidades mensuales ───────────────────────────────────────────────
 
-function quantitiesUrl(month, workspaceId) {
-  return `${QUANTITIES_URL}?workspace_id=${workspaceId}&month=${month}`;
+function quantitiesUrl(month) {
+  return `${QUANTITIES_URL}?month=${month}`;
 }
 
-export function useGetBudgetQuantities(month, workspaceId) {
-  const url = month && workspaceId ? quantitiesUrl(month, workspaceId) : null;
+export function useGetBudgetQuantities(month) {
+  const url = month ? quantitiesUrl(month) : null;
   const { data, isLoading, error, isValidating } = useSWR(url, fetcher);
 
   return useMemo(
@@ -80,9 +83,9 @@ export function useGetBudgetQuantities(month, workspaceId) {
 }
 
 // lines: [{item_id, quantity}] — quantity 0 quita el ítem del mes; los ítems que no se listan no
-// se tocan. Devuelve la lista del mes ya guardada y la deja en la caché de SWR.
-export async function saveBudgetQuantities(month, lines, workspaceId) {
-  const url = quantitiesUrl(month, workspaceId);
+// se tocan. Devuelve la lista del mes (de todo el club) ya guardada y la deja en la caché de SWR.
+export async function saveBudgetQuantities(month, lines) {
+  const url = quantitiesUrl(month);
   const res = await axiosInstance.put(url, lines);
   await mutate(url, res.data, { revalidate: false });
   return res.data;
