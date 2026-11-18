@@ -31,11 +31,13 @@ export function useGetPaymentRequests(workspaceId) {
   return memoizedValue;
 }
 
-// Cobros de TODAS las categorías de la cuenta (sin workspace_id): para Finanzas del club, que los
-// filtra por `group` en pantalla. La API sigue igual: a quien no es admin de la cuenta solo le
-// devuelve sus propios cobros.
+// Cobros de TODAS las categorías del club (GET /payment_requests/club, solo lectura): para el
+// presupuesto de ingresos de Finanzas, que los filtra por `group` en pantalla. A diferencia de
+// GET /payment_requests (admin de cuenta o lo propio), lo ve cualquier admin de finanzas del club.
+// Todas las mutaciones de cobros invalidan las claves que empiezan por /payment_requests, así que
+// al aprobar un abono o marcar un cobro pagado esta lista se refresca sola.
 export function useGetClubPaymentRequests(enabled = true) {
-  const { data, isLoading, error, isValidating } = useSWR(enabled ? URL : null, fetcher);
+  const { data, isLoading, error, isValidating } = useSWR(enabled ? `${URL}/club` : null, fetcher);
 
   return useMemo(
     () => ({

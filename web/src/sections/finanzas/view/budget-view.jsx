@@ -46,6 +46,7 @@ import { BudgetItemRow } from '../budget-item-row';
 import { useClubFinance } from '../use-club-finance';
 import { BudgetItemDialog } from '../budget-item-dialog';
 import { FinanceCategoryFilter } from '../finance-category-filter';
+import { NO_CATEGORY, summarizeIncome, computeMonthBalance } from '../income-budget';
 import {
   ALL_CATEGORIES,
   filterByCategory,
@@ -59,7 +60,6 @@ import {
   setItemQuantity,
   isSameSelection,
   computeBudgetStatus,
-  summarizeCollections,
   quantitiesToSelection,
 } from '../budget-logic';
 
@@ -77,6 +77,64 @@ function Stat({ label, value, color }) {
       <Typography variant="h5" sx={{ color }}>
         {fCurrency(value)}
       </Typography>
+    </Stack>
+  );
+}
+
+// Concepto del cobro (campo `category`) tal como lo muestra el formulario de cobros.
+const INCOME_CATEGORY_LABELS = {
+  Entrenos: 'category_trainings',
+  Sansiones: 'category_sanctions',
+  Indumentarias: 'category_gear',
+  Torneos: 'tournaments',
+  tournament_fine: 'category_tournament_fine',
+  [NO_CATEGORY]: 'label_income_no_category',
+};
+
+function IncomeProgress({ value, caption }) {
+  return (
+    <Box>
+      <LinearProgress
+        variant="determinate"
+        value={value}
+        color="success"
+        sx={{ height: 10, borderRadius: 1, mb: 0.75 }}
+      />
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+        {caption}
+      </Typography>
+    </Box>
+  );
+}
+
+// Un ítem de ingreso: un concepto de cobro (Mensualidad, Entrenos...) con lo presupuestado y lo
+// recaudado, igual que un ítem de egresos.
+function IncomeGroupRow({ group, label }) {
+  const { t } = useTranslation();
+  return (
+    <Stack spacing={1} sx={{ py: 1.5 }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="subtitle2" noWrap>
+            {label}
+          </Typography>
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('label_income_paid_of', { paid: group.paidCount, total: group.count })}
+          </Typography>
+        </Box>
+        <Typography variant="body2" sx={{ textAlign: 'right' }}>
+          <Box component="span" sx={{ color: 'success.main', fontWeight: 600 }}>
+            {fCurrency(group.collected)}
+          </Box>
+          {` / ${fCurrency(group.budgeted)}`}
+        </Typography>
+      </Stack>
+      <LinearProgress
+        variant="determinate"
+        value={group.progress}
+        color="success"
+        sx={{ height: 6, borderRadius: 1 }}
+      />
     </Stack>
   );
 }
@@ -137,9 +195,11 @@ export function BudgetView() {
     return map;
   }, [status.rows]);
 
-  const collections = useMemo(
-    () => summarizeCollections(paymentRequests, month),
-    [paymentRequests, month]
+  const income = useMemo(() => summarizeIncome(paymentRequests, month), [paymentRequests, month]);
+
+  const balance = useMemo(
+    () => computeMonthBalance(income, status.totals),
+    [income, status.totals]
   );
 
   // Ítems activos, más los desactivados que ese mes tienen cantidad (histórico legible).
@@ -295,6 +355,74 @@ export function BudgetView() {
         </Alert>
       )}
 
+      {!paymentRequestsError && !paymentRequestsLoading && (
+        <Card>
+          <CardHeader title={t('label_income_balance')} subheader={t('label_income_balance_hint')} />
+          <Stack direction="row" flexWrap="wrap" gap={4} sx={{ p: 3 }}>
+            <Stat
+              label={t('label_income_balance_expected')}
+              value={balance.expected}
+              color={balance.expectedNegative ? 'error.main' : 'success.main'}
+            />
+            <Stat
+              label={t('label_income_balance_actual')}
+              value={balance.actual}
+              color={balance.actualNegative ? 'error.main' : 'success.main'}
+            />
+          </Stack>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader title={t('label_income_of_month')} subheader={t('label_income_of_month_hint')} />
+        <Stack spacing={2.5} sx={{ p: 3 }}>
+          {paymentRequestsError ? (
+            <Alert severity="warning" variant="outlined">
+              {t('label_budget_collections_error')}
+            </Alert>
+          ) : paymentRequestsLoading ? (
+            <LinearProgress />
+          ) : income.count === 0 ? (
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              {t('label_income_empty')}
+            </Typography>
+          ) : (
+            <>
+              <Stack direction="row" flexWrap="wrap" gap={4}>
+                <Stat label={t('label_budget_budgeted')} value={income.budgeted} />
+                <Stat label={t('label_income_collected')} value={income.collected} color="success.main" />
+                <Stat label={t('label_budget_collections_pending')} value={income.pending} color="warning.main" />
+              </Stack>
+
+              <IncomeProgress
+                value={income.progress}
+                caption={t('label_income_progress', {
+                  percent: Math.round(income.progress),
+                  paid: income.paidCount,
+                  total: income.count,
+                })}
+              />
+
+              <Divider sx={{ borderStyle: 'dashed' }} />
+
+              <Stack divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
+                {income.groups.map((group) => (
+                  <IncomeGroupRow
+                    key={group.category}
+                    group={group}
+                    label={
+                      INCOME_CATEGORY_LABELS[group.category]
+                        ? t(INCOME_CATEGORY_LABELS[group.category])
+                        : group.category
+                    }
+                  />
+                ))}
+              </Stack>
+            </>
+          )}
+        </Stack>
+      </Card>
+
       <Card>
         <CardHeader title={t('label_budget_how_we_are_doing')} />
         <Stack spacing={2.5} sx={{ p: 3 }}>
@@ -431,52 +559,6 @@ export function BudgetView() {
             </Stack>
           </>
         )}
-      </Card>
-
-      <Card>
-        <CardHeader title={t('label_budget_collections')} subheader={t('label_budget_collections_hint')} />
-        <Stack spacing={2.5} sx={{ p: 3 }}>
-          {paymentRequestsError ? (
-            <Alert severity="warning" variant="outlined">
-              {t('label_budget_collections_error')}
-            </Alert>
-          ) : paymentRequestsLoading ? (
-            <LinearProgress />
-          ) : collections.count === 0 ? (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {t('label_budget_collections_empty')}
-            </Typography>
-          ) : (
-            <>
-              <Stack direction="row" flexWrap="wrap" gap={4}>
-                <Stat label={t('label_budget_collections_expected')} value={collections.expected} />
-                <Stat
-                  label={t('label_budget_collected')}
-                  value={collections.collected}
-                  color="success.main"
-                />
-                <Stat
-                  label={t('label_budget_collections_pending')}
-                  value={collections.pending}
-                  color="warning.main"
-                />
-              </Stack>
-              <Box>
-                <LinearProgress
-                  variant="determinate"
-                  value={collections.progress}
-                  color="success"
-                  sx={{ height: 10, borderRadius: 1, mb: 0.75 }}
-                />
-                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  {t('label_budget_collections_progress', {
-                    percent: Math.round(collections.progress),
-                  })}
-                </Typography>
-              </Box>
-            </>
-          )}
-        </Stack>
       </Card>
     </Stack>
   );

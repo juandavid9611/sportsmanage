@@ -14,7 +14,6 @@ import {
   selectionToPayload,
   filterMonthExpenses,
   computeBudgetStatus,
-  summarizeCollections,
   quantitiesToSelection,
 } from './budget-logic.js';
 /* eslint-enable import/extensions */
@@ -170,21 +169,4 @@ test('computeBudgetStatus with an empty selection puts all month spending out of
   assert.equal(result.totals.budgeted, 0);
   assert.equal(result.totals.remaining, 0);
   assert.equal(result.totals.progress, 0);
-});
-
-test('summarizeCollections adds expected vs collected for requests created in the month', () => {
-  const requests = [
-    { createDate: '2026-11-01', status: 'paid', totalAmount: 100000 }, // legacy paid, no paidAmount
-    { createDate: '2026-11-03', status: 'partial', totalAmount: 100000, paidAmount: 40000 },
-    { createDate: '2026-11-04', status: 'pending', totalAmount: 100000, paidAmount: 0 },
-    { createDate: '2026-11-05', status: 'canceled', totalAmount: 100000, paidAmount: 0 },
-    { createDate: '2026-10-05', status: 'paid', totalAmount: 100000 },
-  ];
-  const result = summarizeCollections(requests, '2026-11');
-  assert.equal(result.count, 3);
-  assert.equal(result.expected, 300000);
-  assert.equal(result.collected, 140000);
-  assert.equal(result.pending, 160000);
-  assert.ok(Math.abs(result.progress - 46.666) < 0.01);
-  assert.deepEqual(summarizeCollections([], '2026-11').expected, 0);
 });

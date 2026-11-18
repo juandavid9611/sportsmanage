@@ -6,10 +6,6 @@
 //
 // Una "selección" es un objeto { [itemId]: quantity } (cantidad 0 o ausente = no incluido).
 
-/* eslint-disable import/extensions */
-import { getPaidAmount } from '../../utils/payment-request.js';
-/* eslint-enable import/extensions */
-
 // ----------------------------------------------------------------------
 // Meses ('YYYY-MM')
 
@@ -157,25 +153,5 @@ export function computeBudgetStatus({ items, selection, expenses, month }) {
       // Todo lo que salió en el mes, dentro y fuera del presupuesto.
       spentAll: spent + outOfBudget.amount,
     },
-  };
-}
-
-// ----------------------------------------------------------------------
-// Cobros del mes (ingresos)
-
-// Cobros creados en el mes (sin los cancelados): lo que se espera cobrar y lo ya cobrado (abonos
-// aprobados). Igual que la pantalla vieja, el mes es el de creación del cobro (`createDate`).
-export function summarizeCollections(paymentRequests, month) {
-  const matching = (paymentRequests || []).filter(
-    (request) => request.status !== 'canceled' && toMonthKey(request.createDate) === month
-  );
-  const expected = matching.reduce((sum, request) => sum + (Number(request.totalAmount) || 0), 0);
-  const collected = matching.reduce((sum, request) => sum + getPaidAmount(request), 0);
-  return {
-    count: matching.length,
-    expected,
-    collected,
-    pending: Math.max(expected - collected, 0),
-    progress: progressPercent(collected, expected),
   };
 }
