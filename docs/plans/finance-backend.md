@@ -52,6 +52,9 @@ Tournament accounts still have no finance. This replaces the original "workspace
   currently filed under X.
 - **Compatibility:** no data migration and no new index. Existing rows are read as they are (their `workspace_id`
   becomes a label). Clients that send `workspace_id` keep working (as a filter on lists).
+- Income budget (2026-11-18): `GET /payment_requests/club` (read-only, `ClubFinanceAdminChecker`, optional `workspace_id`
+  filter) returns the payment requests of ALL categories of the club, so the web can add up the budgeted/collected
+  income. `GET /payment_requests` is unchanged (players only see their own).
 - Payment requests stay per category (their own checkers, unchanged); crediting an approved abono to ANY bank account
   of the club works for the admin of the request's category.
 
