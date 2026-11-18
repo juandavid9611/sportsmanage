@@ -68,7 +68,7 @@ def test_request_approval_alias_pays_the_full_remaining_balance(finance_db):
     upload(svc, "legacy.png")
     assert svc.request_payment_request_approval("pr1", ACC, ["legacy.png"], user_id=PAYEE) == "pr1"
     sub = svc.submissions.list_by_payment_request("pr1", ACC)[0]
-    assert sub["amount"] == Decimal("70000")
+    assert sub["amount"] is None  # the admin sets the amount when approving
     with pytest.raises(HTTPException) as e:  # still payee-only (security fix)
         svc.request_payment_request_approval("pr1", ACC, ["legacy.png"], user_id="stranger")
     assert code(e) == 403
@@ -274,10 +274,24 @@ def test_admin_edit_while_a_submission_is_waiting_is_a_review_decision(finance_d
     assert [x["status"] for x in svc.submissions.list_by_payment_request("hand", ACC)] == ["pending_review"]
 
 
-def test_admin_marks_paid_a_request_with_a_partial_submission_waiting(finance_db):
+def test_admin_marks_paid_a_request_with_an_amountless_receipt_waiting(finance_db):
     put_pr(total="100000", allow=True, max_installments=3)
     svc = make_service()
-    submit(svc, amount="30000")
+    submit(svc)  # receipt without amount (the player no longer sets one)
+    svc.update("pr1", ACC, body(status="paid"), updated_by=ADMIN)  # status paid = the balance is settled
+    raw = get_pr()
+    assert raw["payment_status"] == "paid" and raw["paid_amount"] == Decimal("100000")
+    subs = svc.submissions.list_by_payment_request("pr1", ACC)
+    assert [(x["source"], x["status"], x["amount"]) for x in subs] == [("player", "approved", Decimal("100000"))]
+
+
+def test_admin_marks_paid_a_request_with_an_old_partial_submission_waiting(finance_db):
+    put_pr(total="100000", allow=True, max_installments=3)
+    svc = make_service()
+    out = submit(svc)
+    # an old submission (created before this change) carries the amount the player typed
+    svc.submissions.table.update_item(Key={"id": out["submissionId"]}, UpdateExpression="SET amount = :a",
+                                      ExpressionAttributeValues={":a": Decimal("30000")})
     svc.update("pr1", ACC, body(status="paid"), updated_by=ADMIN)  # approve the 30k, then close the rest by hand
     raw = get_pr()
     assert raw["payment_status"] == "paid" and raw["paid_amount"] == Decimal("100000")

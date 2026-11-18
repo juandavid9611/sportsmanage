@@ -2076,7 +2076,7 @@
   "label_expense_self_approval_hint": "If the workspace has more than one admin, another admin must approve this expense because you requested it.",
   "partial": "Partial",
   "label_allow_installments": "Allow payment in installments",
-  "label_installment_amount": "How much are you paying?",
+  "label_installment_amount": "Amount received",
   "label_remaining_balance": "Remaining balance",
   "label_installments_to_review": "Payments to review",
   "label_installments_paid_so_far": "Paid so far",
@@ -2089,6 +2089,9 @@
   "label_installment_max": "Cannot exceed the remaining balance",
   "label_max_installments": "Maximum number of installments",
   "label_max_installments_required": "Enter 2 installments or more",
-  "label_installment_last": "The last installment must cover the whole remaining balance",
-  "label_installment_min": "Enter an amount greater than 0"
+  "label_installment_last": "This is the last installment: it must cover the whole remaining balance",
+  "label_installment_min": "Enter an amount greater than 0",
+  "label_installment_review_hint": "Enter how much the player transferred, according to the receipt.",
+  "label_installment_awaiting_review": "Receipt sent: the admin will confirm the amount of the payment.",
+  "label_installment_upload_hint": "Upload the receipt of your transfer. The admin will confirm the amount."
 }

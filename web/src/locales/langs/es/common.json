@@ -2076,7 +2076,7 @@
   "label_expense_self_approval_hint": "Si el espacio de trabajo tiene más de un admin, otro admin debe aprobar este egreso porque lo solicitaste tú.",
   "partial": "Parcial",
   "label_allow_installments": "Permitir pago en cuotas",
-  "label_installment_amount": "¿Cuánto estás abonando?",
+  "label_installment_amount": "Monto recibido",
   "label_remaining_balance": "Saldo restante",
   "label_installments_to_review": "Abonos por revisar",
   "label_installments_paid_so_far": "Abonado",
@@ -2089,6 +2089,9 @@
   "label_installment_max": "No puede superar el saldo restante",
   "label_max_installments": "Cantidad máxima de cuotas",
   "label_max_installments_required": "Indica 2 cuotas o más",
-  "label_installment_last": "En la última cuota debes pagar todo el saldo restante",
-  "label_installment_min": "Ingresa un monto mayor a 0"
+  "label_installment_last": "Es la última cuota: debe cubrir todo el saldo restante",
+  "label_installment_min": "Ingresa un monto mayor a 0",
+  "label_installment_review_hint": "Escribe cuánto transfirió el jugador según el comprobante.",
+  "label_installment_awaiting_review": "Comprobante enviado: el administrador confirmará el monto del abono.",
+  "label_installment_upload_hint": "Sube el comprobante de tu transferencia. El administrador confirmará el monto."
 }

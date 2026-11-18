@@ -89,19 +89,26 @@ export async function deletePaymentRequest(id, workspaceId) {
 }
 
 // Contrato en juandavid9611/jmanage-web#190 (el backend habla camelCase). Crea
-// un abono en pending_review; no toca paidAmount hasta que el admin lo apruebe
-// con reviewPaymentSubmission.
-export async function submitPaymentProof(id, { amount, fileNames }, workspaceId, orderId) {
+// un abono en pending_review SIN monto (amount: null): el jugador solo sube el
+// comprobante. No toca paidAmount hasta que el admin lo apruebe con
+// reviewPaymentSubmission, indicando el monto real.
+export async function submitPaymentProof(id, { fileNames }, workspaceId, orderId) {
   const url = workspaceId ? `${URL}/${id}/submit_payment?workspace_id=${workspaceId}` : `${URL}/${id}/submit_payment`;
-  const res = await axiosInstance.post(url, { amount, fileNames });
+  const res = await axiosInstance.post(url, { fileNames });
   mutate((key) => typeof key === 'string' && key.startsWith(URL));
   invalidateOrder(orderId);
   return res.data;
 }
 
-export async function reviewPaymentSubmission(id, submissionId, approve, workspaceId, orderId) {
+// Aprobar lleva `amount` (lo que el jugador realmente pagó, escrito por el admin);
+// rechazar no manda monto.
+export async function reviewPaymentSubmission(id, submissionId, approve, workspaceId, orderId, amount) {
   const url = workspaceId ? `${URL}/${id}/review_payment?workspace_id=${workspaceId}` : `${URL}/${id}/review_payment`;
-  const res = await axiosInstance.post(url, { submissionId, approve });
+  const res = await axiosInstance.post(url, {
+    submissionId,
+    approve,
+    ...(approve && amount != null && { amount }),
+  });
   mutate((key) => typeof key === 'string' && key.startsWith(URL));
   invalidateOrder(orderId);
   return res.data;
