@@ -41,3 +41,26 @@ export function getReviewAmountError(rawAmount, { installmentsEnabled, isLast, r
     return 'label_installment_last';
   return '';
 }
+
+// Resumen de cuotas para mostrar al jugador y al admin. Usadas = aprobadas + en revisión (un
+// abono rechazado libera su cuota), igual que `isLastInstallment`.
+// `state`: 'paid' (saldo en 0) | 'exhausted' (sin cuotas y con saldo) | 'last' (la siguiente es la
+// última: el admin cerrará el saldo completo) | 'open'.
+export function getInstallmentSummary({ maxInstallments, submissions, remainingBalance }) {
+  const max = Number(maxInstallments) || 0;
+  const used = (submissions || []).filter((s) => s?.status !== 'rejected').length;
+  const left = Math.max(max - used, 0);
+
+  let state = 'open';
+  if (remainingBalance <= 0) state = 'paid';
+  else if (left === 0) state = 'exhausted';
+  else if (left === 1) state = 'last';
+
+  return { max, used, left, state };
+}
+
+// Historial de abonos: el más reciente primero.
+export function sortSubmissionsByDate(submissions) {
+  const time = (s) => (s?.submittedAt ? new Date(s.submittedAt).getTime() || 0 : 0);
+  return [...(submissions || [])].sort((a, b) => time(b) - time(a));
+}

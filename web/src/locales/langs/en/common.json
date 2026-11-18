@@ -1994,7 +1994,6 @@
   "label_jersey_location": "Home or away",
   "label_jersey_location_colon": "Home or away:",
   "label_jersey_location_lowercase": "home or away",
-
   "label_finanzas": "Finances",
   "label_finanzas_summary": "Financial summary",
   "label_bank_accounts": "Accounts",
@@ -2019,7 +2018,6 @@
   "label_no_adjustments": "No adjustments registered yet",
   "label_deactivate_account": "Deactivate account",
   "label_account_deactivated": "Account deactivated",
-
   "label_expense": "Expense",
   "label_expenses": "Expenses",
   "label_new_expense": "New expense",
@@ -2043,13 +2041,11 @@
   "label_select_account": "Select account",
   "label_proof_images": "Proof of payment",
   "label_no_expenses": "No expenses registered yet",
-
   "label_status_pendiente": "Pending",
   "label_status_aprobado": "Approved",
   "label_status_rechazado": "Rejected",
   "label_status_pagado": "Paid",
   "label_status_all": "All",
-
   "label_reject": "Reject",
   "label_mark_paid": "Mark paid",
   "label_rejection_reason": "Rejection reason",
@@ -2093,5 +2089,18 @@
   "label_installment_min": "Enter an amount greater than 0",
   "label_installment_review_hint": "Enter how much the player transferred, according to the receipt.",
   "label_installment_awaiting_review": "Receipt sent: the admin will confirm the amount of the payment.",
-  "label_installment_upload_hint": "Upload the receipt of your transfer. The admin will confirm the amount."
+  "label_installment_upload_hint": "Upload the receipt of your transfer. The admin will confirm the amount.",
+  "label_installments_allowed": "Installments allowed",
+  "label_installments_used": "Used",
+  "label_installments_left_single": "You have 1 installment left",
+  "label_installments_left_many": "You have {{count}} installments left",
+  "label_installments_none_left": "No installments left",
+  "label_installments_last_msg": "Your next payment is the last installment: the admin will close the full balance.",
+  "label_installments_exhausted_msg": "You have used all the installments allowed for this charge.",
+  "label_installments_paid_msg": "This charge is already paid.",
+  "label_installments_history": "Payment history",
+  "label_installment_amount_pending": "Amount to be confirmed",
+  "label_installment_status_review": "In review",
+  "label_installment_status_approved": "Approved",
+  "label_installment_status_rejected": "Rejected"
 }

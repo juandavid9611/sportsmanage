@@ -1994,7 +1994,6 @@
   "label_jersey_location": "Local o visitante",
   "label_jersey_location_colon": "Local o visitante:",
   "label_jersey_location_lowercase": "local o visitante",
-
   "label_finanzas": "Finanzas",
   "label_finanzas_summary": "Resumen financiero",
   "label_bank_accounts": "Cuentas",
@@ -2019,7 +2018,6 @@
   "label_no_adjustments": "Todavía no hay ajustes registrados",
   "label_deactivate_account": "Desactivar cuenta",
   "label_account_deactivated": "Cuenta desactivada",
-
   "label_expense": "Egreso",
   "label_expenses": "Egresos",
   "label_new_expense": "Nuevo egreso",
@@ -2043,13 +2041,11 @@
   "label_select_account": "Seleccionar cuenta",
   "label_proof_images": "Comprobantes de pago",
   "label_no_expenses": "Todavía no hay egresos registrados",
-
   "label_status_pendiente": "Pendiente",
   "label_status_aprobado": "Aprobado",
   "label_status_rechazado": "Rechazado",
   "label_status_pagado": "Pagado",
   "label_status_all": "Todos",
-
   "label_reject": "Rechazar",
   "label_mark_paid": "Marcar pagado",
   "label_rejection_reason": "Motivo del rechazo",
@@ -2093,5 +2089,18 @@
   "label_installment_min": "Ingresa un monto mayor a 0",
   "label_installment_review_hint": "Escribe cuánto transfirió el jugador según el comprobante.",
   "label_installment_awaiting_review": "Comprobante enviado: el administrador confirmará el monto del abono.",
-  "label_installment_upload_hint": "Sube el comprobante de tu transferencia. El administrador confirmará el monto."
+  "label_installment_upload_hint": "Sube el comprobante de tu transferencia. El administrador confirmará el monto.",
+  "label_installments_allowed": "Cuotas permitidas",
+  "label_installments_used": "Usadas",
+  "label_installments_left_single": "Te queda 1 cuota",
+  "label_installments_left_many": "Te quedan {{count}} cuotas",
+  "label_installments_none_left": "No te quedan cuotas",
+  "label_installments_last_msg": "Tu siguiente abono es la última cuota: el administrador cerrará el saldo completo.",
+  "label_installments_exhausted_msg": "Ya usaste todas las cuotas permitidas de este cobro.",
+  "label_installments_paid_msg": "Este cobro ya está pagado.",
+  "label_installments_history": "Historial de abonos",
+  "label_installment_amount_pending": "Monto por confirmar",
+  "label_installment_status_review": "En revisión",
+  "label_installment_status_approved": "Aprobado",
+  "label_installment_status_rejected": "Rechazado"
 }

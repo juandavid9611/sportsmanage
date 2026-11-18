@@ -7,6 +7,8 @@ import {
   isLastInstallment,
   sumPendingAmounts,
   getReviewAmountError,
+  getInstallmentSummary,
+  sortSubmissionsByDate,
   getInitialReviewAmount,
 } from './installment-amounts.js';
 /* eslint-enable import/extensions */
@@ -97,4 +99,50 @@ test('the last installment and requests without installments must cover the whol
   const plain = { ...withInstallments, installmentsEnabled: false };
   assert.equal(getReviewAmountError('50000', plain), 'label_installment_last');
   assert.equal(getReviewAmountError('200000', plain), '');
+});
+
+test('getInstallmentSummary counts approved and pending, rejected frees the quota', () => {
+  const subs = (...statuses) => statuses.map((status) => ({ status }));
+  const base = { maxInstallments: 3, remainingBalance: 100 };
+
+  assert.deepEqual(getInstallmentSummary({ ...base, submissions: [] }), {
+    max: 3,
+    used: 0,
+    left: 3,
+    state: 'open',
+  });
+  assert.deepEqual(
+    getInstallmentSummary({ ...base, submissions: subs('approved', 'rejected') }),
+    { max: 3, used: 1, left: 2, state: 'open' }
+  );
+  assert.equal(
+    getInstallmentSummary({ ...base, submissions: subs('approved', 'pending_review') }).state,
+    'last'
+  );
+  const exhausted = getInstallmentSummary({
+    ...base,
+    submissions: subs('approved', 'approved', 'pending_review'),
+  });
+  assert.equal(exhausted.state, 'exhausted');
+  assert.equal(exhausted.left, 0);
+});
+
+test('getInstallmentSummary reports paid when there is no balance left', () => {
+  const summary = getInstallmentSummary({
+    maxInstallments: 3,
+    remainingBalance: 0,
+    submissions: [{ status: 'approved' }],
+  });
+  assert.equal(summary.state, 'paid');
+  assert.equal(getInstallmentSummary({ remainingBalance: 5 }).state, 'exhausted');
+});
+
+test('sortSubmissionsByDate puts the newest first and tolerates missing dates', () => {
+  const sorted = sortSubmissionsByDate([
+    { id: 'a', submittedAt: '2026-01-01T10:00:00' },
+    { id: 'c' },
+    { id: 'b', submittedAt: '2026-02-01T10:00:00' },
+  ]);
+  assert.deepEqual(sorted.map((s) => s.id), ['b', 'a', 'c']);
+  assert.deepEqual(sortSubmissionsByDate(undefined), []);
 });

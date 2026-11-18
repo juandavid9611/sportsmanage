@@ -44,6 +44,7 @@ import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
 import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
+import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
 import { isLastInstallment, sumPendingAmounts } from './installment-amounts';
 
 export function getNewInvoiceSchema(t) {
@@ -545,6 +546,14 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                       {t('label_remaining_balance')}: {fCurrency(remainingBalance)}
                     </Typography>
                   </Stack>
+                )}
+
+                {installmentsEnabled && (
+                  <InvoiceInstallmentsSummary
+                    maxInstallments={currentInvoice?.maxInstallments}
+                    submissions={currentInvoice?.submissions}
+                    remainingBalance={remainingBalance}
+                  />
                 )}
 
                 {isAdmin && installmentsEnabled && pendingSubmissions.length === 0 && (
