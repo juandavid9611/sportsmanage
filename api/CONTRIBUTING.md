@@ -65,10 +65,11 @@ without the new fields.
 2. **Pick the right authorization checker** (all in `auth.py`):
    `PermissionChecker([...])` = role in the current account (answers 401 when it fails);
    `WorkspacePermissionChecker([...])` = role in the workspace given by `workspace_id` (403, no
-   account-admin bypass); `ClubAccountChecker()` = the account must be a club, not a tournament account.
-   When a flow also uses a bank account of ANOTHER workspace, call
-   `services/finance_access.py::require_workspace_admin` (or `require_account_workspace_access`).
-   *Why: otherwise an admin of one category could move money of another one.*
+   account-admin bypass); `ClubAccountChecker()` = the account must be a club, not a tournament account;
+   `ClubFinanceAdminChecker()` = club account + admin of at least one workspace of it: finances (bank
+   accounts, expenses, budget) belong to the club since 2026-11-18 (`docs/plans/finance-backend.md` section 1),
+   so their `workspace_id` is a label/filter, never an access check.
+   *Why: a wrong checker either leaks data of another club or locks out the admins who must see it.*
 3. **Money is `Decimal`, never `float`.** Parse with `core/finance_money.py::parse_money`, store
    `Decimal`, convert for JSON with `plain_number`. *Why: `0.1 + 0.2 != 0.3`, and DynamoDB rejects floats.*
 4. **Every DynamoDB `query`/`scan` follows `LastEvaluatedKey`.** Use `query_all` from
