@@ -16,22 +16,46 @@ from services.bank_account_service import BankAccountService
 from services.expense_service import ExpenseService
 
 ACC, WS, OTHER_WS = "acc1", "ws1", "ws2"
+FOREIGN_WS = "ws_acc2"  # a category of ANOTHER club ("acc2")
 
 
 class FakeMembership:
-    """roles: {(user_id, workspace_id): role}"""
+    """roles: {(user_id, workspace_id): role}; every workspace belongs to ACC unless `owners` says otherwise.
+    A role written as "admin:disabled" is a disabled membership."""
 
-    def __init__(self, roles):
+    def __init__(self, roles, owners=None):
         self.roles = roles
+        self.owners = owners or {FOREIGN_WS: "acc2"}
+
+    def _rows(self):
+        for (u, w), r in self.roles.items():
+            role, _, status = r.partition(":")
+            yield {"user_id": u, "account_id": self.owners.get(w, ACC), "workspace_id": w, "role": role,
+                   "status": status or "active"}
 
     def get_user_role_in_workspace(self, user_id, account_id, workspace_id):
         return self.roles.get((user_id, workspace_id))
 
     def list_workspace_memberships(self, workspace_id):
-        return [
-            {"user_id": u, "account_id": ACC, "workspace_id": w, "role": r, "status": "active"}
-            for (u, w), r in self.roles.items() if w == workspace_id
-        ]
+        return [m for m in self._rows() if m["workspace_id"] == workspace_id]
+
+    def get_user_account_memberships(self, user_id, account_id, include_workspaceless=False):
+        return [m for m in self._rows() if m["user_id"] == user_id and m["account_id"] == account_id]
+
+    def list_account_memberships(self, account_id, include_workspaceless=False):
+        return [m for m in self._rows() if m["account_id"] == account_id]
+
+
+class FakeWorkspaces:
+    """WorkspaceRepo.get(workspace_id, account_id) with a tenant check. owners: {workspace_id: account_id}."""
+
+    def __init__(self, owners=None):
+        self.owners = owners or {WS: ACC, OTHER_WS: ACC, FOREIGN_WS: "acc2"}
+
+    def get(self, workspace_id, account_id):
+        if self.owners.get(workspace_id) != account_id:
+            return None
+        return {"id": workspace_id, "account_id": account_id}
 
 
 class FakeAccountSvc:
@@ -68,11 +92,11 @@ def build_env(roles=None) -> Env:
     budget = FakeBudget()
     bank_repo, expense_repo = BankAccountRepo(), ExpenseRepo()
     payment_repo, adjustment_repo = ExpensePaymentRepo(), BankAdjustmentRepo()
-    accounts = FakeAccountSvc()
+    accounts, workspaces = FakeAccountSvc(), FakeWorkspaces()
     return Env(
-        banks=BankAccountService(bank_repo, adjustment_repo, payment_repo, accounts),
+        banks=BankAccountService(bank_repo, adjustment_repo, payment_repo, accounts, workspaces),
         expenses=ExpenseService(expense_repo, payment_repo, bank_repo, budget, membership, accounts,
-                                S3Adapter(), KeyBuilder(env="dev")),
+                                S3Adapter(), KeyBuilder(env="dev"), workspaces),
         membership=membership, budget=budget, bank_repo=bank_repo, expense_repo=expense_repo,
         payment_repo=payment_repo, adjustment_repo=adjustment_repo,
     )
@@ -83,10 +107,15 @@ def env(finance_db):
     return build_env()
 
 
-def make_bank(env, *, ws=WS, acct=ACC, user="u1", opening=1000, name="Caja", type="cash"):
+def _ws_of(acct):
+    """Default category for rows created in `acct` (another club has its own categories)."""
+    return WS if acct == ACC else FOREIGN_WS
+
+
+def make_bank(env, *, ws=None, acct=ACC, user="u1", opening=1000, name="Caja", type="cash"):
     return env.banks.create(
         CreateBankAccount(name=name, type=type, opening_balance=opening, opening_balance_date="2026-01-01"),
-        ws, acct, user,
+        ws or _ws_of(acct), acct, user,
     )
 
 
@@ -94,11 +123,11 @@ def make_adjustment(env, bank_id, amount, *, ws=WS, acct=ACC, user="u1", date="2
     return env.banks.create_adjustment(bank_id, CreateAdjustment(amount=amount, date=date, note=note), ws, acct, user)
 
 
-def make_expense(env, *, ws=WS, acct=ACC, user="u1", total=100000, **overrides):
+def make_expense(env, *, ws=None, acct=ACC, user="u1", total=100000, **overrides):
     data = dict(team="general", category="Cancha", subcategory="", detail="Cancha mayo",
                 beneficiary_name="Servita", expense_date="2026-05-10", total_amount=total)
     data.update(overrides)
-    return env.expenses.create(CreateExpense(**data), ws, acct, user)
+    return env.expenses.create(CreateExpense(**data), ws or _ws_of(acct), acct, user)
 
 
 def approved_expense(env, *, approver="u2", **kwargs):
@@ -122,11 +151,13 @@ def D(value):
 
 # ------------------------------------------------------------------ router smoke helpers
 def build_client(env, *, user="u1", workspace_roles=None, club=True):
-    """FastAPI app with the finance routers; Cognito/membership dependencies are overridden."""
+    """FastAPI app with the finance routers; Cognito/membership dependencies are overridden.
+
+    `workspace_roles` = the caller's memberships {workspace_id: role} read by `ClubFinanceAdminChecker`."""
     import os
     from unittest import mock
 
-    from fastapi import FastAPI, Query
+    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     os.environ.setdefault("USER_POOL_ID", "test-pool")
@@ -143,16 +174,14 @@ def build_client(env, *, user="u1", workspace_roles=None, club=True):
     app.include_router(bank_router)
     app.include_router(expense_router)
 
-    def workspace_role(workspace_id: str | None = Query(None)):
-        return roles.get(workspace_id)
-
     class ClubSvc:
         def get(self, account_id):
             return {"id": account_id, "settings": {"account_type": "club" if club else "tournament"}}
 
     app.dependency_overrides[auth.get_account_id] = lambda: ACC
     app.dependency_overrides[auth.get_account_role] = lambda: "admin"
-    app.dependency_overrides[auth.get_workspace_role] = workspace_role
+    app.dependency_overrides[di.get_membership_service] = lambda: FakeMembership(
+        {(user, ws): role for ws, role in roles.items()})
     app.dependency_overrides[auth.get_current_user] = lambda: {"sub": user}
     app.dependency_overrides[di.get_account_service] = lambda: ClubSvc()
     app.dependency_overrides[di.get_bank_account_service] = lambda: env.banks

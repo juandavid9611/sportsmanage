@@ -43,10 +43,11 @@ def test_create_with_invalid_account_is_422_and_writes_nothing(env):
     for bad in ("bac_missing", inactive["id"], foreign["id"]):
         fails(422, lambda bad=bad: make_expense(env, account_id=bad))
     assert count(env) == 0
-    # a bank of another workspace needs admin of THAT workspace (same rule as mark-paid)
-    fails(403, lambda: make_expense(env, account_id=other_ws_bank["id"], user="u2"))
+    # Changed 2026-11-18 (finance is club-wide): a bank of another category of the club no longer needs admin of
+    # THAT category (u2 is admin of WS only; this was a 403 before). Someone who admins no category is refused.
+    fails(403, lambda: make_expense(env, account_id=other_ws_bank["id"], user="u_member"))
     assert count(env) == 0
-    assert make_expense(env, account_id=other_ws_bank["id"], user="u1")["account_id"] == other_ws_bank["id"]
+    assert make_expense(env, account_id=other_ws_bank["id"], user="u2")["account_id"] == other_ws_bank["id"]
 
 
 def test_update_sets_changes_and_clears_account_while_pending(env):

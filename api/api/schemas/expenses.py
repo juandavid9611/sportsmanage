@@ -52,8 +52,11 @@ class UpdateExpense(BaseModel):
     account_id: str | None = Field(default=None, max_length=MAX_NAME)
     # The edit form sends back what the detail returned (our own URLs) plus new file names.
     proof_images: list[str] | None = Field(default=None, max_length=10)
+    # Category (workspace of this club) to move the expense to; null / blank / absent = keep it where it is.
+    workspace_id: str | None = Field(default=None, max_length=MAX_NAME)
 
     _account_blank = field_validator("account_id", mode="before")(_blank_to_none)
+    _workspace_blank = field_validator("workspace_id", mode="before")(_blank_to_none)
 
 
 class RejectExpense(BaseModel):

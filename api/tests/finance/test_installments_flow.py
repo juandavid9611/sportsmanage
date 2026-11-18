@@ -459,21 +459,24 @@ def test_submission_must_belong_to_the_payment_request(finance_db):
     assert code(e) == 404
 
 
-def test_cross_workspace_account_is_403_before_anything_is_written(finance_db):
+def test_a_category_admin_can_credit_a_bank_account_of_another_category(finance_db):
+    # Changed 2026-11-18 (finance is club-wide): crediting a bank account of another workspace needed admin of THAT
+    # workspace (403). Now being admin of a category of the club is enough; a non-admin is still refused (403)
+    # before anything is written.
     put_pr(total="100000")
     put_bank(finance_db, "bac_other_ws", workspace_id="ws_other")
-    svc = make_service()  # ADMIN is admin of WS only
-    sub = submit(svc, bank="bac_other_ws")
+    sub = submit(make_service(), bank="bac_other_ws")
+    stranger = make_service(membership=FakeMembership({(ADMIN, WS): "user"}))
     with pytest.raises(HTTPException) as e:
-        review(svc, sub["submissionId"])
+        review(stranger, sub["submissionId"])
     assert code(e) == 403
     assert get_pr()["payment_status"] == "approval_pending" and "paid_amount" not in get_pr()
-    assert svc.submissions.get(sub["submissionId"], ACC)["status"] == "pending_review"
+    assert stranger.submissions.get(sub["submissionId"], ACC)["status"] == "pending_review"
     assert BankAdjustmentRepo().table.scan()["Items"] == []
 
-    svc2 = make_service(membership=FakeMembership({(ADMIN, WS): "admin", (ADMIN, "ws_other"): "admin"}))
-    review(svc2, sub["submissionId"])  # admin of both workspaces: allowed
-    assert len(BankAdjustmentRepo().table.scan()["Items"]) == 1
+    review(make_service(), sub["submissionId"])  # ADMIN is admin of WS only: allowed now
+    [adj] = BankAdjustmentRepo().table.scan()["Items"]
+    assert adj["bank_account_id"] == "bac_other_ws"
 
 
 def test_admin_can_choose_or_override_the_account_at_review(finance_db):

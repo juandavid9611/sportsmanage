@@ -41,18 +41,22 @@ def test_client_cannot_write_protected_fields(env):
     assert upd["status"] == "pendiente" and upd["requested_by"] == "u1" and upd["detail"] == "y"
 
 
-def test_budget_item_must_exist_in_this_account_and_workspace(env):
+def test_budget_item_must_exist_in_this_club(env):
+    # Changed 2026-11-18 (budget is club-wide): an item of another workspace of the club was a 422 before.
     env.budget.items["bgi_1"] = {"id": "bgi_1", "account_id": ACC, "workspace_id": WS}
     env.budget.items["bgi_other_ws"] = {"id": "bgi_other_ws", "account_id": ACC, "workspace_id": OTHER_WS}
     env.budget.items["bgi_other_acc"] = {"id": "bgi_other_acc", "account_id": "acc2", "workspace_id": WS}
     ok = make_expense(env, budget_item_id="bgi_1", budget_quantity=3)
     assert ok["budget_item_id"] == "bgi_1" and ok["budget_quantity"] == 3
-    for item in ("bgi_missing", "bgi_other_ws", "bgi_other_acc"):
+    assert make_expense(env, budget_item_id="bgi_other_ws")["budget_item_id"] == "bgi_other_ws"
+    for item in ("bgi_missing", "bgi_other_acc"):
         fails(422, lambda item=item: make_expense(env, budget_item_id=item))
     fails(422, lambda: make_expense(env, budget_item_id="bgi_1", budget_quantity=0))
 
 
-def test_tenant_isolation_and_wrong_workspace(env):
+def test_tenant_isolation_is_404(env):
+    # Changed 2026-11-18 (finance is club-wide): calls from another workspace of the club were 404 before; they work
+    # now (see test_club_finance_scope.py). Another club is still a 404.
     exp = make_expense(env)
     calls = [
         lambda ws, acc: env.expenses.get(exp["id"], ws, acc),
@@ -64,8 +68,8 @@ def test_tenant_isolation_and_wrong_workspace(env):
     ]
     for call in calls:
         fails(404, lambda call=call: call(WS, "acc2"))
-        fails(404, lambda call=call: call(OTHER_WS, ACC))
-    assert env.expenses.list_expenses(WS, "acc2") == [] and env.expenses.list_expenses(OTHER_WS, ACC) == []
+    assert env.expenses.list_expenses(WS, "acc2") == [] and env.expenses.list_expenses(None, "acc2") == []
+    assert env.expenses.list_expenses(OTHER_WS, ACC) == []  # workspace_id is a filter now
 
 
 # ------------------------------------------------------------------ PUT
@@ -310,13 +314,15 @@ def test_mark_paid_account_and_input_validation(env):
     assert pay(env, exp["id"], live["id"], paid_at="2026-05-11")["amount"] == 100
 
 
-def test_cross_workspace_account_requires_admin_of_its_workspace(env):
+def test_bank_of_another_category_only_needs_club_finance_admin(env):
+    # Changed 2026-11-18 (finance is club-wide): u2 (admin of WS only) paying from a bank of OTHER_WS was a 403
+    # ("cross-workspace rule"). Now any admin of a category of the club may; a non-admin still gets a 403.
     foreign = make_bank(env, ws=OTHER_WS)  # lives in another workspace
     exp = approved_expense(env, total=100)
-    # u2 is admin of WS only -> 403; u1 is admin of both -> allowed
-    fails(403, lambda: pay(env, exp["id"], foreign["id"], user="u2"))
+    fails(403, lambda: pay(env, exp["id"], foreign["id"], user="u_member"))
     assert env.expenses.get(exp["id"], WS, ACC)["paid_amount"] == 0
-    assert pay(env, exp["id"], foreign["id"], user="u1", key="key-xws-0001")["account_id"] == foreign["id"]
+    payment = pay(env, exp["id"], foreign["id"], user="u2", key="key-xws-0001")
+    assert payment["account_id"] == foreign["id"] and payment["workspace_id"] == WS  # lives with its expense
     assert env.banks.get(foreign["id"], OTHER_WS, ACC)["balance"] == 1000 - 100
 
 
@@ -383,5 +389,7 @@ def test_presigned_uploads_are_scoped_validated_and_match_mark_paid_keys(env):
         [],
     ):
         fails(422, lambda bad=bad: env.expenses.presign_uploads(exp["id"], bad, None, WS, ACC))
-    fails(404, lambda: env.expenses.presign_uploads(exp["id"], [ExpenseFileSpec(file_name="a.png", content_type="image/png")], None, OTHER_WS, ACC))
+    # since 2026-11-18 another category of the club may upload (was 404); another club still cannot
+    assert env.expenses.presign_uploads(
+        exp["id"], [ExpenseFileSpec(file_name="a.png", content_type="image/png")], None, OTHER_WS, ACC)["urls"]
     fails(404, lambda: env.expenses.presign_uploads(exp["id"], [ExpenseFileSpec(file_name="a.png", content_type="image/png")], None, WS, "acc2"))
