@@ -8,6 +8,10 @@ maintained only there.
 Storage vs wire: the tenant column is `account_id` (like every table); the BANK account of the
 latest payment is stored as `bank_account_id` and exposed on the wire as `account_id`, which is
 what the frontend contract (jmanage-web#177) expects.
+
+Create/update accept an optional `account_id`: the PLANNED bank account of payment. It is validated with the
+same rules as `mark_paid` (`_resolve_bank`) and stored in `bank_account_id` while the expense has no payments;
+the first/last payment then overwrites it with the account that was actually used.
 """
 import logging
 import mimetypes
@@ -137,6 +141,23 @@ class ExpenseService:
         if quantity is not None and quantity < 1:
             raise FinanceError(422, "budget_quantity must be at least 1")
 
+    def _resolve_bank(self, bank_account_id: str, currency: str, workspace_id: str, account_id: str,
+                      user_id: str) -> dict[str, Any]:
+        """The bank account an expense is (or will be) paid from: same tenant, active, same currency, and the
+        caller must be admin of its workspace when it lives in another one. Shared by create/update/mark_paid."""
+        bank = self.bank_accounts.get(bank_account_id, account_id)
+        if not bank:
+            raise FinanceError(422, "Bank account not found")
+        if bank.get("is_active") is False:
+            raise FinanceError(422, "Bank account is inactive")
+        if bank.get("currency", "COP") != currency:
+            raise FinanceError(422, "Bank account currency differs from the expense currency")
+        require_account_workspace_access(
+            self.membership, user_id=user_id, account_id=account_id,
+            request_workspace_id=workspace_id, bank_account=bank,
+        )
+        return bank
+
     def _admin_ids(self, workspace_id: str, account_id: str) -> set[str]:
         return {
             m["user_id"]
@@ -167,6 +188,9 @@ class ExpenseService:
     def create(self, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
         self._check_enums(body.team, body.category)
         self._check_budget(body.budget_item_id, body.budget_quantity, workspace_id, account_id)
+        currency = account_currency(self.account_svc, account_id)
+        bank_id = (self._resolve_bank(body.account_id, currency, workspace_id, account_id, user_id)["id"]
+                   if body.account_id else None)
         now = now_iso()
         item = {
             "id": new_id(ID_PREFIXES["expense"]),
@@ -180,9 +204,9 @@ class ExpenseService:
             "expense_date": iso_date(body.expense_date, field="expense_date"),
             "total_amount": money(body.total_amount, field="total_amount"),
             "paid_amount": Decimal("0"),
-            "currency": account_currency(self.account_svc, account_id),
+            "currency": currency,
             "status": "pendiente",
-            "bank_account_id": None,
+            "bank_account_id": bank_id,
             "budget_item_id": body.budget_item_id,
             "budget_quantity": body.budget_quantity,
             "requested_by": user_id,
@@ -232,6 +256,13 @@ class ExpenseService:
             new["budget_item_id"] = final_item
         if final_qty != (int(current["budget_quantity"]) if current.get("budget_quantity") is not None else None):
             new["budget_quantity"] = final_qty
+
+        # Planned account (no payments yet: guarded above and by the update condition). Sending back the account
+        # already stored is a no-op, so editing other fields still works if that account was deactivated since.
+        if "account_id" in fields and body.account_id != current.get("bank_account_id"):
+            new["bank_account_id"] = (
+                self._resolve_bank(body.account_id, current.get("currency", "COP"), workspace_id, account_id,
+                                   user_id)["id"] if body.account_id else None)
 
         changed = {k: v for k, v in new.items() if current.get(k) != v}
         sets = dict(changed)
@@ -346,17 +377,7 @@ class ExpenseService:
         if date.fromisoformat(paid_at) > datetime.now(timezone.utc).date() + timedelta(days=1):
             raise FinanceError(422, "paid_at cannot be in the future")
 
-        bank = self.bank_accounts.get(body.account_id, account_id)
-        if not bank:
-            raise FinanceError(422, "Bank account not found")
-        if bank.get("is_active") is False:
-            raise FinanceError(422, "Bank account is inactive")
-        if bank.get("currency", "COP") != expense.get("currency", "COP"):
-            raise FinanceError(422, "Bank account currency differs from the expense currency")
-        require_account_workspace_access(
-            self.membership, user_id=user_id, account_id=account_id,
-            request_workspace_id=workspace_id, bank_account=bank,
-        )
+        bank = self._resolve_bank(body.account_id, expense.get("currency", "COP"), workspace_id, account_id, user_id)
 
         segment = payment_id if client_key else UPLOADS_SEGMENT
         file_keys = self._file_keys(account_id, expense_id, segment, body.file_names)

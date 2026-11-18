@@ -34,7 +34,7 @@ def test_create_defaults_and_validation(env):
 
 def test_client_cannot_write_protected_fields(env):
     body = CreateExpense(team="general", category="Cancha", detail="x", expense_date="2026-05-10",
-                         total_amount=10, **{"status": "pagado", "paid_amount": 99, "account_id": "bac_x"})
+                         total_amount=10, **{"status": "pagado", "paid_amount": 99})
     exp = env.expenses.create(body, WS, ACC, "u1")
     assert exp["status"] == "pendiente" and exp["paid_amount"] == 0 and exp["account_id"] is None
     upd = env.expenses.update(exp["id"], UpdateExpense(detail="y", **{"status": "pagado", "requested_by": "z"}), WS, ACC, "u1")
