@@ -64,3 +64,22 @@ export function sortSubmissionsByDate(submissions) {
   const time = (s) => (s?.submittedAt ? new Date(s.submittedAt).getTime() || 0 : 0);
   return [...(submissions || [])].sort((a, b) => time(b) - time(a));
 }
+
+// Cuenta del club donde entra el dinero de un abono aprobado (solo admin).
+// Solo se ofrecen las cuentas activas. Por defecto: la última cuenta usada en este cobro si sigue
+// activa; si no, la primera cuenta activa; si el club no tiene ninguna, '' (se aprueba sin cuenta).
+export function getDefaultReviewAccountId(bankAccounts, lastAccountId) {
+  const active = (bankAccounts || []).filter((account) => account?.is_active);
+  if (lastAccountId && active.some((account) => account.id === lastAccountId)) return lastAccountId;
+  return active[0]?.id || '';
+}
+
+// Clave de traducción del error de la cuenta, o '' si se puede aprobar. Con cuentas activas es
+// obligatorio elegir una; sin cuentas se aprueba sin cuenta (comportamiento anterior).
+export function getReviewAccountError(bankAccounts, selectedAccountId) {
+  const active = (bankAccounts || []).filter((account) => account?.is_active);
+  if (active.length === 0) return '';
+  return active.some((account) => account.id === selectedAccountId)
+    ? ''
+    : 'label_installment_account_required';
+}

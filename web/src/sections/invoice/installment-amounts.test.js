@@ -9,7 +9,9 @@ import {
   getReviewAmountError,
   getInstallmentSummary,
   sortSubmissionsByDate,
+  getReviewAccountError,
   getInitialReviewAmount,
+  getDefaultReviewAccountId,
 } from './installment-amounts.js';
 /* eslint-enable import/extensions */
 
@@ -145,4 +147,37 @@ test('sortSubmissionsByDate puts the newest first and tolerates missing dates', 
   ]);
   assert.deepEqual(sorted.map((s) => s.id), ['b', 'a', 'c']);
   assert.deepEqual(sortSubmissionsByDate(undefined), []);
+});
+
+const accounts = [
+  { id: 'a1', name: 'Bancolombia', is_active: true },
+  { id: 'a2', name: 'Nequi', is_active: true },
+  { id: 'a3', name: 'Vieja', is_active: false },
+];
+
+test('getDefaultReviewAccountId prefers the last used account while it is still active', () => {
+  assert.equal(getDefaultReviewAccountId(accounts, 'a2'), 'a2');
+});
+
+test('getDefaultReviewAccountId falls back to the first active account', () => {
+  assert.equal(getDefaultReviewAccountId(accounts, undefined), 'a1');
+  assert.equal(getDefaultReviewAccountId(accounts, null), 'a1');
+  assert.equal(getDefaultReviewAccountId(accounts, 'a3'), 'a1'); // inactive
+  assert.equal(getDefaultReviewAccountId(accounts, 'gone'), 'a1'); // unknown
+  assert.equal(getDefaultReviewAccountId([accounts[2], accounts[1]], 'a3'), 'a2');
+});
+
+test('getDefaultReviewAccountId is empty when the club has no active account', () => {
+  assert.equal(getDefaultReviewAccountId([], 'a1'), '');
+  assert.equal(getDefaultReviewAccountId([accounts[2]], 'a3'), '');
+  assert.equal(getDefaultReviewAccountId(undefined, undefined), '');
+});
+
+test('getReviewAccountError requires an active account only when the club has some', () => {
+  assert.equal(getReviewAccountError(accounts, 'a1'), '');
+  assert.equal(getReviewAccountError(accounts, ''), 'label_installment_account_required');
+  assert.equal(getReviewAccountError(accounts, 'a3'), 'label_installment_account_required');
+  assert.equal(getReviewAccountError([], ''), '');
+  assert.equal(getReviewAccountError([accounts[2]], ''), '');
+  assert.equal(getReviewAccountError(undefined, undefined), '');
 });

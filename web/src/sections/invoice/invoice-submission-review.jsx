@@ -1,27 +1,43 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Link from '@mui/material/Link';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
+import Alert from '@mui/material/Alert';
 import { LoadingButton } from '@mui/lab';
 import Button from '@mui/material/Button';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import InputAdornment from '@mui/material/InputAdornment';
 
+import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
+
 import { fCurrency } from 'src/utils/format-number';
 
-import { getReviewAmountError, getInitialReviewAmount } from './installment-amounts';
+import {
+  getReviewAmountError,
+  getReviewAccountError,
+  getInitialReviewAmount,
+  getDefaultReviewAccountId,
+} from './installment-amounts';
 
 // ----------------------------------------------------------------------
 
-// Un abono por revisar (solo admin): comprobantes + campo "Monto recibido" + Aprobar / Rechazar.
-// El jugador no elige monto; el admin escribe lo que de verdad se transfirió. Rechazar no pide monto.
+// Un abono por revisar (solo admin): comprobantes + "Monto recibido" + cuenta del club + Aprobar / Rechazar.
+// El jugador no elige monto; el admin escribe lo que de verdad se transfirió y elige la cuenta del club
+// donde entra (obligatoria si el club tiene cuentas activas). Rechazar no pide monto ni cuenta.
 export function InvoiceSubmissionReview({
   submission,
   installmentsEnabled,
   isLast,
   remainingBalance,
+  bankAccounts,
+  accountsReady,
+  accountsError,
+  lastAccountId,
   loading,
   onApprove,
   onReject,
@@ -32,14 +48,26 @@ export function InvoiceSubmissionReview({
   const [amount, setAmount] = useState(() => getInitialReviewAmount(submission, rules));
   const [touched, setTouched] = useState(false);
 
+  const activeAccounts = (bankAccounts || []).filter((account) => account.is_active);
+  const [accountId, setAccountId] = useState(() =>
+    getDefaultReviewAccountId(bankAccounts, lastAccountId)
+  );
+  // Las cuentas pueden terminar de cargar después de montar el componente: mientras el admin no
+  // haya elegido nada, el valor por defecto se recalcula; una elección explícita no se pisa.
+  const [accountTouched, setAccountTouched] = useState(false);
+  const effectiveAccountId = accountTouched
+    ? accountId
+    : getDefaultReviewAccountId(bankAccounts, lastAccountId);
+  const accountErrorKey = getReviewAccountError(bankAccounts, effectiveAccountId);
+
   const errorKey = getReviewAmountError(amount, rules);
   const showError = touched && !!errorKey;
   const forcedFullBalance = !installmentsEnabled || isLast;
 
   const handleApprove = () => {
     setTouched(true);
-    if (errorKey) return;
-    onApprove(submission.id, Number(amount));
+    if (errorKey || accountErrorKey) return;
+    onApprove(submission.id, Number(amount), effectiveAccountId || undefined);
   };
 
   return (
@@ -84,6 +112,44 @@ export function InvoiceSubmissionReview({
         InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
       />
 
+      {accountsReady && activeAccounts.length > 0 && (
+        <TextField
+          select
+          size="small"
+          label={t('label_installment_account')}
+          value={effectiveAccountId}
+          onChange={(event) => {
+            setAccountId(event.target.value);
+            setAccountTouched(true);
+          }}
+          disabled={loading}
+          error={touched && !!accountErrorKey}
+          helperText={touched && accountErrorKey ? t(accountErrorKey) : ''}
+          InputLabelProps={{ shrink: true }}
+        >
+          {activeAccounts.map((account) => (
+            <MenuItem key={account.id} value={account.id}>
+              {account.name}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
+
+      {accountsReady && activeAccounts.length === 0 && (
+        <Alert severity="info">
+          {t('label_installment_no_accounts')}{' '}
+          <Link component={RouterLink} href={paths.dashboard.finanzas.accounts} underline="always">
+            {t('label_installment_create_account')}
+          </Link>
+        </Alert>
+      )}
+
+      {accountsError && (
+        <Typography variant="caption" sx={{ color: 'error.main' }}>
+          {t('label_installment_accounts_error')}
+        </Typography>
+      )}
+
       {forcedFullBalance && (
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {t('label_installment_last')}
@@ -99,7 +165,12 @@ export function InvoiceSubmissionReview({
         >
           {t('label_installment_reject')}
         </Button>
-        <LoadingButton variant="contained" loading={loading} onClick={handleApprove}>
+        <LoadingButton
+          variant="contained"
+          loading={loading}
+          disabled={!accountsReady}
+          onClick={handleApprove}
+        >
           {t('label_installment_approve')}
         </LoadingButton>
       </Stack>

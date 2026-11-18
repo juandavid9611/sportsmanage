@@ -2102,5 +2102,10 @@
   "label_installment_amount_pending": "Monto por confirmar",
   "label_installment_status_review": "En revisión",
   "label_installment_status_approved": "Aprobado",
-  "label_installment_status_rejected": "Rechazado"
+  "label_installment_status_rejected": "Rechazado",
+  "label_installment_account": "Cuenta del club donde entra el dinero",
+  "label_installment_account_required": "Elegí la cuenta donde entra el dinero",
+  "label_installment_no_accounts": "El club no tiene cuentas bancarias: el abono se aprobará sin registrarse en ninguna cuenta.",
+  "label_installment_create_account": "Crear una cuenta bancaria",
+  "label_installment_accounts_error": "No se pudieron cargar las cuentas del club. Recargá la página para aprobar."
 }

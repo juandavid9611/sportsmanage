@@ -28,6 +28,7 @@ import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
+import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
   submitPaymentProof,
@@ -104,6 +105,9 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
+  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
+    selectedWorkspace?.id
+  );
 
   const defaultValues = useMemo(
     () => ({
@@ -214,9 +218,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
   const [reviewingId, setReviewingId] = useState(null);
   const [uploading, setUploading] = useState(false);
 
-  // Aprobar lleva el monto que escribió el admin; rechazar no pide monto.
+  // Aprobar lleva el monto que escribió el admin y la cuenta del club donde entra el dinero; rechazar no
+  // pide ni monto ni cuenta.
   const handleReviewSubmission = useCallback(
-    async (submissionId, approve, amount) => {
+    async (submissionId, approve, amount, bankAccountId) => {
       setReviewingId(submissionId);
       try {
         await reviewPaymentSubmission(
@@ -225,7 +230,8 @@ export function InvoiceNewEditForm({ currentInvoice }) {
           approve,
           selectedWorkspace?.id,
           currentInvoice.orderId,
-          amount
+          amount,
+          bankAccountId
         );
         toast.success(t(approve ? 'label_installment_approved' : 'label_installment_rejected'));
       } catch (error) {
@@ -572,9 +578,13 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                         installmentsEnabled={installmentsEnabled}
                         isLast={isLast}
                         remainingBalance={remainingBalance}
+                        bankAccounts={bankAccounts}
+                        accountsReady={!bankAccountsLoading && !bankAccountsError}
+                        accountsError={!!bankAccountsError}
+                        lastAccountId={currentInvoice?.accountId}
                         loading={reviewingId === submission.id}
-                        onApprove={(submissionId, amount) =>
-                          handleReviewSubmission(submissionId, true, amount)
+                        onApprove={(submissionId, amount, bankAccountId) =>
+                          handleReviewSubmission(submissionId, true, amount, bankAccountId)
                         }
                         onReject={(submissionId) => handleReviewSubmission(submissionId, false)}
                       />
