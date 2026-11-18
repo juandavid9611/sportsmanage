@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -13,6 +13,7 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import TableBody from '@mui/material/TableBody';
 import { useTheme } from '@mui/material/styles';
+import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
@@ -26,7 +27,7 @@ import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { deleteExpense, useGetExpenses } from 'src/actions/expenses';
+import { deleteExpense, useGetExpenses, approveExpense } from 'src/actions/expenses';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -49,6 +50,8 @@ import {
 
 import { ExpenseTableRow } from '../expense-table-row';
 import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
+import { getApproveErrorMessage } from '../expense-approve-error';
+import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -67,6 +70,7 @@ function get_table_head(t) {
     { id: 'expense_date', label: t('label_expense_date') },
     { id: 'total_amount', label: t('label_total_amount'), align: 'right' },
     { id: 'balance', label: t('label_pending_balance'), align: 'right' },
+    { id: 'account_name', label: t('label_account') },
     { id: 'status', label: t('label_status') },
     { id: '', width: 88 },
   ];
@@ -76,12 +80,22 @@ export function ExpenseListView() {
   const { t } = useTranslation();
   const theme = useTheme();
   const table = useTable({ defaultOrderBy: 'expense_date' });
-  const { selectedWorkspace } = useWorkspace();
+  const { selectedWorkspace, workspaceRole } = useWorkspace();
+  const isAdmin = workspaceRole === 'admin';
 
   const { expenses, expensesLoading, expensesError } = useGetExpenses(selectedWorkspace?.id);
   const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [approveTarget, setApproveTarget] = useState(null);
+  const [approving, setApproving] = useState(false);
+  const [markPaidTarget, setMarkPaidTarget] = useState(null);
+
+  // Nombre de la cuenta en cada fila (también sirve para ordenar por esa columna).
+  const expensesWithAccount = useMemo(() => {
+    const names = Object.fromEntries(bankAccounts.map((account) => [account.id, account.name]));
+    return expenses.map((expense) => ({ ...expense, account_name: names[expense.account_id] || '' }));
+  }, [expenses, bankAccounts]);
 
   const filters = useSetState({ query: '', status: 'all', account_id: 'all' });
 
@@ -89,7 +103,7 @@ export function ExpenseListView() {
     table.onResetPage();
   }, [filters.state.query, filters.state.status, filters.state.account_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dataFiltered = applyFilter({ inputData: expenses, filters: filters.state });
+  const dataFiltered = applyFilter({ inputData: expensesWithAccount, filters: filters.state });
 
   const dataInPage = rowInPage(
     dataFiltered.sort(getComparator(table.order, table.orderBy)),
@@ -119,6 +133,20 @@ export function ExpenseListView() {
     },
     [filters]
   );
+
+  // Misma acción que el detalle (approveExpense). El 409 "Necesita otro administrador" se explica claro.
+  const handleApprove = useCallback(async () => {
+    setApproving(true);
+    try {
+      await approveExpense(approveTarget.id, selectedWorkspace?.id);
+      toast.success(t('label_expense_approved'));
+    } catch (error) {
+      toast.error(getApproveErrorMessage(error, t));
+    } finally {
+      setApproving(false);
+      setApproveTarget(null);
+    }
+  }, [approveTarget, selectedWorkspace?.id, t]);
 
   const handleDelete = useCallback(async () => {
     try {
@@ -291,7 +319,7 @@ export function ExpenseListView() {
 
           <Box sx={{ position: 'relative' }}>
             <Scrollbar sx={{ minHeight: 444 }}>
-              <Table size={table.dense ? 'small' : 'medium'} sx={{ minWidth: 800 }}>
+              <Table size={table.dense ? 'small' : 'medium'} sx={{ minWidth: 960 }}>
                 <TableHeadCustom
                   order={table.order}
                   orderBy={table.orderBy}
@@ -305,9 +333,13 @@ export function ExpenseListView() {
                     <ExpenseTableRow
                       key={row.id}
                       expense={row}
+                      accountName={row.account_name}
+                      isAdmin={isAdmin}
                       detailsHref={paths.dashboard.finanzas.details(row.id)}
                       editHref={paths.dashboard.finanzas.edit(row.id)}
                       onDelete={() => setDeleteTarget(row)}
+                      onApprove={() => setApproveTarget(row)}
+                      onMarkPaid={() => setMarkPaidTarget(row)}
                     />
                   ))}
 
@@ -333,6 +365,26 @@ export function ExpenseListView() {
           />
         </Card>
       </DashboardContent>
+
+      <ConfirmDialog
+        open={!!approveTarget}
+        onClose={() => setApproveTarget(null)}
+        title={t('label_approve')}
+        content={t('label_confirm_approve_expense')}
+        action={
+          <LoadingButton variant="contained" loading={approving} onClick={handleApprove}>
+            {t('label_approve')}
+          </LoadingButton>
+        }
+      />
+
+      {markPaidTarget && (
+        <ExpenseMarkPaidDialog
+          open
+          onClose={() => setMarkPaidTarget(null)}
+          expense={markPaidTarget}
+        />
+      )}
 
       <ConfirmDialog
         open={!!deleteTarget}

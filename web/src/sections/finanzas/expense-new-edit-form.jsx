@@ -6,6 +6,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
+import Link from '@mui/material/Link';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
@@ -14,10 +16,12 @@ import LoadingButton from '@mui/lab/LoadingButton';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
+import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
 
 import { useGetBudgetItems } from 'src/actions/budgets';
+import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { createExpense, updateExpense, processExpenseProofImages } from 'src/actions/expenses';
 
@@ -43,6 +47,8 @@ function getExpenseSchema(t) {
     // "gastado" de ese ítem en Finanzas > Presupuesto. budget_quantity = unidades que cubre.
     budget_item_id: zod.string().optional(),
     budget_quantity: zod.number().int().min(0).optional(),
+    // Cuenta del club de donde saldrá el dinero (opcional; el pago puede usar otra).
+    account_id: zod.string().optional(),
     proof_images: zod.array(zod.any()).optional(),
   });
 }
@@ -52,6 +58,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const router = useRouter();
   const { selectedWorkspace } = useWorkspace();
   const { budgetItems } = useGetBudgetItems(selectedWorkspace?.id);
+  const { bankAccounts, bankAccountsLoading } = useGetBankAccounts(selectedWorkspace?.id);
 
   const schema = useMemo(() => getExpenseSchema(t), [t]);
 
@@ -70,6 +77,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
       total_amount: currentExpense?.total_amount || 0,
       budget_item_id: currentExpense?.budget_item_id || '',
       budget_quantity: currentExpense?.budget_quantity || 0,
+      account_id: currentExpense?.account_id || '',
       proof_images: currentExpense?.proof_images || [],
     },
   });
@@ -91,6 +99,11 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const categoryBudgetItems = budgetItems.filter(
     (item) =>
       item.category === watchedCategory && (item.is_active || item.id === currentExpense?.budget_item_id)
+  );
+  // Cuentas activas del club. Si el egreso ya tiene una cuenta que se desactivó después se sigue
+  // ofreciendo, para que editarlo no la borre en silencio (la API acepta reenviar la ya guardada).
+  const accountOptions = bankAccounts.filter(
+    (account) => account.is_active || account.id === currentExpense?.account_id
   );
   const selectedBudgetItem = categoryBudgetItems.find((item) => item.id === watchedBudgetItemId);
 
@@ -149,11 +162,17 @@ export function ExpenseNewEditForm({ currentExpense }) {
   }, [setValue]);
 
   const onSubmit = handleSubmit(async (data) => {
-    // account_id no se manda: la API lo ignora al crear/editar — la cuenta
-    // la fija el primer pago (ver ExpenseMarkPaidDialog).
-    const { proof_images: images, budget_item_id: budgetItemId, ...rest } = data;
+    const {
+      proof_images: images,
+      budget_item_id: budgetItemId,
+      account_id: accountId,
+      ...rest
+    } = data;
     const basePayload = {
       ...rest,
+      // Cuenta prevista de pago: null (no undefined) para que al editar se pueda quitar.
+      // El pago (ExpenseMarkPaidDialog) puede usar otra y entonces queda la del pago.
+      account_id: accountId || null,
       // null (no undefined) para que al editar se pueda quitar el vínculo.
       budget_item_id: budgetItemId || null,
       budget_quantity: budgetItemId && rest.budget_quantity > 0 ? rest.budget_quantity : null,
@@ -244,6 +263,31 @@ export function ExpenseNewEditForm({ currentExpense }) {
               )}
             </Stack>
           )}
+
+          <Stack spacing={1.5}>
+            <Field.Select
+              name="account_id"
+              label={t('label_expense_planned_account')}
+              helperText={t('label_expense_planned_account_helper')}
+            >
+              <MenuItem value="">—</MenuItem>
+              {accountOptions.map((account) => (
+                <MenuItem key={account.id} value={account.id}>
+                  {account.name}
+                  {account.is_active ? '' : ` (${t('inactive')})`}
+                </MenuItem>
+              ))}
+            </Field.Select>
+
+            {!bankAccountsLoading && !accountOptions.length && (
+              <Alert severity="info">
+                {t('label_expense_no_accounts')}{' '}
+                <Link component={RouterLink} href={paths.dashboard.finanzas.accounts} underline="always">
+                  {t('label_expense_create_account_link')}
+                </Link>
+              </Alert>
+            )}
+          </Stack>
 
           <Field.Text name="detail" label={t('label_expense_detail')} />
 

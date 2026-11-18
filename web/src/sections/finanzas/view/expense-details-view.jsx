@@ -40,6 +40,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { getApproveErrorMessage } from '../expense-approve-error';
 import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
 
 // ----------------------------------------------------------------------
@@ -81,7 +82,8 @@ export function ExpenseDetailsView() {
       toast.success(t('label_expense_approved'));
       approveConfirm.onFalse();
     } catch (error) {
-      toast.error(error.message);
+      toast.error(getApproveErrorMessage(error, t));
+      approveConfirm.onFalse();
     } finally {
       setSubmitting(false);
     }

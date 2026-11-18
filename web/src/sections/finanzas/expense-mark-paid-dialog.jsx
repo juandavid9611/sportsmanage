@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { z as zod } from 'zod';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -49,6 +49,9 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
   const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
   const activeAccounts = bankAccounts.filter((account) => account.is_active);
 
+  // Cuenta prevista del egreso (o la del último pago): se propone, pero se puede cambiar. Solo si sigue activa.
+  const plannedAccountId = activeAccounts.find((account) => account.id === expense?.account_id)?.id || '';
+
   const pendingBalance = Math.max((expense?.total_amount || 0) - (expense?.paid_amount || 0), 0);
   const canMarkPaid = expense?.status === 'aprobado';
   // Se genera una sola vez por apertura del diálogo (se monta de nuevo cada
@@ -62,7 +65,7 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
     mode: 'all',
     resolver: zodResolver(schema),
     defaultValues: {
-      account_id: expense?.account_id || '',
+      account_id: plannedAccountId,
       amount: pendingBalance,
       paid_at: dayjs().valueOf(),
     },
@@ -70,8 +73,20 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
 
   const {
     handleSubmit,
+    getValues,
+    setValue,
     formState: { isSubmitting },
   } = methods;
+
+  // Las cuentas pueden terminar de cargar con el diálogo ya abierto: preselecciona la prevista si el campo
+  // sigue vacío, y suelta una elección que ya no es una cuenta activa.
+  useEffect(() => {
+    const current = getValues('account_id');
+    if (!current && plannedAccountId) setValue('account_id', plannedAccountId);
+    else if (current && !activeAccounts.some((account) => account.id === current)) {
+      setValue('account_id', plannedAccountId);
+    }
+  }, [bankAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = handleSubmit(async (data) => {
     try {
