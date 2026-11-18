@@ -567,10 +567,14 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
   inputData = stabilizedThis.map((el) => el[0]);
 
   if (name) {
+    // Concepto, nombre o correo pueden venir vacíos (usuarios sin nombre): no deben tumbar la lista.
+    const query = name.toLowerCase();
+    const matches = (value) => (value || '').toLowerCase().includes(query);
     inputData = inputData.filter(
       (invoice) =>
-        invoice.concept.toLowerCase().indexOf(name.toLowerCase()) !== -1 ||
-        invoice.paymentRequestTo.name.toLowerCase().indexOf(name.toLowerCase()) !== -1
+        matches(invoice.concept) ||
+        matches(invoice.paymentRequestTo?.name) ||
+        matches(invoice.paymentRequestTo?.email)
     );
   }
 
