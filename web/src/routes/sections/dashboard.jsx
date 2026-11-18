@@ -78,6 +78,7 @@ const FinanzasEditPage = lazy(() => import('src/pages/dashboard/finanzas/edit'))
 const FinanzasDetailsPage = lazy(() => import('src/pages/dashboard/finanzas/details'));
 const FinanzasAccountsPage = lazy(() => import('src/pages/dashboard/finanzas/accounts'));
 const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summary'));
+const FinanzasBudgetPage = lazy(() => import('src/pages/dashboard/finanzas/budget'));
 // ----------------------------------------------------------------------
 
 const layoutContent = (
@@ -242,6 +243,7 @@ export const dashboardRoutes = [
           { path: 'new', element: <FinanzasNewPage /> },
           { path: 'accounts', element: <FinanzasAccountsPage /> },
           { path: 'summary', element: <FinanzasSummaryPage /> },
+          { path: 'budget', element: <FinanzasBudgetPage /> },
           { path: ':id', element: <FinanzasDetailsPage /> },
           { path: ':id/edit', element: <FinanzasEditPage /> },
         ],

@@ -3,7 +3,7 @@ import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
@@ -15,27 +15,20 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { fCurrency } from 'src/utils/format-number';
+
+import { useGetBudgetItems } from 'src/actions/budgets';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { createExpense, updateExpense, processExpenseProofImages } from 'src/actions/expenses';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 
+import { EXPENSE_CATEGORY_OPTIONS as CATEGORY_OPTIONS } from './expense-categories';
+
 // ----------------------------------------------------------------------
 
 const TEAM_OPTIONS = ['masculino', 'femenino', 'master', 'general'];
-
-const CATEGORY_OPTIONS = [
-  'Cancha',
-  'Entrenador',
-  'Arbitraje',
-  'Transporte',
-  'Indumentaria',
-  'Servicios',
-  'Torneos',
-  'Multas',
-  'Otros',
-];
 
 function getExpenseSchema(t) {
   return zod.object({
@@ -46,6 +39,10 @@ function getExpenseSchema(t) {
     beneficiary_name: zod.string().optional(),
     expense_date: zod.union([zod.string(), zod.number()]),
     total_amount: zod.number().int().positive(),
+    // Vínculo opcional a un ítem del presupuesto: es lo que hace que este egreso cuente como
+    // "gastado" de ese ítem en Finanzas > Presupuesto. budget_quantity = unidades que cubre.
+    budget_item_id: zod.string().optional(),
+    budget_quantity: zod.number().int().min(0).optional(),
     proof_images: zod.array(zod.any()).optional(),
   });
 }
@@ -54,6 +51,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { selectedWorkspace } = useWorkspace();
+  const { budgetItems } = useGetBudgetItems(selectedWorkspace?.id);
 
   const schema = useMemo(() => getExpenseSchema(t), [t]);
 
@@ -70,6 +68,8 @@ export function ExpenseNewEditForm({ currentExpense }) {
         ? dayjs(currentExpense.expense_date).valueOf()
         : dayjs().valueOf(),
       total_amount: currentExpense?.total_amount || 0,
+      budget_item_id: currentExpense?.budget_item_id || '',
+      budget_quantity: currentExpense?.budget_quantity || 0,
       proof_images: currentExpense?.proof_images || [],
     },
   });
@@ -82,6 +82,50 @@ export function ExpenseNewEditForm({ currentExpense }) {
   } = methods;
 
   const proofImages = watch('proof_images');
+  const watchedCategory = watch('category');
+  const watchedBudgetItemId = watch('budget_item_id');
+  const watchedBudgetQuantity = watch('budget_quantity');
+
+  // Ítems de la categoría elegida. Si el egreso ya está ligado a un ítem desactivado se sigue
+  // ofreciendo, para que editarlo no borre el vínculo en silencio.
+  const categoryBudgetItems = budgetItems.filter(
+    (item) =>
+      item.category === watchedCategory && (item.is_active || item.id === currentExpense?.budget_item_id)
+  );
+  const selectedBudgetItem = categoryBudgetItems.find((item) => item.id === watchedBudgetItemId);
+
+  // Cambió la categoría y el ítem elegido ya no pertenece a ella: se limpia el vínculo.
+  // (Con los ítems todavía cargando no se limpia nada.)
+  useEffect(() => {
+    if (budgetItems.length && watchedBudgetItemId && !selectedBudgetItem) {
+      setValue('budget_item_id', '');
+      setValue('budget_quantity', 0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedCategory]);
+
+  // Al elegir un ítem la cantidad parte en 1 y el total se precalcula (costo x cantidad); el total
+  // sigue siendo editable a mano por si el precio real fue distinto.
+  useEffect(() => {
+    if (!selectedBudgetItem) return;
+    // Editando un egreso ya guardado no se pisa su total (pudo ajustarse a mano) hasta que cambie
+    // el ítem o la cantidad.
+    if (
+      currentExpense &&
+      watchedBudgetItemId === (currentExpense.budget_item_id || '') &&
+      watchedBudgetQuantity === (currentExpense.budget_quantity || 0)
+    ) {
+      return;
+    }
+    if (!(watchedBudgetQuantity > 0)) {
+      setValue('budget_quantity', 1);
+      return;
+    }
+    setValue('total_amount', Math.round(selectedBudgetItem.unit_cost * watchedBudgetQuantity), {
+      shouldValidate: true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedBudgetItemId, watchedBudgetQuantity]);
 
   // Creating isn't atomic (create → upload comprobantes → update). If a step
   // after the create fails, the expense already exists — this remembers its
@@ -107,9 +151,12 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const onSubmit = handleSubmit(async (data) => {
     // account_id no se manda: la API lo ignora al crear/editar — la cuenta
     // la fija el primer pago (ver ExpenseMarkPaidDialog).
-    const { proof_images: images, ...rest } = data;
+    const { proof_images: images, budget_item_id: budgetItemId, ...rest } = data;
     const basePayload = {
       ...rest,
+      // null (no undefined) para que al editar se pueda quitar el vínculo.
+      budget_item_id: budgetItemId || null,
+      budget_quantity: budgetItemId && rest.budget_quantity > 0 ? rest.budget_quantity : null,
       expense_date: dayjs(data.expense_date).format('YYYY-MM-DD'),
     };
 
@@ -169,6 +216,34 @@ export function ExpenseNewEditForm({ currentExpense }) {
 
             <Field.Text name="subcategory" label={t('label_expense_subcategory')} sx={{ flex: 1 }} />
           </Stack>
+
+          {categoryBudgetItems.length > 0 && (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3}>
+              <Field.Select
+                name="budget_item_id"
+                label={t('label_budget_item_link')}
+                sx={{ flex: 1 }}
+              >
+                <MenuItem value="">—</MenuItem>
+                {categoryBudgetItems.map((item) => (
+                  <MenuItem key={item.id} value={item.id}>
+                    {item.name} ({fCurrency(item.unit_cost)})
+                  </MenuItem>
+                ))}
+              </Field.Select>
+
+              {watchedBudgetItemId && (
+                <Field.Text
+                  name="budget_quantity"
+                  type="number"
+                  label={t('label_budget_item_quantity')}
+                  helperText={t('label_budget_item_quantity_helper')}
+                  inputProps={{ min: 1 }}
+                  sx={{ flex: 1 }}
+                />
+              )}
+            </Stack>
+          )}
 
           <Field.Text name="detail" label={t('label_expense_detail')} />
 
