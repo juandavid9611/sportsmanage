@@ -43,7 +43,11 @@ export function InvoiceTableRow({
   const popover = usePopover();
 
   // Un usuario sin nombre (pasa en cuentas recién creadas) no debe tumbar toda la lista.
-  const payerName = row.paymentRequestTo?.name || row.paymentRequestTo?.email || '?';
+  // `paymentRequestTo` también puede venir nulo. El correo ya se muestra debajo, por eso
+  // el nombre visible cae a "Sin nombre" y no al correo.
+  const payer = row.paymentRequestTo;
+  const payerName = payer?.name || t('unnamed_user');
+  const payerInitial = (payer?.name || payer?.email)?.charAt(0).toUpperCase();
 
   return (
     <>
@@ -63,7 +67,7 @@ export function InvoiceTableRow({
         {isAdminView && (
           <TableCell>
             <Stack spacing={2} direction="row" alignItems="center">
-              <Avatar alt={payerName}>{payerName.charAt(0).toUpperCase()}</Avatar>
+              <Avatar alt={payerName}>{payerInitial}</Avatar>
 
               <ListItemText
                 disableTypography
@@ -74,7 +78,7 @@ export function InvoiceTableRow({
                 }
                 secondary={
                   <Typography variant="caption" noWrap>
-                    {row.paymentRequestTo.email}
+                    {payer?.email}
                   </Typography>
                 }
               />
