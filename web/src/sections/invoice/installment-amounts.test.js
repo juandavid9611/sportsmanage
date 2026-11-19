@@ -103,7 +103,9 @@ test('review amount validation', () => {
   assert.equal(err('0'), 'label_installment_min');
   assert.equal(err('-5'), 'label_installment_min');
   assert.equal(err('abc'), 'label_installment_min');
-  assert.equal(err('1.234'), 'label_installment_min');
+  assert.equal(err('1.234'), 'label_installment_decimals'); // more than 2 decimals: its own message
+  assert.equal(err('1000.505'), 'label_installment_decimals');
+  assert.equal(err('1.'), 'label_installment_min');
   assert.equal(err('200000.01'), 'label_installment_max');
   assert.equal(err('300000'), 'label_installment_max');
 });

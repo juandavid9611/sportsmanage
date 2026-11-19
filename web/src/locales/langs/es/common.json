@@ -2091,6 +2091,7 @@
   "label_max_installments_required": "Indica 2 cuotas o más",
   "label_installment_last": "Es la última cuota: debe cubrir todo el saldo restante",
   "label_installment_min": "Ingresa un monto mayor a 0",
+  "label_installment_decimals": "Usa como máximo 2 decimales",
   "label_installment_review_hint": "Escribe cuánto transfirió el jugador según el comprobante.",
   "label_installment_awaiting_review": "Comprobante enviado: el administrador confirmará el monto del abono.",
   "label_installment_upload_hint": "Sube el comprobante de tu transferencia. El administrador confirmará el monto.",

@@ -2091,6 +2091,7 @@
   "label_max_installments_required": "Enter 2 installments or more",
   "label_installment_last": "This is the last installment: it must cover the whole remaining balance",
   "label_installment_min": "Enter an amount greater than 0",
+  "label_installment_decimals": "Use at most 2 decimals",
   "label_installment_review_hint": "Enter how much the player transferred, according to the receipt.",
   "label_installment_awaiting_review": "Receipt sent: the admin will confirm the amount of the payment.",
   "label_installment_upload_hint": "Upload the receipt of your transfer. The admin will confirm the amount.",

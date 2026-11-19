@@ -40,6 +40,7 @@ export function getInitialReviewAmount(
 // Devuelve la clave de traducción del error, o '' si el monto es válido para aprobar.
 export function getReviewAmountError(rawAmount, { installmentsEnabled, isLast, remainingBalance }) {
   const text = String(rawAmount ?? '').trim();
+  if (/^\d+\.\d{3,}$/.test(text)) return 'label_installment_decimals';
   if (!/^\d+(\.\d{1,2})?$/.test(text)) return 'label_installment_min';
   const amount = Number(text);
   if (amount <= 0) return 'label_installment_min';
