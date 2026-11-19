@@ -269,6 +269,9 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const handleUploadFiles = useCallback(
     async (event) => {
+      // Evita el doble envío: con los reintentos (hasta ~4 s) un segundo toque
+      // podría duplicar el abono.
+      if (uploading) return;
       if (installmentError) {
         toast.error(installmentError);
         return;
@@ -321,6 +324,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
       }
     },
     [
+      uploading,
       values.images,
       values.id,
       router,

@@ -59,6 +59,7 @@ export function Upload({
             <Button
               size="small"
               variant="contained"
+              disabled={disabled}
               onClick={onUpload}
               startIcon={<Iconify icon="eva:cloud-upload-fill" />}
             >
