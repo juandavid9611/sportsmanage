@@ -19,7 +19,7 @@ import { useRouter } from 'src/routes/hooks';
 import { useBoolean } from 'src/hooks/use-boolean';
 import { useSetState } from 'src/hooks/use-set-state';
 
-import { sumBy } from 'src/utils/helper';
+import { sumBy, includesText } from 'src/utils/helper';
 import { fIsAfter, fIsBetween } from 'src/utils/format-time';
 import { getRemainingAmount } from 'src/utils/payment-request';
 
@@ -568,13 +568,11 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
 
   if (name) {
     // Concepto, nombre o correo pueden venir vacíos (usuarios sin nombre): no deben tumbar la lista.
-    const query = name.toLowerCase();
-    const matches = (value) => (value || '').toLowerCase().includes(query);
     inputData = inputData.filter(
       (invoice) =>
-        matches(invoice.concept) ||
-        matches(invoice.paymentRequestTo?.name) ||
-        matches(invoice.paymentRequestTo?.email)
+        includesText(invoice.concept, name) ||
+        includesText(invoice.paymentRequestTo?.name, name) ||
+        includesText(invoice.paymentRequestTo?.email, name)
     );
   }
 
