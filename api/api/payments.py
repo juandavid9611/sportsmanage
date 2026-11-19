@@ -52,6 +52,7 @@ async def list_payment_requests(
     items = svc.list_payment_requests(account_id, user_id=user_id, group=workspace_id)
     return items
 
+
 @router.get("/club", dependencies=[Depends(ClubFinanceAdminChecker())])
 async def list_club_payment_requests(
     workspace_id: str | None = None,
