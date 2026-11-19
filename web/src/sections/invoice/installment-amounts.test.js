@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   isLastInstallment,
   sumPendingAmounts,
+  getRemainingBalance,
   getReviewAmountError,
   getInstallmentSummary,
   sortSubmissionsByDate,
@@ -16,6 +17,19 @@ import {
 /* eslint-enable import/extensions */
 
 const withInstallments = { installmentsEnabled: true, isLast: false, remainingBalance: 200000 };
+
+test('getRemainingBalance rounds to 2 decimals so the float subtraction cannot block the last installment', () => {
+  assert.equal(150.15 - 100.1, 50.05000000000001); // the raw subtraction is not exact
+  assert.equal(getRemainingBalance(150.15, 100.1), 50.05);
+  assert.equal(getRemainingBalance(0.3, 0.1), 0.2);
+  assert.equal(getRemainingBalance(200000, 50000), 150000);
+  assert.equal(getRemainingBalance(100, 100), 0);
+  assert.equal(getRemainingBalance(100, 150), 0); // never negative
+  assert.equal(getRemainingBalance(undefined, undefined), 0);
+  // the rounded balance is exactly what the admin types in the last installment
+  const last = { installmentsEnabled: true, isLast: true, remainingBalance: getRemainingBalance(150.15, 100.1) };
+  assert.equal(getReviewAmountError('50.05', last), '');
+});
 
 test('sumPendingAmounts treats submissions without amount (null) as 0', () => {
   assert.equal(sumPendingAmounts([{ amount: null }, { amount: undefined }, {}]), 0);

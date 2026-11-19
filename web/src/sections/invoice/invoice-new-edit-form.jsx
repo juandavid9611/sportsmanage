@@ -46,7 +46,7 @@ import { Form, Field, schemaHelper } from 'src/components/hook-form';
 import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
 import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
-import { isLastInstallment, sumPendingAmounts } from './installment-amounts';
+import { isLastInstallment, sumPendingAmounts, getRemainingBalance } from './installment-amounts';
 
 export function getNewInvoiceSchema(t) {
   return zod
@@ -190,7 +190,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
   // { id, amount, fileNames, images (URLs firmadas), status }. La lista no
   // trae `submissions`, solo el GET por id.
   const paidAmount = currentInvoice?.paidAmount || 0;
-  const remainingBalance = Math.max((currentInvoice?.totalAmount || 0) - paidAmount, 0);
+  const remainingBalance = getRemainingBalance(currentInvoice?.totalAmount, paidAmount);
   const installmentsEnabled = !!currentInvoice?.allowInstallments;
   const isFullyPaid = currentInvoice?.status === 'paid' || remainingBalance <= 0;
   const pendingSubmissions = (currentInvoice?.submissions || []).filter(
