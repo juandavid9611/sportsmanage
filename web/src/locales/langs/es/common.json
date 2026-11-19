@@ -2090,5 +2090,6 @@
   "label_max_installments": "Cantidad máxima de cuotas",
   "label_max_installments_required": "Indica 2 cuotas o más",
   "label_installment_last": "En la última cuota debes pagar todo el saldo restante",
-  "label_installment_min": "Ingresa un monto mayor a 0"
+  "label_installment_min": "Ingresa un monto mayor a 0",
+  "unnamed_user": "Sin nombre"
 }
