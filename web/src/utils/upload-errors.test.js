@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // Ejecutar con: node --test src/utils/upload-errors.test.js
 // (ESM puro: rutas relativas con extensión, sin el alias `src/`).
 /* eslint-disable import/extensions */
-import { uploadFileToS3 } from '../actions/filesS3.js';
+import { uploadFileToS3, MAX_BUFFERED_FILE_BYTES } from '../actions/filesS3.js';
 import { UploadError, uploadErrorKey, rejectionErrorKey } from './upload-errors.js';
 
 const bytes = new ArrayBuffer(8);
@@ -106,6 +106,39 @@ test('éxito directo: un solo PUT con los bytes leídos y el Content-Type del ar
   assert.equal(calls[0][1].body, bytes);
   assert.deepEqual(calls[0][1].headers, { 'Content-Type': 'image/jpeg' });
   assert.deepEqual(sleeps, []);
+});
+
+test('archivo grande: se pasa el File directo, sin leerlo a memoria', async () => {
+  let reads = 0;
+  const big = {
+    ...file,
+    size: MAX_BUFFERED_FILE_BYTES + 1,
+    arrayBuffer: async () => {
+      reads += 1;
+      return bytes;
+    },
+  };
+  const { calls, caught } = await run(async () => ok, big);
+  assert.equal(caught, undefined);
+  assert.equal(reads, 0);
+  assert.equal(calls[0][1].body, big);
+});
+
+test('archivo justo en el umbral o más pequeño: se lee a memoria como antes', async () => {
+  const edge = { ...file, size: MAX_BUFFERED_FILE_BYTES };
+  const { calls } = await run(async () => ok, edge);
+  assert.equal(calls[0][1].body, bytes);
+});
+
+test('archivo grande: los reintentos de red reenvían el mismo File', async () => {
+  const big = { ...file, size: MAX_BUFFERED_FILE_BYTES + 1 };
+  const { calls, caught } = await run(async (n) => {
+    if (n < 3) throw new TypeError('Load failed');
+    return ok;
+  }, big);
+  assert.equal(caught, undefined);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((c) => c[1].body === big));
 });
 
 test('archivo sin type (iPhone): el PUT usa el tipo deducido de la extensión', async () => {

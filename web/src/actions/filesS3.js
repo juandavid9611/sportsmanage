@@ -8,11 +8,18 @@ import { contentTypeFor } from '../utils/upload-content-type.js';
 const RETRY_DELAYS_MS = [1000, 3000];
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Por encima de este tamaño no se copia el archivo a memoria: se pasa el File
+// directo a fetch, que lo lee en streaming desde el disco. readFileBytes carga
+// todo en un ArrayBuffer, y varios módulos (gestor de archivos, productos...)
+// no tienen el tope de 3 MB del formulario de pagos.
+export const MAX_BUFFERED_FILE_BYTES = 5 * 1024 * 1024;
+
 // Lee los bytes del archivo ANTES de enviarlos. En iPhone el selector puede
 // entregar un archivo de iCloud o temporal que ya no se puede leer; si eso pasa
 // durante el PUT, fetch lo reporta igual que una red caída ("Load failed").
-// Una sola copia en memoria (el campo tiene tope de 3 MB) y se reutiliza en cada
-// reintento; el ArrayBuffer se envía tal cual, sin armar otro Blob.
+// Una sola copia en memoria (solo para archivos de hasta MAX_BUFFERED_FILE_BYTES)
+// que se reutiliza en cada reintento; el ArrayBuffer se envía tal cual, sin armar
+// otro Blob.
 async function readFileBytes(file) {
   try {
     if (typeof file.arrayBuffer === 'function') return await file.arrayBuffer();
@@ -31,7 +38,9 @@ async function readFileBytes(file) {
 // prefirmada es seguro: reemplaza el mismo objeto, no crea otro. Una respuesta
 // HTTP de S3 (403, 500...) NO se reintenta. `sleep` es inyectable para las pruebas.
 export async function uploadFileToS3(file, presignedUrl, { sleep = defaultSleep } = {}) {
-  const body = await readFileBytes(file);
+  // Archivos grandes: el File va directo (sin la comprobación previa de lectura:
+  // si el navegador no puede leerlo, fetch lo reportará como error de red).
+  const body = file.size > MAX_BUFFERED_FILE_BYTES ? file : await readFileBytes(file);
 
   let res;
   for (let attempt = 0; ; attempt += 1) {
