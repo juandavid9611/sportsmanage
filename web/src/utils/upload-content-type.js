@@ -19,3 +19,7 @@ export function contentTypeFor(file) {
   const extension = (file?.name || '').split('.').pop().toLowerCase();
   return CONTENT_TYPE_BY_EXTENSION[extension] || 'application/octet-stream';
 }
+
+// `accept` de react-dropzone para campos de imagen. `image/*` solo compara file.type,
+// que en iPhone puede venir vacío para HEIC; las extensiones cubren ese caso.
+export const IMAGE_ACCEPT = { 'image/*': ['.heic', '.heif'] };

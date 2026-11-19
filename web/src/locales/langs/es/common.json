@@ -2098,6 +2098,6 @@
   "label_upload_error_server": "El servidor de archivos no respondió bien. Intenta de nuevo en unos minutos.",
   "label_upload_error_unreadable": "No se pudo leer el archivo en el teléfono. Vuelve a elegirlo o haz una captura de pantalla y súbela en su lugar.",
   "label_upload_rejected_too_large": "El archivo supera el tamaño permitido. Usa una captura o foto más liviana.",
-  "label_upload_rejected_type": "Formato no soportado: sube una imagen (JPG, PNG, HEIC).",
-  "label_upload_rejected_count": "Solo puedes subir un archivo a la vez."
+  "label_upload_rejected_type": "Formato no soportado: sube una imagen (JPG o PNG).",
+  "label_upload_rejected_count": "Superaste el máximo de archivos permitidos."
 }

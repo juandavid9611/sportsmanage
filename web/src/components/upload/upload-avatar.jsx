@@ -4,6 +4,8 @@ import { useDropzone } from 'react-dropzone';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
+import { IMAGE_ACCEPT } from 'src/utils/upload-content-type';
+
 import { varAlpha } from 'src/theme/styles';
 
 import { Image } from '../image';
@@ -16,7 +18,7 @@ export function UploadAvatar({ sx, error, value, disabled, helperText, ...other 
   const { getRootProps, getInputProps, isDragActive, isDragReject, fileRejections } = useDropzone({
     multiple: false,
     disabled,
-    accept: { 'image/*': [] },
+    accept: IMAGE_ACCEPT,
     ...other,
   });
 
