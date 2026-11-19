@@ -2076,6 +2076,7 @@
   "label_expense_self_approval_hint": "If the workspace has more than one admin, another admin must approve this expense because you requested it.",
   "label_expense_planned_account": "Account the money comes out of",
   "label_expense_planned_account_helper": "Optional. It is suggested when marking as paid, and can be changed.",
+  "label_expense_account_reapproval": "This expense is already approved: if you change the account it goes back to pending and must be approved again.",
   "label_expense_no_accounts": "There are no active club accounts yet.",
   "label_expense_create_account_link": "Create an account",
   "label_expense_needs_other_admin": "Needs another admin: you cannot approve an expense you requested. Ask another admin to approve it.",

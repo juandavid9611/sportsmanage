@@ -108,6 +108,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
       if (fallback) setValue('workspace_id', fallback);
     }
   }, [watchedWorkspaceId, selectedWorkspaceId, categories, setValue]);
+  const watchedAccountId = watch('account_id');
   const watchedBudgetItemId = watch('budget_item_id');
   const watchedBudgetQuantity = watch('budget_quantity');
 
@@ -122,6 +123,9 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const accountOptions = bankAccounts.filter(
     (account) => account.is_active || account.id === currentExpense?.account_id
   );
+  // Cambiar la cuenta de un egreso ya aprobado lo devuelve a pendiente (la API pide aprobarlo otra vez).
+  const accountChangeNeedsReapproval =
+    currentExpense?.status === 'aprobado' && watchedAccountId !== (currentExpense.account_id || '');
   const selectedBudgetItem = categoryBudgetItems.find((item) => item.id === watchedBudgetItemId);
 
   // Cambió la categoría y el ítem elegido ya no pertenece a ella: se limpia el vínculo.
@@ -320,6 +324,10 @@ export function ExpenseNewEditForm({ currentExpense }) {
                 </MenuItem>
               ))}
             </Field.Select>
+
+            {accountChangeNeedsReapproval && (
+              <Alert severity="warning">{t('label_expense_account_reapproval')}</Alert>
+            )}
 
             {!bankAccountsLoading && !accountOptions.length && (
               <Alert severity="info">
