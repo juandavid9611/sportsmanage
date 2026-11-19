@@ -23,6 +23,8 @@ import {
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { useAccountType } from 'src/hooks/use-account-type';
+
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
 
@@ -105,8 +107,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
+  // Las cuentas bancarias son solo de clubes (la API responde 403 en cuentas de torneo): ahí ni se piden.
+  const usesAccounts = useAccountType() === 'club';
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    selectedWorkspace?.id
+    usesAccounts ? selectedWorkspace?.id : undefined
   );
 
   const defaultValues = useMemo(
@@ -578,9 +582,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                         installmentsEnabled={installmentsEnabled}
                         isLast={isLast}
                         remainingBalance={remainingBalance}
+                        usesAccounts={usesAccounts}
                         bankAccounts={bankAccounts}
-                        accountsReady={!bankAccountsLoading && !bankAccountsError}
-                        accountsError={!!bankAccountsError}
+                        accountsReady={!usesAccounts || (!bankAccountsLoading && !bankAccountsError)}
+                        accountsError={usesAccounts && !!bankAccountsError}
                         lastAccountId={currentInvoice?.accountId}
                         loading={reviewingId === submission.id}
                         onApprove={(submissionId, amount, bankAccountId) =>
