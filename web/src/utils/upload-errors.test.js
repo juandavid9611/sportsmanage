@@ -108,6 +108,13 @@ test('éxito directo: un solo PUT con los bytes leídos y el Content-Type del ar
   assert.deepEqual(sleeps, []);
 });
 
+test('archivo sin type (iPhone): el PUT usa el tipo deducido de la extensión', async () => {
+  const heic = { ...file, name: 'IMG_0001.HEIC', type: '' };
+  const { calls, caught } = await run(async () => ok, heic);
+  assert.equal(caught, undefined);
+  assert.deepEqual(calls[0][1].headers, { 'Content-Type': 'image/heic' });
+});
+
 test('éxito al segundo intento tras un fallo de red, mismo PUT a la misma URL', async () => {
   const { calls, sleeps, result, caught } = await run(async (n) => {
     if (n === 1) throw new TypeError('Load failed');

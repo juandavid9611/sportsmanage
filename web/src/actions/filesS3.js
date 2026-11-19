@@ -1,6 +1,8 @@
 // Ruta relativa con extensión: `node --test` (ESM) no resuelve el alias `src/`.
 // eslint-disable-next-line import/extensions
 import { UploadError } from '../utils/upload-errors.js';
+// eslint-disable-next-line import/extensions
+import { contentTypeFor } from '../utils/upload-content-type.js';
 
 // Esperas entre intentos (ms): 3 intentos en total, con 1 s y luego 3 s de pausa.
 const RETRY_DELAYS_MS = [1000, 3000];
@@ -39,7 +41,7 @@ export async function uploadFileToS3(file, presignedUrl, { sleep = defaultSleep 
       res = await fetch(presignedUrl, {
         method: 'PUT',
         body,
-        headers: { 'Content-Type': file.type },
+        headers: { 'Content-Type': contentTypeFor(file) },
       });
       break;
     } catch (error) {

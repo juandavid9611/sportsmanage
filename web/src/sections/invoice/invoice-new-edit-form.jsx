@@ -28,6 +28,7 @@ import { useRouter } from 'src/routes/hooks';
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
 import { UploadError, uploadErrorKey } from 'src/utils/upload-errors';
+import { contentTypeFor } from 'src/utils/upload-content-type';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
@@ -283,7 +284,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         // que cada comprobante sube con un prefijo de fecha y hora.
         const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
         const files = values.images.map(
-          (file) => new File([file], `${stamp}-${file.name}`, { type: file.type })
+          (file) =>
+            // En iPhone file.type puede venir vacío: el tipo se deduce de la extensión
+            // ANTES de pedir las URLs y es el mismo que usa uploadFileToS3 en el PUT.
+            new File([file], `${stamp}-${file.name}`, { type: contentTypeFor(file) })
         );
 
         // Step 2: Request pre-signed URLs for each file from the backend
