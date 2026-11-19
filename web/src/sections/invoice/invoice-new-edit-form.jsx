@@ -224,15 +224,15 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     async (submissionId, approve, amount, bankAccountId) => {
       setReviewingId(submissionId);
       try {
-        await reviewPaymentSubmission(
-          currentInvoice.id,
+        await reviewPaymentSubmission({
+          id: currentInvoice.id,
           submissionId,
           approve,
-          selectedWorkspace?.id,
-          currentInvoice.orderId,
+          workspaceId: selectedWorkspace?.id,
+          orderId: currentInvoice.orderId,
           amount,
-          bankAccountId
-        );
+          accountId: bankAccountId,
+        });
         toast.success(t(approve ? 'label_installment_approved' : 'label_installment_rejected'));
       } catch (error) {
         toast.error(error.message);
