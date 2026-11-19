@@ -26,9 +26,12 @@ class PaymentRequestsRepo:
         self._status_gsi = os.getenv("PAYMENT_REQUEST_STATUS_GSI", "status_index")
         self._account_gsi = os.getenv("PAYMENT_REQUEST_ACCOUNT_GSI", "account_id_index")
 
-    def get(self, payment_request_id: str, account_id: str) -> dict[str, Any] | None:
-        """Get payment request by ID, validating it belongs to the account"""
-        resp = self._table.get_item(Key={"id": payment_request_id})
+    def get(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
+        """Get payment request by ID, validating it belongs to the account.
+
+        `consistent=True` is a strongly consistent read (for re-reads after a TransactionConflict)."""
+        kwargs = {"ConsistentRead": True} if consistent else {}
+        resp = self._table.get_item(Key={"id": payment_request_id}, **kwargs)
         item = resp.get("Item")
         
         # Validate account ownership

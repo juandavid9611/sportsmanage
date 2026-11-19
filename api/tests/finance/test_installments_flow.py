@@ -6,6 +6,8 @@ import pytest
 from fastapi import HTTPException
 
 from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
+from services import payment_request_service
+from tests.finance.concurrency_support import interleave_before_commit
 from tests.finance.installments_support import (
     ACC, ADMIN, PAYEE, WS, FakeAccounts, FakeMembership, FakeNotifier, FakeOrderRepo,
     get_pr, make_service, put_bank, put_pr, review, submit, upload,
@@ -71,7 +73,22 @@ def test_one_submission_under_review_at_a_time(finance_db):
     assert len(svc.submissions.list_by_payment_request("pr1", ACC)) == 1
 
 
-def test_concurrent_submits_only_one_wins(finance_db):
+def test_submit_that_lost_the_race_gets_a_409_and_writes_nothing(finance_db, monkeypatch):
+    """Deterministic interleaving: A read the request as open, B submits and commits first, then A's transaction runs."""
+    put_pr(allow=True, max_installments=3)
+    svc = make_service()
+    upload(svc, "a.png")
+    interleave_before_commit(monkeypatch, payment_request_service, lambda: submit(svc, amount="1000", files=("b.png",)))
+    with pytest.raises(HTTPException) as e:
+        svc.submit_payment("pr1", ACC, user_id=PAYEE, amount=Decimal("1000"), file_names=["a.png"])
+    assert code(e) == 409
+    subs = svc.submissions.list_by_payment_request("pr1", ACC)
+    assert [s["images"][0].rsplit("/", 1)[-1] for s in subs] == ["b.png"]  # only the winner's row exists
+    assert get_pr()["payment_status"] == "approval_pending"
+
+
+def test_concurrent_submits_any_valid_outcome(finance_db):
+    """Real threads. DynamoDB may let one win (the other gets a 409) or cancel both (two 409s, nothing written)."""
     put_pr(allow=True, max_installments=3)
     svc = make_service()
     for f in ("a.png", "b.png"):
@@ -89,8 +106,10 @@ def test_concurrent_submits_only_one_wins(finance_db):
     threads = [threading.Thread(target=go, args=(n,)) for n in ("a.png", "b.png")]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert sorted(results, key=str) == [409, "ok"]
-    assert len(svc.submissions.list_by_payment_request("pr1", ACC)) == 1
+    wins = results.count("ok")
+    assert wins in (0, 1) and results.count(409) == 2 - wins
+    assert len(svc.submissions.list_by_payment_request("pr1", ACC)) == wins  # never two under review
+    assert get_pr()["payment_status"] == ("approval_pending" if wins else "pending")
 
 
 def test_amount_is_forced_to_the_balance_without_installments(finance_db):
@@ -318,7 +337,40 @@ def test_reject_replay_and_opposite(finance_db):
     assert get_pr()["payment_status"] == "pending"
 
 
-def test_two_concurrent_reviews_of_the_same_submission_count_once(finance_db):
+def test_review_that_lost_the_race_is_a_replay_and_counts_once(finance_db, monkeypatch):
+    """Deterministic interleaving: admin A read the submission as pending, admin B approves first, then A's
+    transaction runs, is cancelled, re-reads (strongly consistent) and sees the same decision: replayed."""
+    put_pr(total="100000", allow=True, max_installments=3)
+    put_bank(finance_db)
+    svc = make_service()
+    sub = submit(svc, amount="40000", bank="bac_1")
+    rival = {}
+    interleave_before_commit(monkeypatch, payment_request_service,
+                             lambda: rival.update(review(svc, sub["submissionId"])))
+    late = review(svc, sub["submissionId"])
+    assert rival["replayed"] is False and late["replayed"] is True
+    assert late["paymentRequest"]["paidAmount"] == 40000
+    assert get_pr()["paid_amount"] == Decimal("40000")
+    assert len(BankAdjustmentRepo().table.scan()["Items"]) == 1
+
+
+def test_review_that_lost_the_race_with_the_opposite_decision_is_a_409(finance_db, monkeypatch):
+    put_pr(total="100000", allow=True, max_installments=3)
+    put_bank(finance_db)
+    svc = make_service()
+    sub = submit(svc, amount="40000", bank="bac_1")
+    interleave_before_commit(monkeypatch, payment_request_service, lambda: review(svc, sub["submissionId"]))
+    with pytest.raises(HTTPException) as e:
+        review(svc, sub["submissionId"], approve=False)
+    assert code(e) == 409 and "already approved" in e.value.detail
+    assert get_pr()["paid_amount"] == Decimal("40000")
+    assert len(BankAdjustmentRepo().table.scan()["Items"]) == 1
+
+
+def test_two_concurrent_reviews_any_valid_outcome(finance_db):
+    """Real threads. Valid on DynamoDB: one does the work and the other replays or gets a 409 ("changed meanwhile"
+    when its cancelled transaction collided with one still in flight), or BOTH are cancelled with a 409 and nothing
+    is written. Never: two approvals counted, paid over the total, two bank adjustments."""
     put_pr(total="100000", allow=True, max_installments=3)
     put_bank(finance_db)
     svc = make_service()
@@ -335,9 +387,14 @@ def test_two_concurrent_reviews_of_the_same_submission_count_once(finance_db):
     threads = [threading.Thread(target=go) for _ in range(2)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert sorted(outcomes, key=str) == [False, True]  # one did the work, the other saw it done
-    assert get_pr()["paid_amount"] == Decimal("40000")
-    assert len(BankAdjustmentRepo().table.scan()["Items"]) == 1
+    assert all(o in (False, True, 409) for o in outcomes), outcomes
+    did_the_work = outcomes.count(False)
+    assert did_the_work in (0, 1) and (True not in outcomes or did_the_work == 1)
+    expected_paid = Decimal("40000") if did_the_work else Decimal("0")
+    assert get_pr().get("paid_amount", Decimal("0")) == expected_paid
+    assert len(BankAdjustmentRepo().table.scan()["Items"]) == did_the_work
+    stored = svc.submissions.get(sub["submissionId"], ACC)
+    assert stored["status"] == ("approved" if did_the_work else "pending_review")
 
 
 def test_stale_second_reviewer_conflicts_without_double_counting(finance_db, monkeypatch):
@@ -352,17 +409,17 @@ def test_stale_second_reviewer_conflicts_without_double_counting(finance_db, mon
     real_pr_get, real_sub_get = svc.repo.get, svc.submissions.get
     served = {"pr": False, "sub": False}
 
-    def pr_get(*args):
+    def pr_get(*args, **kwargs):
         if not served["pr"]:
             served["pr"] = True
             return dict(stale_pr)
-        return real_pr_get(*args)
+        return real_pr_get(*args, **kwargs)
 
-    def sub_get(*args):
+    def sub_get(*args, **kwargs):
         if not served["sub"]:
             served["sub"] = True
             return dict(stale_sub)
-        return real_sub_get(*args)
+        return real_sub_get(*args, **kwargs)
 
     monkeypatch.setattr(svc.repo, "get", pr_get)
     monkeypatch.setattr(svc.submissions, "get", sub_get)
