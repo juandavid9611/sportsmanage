@@ -316,7 +316,8 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         );
         router.push(paths.dashboard.user.invoice.invoiceList);
       } catch (error) {
-        console.error(t('label_file_upload_error'), error);
+        // error.code distingue red / http / read (CORS y red caída son iguales para fetch).
+        console.error(t('label_file_upload_error'), error?.code, error);
         // Los fallos de la subida ya los avisó toast.promise con su motivo.
         if (!(error instanceof UploadError)) toast.error(error.message);
       } finally {

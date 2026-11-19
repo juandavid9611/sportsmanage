@@ -2092,7 +2092,7 @@
   "label_installment_last": "En la última cuota debes pagar todo el saldo restante",
   "label_installment_min": "Ingresa un monto mayor a 0",
   "label_upload_error_offline": "Sin conexión: revisa tu internet y vuelve a tocar Upload. Tu comprobante sigue seleccionado.",
-  "label_upload_error_network": "No se pudo enviar el comprobante: la conexión se cortó o es muy lenta. Intenta de nuevo con mejor señal o con Wi-Fi.",
+  "label_upload_error_network": "No se pudo enviar el comprobante: la conexión se cortó o es muy lenta. Intenta de nuevo con mejor señal o con Wi-Fi. Si sigue fallando con buena señal, avisa al administrador.",
   "label_upload_error_too_large": "El archivo es demasiado grande. Usa una foto o captura más liviana.",
   "label_upload_error_expired": "El enlace de subida venció o fue rechazado. Vuelve a tocar Upload para generar uno nuevo.",
   "label_upload_error_server": "El servidor de archivos no respondió bien. Intenta de nuevo en unos minutos.",
