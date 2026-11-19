@@ -29,11 +29,14 @@ import {
 // Un abono por revisar (solo admin): comprobantes + "Monto recibido" + cuenta del club + Aprobar / Rechazar.
 // El jugador no elige monto; el admin escribe lo que de verdad se transfirió y elige la cuenta del club
 // donde entra (obligatoria si el club tiene cuentas activas). Rechazar no pide monto ni cuenta.
+// `usesAccounts` es false en las cuentas de torneo: no usan cuentas bancarias, así que no se pide cuenta
+// ni se avisa que el club no tiene.
 export function InvoiceSubmissionReview({
   submission,
   installmentsEnabled,
   isLast,
   remainingBalance,
+  usesAccounts = true,
   bankAccounts,
   accountsReady,
   accountsError,
@@ -135,7 +138,7 @@ export function InvoiceSubmissionReview({
         </TextField>
       )}
 
-      {accountsReady && activeAccounts.length === 0 && (
+      {usesAccounts && accountsReady && activeAccounts.length === 0 && (
         <Alert severity="info">
           {t('label_installment_no_accounts')}{' '}
           <Link component={RouterLink} href={paths.dashboard.finanzas.accounts} underline="always">

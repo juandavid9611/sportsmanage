@@ -23,6 +23,8 @@ import {
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { useAccountType } from 'src/hooks/use-account-type';
+
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
 
@@ -46,7 +48,7 @@ import { Form, Field, schemaHelper } from 'src/components/hook-form';
 import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
 import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
-import { isLastInstallment, sumPendingAmounts } from './installment-amounts';
+import { isLastInstallment, sumPendingAmounts, getRemainingBalance } from './installment-amounts';
 
 export function getNewInvoiceSchema(t) {
   return zod
@@ -105,9 +107,11 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
-  // Cuentas de TODO el club (finanzas del club): un abono se acredita a cualquiera de ellas.
+  // Las cuentas bancarias son solo de clubes (la API responde 403 en cuentas de torneo): ahí ni se piden.
+  // Son las de TODO el club (finanzas del club): un abono se acredita a cualquiera de ellas.
+  const usesAccounts = useAccountType() === 'club';
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    !!selectedWorkspace?.id
+    usesAccounts && !!selectedWorkspace?.id
   );
 
   const defaultValues = useMemo(
@@ -191,7 +195,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
   // { id, amount, fileNames, images (URLs firmadas), status }. La lista no
   // trae `submissions`, solo el GET por id.
   const paidAmount = currentInvoice?.paidAmount || 0;
-  const remainingBalance = Math.max((currentInvoice?.totalAmount || 0) - paidAmount, 0);
+  const remainingBalance = getRemainingBalance(currentInvoice?.totalAmount, paidAmount);
   const installmentsEnabled = !!currentInvoice?.allowInstallments;
   const isFullyPaid = currentInvoice?.status === 'paid' || remainingBalance <= 0;
   const pendingSubmissions = (currentInvoice?.submissions || []).filter(
@@ -225,15 +229,15 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     async (submissionId, approve, amount, bankAccountId) => {
       setReviewingId(submissionId);
       try {
-        await reviewPaymentSubmission(
-          currentInvoice.id,
+        await reviewPaymentSubmission({
+          id: currentInvoice.id,
           submissionId,
           approve,
-          selectedWorkspace?.id,
-          currentInvoice.orderId,
+          workspaceId: selectedWorkspace?.id,
+          orderId: currentInvoice.orderId,
           amount,
-          bankAccountId
-        );
+          accountId: bankAccountId,
+        });
         toast.success(t(approve ? 'label_installment_approved' : 'label_installment_rejected'));
       } catch (error) {
         toast.error(error.message);
@@ -579,9 +583,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                         installmentsEnabled={installmentsEnabled}
                         isLast={isLast}
                         remainingBalance={remainingBalance}
+                        usesAccounts={usesAccounts}
                         bankAccounts={bankAccounts}
-                        accountsReady={!bankAccountsLoading && !bankAccountsError}
-                        accountsError={!!bankAccountsError}
+                        accountsReady={!usesAccounts || (!bankAccountsLoading && !bankAccountsError)}
+                        accountsError={usesAccounts && !!bankAccountsError}
                         lastAccountId={currentInvoice?.accountId}
                         loading={reviewingId === submission.id}
                         onApprove={(submissionId, amount, bankAccountId) =>

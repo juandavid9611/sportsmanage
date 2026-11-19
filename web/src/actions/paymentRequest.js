@@ -122,15 +122,15 @@ export async function submitPaymentProof(id, { fileNames }, workspaceId, orderId
 // Aprobar lleva `amount` (lo que el jugador realmente pagó, escrito por el admin) y `accountId`
 // (cuenta bancaria del club donde entra el dinero; el backend crea el ajuste en la misma transacción).
 // Sin cuenta (club sin cuentas) se aprueba como antes. Rechazar no manda monto ni cuenta.
-export async function reviewPaymentSubmission(
+export async function reviewPaymentSubmission({
   id,
   submissionId,
   approve,
   workspaceId,
   orderId,
   amount,
-  accountId
-) {
+  accountId,
+}) {
   const url = workspaceId ? `${URL}/${id}/review_payment?workspace_id=${workspaceId}` : `${URL}/${id}/review_payment`;
   const res = await axiosInstance.post(url, {
     submissionId,

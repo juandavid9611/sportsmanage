@@ -4,6 +4,13 @@
 // ("monto por definir"). El admin escribe el monto real al revisar. Los abonos viejos pueden
 // traer `amount` (lo que el jugador escribió en su momento): se muestra precargado.
 
+// Saldo = total - abonado, redondeado a 2 decimales: la resta de flotantes puede dar 50.05000000000001
+// y eso haría fallar la comparación "debe cubrir todo el saldo" de la última cuota. Nunca es negativo.
+export function getRemainingBalance(total, paid) {
+  const balance = Math.round((Number(total || 0) - Number(paid || 0)) * 100) / 100;
+  return Math.max(balance, 0);
+}
+
 // Suma de lo que el admin ya sabe que está en revisión. Los abonos sin monto (null) cuentan 0.
 export function sumPendingAmounts(submissions) {
   return (submissions || []).reduce((sum, s) => sum + (Number(s?.amount) || 0), 0);
@@ -33,6 +40,7 @@ export function getInitialReviewAmount(
 // Devuelve la clave de traducción del error, o '' si el monto es válido para aprobar.
 export function getReviewAmountError(rawAmount, { installmentsEnabled, isLast, remainingBalance }) {
   const text = String(rawAmount ?? '').trim();
+  if (/^\d+\.\d{3,}$/.test(text)) return 'label_installment_decimals';
   if (!/^\d+(\.\d{1,2})?$/.test(text)) return 'label_installment_min';
   const amount = Number(text);
   if (amount <= 0) return 'label_installment_min';

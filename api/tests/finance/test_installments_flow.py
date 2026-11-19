@@ -649,3 +649,16 @@ def test_overdue_request_stays_overdue_after_the_admin_sets_a_partial_amount(fin
     a = submit(svc)
     review(svc, a["submissionId"], amount="50000")
     assert get_pr()["payment_status"] == "overdue" and get_pr()["paid_amount"] == Decimal("50000")
+
+
+def test_admin_amount_with_more_than_two_decimals_is_a_specific_422_and_writes_nothing(finance_db):
+    put_pr(total="100000", allow=True, max_installments=3)
+    svc = make_service()
+    a = submit(svc)
+    with pytest.raises(HTTPException) as err:
+        review(svc, a["submissionId"], amount="1000.505")
+    assert err.value.status_code == 422
+    assert err.value.detail == "amount can have at most 2 decimals"
+    assert get_pr()["payment_status"] == "approval_pending" and get_pr().get("paid_amount") in (None, Decimal("0"))
+    review(svc, a["submissionId"], amount="1000.50")  # the submission is still pending and can be approved
+    assert get_pr()["paid_amount"] == Decimal("1000.50")
