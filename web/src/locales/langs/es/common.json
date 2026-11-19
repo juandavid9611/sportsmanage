@@ -1994,6 +1994,7 @@
   "label_jersey_location": "Local o visitante",
   "label_jersey_location_colon": "Local o visitante:",
   "label_jersey_location_lowercase": "local o visitante",
+
   "label_finanzas": "Finanzas",
   "label_finanzas_summary": "Resumen financiero",
   "label_bank_accounts": "Cuentas",
@@ -2018,6 +2019,7 @@
   "label_no_adjustments": "Todavía no hay ajustes registrados",
   "label_deactivate_account": "Desactivar cuenta",
   "label_account_deactivated": "Cuenta desactivada",
+
   "label_expense": "Egreso",
   "label_expenses": "Egresos",
   "label_new_expense": "Nuevo egreso",
@@ -2041,11 +2043,13 @@
   "label_select_account": "Seleccionar cuenta",
   "label_proof_images": "Comprobantes de pago",
   "label_no_expenses": "Todavía no hay egresos registrados",
+
   "label_status_pendiente": "Pendiente",
   "label_status_aprobado": "Aprobado",
   "label_status_rechazado": "Rechazado",
   "label_status_pagado": "Pagado",
   "label_status_all": "Todos",
+
   "label_reject": "Rechazar",
   "label_mark_paid": "Marcar pagado",
   "label_rejection_reason": "Motivo del rechazo",
