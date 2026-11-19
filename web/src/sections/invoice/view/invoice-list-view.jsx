@@ -24,7 +24,7 @@ import { useBoolean } from 'src/hooks/use-boolean';
 import { useDebounce } from 'src/hooks/use-debounce';
 import { useSetState } from 'src/hooks/use-set-state';
 
-import { sumBy } from 'src/utils/helper';
+import { sumBy, includesText } from 'src/utils/helper';
 import { fIsAfter, fIsBetween } from 'src/utils/format-time';
 import { getRemainingAmount } from 'src/utils/payment-request';
 
@@ -88,7 +88,8 @@ const DEFAULT_FILTERS = {
 
 // La URL guarda las fechas como YYYY-MM-DD; el filtro las usa como dayjs.
 const toDate = (text) => (text ? dayjs(text) : null);
-const toIsoDate = (date) => (date && dayjs(date).isValid() ? dayjs(date).format('YYYY-MM-DD') : null);
+const toIsoDate = (date) =>
+  date && dayjs(date).isValid() ? dayjs(date).format('YYYY-MM-DD') : null;
 
 // ----------------------------------------------------------------------
 
@@ -253,7 +254,11 @@ export function InvoiceListView() {
 
   const { setPage } = table;
   useEffect(() => {
-    if (!paymentRequestsLoading && tableData.length === paymentRequests.length && page !== table.page)
+    if (
+      !paymentRequestsLoading &&
+      tableData.length === paymentRequests.length &&
+      page !== table.page
+    )
       setPage(page);
   }, [paymentRequestsLoading, tableData.length, paymentRequests.length, page, table.page, setPage]);
 
@@ -275,7 +280,8 @@ export function InvoiceListView() {
   }).toString();
 
   useEffect(() => {
-    if (nextQuery !== currentQuery) setSearchParams(new URLSearchParams(nextQuery), { replace: true });
+    if (nextQuery !== currentQuery)
+      setSearchParams(new URLSearchParams(nextQuery), { replace: true });
     // Solo reacciona a cambios del estado de la lista, no a la URL (evita bucles al escribirla).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextQuery]);
@@ -569,10 +575,12 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
   inputData = stabilizedThis.map((el) => el[0]);
 
   if (name) {
+    // Concepto, nombre o correo pueden venir vacíos (usuarios sin nombre): no deben tumbar la lista.
     inputData = inputData.filter(
       (invoice) =>
-        (invoice.concept || '').toLowerCase().includes(name.toLowerCase()) ||
-        (invoice.paymentRequestTo?.name || '').toLowerCase().includes(name.toLowerCase())
+        includesText(invoice.concept, name) ||
+        includesText(invoice.paymentRequestTo?.name, name) ||
+        includesText(invoice.paymentRequestTo?.email, name)
     );
   }
 

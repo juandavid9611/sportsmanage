@@ -2191,5 +2191,6 @@
   "label_review_open_invoice": "Abrir cobro",
   "label_review_receipt": "Comprobante del abono",
   "label_review_no_images": "El abono no trae imágenes del comprobante",
-  "label_review_load_error": "No se pudo cargar el cobro. Puede que ya no exista o que pertenezca a otro grupo."
+  "label_review_load_error": "No se pudo cargar el cobro. Puede que ya no exista o que pertenezca a otro grupo.",
+  "unnamed_user": "Sin nombre"
 }

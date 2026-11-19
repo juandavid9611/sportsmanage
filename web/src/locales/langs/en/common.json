@@ -2191,5 +2191,6 @@
   "label_review_open_invoice": "Open payment",
   "label_review_receipt": "Payment receipt",
   "label_review_no_images": "This payment has no receipt images",
-  "label_review_load_error": "Could not load the payment. It may no longer exist or belong to another group."
+  "label_review_load_error": "Could not load the payment. It may no longer exist or belong to another group.",
+  "unnamed_user": "Unnamed"
 }
