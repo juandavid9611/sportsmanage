@@ -11,7 +11,8 @@ what the frontend contract (jmanage-web#177) expects.
 
 Create/update accept an optional `account_id`: the PLANNED bank account of payment. It is validated with the
 same rules as `mark_paid` (`_resolve_bank`) and stored in `bank_account_id` while the expense has no payments;
-the first/last payment then overwrites it with the account that was actually used.
+the first/last payment then overwrites it with the account that was actually used. Changing the planned account of
+an APPROVED expense sends it back to "pendiente" (new approval), like changing its amount.
 
 Club scope (Daniel, 2026-11-18): expenses belong to the club. Any admin of a category of the club
 (`auth.ClubFinanceAdminChecker`) sees and manages all of them, can pay them from any bank account of the club, and
@@ -43,7 +44,10 @@ ALLOWED_CONTENT_TYPES = ("image/jpeg", "image/png", "image/webp", "application/p
 MAX_FILES = 10
 PROOF_URL_TTL = 900  # seconds; proofs are private, URLs are short-lived
 UPLOADS_SEGMENT = "uploads"  # S3 segment when the client sends no idempotency key (payment id unknown)
-_REAPPROVAL_FIELDS = ("total_amount", "beneficiary_name", "category", "budget_item_id", "budget_quantity")
+# Editing any of these on an approved expense sends it back to "pendiente". The planned bank account counts: nobody
+# may redirect an already approved expense to another account without a new approval.
+_REAPPROVAL_FIELDS = ("total_amount", "beneficiary_name", "category", "budget_item_id", "budget_quantity",
+                      "bank_account_id")
 
 
 def _plain(item: dict[str, Any], *keys: str) -> dict[str, Any]:

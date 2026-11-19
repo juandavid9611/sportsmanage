@@ -81,11 +81,19 @@ def test_update_resending_a_deactivated_planned_account_does_not_block_other_edi
     assert upd["detail"] == "x" and upd["account_id"] == bank["id"]
 
 
-def test_account_change_on_approved_keeps_it_approved(env):
+def test_account_change_on_approved_goes_back_to_pending(env):
     a, b = make_bank(env, name="A"), make_bank(env, name="B")
     exp = approved_expense(env, account_id=a["id"])
     upd = env.expenses.update(exp["id"], UpdateExpense(account_id=b["id"]), WS, ACC, "u1")
-    assert upd["status"] == "aprobado" and upd["account_id"] == b["id"]
+    assert upd["status"] == "pendiente" and upd["account_id"] == b["id"]
+    assert "approved_by" not in upd and "approved_at" not in upd
+
+
+def test_sending_back_the_same_account_on_approved_keeps_it_approved(env):
+    a = make_bank(env, name="A")
+    exp = approved_expense(env, account_id=a["id"])
+    upd = env.expenses.update(exp["id"], UpdateExpense(account_id=a["id"], detail="otro"), WS, ACC, "u1")
+    assert upd["status"] == "aprobado" and upd["account_id"] == a["id"]
 
 
 def test_account_cannot_be_edited_once_there_are_payments(env):
