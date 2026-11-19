@@ -2182,5 +2182,14 @@
   "label_budget_item_quantity_helper": "El total se calcula solo (costo x cantidad); puedes ajustarlo.",
   "label_finance_category": "Categoría",
   "label_finance_all_categories": "Todas",
-  "label_finance_category_helper": "Categoría del club donde queda registrado"
+  "label_finance_category_helper": "Categoría del club donde queda registrado",
+  "label_review_panel_title": "Revisión de cobro",
+  "label_review_pending_count": "{{count}} por revisar",
+  "label_review_chip": "Por revisar",
+  "label_review_next": "Siguiente por revisar",
+  "label_review_none_left": "No quedan comprobantes por revisar",
+  "label_review_open_invoice": "Abrir cobro",
+  "label_review_receipt": "Comprobante del abono",
+  "label_review_no_images": "El abono no trae imágenes del comprobante",
+  "label_review_load_error": "No se pudo cargar el cobro. Puede que ya no exista o que pertenezca a otro grupo."
 }

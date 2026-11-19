@@ -2182,5 +2182,14 @@
   "label_budget_item_quantity_helper": "The total is calculated automatically (cost x quantity); you can adjust it.",
   "label_finance_category": "Category",
   "label_finance_all_categories": "All",
-  "label_finance_category_helper": "Club category it is filed under"
+  "label_finance_category_helper": "Club category it is filed under",
+  "label_review_panel_title": "Payment review",
+  "label_review_pending_count": "{{count}} to review",
+  "label_review_chip": "To review",
+  "label_review_next": "Next to review",
+  "label_review_none_left": "No receipts left to review",
+  "label_review_open_invoice": "Open payment",
+  "label_review_receipt": "Payment receipt",
+  "label_review_no_images": "This payment has no receipt images",
+  "label_review_load_error": "Could not load the payment. It may no longer exist or belong to another group."
 }

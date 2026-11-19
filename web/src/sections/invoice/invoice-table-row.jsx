@@ -24,6 +24,8 @@ import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { usePopover, CustomPopover } from 'src/components/custom-popover';
 
+import { isPendingReview } from './invoice-list-params';
+
 // ----------------------------------------------------------------------
 
 export function InvoiceTableRow({
@@ -33,6 +35,8 @@ export function InvoiceTableRow({
   onViewRow,
   onEditRow,
   onDeleteRow,
+  onReviewRow,
+  isActive,
   isAdminView,
 }) {
   const { t } = useTranslation();
@@ -42,10 +46,29 @@ export function InvoiceTableRow({
 
   const popover = usePopover();
 
+  // Solo el admin abre el panel de revisión al hacer clic en la fila; el menú de 3 puntos y el checkbox
+  // no deben abrirlo.
+  const clickable = isAdminView && !!onReviewRow;
+  const stopRowClick = (event) => event.stopPropagation();
+
   return (
     <>
-      <TableRow hover selected={selected}>
-        <TableCell align="right" sx={{ px: 0 }}>
+      <TableRow
+        hover
+        selected={selected}
+        {...(clickable && {
+          tabIndex: 0,
+          onClick: onReviewRow,
+          onKeyDown: (event) => {
+            if (event.target === event.currentTarget && event.key === 'Enter') onReviewRow();
+          },
+        })}
+        sx={{
+          ...(clickable && { cursor: 'pointer' }),
+          ...(isActive && { bgcolor: (muiTheme) => muiTheme.palette.action.selected }),
+        }}
+      >
+        <TableCell align="right" sx={{ px: 0 }} onClick={stopRowClick}>
           {isAdminView ? (
             <IconButton color={popover.open ? 'inherit' : 'default'} onClick={popover.onOpen}>
               <Iconify icon="eva:more-vertical-fill" />
@@ -60,20 +83,20 @@ export function InvoiceTableRow({
         {isAdminView && (
           <TableCell>
             <Stack spacing={2} direction="row" alignItems="center">
-              <Avatar alt={row.paymentRequestTo.name}>
-                {row.paymentRequestTo.name.charAt(0).toUpperCase()}
+              <Avatar alt={row.paymentRequestTo?.name}>
+                {row.paymentRequestTo?.name?.charAt(0).toUpperCase()}
               </Avatar>
 
               <ListItemText
                 disableTypography
                 primary={
                   <Typography variant="body2" noWrap>
-                    {row.paymentRequestTo.name}
+                    {row.paymentRequestTo?.name}
                   </Typography>
                 }
                 secondary={
                   <Typography variant="caption" noWrap>
-                    {row.paymentRequestTo.email}
+                    {row.paymentRequestTo?.email}
                   </Typography>
                 }
               />
@@ -84,19 +107,31 @@ export function InvoiceTableRow({
         <TableCell>{fCurrency(row.totalAmount)}</TableCell>
 
         <TableCell>
-          <Label
-            variant="soft"
-            color={
-              (row.status === 'paid' && 'success') ||
-              (row.status === 'pending' && 'warning') ||
-              (row.status === 'overdue' && 'error') ||
-              (row.status === 'approval_pending' && 'secondary') ||
-              (row.status === 'partial' && 'info') ||
-              'default'
-            }
-          >
-            {t(row.status)}
-          </Label>
+          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+            <Label
+              variant="soft"
+              color={
+                (row.status === 'paid' && 'success') ||
+                (row.status === 'pending' && 'warning') ||
+                (row.status === 'overdue' && 'error') ||
+                (row.status === 'approval_pending' && 'secondary') ||
+                (row.status === 'partial' && 'info') ||
+                'default'
+              }
+            >
+              {t(row.status)}
+            </Label>
+
+            {isAdminView && isPendingReview(row) && (
+              <Label
+                variant="filled"
+                color="warning"
+                startIcon={<Iconify icon="solar:file-corrupted-bold-duotone" width={16} />}
+              >
+                {t('label_review_chip')}
+              </Label>
+            )}
+          </Stack>
         </TableCell>
 
         <TableCell>
@@ -121,7 +156,7 @@ export function InvoiceTableRow({
             secondaryTypographyProps={{ mt: 0.5, component: 'span', typography: 'caption' }}
           />
         </TableCell>
-        <TableCell padding="checkbox">
+        <TableCell padding="checkbox" onClick={stopRowClick}>
           <Checkbox
             checked={selected}
             onClick={onSelectRow}
