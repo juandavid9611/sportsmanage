@@ -12,6 +12,7 @@ from tests.finance.installments_support import (
     ACC, ADMIN, PAYEE, WS, FakeAccounts, FakeMembership, FakeNotifier, FakeOrderRepo,
     get_pr, make_service, put_bank, put_pr, review, submit, upload,
 )
+from tests.finance.moto_threads import moto_threads
 
 
 def code(exc_info):
@@ -87,6 +88,7 @@ def test_submit_that_lost_the_race_gets_a_409_and_writes_nothing(finance_db, mon
     assert get_pr()["payment_status"] == "approval_pending"
 
 
+@moto_threads
 def test_concurrent_submits_any_valid_outcome(finance_db):
     """Real threads. DynamoDB may let one win (the other gets a 409) or cancel both (two 409s, nothing written)."""
     put_pr(allow=True, max_installments=3)
@@ -367,6 +369,7 @@ def test_review_that_lost_the_race_with_the_opposite_decision_is_a_409(finance_d
     assert len(BankAdjustmentRepo().table.scan()["Items"]) == 1
 
 
+@moto_threads
 def test_two_concurrent_reviews_any_valid_outcome(finance_db):
     """Real threads. Valid on DynamoDB: one does the work and the other replays or gets a 409 ("changed meanwhile"
     when its cancelled transaction collided with one still in flight), or BOTH are cancelled with a 409 and nothing

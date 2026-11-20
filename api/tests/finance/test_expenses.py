@@ -12,6 +12,7 @@ from tests.finance.concurrency_support import interleave_before_commit
 
 from .test_expenses_support import (ACC, OTHER_WS, WS, approved_expense, env, make_bank,  # noqa: F401
                                     make_expense, pay)
+from tests.finance.moto_threads import moto_threads
 
 
 def fails(status, call):
@@ -246,6 +247,7 @@ def test_double_submit_that_lost_the_race_replays_the_winner(env, monkeypatch):
     assert detail["paid_amount"] == 100 and len(detail["payments"]) == 1
 
 
+@moto_threads
 def test_concurrent_double_submit_same_key_any_valid_outcome(env):
     """Real threads. A loser whose cancelled transaction collided with one still in flight may re-read before the
     winner is visible and answer 409 ("changed while paying"); if every one is cancelled nothing is written.
@@ -307,6 +309,7 @@ def test_payment_that_lost_the_race_cannot_overpay(env, monkeypatch):
     assert env.banks.get(bank["id"], WS, ACC)["balance"] == 1000 - 60
 
 
+@moto_threads
 def test_concurrent_threads_with_different_keys_any_valid_outcome(env):
     """Real threads, 60 + 60 > 100: at most one can win (all may be cancelled). Never overpaid, never half-written."""
     bank = make_bank(env)

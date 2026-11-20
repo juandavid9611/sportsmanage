@@ -81,6 +81,13 @@ the winning transaction and turn a replay into a misleading 409. Use it ONLY the
 eventually consistent (half the cost). moto always answers consistently, so assert the flag with
 `spy_get_item` (see `tests/finance/test_consistent_rereads.py`). Queries on a GSI can never be consistent.
 
+**Why the threaded variants are skipped in CI.** moto's `transact_write_items` deep-copies every table it touches and,
+when the transaction fails, puts that copy back. A write that another thread committed in between is erased by
+the restore, so threaded tests against moto can report outcomes that real DynamoDB never produces (an approved
+submission whose payment request lost `paid_amount`). Mark such tests with `@moto_threads`
+(`tests/finance/moto_threads.py`): they are skipped unless `RUN_MOTO_THREAD_TESTS=1`. The deterministic
+interleaving test next to each one is the one that guards the rule.
+
 ## 3. Rules (each one cost us something)
 
 1. **Tenant isolation.** Every `get` takes `account_id` and returns `None` when the item belongs to
