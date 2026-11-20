@@ -391,10 +391,11 @@ class ExpenseService:
         return self._wire_payment(payment)
 
     def _after_conflict(self, payment_id, expense_id, workspace_id, account_id, amount, bank_account_id):
-        existing = self.payments.get(payment_id, account_id)
+        # Strongly consistent reads: right after a conflict an eventually consistent read may not see the winner yet.
+        existing = self.payments.get(payment_id, account_id, consistent=True)
         if existing:  # a concurrent submit of the same key won: same result, nothing duplicated
             return self._replay(existing, amount, bank_account_id)
-        fresh = self.expenses.get(expense_id, account_id)
+        fresh = self.expenses.get(expense_id, account_id, consistent=True)
         if not fresh or fresh["status"] != "aprobado":
             raise FinanceError(409, "Expense must be approved before it can be paid")
         if amount > Decimal(fresh["total_amount"]) - Decimal(fresh.get("paid_amount", 0)):

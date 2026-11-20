@@ -7,9 +7,12 @@ from fastapi import HTTPException
 
 from api.schemas.expenses import CreateExpense, ExpenseFileSpec, MarkPaid, UpdateExpense
 from repositories.ddb_transactions import TransactionConflict
+from services import expense_service
+from tests.finance.concurrency_support import interleave_before_commit
 
 from .test_expenses_support import (ACC, OTHER_WS, WS, approved_expense, env, make_bank,  # noqa: F401
                                     make_expense, pay)
+from tests.finance.moto_threads import moto_threads
 
 
 def fails(status, call):
@@ -230,7 +233,25 @@ def test_replay_after_the_expense_is_fully_paid_still_returns_200_state(env):
     assert pay(env, exp["id"], bank["id"], key="key-full-0001") == first
 
 
-def test_concurrent_double_submit_same_key_one_payment(env):
+def test_double_submit_that_lost_the_race_replays_the_winner(env, monkeypatch):
+    """Deterministic interleaving: the retry read no payment yet, the first request commits, then the retry's
+    transaction is cancelled and its strongly consistent re-read finds the stored payment: same answer."""
+    bank = make_bank(env)
+    exp = approved_expense(env, total=100)
+    winner = {}
+    interleave_before_commit(monkeypatch, expense_service,
+                             lambda: winner.update(pay(env, exp["id"], bank["id"], key="key-double-01")))
+    late = pay(env, exp["id"], bank["id"], key="key-double-01")
+    assert winner and late == winner
+    detail = env.expenses.get(exp["id"], WS, ACC)
+    assert detail["paid_amount"] == 100 and len(detail["payments"]) == 1
+
+
+@moto_threads
+def test_concurrent_double_submit_same_key_any_valid_outcome(env):
+    """Real threads. A loser whose cancelled transaction collided with one still in flight may re-read before the
+    winner is visible and answer 409 ("changed while paying"); if every one is cancelled nothing is written.
+    Never: two payment rows or a paid amount that is not the sum of the rows."""
     bank = make_bank(env)
     exp = approved_expense(env, total=100)
     results, errors = [], []
@@ -238,15 +259,18 @@ def test_concurrent_double_submit_same_key_one_payment(env):
     def go():
         try:
             results.append(pay(env, exp["id"], bank["id"], key="key-double-01"))
-        except HTTPException as exc:  # pragma: no cover - must not happen
-            errors.append(exc)
+        except HTTPException as exc:
+            errors.append(exc.status_code)
 
     threads = [threading.Thread(target=go) for _ in range(8)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert not errors and len(results) == 8 and all(r == results[0] for r in results)
+    assert set(errors) <= {409} and len(results) + len(errors) == 8
+    assert all(r == results[0] for r in results)  # every success is the same stored payment
     detail = env.expenses.get(exp["id"], WS, ACC)
-    assert detail["paid_amount"] == 100 and len(detail["payments"]) == 1
+    stored = len(detail["payments"])
+    assert stored == (1 if results else 0)
+    assert detail["paid_amount"] == 100 * stored
 
 
 def test_concurrent_different_keys_cannot_overpay(env):
@@ -271,7 +295,23 @@ def test_concurrent_different_keys_cannot_overpay(env):
     fails(409, lambda: pay(env, exp["id"], bank["id"], amount=1, key="key-loser-002"))
 
 
-def test_concurrent_threads_with_different_keys_total_never_exceeds(env):
+def test_payment_that_lost_the_race_cannot_overpay(env, monkeypatch):
+    """Deterministic interleaving: A read paid=0 and wants 60, B pays 60 first, then A's transaction (60 + 60 > 100)
+    is cancelled and A is told the balance is gone. Exactly one payment row, paid = 60."""
+    bank = make_bank(env)
+    exp = approved_expense(env, total=100)
+    interleave_before_commit(monkeypatch, expense_service,
+                             lambda: pay(env, exp["id"], bank["id"], amount=60, key="key-winner-01"))
+    detail = fails(409, lambda: pay(env, exp["id"], bank["id"], amount=60, key="key-late-0001"))
+    assert "remaining balance" in detail
+    done = env.expenses.get(exp["id"], WS, ACC)
+    assert done["paid_amount"] == 60 and len(done["payments"]) == 1
+    assert env.banks.get(bank["id"], WS, ACC)["balance"] == 1000 - 60
+
+
+@moto_threads
+def test_concurrent_threads_with_different_keys_any_valid_outcome(env):
+    """Real threads, 60 + 60 > 100: at most one can win (all may be cancelled). Never overpaid, never half-written."""
     bank = make_bank(env)
     exp = approved_expense(env, total=100)
     outcomes = []
@@ -286,8 +326,12 @@ def test_concurrent_threads_with_different_keys_total_never_exceeds(env):
     threads = [threading.Thread(target=go, args=(i,)) for i in range(6)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert outcomes.count("ok") == 1  # 60 + 60 > 100
-    assert env.expenses.get(exp["id"], WS, ACC)["paid_amount"] == 60
+    wins = outcomes.count("ok")
+    # a thread that starts after the winner committed fails the up-front check (422); one that raced it gets a 409
+    assert wins in (0, 1) and all(o == "ok" or o in (409, 422) for o in outcomes)
+    done = env.expenses.get(exp["id"], WS, ACC)
+    assert done["paid_amount"] == 60 * wins <= 100 and len(done["payments"]) == wins
+    assert env.banks.get(bank["id"], WS, ACC)["balance"] == 1000 - 60 * wins
 
 
 def test_mark_paid_account_and_input_validation(env):
