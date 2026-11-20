@@ -612,7 +612,35 @@ def test_reject_ignores_an_amount_and_does_not_store_it(finance_db):
     assert get_pr()["payment_status"] == "pending" and "paid_amount" not in get_pr()
 
 
-def test_two_admins_approving_different_amounts_count_only_one(finance_db):
+def test_admin_that_lost_the_race_with_another_amount_is_a_409_and_counts_only_the_winner(finance_db, monkeypatch):
+    """Deterministic interleaving (no threads): admin A (30000) read the submission as pending, admin B approves
+    it for 40000 first, then A's transaction runs, is cancelled and its strongly-read-back state shows an approval
+    for another amount: 409. Only B's amount is counted."""
+    from services import payment_request_service
+
+    put_pr(total="100000", allow=True, max_installments=3)
+    svc = make_service()
+    sub = submit(svc)
+    real, state = payment_request_service.transact_write, {"fired": False}
+
+    def transact_write(items):
+        if not state["fired"]:
+            state["fired"] = True  # disarm first: the rival's own transaction must go through
+            review(svc, sub["submissionId"], amount="40000")
+        return real(items)
+
+    monkeypatch.setattr(payment_request_service, "transact_write", transact_write)
+    with pytest.raises(HTTPException) as e:
+        review(svc, sub["submissionId"], amount="30000")
+    assert code(e) == 409
+    stored = svc.submissions.get(sub["submissionId"], ACC)
+    assert stored["status"] == "approved" and stored["amount"] == Decimal("40000")
+    assert get_pr()["paid_amount"] == Decimal("40000")
+
+
+def test_two_admins_approving_different_amounts_any_valid_outcome(finance_db):
+    """Real threads. DynamoDB may let one admin win (the other is told it was approved for another amount, or that
+    the request changed meanwhile) or cancel BOTH (two 409s, nothing written). Never two amounts counted."""
     put_pr(total="100000", allow=True, max_installments=3)
     svc = make_service()
     sub = submit(svc)
@@ -628,9 +656,14 @@ def test_two_admins_approving_different_amounts_count_only_one(finance_db):
     threads = [threading.Thread(target=go, args=(a,)) for a in ("30000", "40000")]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert sorted(outcomes, key=str) == [409, False]  # one wins, the other is told it was approved for another amount
+    wins = outcomes.count(False)
+    assert wins in (0, 1) and outcomes.count(409) == 2 - wins  # the amounts differ: nobody can "replay"
     stored = svc.submissions.get(sub["submissionId"], ACC)
-    assert get_pr()["paid_amount"] == stored["amount"] and stored["amount"] in (Decimal("30000"), Decimal("40000"))
+    if wins:
+        assert stored["status"] == "approved" and stored["amount"] in (Decimal("30000"), Decimal("40000"))
+        assert get_pr()["paid_amount"] == stored["amount"]
+    else:  # both cancelled: nothing written at all
+        assert stored["status"] == "pending_review" and "paid_amount" not in get_pr()
 
 
 def test_admin_amount_decimal_is_exact(finance_db):

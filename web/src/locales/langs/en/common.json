@@ -2182,5 +2182,6 @@
   "label_budget_item_quantity_helper": "The total is calculated automatically (cost x quantity); you can adjust it.",
   "label_finance_category": "Category",
   "label_finance_all_categories": "All",
-  "label_finance_category_helper": "Club category it is filed under"
+  "label_finance_category_helper": "Club category it is filed under",
+  "unnamed_user": "Unnamed"
 }
