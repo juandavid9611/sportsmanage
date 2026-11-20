@@ -26,8 +26,11 @@ class PaymentSubmissionRepo:
             self._table_obj = payment_submission_table()
         return self._table_obj
 
-    def get(self, submission_id: str, account_id: str) -> dict[str, Any] | None:
-        item = self.table.get_item(Key={"id": submission_id}).get("Item")
+    def get(self, submission_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
+        """`consistent=True` is a strongly consistent read: use it right after a TransactionConflict, when an
+        eventually consistent read could still show the state from before the winning transaction."""
+        kwargs = {"ConsistentRead": True} if consistent else {}
+        item = self.table.get_item(Key={"id": submission_id}, **kwargs).get("Item")
         return item if item and item.get("account_id") == account_id else None
 
     def list_by_payment_request(self, payment_request_id: str, account_id: str) -> list[dict[str, Any]]:
