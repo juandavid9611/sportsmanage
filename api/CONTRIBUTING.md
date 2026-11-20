@@ -57,6 +57,37 @@ API-level tests (routers) override the auth dependencies: see `tests/finance/tes
 (`build_client`). Test the unhappy paths: other tenant, other workspace, replay, overpay, old rows
 without the new fields.
 
+### Testing concurrency (without depending on the scheduler)
+
+Never write "start two threads, expect exactly one to win": DynamoDB does not promise which transaction wins,
+and two concurrent `TransactWriteItems` on the same items may BOTH be cancelled (`TransactionConflict`). Both
+cancelled is a correct outcome (the services answer 409 "changed meanwhile", nothing is written, no money is
+lost or counted twice), so a test that demands a winner passes or fails depending on the thread scheduler (it
+did, on CI only). Test it in two ways (helpers in `tests/finance/concurrency_support.py`):
+
+1. **Deterministic interleaving (the real test).** Simulate "read, other writer commits, then my transaction":
+   `interleave_before_commit(monkeypatch, services.payment_request_service, rival)` runs `rival()` once right
+   before the operation under test performs its first `transact_write`, so its state is stale and its
+   transaction is cancelled. Assert the expected result (replayed / 409 / nothing double counted), e.g.
+   `test_review_that_lost_the_race_is_a_replay_and_counts_once` (`test_installments_flow.py`).
+2. **Real threads (optional smoke test, name it `..._any_valid_outcome`).** Accept EVERY valid outcome:
+   one wins and the others replay or answer 409, or all answer 409 and nothing is written. Always assert the
+   money invariant against what was stored: never two approvals counted, `paid_amount <= total`, `paid_amount`
+   equals the sum of the rows, one bank adjustment per approved payment. Never assert `outcomes == [False, True]`.
+
+Re-reads after a `TransactionConflict` (in `except TransactionConflict:` branches) must pass `consistent=True`
+to the repo `get` (`ConsistentRead=True`): an eventually consistent read can still show the state from before
+the winning transaction and turn a replay into a misleading 409. Use it ONLY there; the normal path stays
+eventually consistent (half the cost). moto always answers consistently, so assert the flag with
+`spy_get_item` (see `tests/finance/test_consistent_rereads.py`). Queries on a GSI can never be consistent.
+
+**Why the threaded variants are skipped in CI.** moto's `transact_write_items` deep-copies every table it touches and,
+when the transaction fails, puts that copy back. A write that another thread committed in between is erased by
+the restore, so threaded tests against moto can report outcomes that real DynamoDB never produces (an approved
+submission whose payment request lost `paid_amount`). Mark such tests with `@moto_threads`
+(`tests/finance/moto_threads.py`): they are skipped unless `RUN_MOTO_THREAD_TESTS=1`. The deterministic
+interleaving test next to each one is the one that guards the rule.
+
 ## 3. Rules (each one cost us something)
 
 1. **Tenant isolation.** Every `get` takes `account_id` and returns `None` when the item belongs to
