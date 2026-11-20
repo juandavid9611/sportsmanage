@@ -2112,5 +2112,6 @@
   "label_installment_account_required": "Elige la cuenta donde entra el dinero",
   "label_installment_no_accounts": "El club no tiene cuentas bancarias: el abono se aprobará sin registrarse en ninguna cuenta.",
   "label_installment_create_account": "Crear una cuenta bancaria",
-  "label_installment_accounts_error": "No se pudieron cargar las cuentas del club. Recarga la página para aprobar."
+  "label_installment_accounts_error": "No se pudieron cargar las cuentas del club. Recarga la página para aprobar.",
+  "unnamed_user": "Sin nombre"
 }

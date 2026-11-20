@@ -2112,5 +2112,6 @@
   "label_installment_account_required": "Choose the account the money goes into",
   "label_installment_no_accounts": "The club has no bank accounts: the payment will be approved without being recorded in any account.",
   "label_installment_create_account": "Create a bank account",
-  "label_installment_accounts_error": "The club accounts could not be loaded. Reload the page to approve."
+  "label_installment_accounts_error": "The club accounts could not be loaded. Reload the page to approve.",
+  "unnamed_user": "Unnamed"
 }

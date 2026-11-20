@@ -31,6 +31,18 @@ export function flattenDeep(array) {
 
 // ----------------------------------------------------------------------
 
+/**
+ * Búsqueda de texto sin distinguir mayúsculas; tolera valores vacíos (null/undefined),
+ * por ejemplo un usuario sin nombre. `value` contiene `query` => true.
+ */
+export function includesText(value, query) {
+  return String(value ?? '')
+    .toLowerCase()
+    .includes(String(query ?? '').toLowerCase());
+}
+
+// ----------------------------------------------------------------------
+
 function getValueByPath(obj, path) {
   return path.split('.').reduce((acc, key) => acc?.[key], obj);
 }
