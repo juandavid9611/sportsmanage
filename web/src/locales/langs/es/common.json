@@ -2099,5 +2099,6 @@
   "label_upload_error_unreadable": "No se pudo leer el archivo en el teléfono. Vuelve a elegirlo o haz una captura de pantalla y súbela en su lugar.",
   "label_upload_rejected_too_large": "El archivo supera el tamaño permitido. Usa una captura o foto más liviana.",
   "label_upload_rejected_type": "Formato no soportado: sube una imagen (JPG o PNG).",
-  "label_upload_rejected_count": "Superaste el máximo de archivos permitidos."
+  "label_upload_rejected_count": "Superaste el máximo de archivos permitidos.",
+  "unnamed_user": "Sin nombre"
 }
