@@ -10,6 +10,7 @@ from tests.finance.installments_support import (
     ACC, ADMIN, PAYEE, WS, FakeAccounts, FakeMembership, FakeNotifier, FakeOrderRepo,
     get_pr, make_service, put_bank, put_pr, review, submit, upload,
 )
+from tests.finance.moto_threads import moto_threads
 
 
 def code(exc_info):
@@ -635,6 +636,7 @@ def test_admin_that_lost_the_race_with_another_amount_is_a_409_and_counts_only_t
     assert get_pr()["paid_amount"] == Decimal("40000")
 
 
+@moto_threads
 def test_two_admins_approving_different_amounts_any_valid_outcome(finance_db):
     """Real threads. DynamoDB may let one admin win (the other is told it was approved for another amount, or that
     the request changed meanwhile) or cancel BOTH (two 409s, nothing written). Never two amounts counted."""
