@@ -18,9 +18,6 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 
-import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
-
 import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -39,7 +36,6 @@ import { LoadingScreen } from 'src/components/loading-screen';
 
 import { RosterPanel } from 'src/sections/engagement/roster-panel';
 import { MatchesPanel } from 'src/sections/engagement/matches-panel';
-import { useClubFinance } from 'src/sections/finanzas/use-club-finance';
 import { CompromisoTable } from 'src/sections/engagement/compromiso-table';
 import { CompromisoCharts } from 'src/sections/engagement/compromiso-charts';
 import { TournamentSelector } from 'src/sections/engagement/tournament-selector';
@@ -55,8 +51,6 @@ export function CompromisoAnalyticsView() {
   const [tournamentId, setTournamentId] = useState('');
   const [newDialog, setNewDialog] = useState(false);
   const [tab, setTab] = useState('plantilla');
-  // El presupuesto vive en Finanzas: aquí solo un enlace, y solo para admins de finanzas.
-  const { isFinanceAdmin } = useClubFinance();
 
   useEffect(() => {
     if (!tournamentId && tournaments.length) setTournamentId(tournaments[0].id);
@@ -148,28 +142,14 @@ export function CompromisoAnalyticsView() {
                     </Typography>
                     {tournament.category && <Chip size="small" label={tournament.category} />}
                   </Stack>
-                  <Stack direction="row" alignItems="center" spacing={0.5}>
-                    {isFinanceAdmin && (
-                      <Button
-                        size="small"
-                        color="inherit"
-                        component={RouterLink}
-                        href={paths.dashboard.finanzas.tournament(tournament.id)}
-                        startIcon={<Iconify icon="solar:wallet-money-bold" width={16} />}
-                        sx={{ color: 'text.secondary', typography: 'caption' }}
-                      >
-                        Ver presupuesto en Finanzas
-                      </Button>
-                    )}
-                    <IconButton
-                      size="small"
-                      aria-label="Eliminar torneo"
-                      onClick={handleDeleteTournament}
-                      sx={{ color: 'text.disabled', '&:hover': { color: 'error.main' } }}
-                    >
-                      <Iconify icon="solar:trash-bin-trash-bold" width={18} />
-                    </IconButton>
-                  </Stack>
+                  <IconButton
+                    size="small"
+                    aria-label="Eliminar torneo"
+                    onClick={handleDeleteTournament}
+                    sx={{ color: 'text.disabled', '&:hover': { color: 'error.main' } }}
+                  >
+                    <Iconify icon="solar:trash-bin-trash-bold" width={18} />
+                  </IconButton>
                 </Stack>
 
                 <Tabs

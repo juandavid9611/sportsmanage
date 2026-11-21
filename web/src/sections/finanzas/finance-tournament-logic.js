@@ -1,0 +1,381 @@
+// Torneos de Finanzas (Finanzas > Torneos, solo admins de finanzas del club). Reglas puras, sin
+// React, para probarlas con `node --test`.
+//
+// Un torneo de Finanzas es el registro PROPIO del club para presupuestar un torneo (inscripción,
+// DT, otros costos, jugadores esperados y precio por jugador) y comparar con lo real (cobros y
+// egresos del torneo). No depende de "Torneos del Club" (plantilla, partidos).
+//
+// La API (GET /finance-tournaments/{id}/summary) es la fuente de verdad del esperado y del real.
+// Aquí solo se recalcula el ESPERADO del borrador mientras el admin edita (antes de guardar), con la
+// misma regla que la API: ingreso = jugadores esperados x precio; una línea cuesta su monto, o monto
+// x jugadores si es "por jugador"; utilidad = ingreso - costos; precio de equilibrio = costos /
+// jugadores redondeado hacia arriba. Se calcula en centavos para no arrastrar errores de float.
+
+export const MAX_TOURNAMENT_LINES = 50;
+
+export const TOURNAMENT_STATUS_OPTIONS = [
+  { value: 'planeado', label: 'Planeado', color: 'info' },
+  { value: 'en_curso', label: 'En curso', color: 'warning' },
+  { value: 'cerrado', label: 'Cerrado', color: 'default' },
+];
+
+export function tournamentStatusOption(status) {
+  return (
+    TOURNAMENT_STATUS_OPTIONS.find((option) => option.value === status) ||
+    TOURNAMENT_STATUS_OPTIONS[0]
+  );
+}
+
+const toCents = (value) => Math.round((Number(value) || 0) * 100);
+const fromCents = (cents) => cents / 100;
+
+// Total esperado de una línea con `players` jugadores esperados.
+export function lineExpectedTotal(line, players) {
+  const cents = toCents(line?.amount);
+  return fromCents(line?.per_player ? cents * (Number(players) || 0) : cents);
+}
+
+export function computeExpected({ pricePerPlayer, lines, players }) {
+  const count = Number(players) || 0;
+  const income = toCents(pricePerPlayer) * count;
+  const lineTotals = (lines || []).map((line) => ({
+    ...line,
+    expected_total: lineExpectedTotal(line, count),
+  }));
+  const costs = lineTotals.reduce((sum, line) => sum + toCents(line.expected_total), 0);
+  return {
+    players: count,
+    income: fromCents(income),
+    costs: fromCents(costs),
+    profit: fromCents(income - costs),
+    // Redondeado hacia arriba a la unidad (pesos), igual que la API. Sin jugadores no hay precio.
+    breakEvenPrice: count ? Math.ceil(costs / count / 100) : null,
+    lines: lineTotals,
+  };
+}
+
+// ----------------------------------------------------------------------
+// Borrador del detalle (datos + líneas) que se guarda de una vez con PUT.
+
+export function tournamentToDraft(tournament) {
+  return {
+    name: tournament?.name || '',
+    workspaceId: tournament?.workspace_id || '',
+    startDate: tournament?.start_date || '',
+    endDate: tournament?.end_date || '',
+    expectedPlayers: Number(tournament?.expected_players) || 0,
+    pricePerPlayer: Number(tournament?.price_per_player) || 0,
+    notes: tournament?.notes || '',
+    lines: (tournament?.lines || []).map((line) => ({
+      id: line.id,
+      name: line.name || '',
+      category: line.category || '',
+      amount: Number(line.amount) || 0,
+      per_player: !!line.per_player,
+      notes: line.notes || '',
+    })),
+    revision: tournament?.revision || 0,
+  };
+}
+
+// Cuerpo del PUT. Las líneas nuevas (id local `new_...`) van sin id: la API les asigna uno estable;
+// las existentes reenvían su id para que los egresos ligados sigan apuntando a ellas. El estado no
+// va aquí: se cambia aparte (statusPayload).
+export function draftToPayload(draft) {
+  return {
+    revision: draft?.revision ?? 0,
+    name: (draft?.name || '').trim(),
+    workspace_id: draft?.workspaceId || null,
+    start_date: draft?.startDate || null,
+    end_date: draft?.endDate || null,
+    expected_players: Math.max(0, Math.trunc(Number(draft?.expectedPlayers) || 0)),
+    price_per_player: Number(draft?.pricePerPlayer) || 0,
+    notes: (draft?.notes || '').trim(),
+    lines: (draft?.lines || []).map((line) => {
+      const out = {
+        name: (line.name || '').trim(),
+        category: line.category,
+        amount: Number(line.amount) || 0,
+        per_player: !!line.per_player,
+      };
+      if (line.id && !isLocalLineId(line.id)) out.id = line.id;
+      const notes = (line.notes || '').trim();
+      if (notes) out.notes = notes;
+      return out;
+    }),
+  };
+}
+
+export function statusPayload(tournament, status) {
+  return { revision: tournament?.revision ?? 0, status };
+}
+
+// ¿El borrador difiere de lo guardado? (aviso "cambios sin guardar" y bloquear acciones)
+export function isDraftDirty(draft, tournament) {
+  const saved = draftToPayload(tournamentToDraft(tournament));
+  const current = draftToPayload(draft);
+  return JSON.stringify({ ...saved, revision: 0 }) !== JSON.stringify({ ...current, revision: 0 });
+}
+
+// Problemas de los datos del torneo (mismas reglas que la API), en español, o null.
+export function tournamentFormError({ name, startDate, endDate, expectedPlayers, pricePerPlayer }) {
+  if (!(name || '').trim()) return 'Escribe el nombre del torneo';
+  const players = Number(expectedPlayers);
+  if (!Number.isInteger(players) || players < 0 || players > 10000)
+    return 'Los jugadores esperados deben ser un número entero entre 0 y 10.000';
+  if (!(Number(pricePerPlayer) >= 0)) return 'El precio por jugador no puede ser negativo';
+  if (!/^\d+(\.\d{1,2})?$/.test(String(Number(pricePerPlayer) || 0)))
+    return 'El precio admite máximo 2 decimales';
+  if (startDate && endDate && endDate < startDate)
+    return 'La fecha de fin no puede ser anterior a la de inicio';
+  return null;
+}
+
+// Cuerpo de POST /finance-tournaments a partir del diálogo "Nuevo torneo".
+export function newTournamentPayload(form) {
+  const body = {
+    name: (form?.name || '').trim(),
+    expected_players: Math.max(0, Math.trunc(Number(form?.expectedPlayers) || 0)),
+    price_per_player: Number(form?.pricePerPlayer) || 0,
+  };
+  if (form?.workspaceId) body.workspace_id = form.workspaceId;
+  if (form?.startDate) body.start_date = form.startDate;
+  if (form?.endDate) body.end_date = form.endDate;
+  return body;
+}
+
+// ----------------------------------------------------------------------
+// Líneas de costo
+
+let localSeq = 0;
+export function newLocalLineId() {
+  localSeq += 1;
+  return `new_${Date.now().toString(36)}_${localSeq}`;
+}
+
+export function isLocalLineId(id) {
+  return typeof id === 'string' && id.startsWith('new_');
+}
+
+// Validación de una línea antes de agregarla al borrador (mismas reglas que la API), o null.
+export function lineError(line, categories) {
+  if (!(line?.name || '').trim()) return 'Escribe el nombre del costo';
+  if (categories && !categories.includes(line.category)) return 'Elige una categoría de gasto';
+  if (!(Number(line.amount) > 0)) return 'El monto debe ser mayor a cero';
+  if (!/^\d+(\.\d{1,2})?$/.test(String(line.amount))) return 'Máximo 2 decimales';
+  return null;
+}
+
+export function upsertLine(lines, line) {
+  const list = lines || [];
+  const index = list.findIndex((item) => item.id === line.id);
+  if (index === -1) return [...list, line];
+  return list.map((item, i) => (i === index ? line : item));
+}
+
+export function removeLine(lines, id) {
+  return (lines || []).filter((line) => line.id !== id);
+}
+
+// ----------------------------------------------------------------------
+// Real (resumen de la API)
+
+// Porcentaje para las barras (0..100). Sin meta: 0 (o 100 si ya hay algo).
+export function percentOf(value, target) {
+  const v = Number(value) || 0;
+  const t = Number(target) || 0;
+  if (t <= 0) return v > 0 ? 100 : 0;
+  return Math.max(0, Math.min(100, (v / t) * 100));
+}
+
+// Gasto por línea del resumen de la API, por id de línea.
+export function spentByLine(summary) {
+  const out = {};
+  (summary?.expected?.lines || []).forEach((line) => {
+    out[line.id] = {
+      spent: Number(line.spent) || 0,
+      paid: Number(line.paid) || 0,
+      count: Number(line.expenses_count) || 0,
+    };
+  });
+  return out;
+}
+
+// Signo de la utilidad para pintarla: verde si gana, rojo si pierde.
+export function profitColor(value) {
+  const n = Number(value) || 0;
+  if (n > 0) return 'success.main';
+  if (n < 0) return 'error.main';
+  return 'text.primary';
+}
+
+// El borrado solo se ofrece sin movimientos; la API decide (409 si hay cobros cancelados o
+// egresos rechazados vinculados, que el resumen no cuenta).
+export function canOfferDelete(summary) {
+  const real = summary?.real;
+  return !!real && !Number(real.charges_count) && !Number(real.expenses_count);
+}
+
+// ----------------------------------------------------------------------
+// Cobros del torneo
+
+// Usuarios del club que se pueden elegir: con al menos una categoría activa; filtro por
+// categoría y por texto (nombre o correo), ordenados por nombre.
+export function playerOptions(users, { workspaceId, query } = {}) {
+  const text = (query || '').trim().toLowerCase();
+  return (users || [])
+    .filter((user) => (user.memberships || []).length > 0)
+    .filter((user) => !workspaceId || user.memberships.some((m) => m.workspace_id === workspaceId))
+    .filter(
+      (user) =>
+        !text ||
+        (user.name || '').toLowerCase().includes(text) ||
+        (user.email || '').toLowerCase().includes(text)
+    )
+    .sort((a, b) => (a.name || a.email || '').localeCompare(b.name || b.email || '', 'es'));
+}
+
+// Usuarios que ya tienen un cobro vivo (no cancelado) del torneo: la API no les crea otro.
+export function chargedUserIds(charges) {
+  return new Set(
+    (charges || [])
+      .filter((charge) => charge.status !== 'canceled')
+      .map((charge) => charge.userId)
+      .filter(Boolean)
+  );
+}
+
+export function toggleSelected(selected, userId) {
+  const next = new Set(selected);
+  if (next.has(userId)) next.delete(userId);
+  else next.add(userId);
+  return next;
+}
+
+// Marca (o desmarca, si ya estaban todos) los visibles que se pueden elegir.
+export function toggleAllVisible(selected, visibleIds, blocked) {
+  const selectable = visibleIds.filter((id) => !blocked?.has(id));
+  const allOn = selectable.length > 0 && selectable.every((id) => selected.has(id));
+  const next = new Set(selected);
+  selectable.forEach((id) => (allOn ? next.delete(id) : next.add(id)));
+  return next;
+}
+
+// "12 elegidos · 20 ya con cobro · 30 esperados" (y si se pasa de lo esperado).
+export function selectionSummary({ selected, alreadyCharged, expected }) {
+  const total = (Number(selected) || 0) + (Number(alreadyCharged) || 0);
+  const exp = Number(expected) || 0;
+  return {
+    total,
+    expected: exp,
+    over: exp > 0 && total > exp,
+    missing: exp > total ? exp - total : 0,
+  };
+}
+
+// Resultado de POST /charges en números para mostrar.
+export function chargesResultCounts(result) {
+  const skipped = result?.skipped || [];
+  const count = (reason) => skipped.filter((row) => row.reason === reason).length;
+  return {
+    created: (result?.created || []).length,
+    alreadyCharged: count('already_charged'),
+    notMember: count('not_member'),
+    userNotFound: count('user_not_found'),
+    errors: (result?.errors || []).length,
+  };
+}
+
+// Cuerpo de POST /charges a partir del diálogo.
+export function chargesPayload({
+  userIds,
+  dueDate,
+  allowInstallments,
+  maxInstallments,
+  workspaceId,
+}) {
+  const body = {
+    user_ids: [...(userIds || [])],
+    due_date: dueDate,
+    allow_installments: !!allowInstallments,
+  };
+  if (allowInstallments) body.max_installments = Number(maxInstallments) || 0;
+  if (workspaceId) body.workspace_id = workspaceId;
+  return body;
+}
+
+export function chargesFormError({
+  userIds,
+  dueDate,
+  allowInstallments,
+  maxInstallments,
+  workspaceId,
+}) {
+  if (!(userIds && [...userIds].length)) return 'Elige al menos un jugador';
+  if (!workspaceId) return 'Elige la categoría donde se crean los cobros';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate || '')) return 'Elige la fecha de vencimiento';
+  if (allowInstallments && !(Number(maxInstallments) >= 2))
+    return 'Las cuotas necesitan un máximo de 2 o más';
+  return null;
+}
+
+const CHARGE_STATUS = {
+  paid: { label: 'Pagado', color: 'success' },
+  partial: { label: 'Abonado', color: 'info' },
+  pending: { label: 'Pendiente', color: 'warning' },
+  overdue: { label: 'Vencido', color: 'error' },
+  approval_pending: { label: 'Por revisar', color: 'secondary' },
+  canceled: { label: 'Cancelado', color: 'default' },
+};
+
+export function chargeStatusOption(status) {
+  return CHARGE_STATUS[status] || { label: status || '—', color: 'default' };
+}
+
+// Lo pagado de un cobro (filas viejas "paid" sin paidAmount cuentan completas, como en la API).
+export function chargePaid(charge) {
+  if (charge?.paidAmount !== null && charge?.paidAmount !== undefined)
+    return Number(charge.paidAmount) || 0;
+  return charge?.status === 'paid' ? Number(charge.totalAmount) || 0 : 0;
+}
+
+// ----------------------------------------------------------------------
+// Formulario de egreso
+
+// Enlace al formulario de egreso con torneo (y línea) preseleccionados.
+export function tournamentExpenseHref(newExpensePath, tournamentId, lineId) {
+  const params = new URLSearchParams({ tournament_id: tournamentId });
+  if (lineId) params.set('tournament_line_id', lineId);
+  return `${newExpensePath}?${params.toString()}`;
+}
+
+// Líneas que se pueden elegir para el torneo seleccionado.
+export function tournamentLineOptions(tournaments, tournamentId) {
+  return (tournaments || []).find((t) => t.id === tournamentId)?.lines || [];
+}
+
+// Torneo/línea iniciales. Al editar mandan los del egreso; al crear, los de la URL (enlace
+// "Registrar egreso"), solo si existen en la lista de torneos del club.
+export function initialTournamentSelection({ expense, query, tournaments }) {
+  if (expense) {
+    return { tournamentId: expense.tournament_id || '', lineId: expense.tournament_line_id || '' };
+  }
+  const tournamentId = query?.tournament_id || '';
+  if (!tournamentId) return { tournamentId: '', lineId: '' };
+  if (tournaments && tournaments.length && !tournaments.some((t) => t.id === tournamentId)) {
+    return { tournamentId: '', lineId: '' };
+  }
+  const lineId = query?.tournament_line_id || '';
+  const lines = tournamentLineOptions(tournaments, tournamentId);
+  return {
+    tournamentId,
+    lineId: !lines.length || lines.some((l) => l.id === lineId) ? lineId : '',
+  };
+}
+
+// Mensaje claro cuando la API no tiene la tabla (503: falta desplegar infra en ese entorno).
+export function financeTournamentsErrorMessage(error) {
+  if (error?.status === 503)
+    return 'Los torneos de Finanzas todavía no están disponibles en este entorno: falta desplegar la tabla de torneos (infra). El resto de Finanzas funciona normal.';
+  return error?.message || 'No se pudieron cargar los torneos';
+}

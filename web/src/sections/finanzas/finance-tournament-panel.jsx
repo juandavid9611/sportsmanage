@@ -3,18 +3,20 @@ import { useMemo, useState, useEffect } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
-import Link from '@mui/material/Link';
+import Menu from '@mui/material/Menu';
 import Table from '@mui/material/Table';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Tooltip from '@mui/material/Tooltip';
+import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
 import Grid from '@mui/material/Unstable_Grid2';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
+import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
@@ -22,91 +24,114 @@ import TableContainer from '@mui/material/TableContainer';
 import LinearProgress from '@mui/material/LinearProgress';
 
 import { paths } from 'src/routes/paths';
+import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
+import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
 import {
-  saveTournamentBudget,
-  useGetTournamentBudget,
-  useGetTournamentBudgetSummary,
-} from 'src/actions/tournament-budget';
+  deleteFinanceTournament,
+  updateFinanceTournament,
+  useGetFinanceTournamentSummary,
+} from 'src/actions/finance-tournaments';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { NumberField } from 'src/components/number-input';
-import { EmptyContent } from 'src/components/empty-content';
-import { LoadingScreen } from 'src/components/loading-screen';
+import { ConfirmDialog } from 'src/components/custom-dialog';
 
-import { TournamentBudgetLineDialog } from './tournament-budget-line-dialog';
-import { TournamentChargesDialog } from './tournament-budget-charges-dialog';
+import { useClubFinance } from './use-club-finance';
+import { OptionalDateField } from './finance-tournament-new-dialog';
+import { FinanceTournamentLineDialog } from './finance-tournament-line-dialog';
+import { FinanceTournamentChargesDialog } from './finance-tournament-charges-dialog';
+import { FinanceTournamentChargesListDialog } from './finance-tournament-charges-list-dialog';
 import {
   percentOf,
   removeLine,
   upsertLine,
+  profitColor,
   spentByLine,
   isDraftDirty,
-  budgetToDraft,
   isLocalLineId,
+  statusPayload,
+  canOfferDelete,
   draftToPayload,
   computeExpected,
-  tournamentChargesHref,
+  tournamentToDraft,
+  tournamentFormError,
+  MAX_TOURNAMENT_LINES,
   tournamentExpenseHref,
-} from './tournament-budget-logic';
+  tournamentStatusOption,
+  TOURNAMENT_STATUS_OPTIONS,
+} from './finance-tournament-logic';
 
 // ----------------------------------------------------------------------
-// Presupuesto de un torneo del club (Finanzas > Torneos > detalle; solo admins de finanzas del club).
-// El admin edita un borrador (precio por jugador + líneas de costo) y lo guarda de una vez; el
-// "Esperado" se recalcula en vivo con la plantilla actual. La plantilla es de solo lectura aquí: el
-// número de jugadores sale del resumen de la API y se edita en Torneos del Club. El "Real" también
-// viene del resumen: lo cobrado a la plantilla (cobros del torneo) y los egresos ligados al torneo /
-// a cada línea.
+// Detalle de un torneo de Finanzas (solo admins de finanzas del club). El admin edita un borrador
+// (datos del torneo + líneas de costo) y lo guarda de una vez; el "Esperado" se recalcula en vivo
+// con los jugadores esperados. El "Real" viene del resumen de la API: lo cobrado (cobros del
+// torneo) y los egresos ligados al torneo / a cada línea.
 
 const outlined = { boxShadow: 'none', border: (t) => `1px solid ${t.palette.divider}` };
 
-export function TournamentBudgetPanel({ tournament }) {
+export function FinanceTournamentPanel({ tournament }) {
+  const router = useRouter();
   const tournamentId = tournament.id;
-  const { budget, budgetLoading, budgetError } = useGetTournamentBudget(tournamentId);
-  const { summary, summaryError } = useGetTournamentBudgetSummary(tournamentId);
+  const { categories, categoryNameOf } = useClubFinance();
+  const { summary, summaryError } = useGetFinanceTournamentSummary(tournamentId);
 
-  const [draft, setDraft] = useState(() => budgetToDraft(budget));
+  // `base` = la versión guardada de la que salió el borrador. Si otro admin guarda (o SWR trae una
+  // revisión nueva) y no hay cambios locales, el borrador se rehace; si los hay, se avisa.
+  const [base, setBase] = useState(tournament);
+  const [draft, setDraft] = useState(() => tournamentToDraft(tournament));
   const [saving, setSaving] = useState(false);
   const [lineDialog, setLineDialog] = useState({ open: false, line: null });
   const [chargesOpen, setChargesOpen] = useState(false);
+  const [chargesListOpen, setChargesListOpen] = useState(false);
+  const [statusAnchor, setStatusAnchor] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
-  // El borrador se rehace al cambiar de torneo o cuando lo guardado cambia de revisión (al guardar,
-  // u otro admin). Revalidar sin cambios (p. ej. al volver a la pestaña) no pisa lo que se edita.
-  const revisionKey = `${tournamentId}:${budget ? budget.revision : 'loading'}`;
+  const dirty = isDraftDirty(draft, base);
+  const stale = tournament.revision !== base.revision;
+
   useEffect(() => {
-    if (budget) setDraft(budgetToDraft(budget));
+    if (tournament.revision === base.revision || dirty) return;
+    setBase(tournament);
+    setDraft(tournamentToDraft(tournament));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revisionKey]);
+  }, [tournament.revision]);
 
-  const players = summary?.players ?? 0;
-  const playersWithUser = summary?.players_with_user ?? 0;
+  const players = Number(draft.expectedPlayers) || 0;
   const expected = useMemo(
     () => computeExpected({ pricePerPlayer: draft.pricePerPlayer, lines: draft.lines, players }),
     [draft, players]
   );
   const spent = useMemo(() => spentByLine(summary), [summary]);
-  const dirty = !!budget && isDraftDirty(draft, budget);
-  const canCharge = !!budget?.configured && Number(budget.price_per_player) > 0 && !dirty;
+  const status = tournamentStatusOption(tournament.status);
+  const closed = tournament.status === 'cerrado';
+  const price = Number(tournament.price_per_player) || 0;
+  const canCharge = !dirty && !closed && price > 0;
+  const real = summary?.real;
 
-  if (budgetError || summaryError) {
-    return <EmptyContent filled title="No se pudo cargar el presupuesto" sx={{ py: 6 }} />;
-  }
-  // Sin el resumen no se sabe cuántos jugadores hay y el esperado saldría en cero.
-  if (budgetLoading || !budget || !summary) return <LoadingScreen />;
+  const setField = (key) => (value) => setDraft((prev) => ({ ...prev, [key]: value }));
 
   const handleSave = async () => {
+    const problem = tournamentFormError(draft);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     try {
       setSaving(true);
-      await saveTournamentBudget(tournamentId, draftToPayload(draft));
-      toast.success('Presupuesto guardado');
+      const saved = await updateFinanceTournament(tournamentId, draftToPayload(draft));
+      setBase(saved);
+      setDraft(tournamentToDraft(saved));
+      toast.success('Torneo guardado');
     } catch (error) {
       toast.error(
         error.status === 409
-          ? 'Otro admin cambió el presupuesto mientras editabas. Descartá tus cambios para ver la versión nueva.'
+          ? 'Otro admin cambió el torneo mientras editabas. Descarta tus cambios para ver la versión nueva.'
           : error.message || 'No se pudo guardar'
       );
     } finally {
@@ -114,38 +139,95 @@ export function TournamentBudgetPanel({ tournament }) {
     }
   };
 
-  const real = summary?.real;
+  const handleDiscard = () => {
+    setBase(tournament);
+    setDraft(tournamentToDraft(tournament));
+  };
+
+  const handleStatus = async (value) => {
+    setStatusAnchor(null);
+    if (value === tournament.status) return;
+    try {
+      await updateFinanceTournament(tournamentId, statusPayload(tournament, value));
+      toast.success(`Torneo ${tournamentStatusOption(value).label.toLowerCase()}`);
+    } catch (error) {
+      toast.error(
+        error.status === 409
+          ? 'Otro admin cambió el torneo. Recarga e inténtalo de nuevo.'
+          : error.message || 'No se pudo cambiar el estado'
+      );
+    }
+  };
+
+  const handleDelete = async () => {
+    try {
+      setDeleting(true);
+      await deleteFinanceTournament(tournamentId);
+      toast.success('Torneo borrado');
+      router.push(paths.dashboard.finanzas.tournaments);
+    } catch (error) {
+      toast.error(
+        error.status === 409
+          ? 'El torneo tiene cobros o egresos vinculados (aunque estén cancelados o rechazados): no se puede borrar. Ciérralo en su lugar.'
+          : error.message || 'No se pudo borrar'
+      );
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const subtitle = [
+    categoryNameOf(tournament.workspace_id),
+    tournament.start_date &&
+      `${fDate(tournament.start_date)}${tournament.end_date ? ` – ${fDate(tournament.end_date)}` : ''}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const chargeHint = dirty
+    ? 'Guarda los cambios primero'
+    : closed
+      ? 'El torneo está cerrado: reábrelo para generar cobros'
+      : price <= 0
+        ? 'Define un precio por jugador mayor a cero y guarda'
+        : '';
 
   return (
     <Stack spacing={3}>
+      {/* Encabezado: estado y acciones */}
       <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        alignItems={{ xs: 'stretch', sm: 'center' }}
+        direction={{ xs: 'column', md: 'row' }}
+        alignItems={{ xs: 'stretch', md: 'center' }}
         justifyContent="space-between"
         spacing={2}
       >
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle1">Presupuesto del torneo</Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {players} {players === 1 ? 'jugador' : 'jugadores'} en la plantilla
-            {players !== playersWithUser && ` (${players - playersWithUser} sin usuario)`}
-            {' · '}
-            <Link
-              component={RouterLink}
-              href={paths.dashboard.clubTournaments}
-              color="inherit"
-              underline="always"
-            >
-              Editar plantilla en Torneos del Club
-            </Link>
-          </Typography>
-        </Box>
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minWidth: 0 }}>
+          <Tooltip title={dirty ? 'Guarda los cambios primero' : 'Cambiar estado'}>
+            <span>
+              <Chip
+                variant="soft"
+                color={status.color}
+                label={status.label}
+                disabled={dirty}
+                onClick={(event) => setStatusAnchor(event.currentTarget)}
+                onDelete={(event) => setStatusAnchor(event.currentTarget)}
+                deleteIcon={<Iconify icon="eva:arrow-ios-downward-fill" width={16} />}
+              />
+            </span>
+          </Tooltip>
+          {subtitle && (
+            <Typography variant="body2" sx={{ color: 'text.secondary' }} noWrap>
+              {subtitle}
+            </Typography>
+          )}
+        </Stack>
+
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
           <Button
             variant="soft"
             size="small"
-            component={RouterLink}
-            href={tournamentChargesHref(paths.dashboard.admin.invoice.root, tournament.name)}
+            onClick={() => setChargesListOpen(true)}
             startIcon={<Iconify icon="solar:bill-list-bold" />}
           >
             Ver cobros
@@ -159,15 +241,7 @@ export function TournamentBudgetPanel({ tournament }) {
           >
             Registrar egreso
           </Button>
-          <Tooltip
-            title={
-              canCharge
-                ? ''
-                : dirty
-                  ? 'Guardá el presupuesto primero'
-                  : 'Definí un precio por jugador y guardá el presupuesto'
-            }
-          >
+          <Tooltip title={chargeHint}>
             <span>
               <Button
                 variant="contained"
@@ -176,13 +250,44 @@ export function TournamentBudgetPanel({ tournament }) {
                 onClick={() => setChargesOpen(true)}
                 startIcon={<Iconify icon="solar:users-group-rounded-bold" />}
               >
-                Generar cobros a la plantilla
+                Generar cobros
               </Button>
             </span>
           </Tooltip>
+          {canOfferDelete(summary) && (
+            <Tooltip title="Borrar torneo (no tiene cobros ni egresos)">
+              <IconButton
+                size="small"
+                onClick={() => setConfirmDelete(true)}
+                sx={{ color: 'text.disabled', '&:hover': { color: 'error.main' } }}
+              >
+                <Iconify icon="solar:trash-bin-trash-bold" width={20} />
+              </IconButton>
+            </Tooltip>
+          )}
         </Stack>
       </Stack>
 
+      <Menu anchorEl={statusAnchor} open={!!statusAnchor} onClose={() => setStatusAnchor(null)}>
+        {TOURNAMENT_STATUS_OPTIONS.map((option) => (
+          <MenuItem
+            key={option.value}
+            selected={option.value === tournament.status}
+            onClick={() => handleStatus(option.value)}
+          >
+            {option.label}
+          </MenuItem>
+        ))}
+      </Menu>
+
+      {closed && (
+        <Alert severity="info">
+          El torneo está cerrado. Sigue mostrando lo esperado y lo real; los egresos tardíos se
+          pueden seguir registrando.
+        </Alert>
+      )}
+
+      {/* Esperado vs Real */}
       <Grid container spacing={2}>
         <Grid xs={12} md={6}>
           <Card sx={{ ...outlined, p: 2.5, height: 1 }}>
@@ -202,7 +307,7 @@ export function TournamentBudgetPanel({ tournament }) {
                 value={expected.breakEvenPrice}
                 hint={
                   expected.breakEvenPrice === null
-                    ? 'Agregá jugadores a la plantilla'
+                    ? 'Define los jugadores esperados'
                     : 'Lo mínimo que debe pagar cada jugador para no perder'
                 }
               />
@@ -215,7 +320,11 @@ export function TournamentBudgetPanel({ tournament }) {
             <Typography variant="overline" sx={{ color: 'text.secondary' }}>
               Real a la fecha
             </Typography>
-            {!real ? (
+            {summaryError ? (
+              <Typography variant="body2" sx={{ mt: 2, color: 'error.main' }}>
+                No se pudo cargar lo real: {summaryError.message}
+              </Typography>
+            ) : !real ? (
               <Box sx={{ py: 3 }}>
                 <LinearProgress />
               </Box>
@@ -225,31 +334,42 @@ export function TournamentBudgetPanel({ tournament }) {
                   <StatRow
                     label="Recaudado"
                     value={real.collected}
-                    suffix={real.billed ? ` de ${fCurrency(real.billed)}` : ''}
+                    suffix={` de ${fCurrency(expected.income) || '$0'} esperado`}
                   />
                   <LinearProgress
                     variant="determinate"
                     color="success"
-                    value={percentOf(real.collected, real.billed)}
+                    value={percentOf(real.collected, expected.income)}
                     sx={{ height: 8, borderRadius: 1, mt: 0.75 }}
                   />
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                    {real.charged_players
-                      ? `${real.paid_full_players} de ${players} jugadores pagaron completo · pendiente ${fCurrency(real.pending) || '$0'}`
+                    {real.charges_count
+                      ? `${real.paid_full_charges} de ${real.charges_count} cobros pagados completos · cobrado ${fCurrency(real.billed) || '$0'} · pendiente ${fCurrency(real.pending) || '$0'}`
                       : 'Todavía no hay cobros del torneo'}
                   </Typography>
                 </Box>
-                <StatRow
-                  label="Gastado"
-                  value={real.spent}
-                  hint={
-                    real.unassigned_spent
-                      ? `${fCurrency(real.unassigned_spent)} sin línea de costo`
-                      : real.expenses_count
-                        ? ''
-                        : 'Sin egresos registrados para el torneo'
-                  }
-                />
+                <Box>
+                  <StatRow
+                    label="Gastado"
+                    value={real.spent}
+                    suffix={` de ${fCurrency(expected.costs) || '$0'} presupuestado`}
+                  />
+                  <LinearProgress
+                    variant="determinate"
+                    color={Number(real.spent) > expected.costs ? 'error' : 'primary'}
+                    value={percentOf(real.spent, expected.costs)}
+                    sx={{ height: 8, borderRadius: 1, mt: 0.75 }}
+                  />
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                    {real.expenses_count
+                      ? `${real.expenses_count} ${real.expenses_count === 1 ? 'egreso' : 'egresos'}${
+                          Number(real.unassigned_spent)
+                            ? ` · ${fCurrency(real.unassigned_spent)} sin línea de costo`
+                            : ''
+                        }`
+                      : 'Sin egresos registrados para el torneo'}
+                  </Typography>
+                </Box>
                 <Divider sx={{ borderStyle: 'dashed' }} />
                 <StatRow label="Utilidad real" value={real.profit} emphasis signed />
               </Stack>
@@ -258,6 +378,86 @@ export function TournamentBudgetPanel({ tournament }) {
         </Grid>
       </Grid>
 
+      {/* Datos del torneo */}
+      <Card sx={{ ...outlined, p: 2.5 }}>
+        <Typography variant="subtitle1" sx={{ mb: 2 }}>
+          Datos del torneo
+        </Typography>
+        <Grid container spacing={2}>
+          <Grid xs={12} md={6}>
+            <TextField
+              fullWidth
+              size="small"
+              label="Nombre"
+              value={draft.name}
+              onChange={(event) => setField('name')(event.target.value)}
+              inputProps={{ maxLength: 120 }}
+            />
+          </Grid>
+          <Grid xs={12} md={6}>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Categoría (opcional)"
+              value={draft.workspaceId}
+              onChange={(event) => setField('workspaceId')(event.target.value)}
+            >
+              <MenuItem value="">Sin categoría</MenuItem>
+              {categories.map((category) => (
+                <MenuItem key={category.id} value={category.id}>
+                  {category.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+          <Grid xs={12} sm={6} md={3}>
+            <OptionalDateField
+              label="Inicio (opcional)"
+              value={draft.startDate}
+              onChange={setField('startDate')}
+            />
+          </Grid>
+          <Grid xs={12} sm={6} md={3}>
+            <OptionalDateField
+              label="Fin (opcional)"
+              value={draft.endDate}
+              onChange={setField('endDate')}
+              minDate={draft.startDate}
+            />
+          </Grid>
+          <Grid xs={12} sm={6} md={3}>
+            <NumberField
+              fullWidth
+              size="small"
+              label="Jugadores esperados"
+              value={draft.expectedPlayers}
+              onChange={(value) => setField('expectedPlayers')(Math.trunc(value))}
+            />
+          </Grid>
+          <Grid xs={12} sm={6} md={3}>
+            <NumberField
+              fullWidth
+              size="small"
+              label="Precio por jugador"
+              value={draft.pricePerPlayer}
+              onChange={setField('pricePerPlayer')}
+            />
+          </Grid>
+          <Grid xs={12}>
+            <TextField
+              fullWidth
+              size="small"
+              label="Notas (opcional)"
+              value={draft.notes}
+              onChange={(event) => setField('notes')(event.target.value)}
+              inputProps={{ maxLength: 280 }}
+            />
+          </Grid>
+        </Grid>
+      </Card>
+
+      {/* Líneas de costo */}
       <Card sx={{ ...outlined }}>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
@@ -266,20 +466,18 @@ export function TournamentBudgetPanel({ tournament }) {
           justifyContent="space-between"
           sx={{ p: 2.5 }}
         >
-          <NumberField
-            size="small"
-            label="Precio por jugador"
-            value={draft.pricePerPlayer}
-            onChange={(value) => setDraft((prev) => ({ ...prev, pricePerPlayer: value }))}
-            helperText="Lo que se le cobra a cada jugador de la plantilla"
-            sx={{ maxWidth: { sm: 260 } }}
-          />
+          <Box>
+            <Typography variant="subtitle1">Costos del torneo</Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Fijos (inscripción, DT) o por jugador (uniformes, seguro).
+            </Typography>
+          </Box>
           <Button
             variant="soft"
             size="small"
             startIcon={<Iconify icon="mingcute:add-line" />}
             onClick={() => setLineDialog({ open: true, line: null })}
-            disabled={draft.lines.length >= 50}
+            disabled={draft.lines.length >= MAX_TOURNAMENT_LINES}
           >
             Agregar costo
           </Button>
@@ -365,7 +563,7 @@ export function TournamentBudgetPanel({ tournament }) {
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {saved && (
-                        <Tooltip title="Registrar egreso de esta línea">
+                        <Tooltip title="Registrar egreso de este costo">
                           <IconButton
                             size="small"
                             component={RouterLink}
@@ -408,37 +606,44 @@ export function TournamentBudgetPanel({ tournament }) {
             </TableBody>
           </Table>
         </TableContainer>
+      </Card>
 
-        {dirty && (
+      {dirty && (
+        <Card
+          sx={{
+            ...outlined,
+            position: 'sticky',
+            bottom: 16,
+            zIndex: 2,
+            p: 2,
+            bgcolor: (t) => t.palette.background.neutral,
+          }}
+        >
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             spacing={1.5}
             alignItems={{ xs: 'stretch', sm: 'center' }}
             justifyContent="space-between"
-            sx={{ p: 2, bgcolor: (t) => t.palette.background.neutral }}
           >
             <Alert severity="warning" sx={{ py: 0, bgcolor: 'transparent' }}>
-              Hay cambios sin guardar. Los egresos de una línea quitada pasan a &quot;sin
-              línea&quot;.
+              {stale
+                ? 'Otro admin guardó cambios mientras editabas: descarta los tuyos para ver la versión nueva.'
+                : 'Hay cambios sin guardar. Los egresos de un costo quitado pasan a "sin línea".'}
             </Alert>
             <Stack direction="row" spacing={1} justifyContent="flex-end">
-              <Button
-                variant="soft"
-                color="inherit"
-                onClick={() => setDraft(budgetToDraft(budget))}
-              >
+              <Button variant="soft" color="inherit" onClick={handleDiscard}>
                 Descartar
               </Button>
               <LoadingButton variant="contained" loading={saving} onClick={handleSave}>
-                Guardar presupuesto
+                Guardar cambios
               </LoadingButton>
             </Stack>
           </Stack>
-        )}
-      </Card>
+        </Card>
+      )}
 
       {lineDialog.open && (
-        <TournamentBudgetLineDialog
+        <FinanceTournamentLineDialog
           open
           line={lineDialog.line}
           players={players}
@@ -451,15 +656,41 @@ export function TournamentBudgetPanel({ tournament }) {
       )}
 
       {chargesOpen && (
-        <TournamentChargesDialog
+        <FinanceTournamentChargesDialog
           open
           tournament={tournament}
-          price={Number(budget.price_per_player) || 0}
-          playersWithUser={playersWithUser}
-          guests={players - playersWithUser}
           onClose={() => setChargesOpen(false)}
+          onShowCharges={() => {
+            setChargesOpen(false);
+            setChargesListOpen(true);
+          }}
         />
       )}
+
+      {chargesListOpen && (
+        <FinanceTournamentChargesListDialog
+          open
+          tournament={tournament}
+          onClose={() => setChargesListOpen(false)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Borrar torneo"
+        content={`¿Borrar "${tournament.name}"? No tiene cobros ni egresos; esta acción no se puede deshacer.`}
+        action={
+          <LoadingButton
+            variant="contained"
+            color="error"
+            loading={deleting}
+            onClick={handleDelete}
+          >
+            Borrar
+          </LoadingButton>
+        }
+      />
     </Stack>
   );
 }
@@ -468,8 +699,7 @@ export function TournamentBudgetPanel({ tournament }) {
 
 function StatRow({ label, value, hint, suffix = '', emphasis = false, signed = false }) {
   const number = Number(value) || 0;
-  const color =
-    signed && number !== 0 ? (number < 0 ? 'error.main' : 'success.main') : 'text.primary';
+  const color = signed ? profitColor(number) : 'text.primary';
   return (
     <Box>
       <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2}>

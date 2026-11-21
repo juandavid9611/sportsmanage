@@ -1,0 +1,345 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+/* eslint-disable import/extensions */
+import {
+  lineError,
+  percentOf,
+  chargePaid,
+  removeLine,
+  upsertLine,
+  profitColor,
+  spentByLine,
+  isDraftDirty,
+  playerOptions,
+  isLocalLineId,
+  statusPayload,
+  canOfferDelete,
+  chargedUserIds,
+  chargesPayload,
+  draftToPayload,
+  newLocalLineId,
+  toggleSelected,
+  computeExpected,
+  chargesFormError,
+  selectionSummary,
+  toggleAllVisible,
+  lineExpectedTotal,
+  tournamentToDraft,
+  chargeStatusOption,
+  chargesResultCounts,
+  tournamentFormError,
+  newTournamentPayload,
+  tournamentLineOptions,
+  tournamentExpenseHref,
+  tournamentStatusOption,
+  initialTournamentSelection,
+  financeTournamentsErrorMessage,
+} from './finance-tournament-logic.js';
+/* eslint-enable import/extensions */
+
+const DANIEL_LINES = [
+  { id: 'ftl_1', name: 'Inscripción', category: 'Torneos', amount: 5000000, per_player: false },
+  { id: 'ftl_2', name: 'DT', category: 'Entrenador', amount: 1000000, per_player: false },
+  { id: 'ftl_3', name: 'Uniformes', category: 'Indumentaria', amount: 50000, per_player: true },
+];
+
+const TOURNAMENT = {
+  id: 'ftn_1',
+  name: 'Lichi Cup',
+  workspace_id: 'ws1',
+  start_date: '2026-12-01',
+  end_date: null,
+  status: 'planeado',
+  expected_players: 30,
+  price_per_player: 200000,
+  notes: null,
+  lines: DANIEL_LINES,
+  revision: 3,
+};
+
+test("Daniel's example: 30 x 200.000, costs 7.500.000, profit -1.500.000, break-even 250.000", () => {
+  const expected = computeExpected({ pricePerPlayer: 200000, lines: DANIEL_LINES, players: 30 });
+  assert.equal(expected.income, 6000000);
+  assert.deepEqual(
+    expected.lines.map((line) => line.expected_total),
+    [5000000, 1000000, 1500000]
+  );
+  assert.equal(expected.costs, 7500000);
+  assert.equal(expected.profit, -1500000);
+  assert.equal(expected.breakEvenPrice, 250000);
+});
+
+test('break-even rounds up to the unit and is null without players; decimals do not drift', () => {
+  const lines = [{ amount: 1000000, per_player: false }];
+  assert.equal(computeExpected({ pricePerPlayer: 0, lines, players: 3 }).breakEvenPrice, 333334);
+  assert.equal(computeExpected({ pricePerPlayer: 10, lines, players: 0 }).breakEvenPrice, null);
+  assert.equal(computeExpected({ pricePerPlayer: 10, lines: [], players: 0 }).income, 0);
+  const cents = computeExpected({
+    pricePerPlayer: 0.1,
+    lines: [{ amount: 0.2, per_player: true }],
+    players: 3,
+  });
+  assert.equal(cents.income, 0.3);
+  assert.equal(cents.costs, 0.6);
+  assert.equal(lineExpectedTotal({ amount: 50000, per_player: true }, '30'), 1500000);
+});
+
+test('draft round-trip: existing lines keep their id, new ones go without it; status is apart', () => {
+  const draft = tournamentToDraft(TOURNAMENT);
+  assert.equal(draft.expectedPlayers, 30);
+  assert.equal(draft.endDate, '');
+  const withNew = {
+    ...draft,
+    lines: upsertLine(draft.lines, {
+      id: newLocalLineId(),
+      name: ' Árbitro ',
+      category: 'Arbitraje',
+      amount: 300000,
+      per_player: false,
+      notes: '',
+    }),
+  };
+  const payload = draftToPayload(withNew);
+  assert.equal(payload.revision, 3);
+  assert.equal(payload.workspace_id, 'ws1');
+  assert.equal(payload.end_date, null);
+  assert.equal('status' in payload, false);
+  assert.deepEqual(
+    payload.lines.map((line) => line.id),
+    ['ftl_1', 'ftl_2', 'ftl_3', undefined]
+  );
+  assert.equal(payload.lines[3].name, 'Árbitro');
+  assert.equal('notes' in payload.lines[3], false);
+  assert.deepEqual(statusPayload(TOURNAMENT, 'cerrado'), { revision: 3, status: 'cerrado' });
+});
+
+test('dirty detection ignores revision and notices data and line changes', () => {
+  const draft = tournamentToDraft(TOURNAMENT);
+  assert.equal(isDraftDirty(draft, TOURNAMENT), false);
+  assert.equal(isDraftDirty({ ...draft, revision: 9 }, TOURNAMENT), false);
+  assert.equal(isDraftDirty({ ...draft, expectedPlayers: 25 }, TOURNAMENT), true);
+  assert.equal(
+    isDraftDirty({ ...draft, lines: removeLine(draft.lines, 'ftl_2') }, TOURNAMENT),
+    true
+  );
+});
+
+test('tournament form validation', () => {
+  const ok = { name: 'Copa', expectedPlayers: 30, pricePerPlayer: 200000 };
+  assert.equal(tournamentFormError(ok), null);
+  assert.equal(tournamentFormError({ ...ok, pricePerPlayer: 0 }), null);
+  assert.match(tournamentFormError({ ...ok, name: '  ' }), /nombre/);
+  assert.match(tournamentFormError({ ...ok, expectedPlayers: 2.5 }), /entero/);
+  assert.match(tournamentFormError({ ...ok, expectedPlayers: -1 }), /entero/);
+  assert.match(tournamentFormError({ ...ok, pricePerPlayer: 10.123 }), /decimales/);
+  assert.match(
+    tournamentFormError({ ...ok, startDate: '2026-12-10', endDate: '2026-12-01' }),
+    /anterior/
+  );
+});
+
+test('new tournament payload only sends optional fields when filled', () => {
+  assert.deepEqual(
+    newTournamentPayload({ name: ' Copa ', expectedPlayers: '30', pricePerPlayer: 200000 }),
+    { name: 'Copa', expected_players: 30, price_per_player: 200000 }
+  );
+  assert.deepEqual(
+    newTournamentPayload({
+      name: 'Copa',
+      expectedPlayers: 0,
+      pricePerPlayer: 0,
+      workspaceId: 'ws1',
+      startDate: '2026-12-01',
+      endDate: '2026-12-20',
+    }),
+    {
+      name: 'Copa',
+      expected_players: 0,
+      price_per_player: 0,
+      workspace_id: 'ws1',
+      start_date: '2026-12-01',
+      end_date: '2026-12-20',
+    }
+  );
+});
+
+test('line validation and list helpers', () => {
+  const categories = ['Torneos', 'Entrenador'];
+  const line = { name: 'DT', category: 'Entrenador', amount: 1000000 };
+  assert.equal(lineError(line, categories), null);
+  assert.match(lineError({ ...line, name: ' ' }, categories), /nombre/);
+  assert.match(lineError({ ...line, category: 'Comida' }, categories), /categoría/);
+  assert.match(lineError({ ...line, amount: 0 }, categories), /mayor a cero/);
+  assert.match(lineError({ ...line, amount: 1.005 }, categories), /decimales/);
+  assert.equal(isLocalLineId(newLocalLineId()), true);
+  assert.equal(isLocalLineId('ftl_1'), false);
+  const edited = upsertLine(DANIEL_LINES, { ...DANIEL_LINES[1], amount: 1200000 });
+  assert.equal(edited.length, 3);
+  assert.equal(edited[1].amount, 1200000);
+});
+
+test('real side helpers', () => {
+  assert.equal(percentOf(50, 200), 25);
+  assert.equal(percentOf(300, 200), 100);
+  assert.equal(percentOf(0, 0), 0);
+  assert.equal(percentOf(5, 0), 100);
+  const summary = {
+    expected: { lines: [{ id: 'ftl_1', spent: 100, paid: 50, expenses_count: 2 }] },
+  };
+  assert.deepEqual(spentByLine(summary), { ftl_1: { spent: 100, paid: 50, count: 2 } });
+  assert.equal(profitColor(-1), 'error.main');
+  assert.equal(profitColor(1), 'success.main');
+  assert.equal(profitColor(0), 'text.primary');
+  assert.equal(canOfferDelete({ real: { charges_count: 0, expenses_count: 0 } }), true);
+  assert.equal(canOfferDelete({ real: { charges_count: 1, expenses_count: 0 } }), false);
+  assert.equal(canOfferDelete(undefined), false);
+  assert.equal(tournamentStatusOption('cerrado').label, 'Cerrado');
+  assert.equal(tournamentStatusOption(undefined).value, 'planeado');
+});
+
+const USERS = [
+  { id: 'u3', name: 'Zoe', email: 'z@x.co', memberships: [{ workspace_id: 'ws2' }] },
+  { id: 'u1', name: 'Ana', email: 'ana@x.co', memberships: [{ workspace_id: 'ws1' }] },
+  {
+    id: 'u2',
+    name: 'Beto',
+    email: 'b@x.co',
+    memberships: [{ workspace_id: 'ws1' }, { workspace_id: 'ws2' }],
+  },
+  { id: 'u4', name: 'Sin categoría', email: 's@x.co', memberships: [] },
+];
+
+test('player options: club users with a category, filter by category and text, sorted', () => {
+  assert.deepEqual(
+    playerOptions(USERS).map((u) => u.id),
+    ['u1', 'u2', 'u3']
+  );
+  assert.deepEqual(
+    playerOptions(USERS, { workspaceId: 'ws2' }).map((u) => u.id),
+    ['u2', 'u3']
+  );
+  assert.deepEqual(
+    playerOptions(USERS, { query: 'ANA@' }).map((u) => u.id),
+    ['u1']
+  );
+});
+
+test('selection helpers: toggle, select all visible except already charged, summary', () => {
+  const charged = chargedUserIds([
+    { userId: 'u1', status: 'pending' },
+    { userId: 'u2', status: 'canceled' },
+  ]);
+  assert.deepEqual([...charged], ['u1']);
+  let selected = toggleSelected(new Set(), 'u2');
+  assert.deepEqual([...selected], ['u2']);
+  selected = toggleSelected(selected, 'u2');
+  assert.equal(selected.size, 0);
+  selected = toggleAllVisible(new Set(), ['u1', 'u2', 'u3'], charged);
+  assert.deepEqual([...selected].sort(), ['u2', 'u3']);
+  selected = toggleAllVisible(selected, ['u1', 'u2', 'u3'], charged);
+  assert.equal(selected.size, 0);
+  assert.deepEqual(selectionSummary({ selected: 12, alreadyCharged: 3, expected: 30 }), {
+    total: 15,
+    expected: 30,
+    over: false,
+    missing: 15,
+  });
+  assert.equal(selectionSummary({ selected: 31, alreadyCharged: 0, expected: 30 }).over, true);
+});
+
+test('charges payload, validation and result counts', () => {
+  const form = {
+    userIds: new Set(['u1', 'u2']),
+    dueDate: '2026-12-15',
+    allowInstallments: false,
+    maxInstallments: 3,
+    workspaceId: 'ws1',
+  };
+  assert.equal(chargesFormError(form), null);
+  assert.deepEqual(chargesPayload(form), {
+    user_ids: ['u1', 'u2'],
+    due_date: '2026-12-15',
+    allow_installments: false,
+    workspace_id: 'ws1',
+  });
+  assert.equal(chargesPayload({ ...form, allowInstallments: true }).max_installments, 3);
+  assert.match(chargesFormError({ ...form, userIds: new Set() }), /jugador/);
+  assert.match(chargesFormError({ ...form, workspaceId: '' }), /categoría/);
+  assert.match(chargesFormError({ ...form, dueDate: '' }), /vencimiento/);
+  assert.match(
+    chargesFormError({ ...form, allowInstallments: true, maxInstallments: 1 }),
+    /cuotas/
+  );
+  assert.deepEqual(
+    chargesResultCounts({
+      created: [{}, {}],
+      skipped: [
+        { reason: 'already_charged' },
+        { reason: 'not_member' },
+        { reason: 'user_not_found' },
+      ],
+      errors: [{}],
+    }),
+    { created: 2, alreadyCharged: 1, notMember: 1, userNotFound: 1, errors: 1 }
+  );
+});
+
+test('charge list helpers', () => {
+  assert.equal(chargeStatusOption('paid').label, 'Pagado');
+  assert.equal(chargeStatusOption('weird').label, 'weird');
+  assert.equal(chargePaid({ status: 'paid', totalAmount: 200000, paidAmount: null }), 200000);
+  assert.equal(chargePaid({ status: 'partial', totalAmount: 200000, paidAmount: 50000 }), 50000);
+  assert.equal(chargePaid({ status: 'pending', totalAmount: 200000 }), 0);
+});
+
+test('expense form: tournament/line options and initial selection', () => {
+  const tournaments = [TOURNAMENT, { id: 'ftn_2', lines: [] }];
+  assert.equal(tournamentLineOptions(tournaments, 'ftn_1').length, 3);
+  assert.deepEqual(tournamentLineOptions(tournaments, 'nope'), []);
+  assert.equal(
+    tournamentExpenseHref('/dashboard/finanzas/new', 'ftn_1', 'ftl_2'),
+    '/dashboard/finanzas/new?tournament_id=ftn_1&tournament_line_id=ftl_2'
+  );
+  assert.equal(
+    tournamentExpenseHref('/dashboard/finanzas/new', 'ftn_1'),
+    '/dashboard/finanzas/new?tournament_id=ftn_1'
+  );
+  assert.deepEqual(
+    initialTournamentSelection({
+      expense: { tournament_id: 'ftn_1', tournament_line_id: 'ftl_9' },
+      query: { tournament_id: 'ftn_2' },
+      tournaments,
+    }),
+    { tournamentId: 'ftn_1', lineId: 'ftl_9' }
+  );
+  assert.deepEqual(
+    initialTournamentSelection({
+      query: { tournament_id: 'ftn_1', tournament_line_id: 'ftl_2' },
+      tournaments,
+    }),
+    { tournamentId: 'ftn_1', lineId: 'ftl_2' }
+  );
+  assert.deepEqual(
+    initialTournamentSelection({
+      query: { tournament_id: 'ftn_1', tournament_line_id: 'x' },
+      tournaments,
+    }),
+    { tournamentId: 'ftn_1', lineId: '' }
+  );
+  assert.deepEqual(initialTournamentSelection({ query: { tournament_id: 'gone' }, tournaments }), {
+    tournamentId: '',
+    lineId: '',
+  });
+  // the list has not loaded yet: keep what the URL says
+  assert.deepEqual(
+    initialTournamentSelection({ query: { tournament_id: 'ftn_1' }, tournaments: [] }),
+    { tournamentId: 'ftn_1', lineId: '' }
+  );
+});
+
+test('a 503 (table not deployed) gets a clear message', () => {
+  assert.match(financeTournamentsErrorMessage({ status: 503, message: 'x' }), /desplegar/);
+  assert.equal(financeTournamentsErrorMessage({ status: 500, message: 'Boom' }), 'Boom');
+  assert.equal(financeTournamentsErrorMessage(undefined), 'No se pudieron cargar los torneos');
+});

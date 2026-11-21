@@ -7,7 +7,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useGetTournamentBudget } from 'src/actions/tournament-budget';
+import { useGetFinanceTournament } from 'src/actions/finance-tournaments';
 
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
@@ -15,20 +15,20 @@ import { useSettingsContext } from 'src/components/settings';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { TournamentBudgetPanel } from '../tournament-budget-panel';
+import { FinanceTournamentPanel } from '../finance-tournament-panel';
+import { financeTournamentsErrorMessage } from '../finance-tournament-logic';
 
 // ----------------------------------------------------------------------
-// Detalle del presupuesto de un torneo del club, en Finanzas. Es el mismo panel que antes vivía en
-// la pestaña del torneo; la plantilla es de solo lectura (se edita en Torneos del Club) y sus
-// números salen del resumen de la API, así que no depende de la categoría activa.
+// Detalle de un torneo de Finanzas: presupuesto (datos + costos), esperado vs real, cobros y
+// egresos del torneo. No depende de la categoría activa.
 
-export function TournamentBudgetDetailView() {
+export function FinanceTournamentDetailView() {
   const { t } = useTranslation();
   const { id } = useParams();
   const settings = useSettingsContext();
-  const { budget, budgetLoading, budgetError } = useGetTournamentBudget(id);
+  const { tournament, tournamentLoading, tournamentError } = useGetFinanceTournament(id);
 
-  const name = budget?.tournament_name || '';
+  const name = tournament?.name || '';
 
   return (
     <DashboardContent maxWidth={settings.themeStretch ? false : 'lg'}>
@@ -43,11 +43,15 @@ export function TournamentBudgetDetailView() {
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
-      {budgetError ? (
+      {tournamentError ? (
         <EmptyContent
           filled
-          title="No se encontró el torneo"
-          description="Puede que se haya eliminado en Torneos del Club."
+          title={
+            tournamentError.status === 404
+              ? 'No se encontró el torneo'
+              : financeTournamentsErrorMessage(tournamentError)
+          }
+          description={tournamentError.status === 404 ? 'Puede que se haya borrado.' : undefined}
           action={
             <Button
               variant="soft"
@@ -61,10 +65,10 @@ export function TournamentBudgetDetailView() {
           }
           sx={{ py: 10 }}
         />
-      ) : budgetLoading || !budget ? (
+      ) : tournamentLoading || !tournament ? (
         <LoadingScreen />
       ) : (
-        <TournamentBudgetPanel key={id} tournament={{ id, name }} />
+        <FinanceTournamentPanel key={id} tournament={tournament} />
       )}
     </DashboardContent>
   );

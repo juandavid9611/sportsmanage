@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CONFIG } from 'src/config-global';
 
-import { TournamentBudgetDetailView } from 'src/sections/finanzas/view';
+import { FinanceTournamentDetailView } from 'src/sections/finanzas/view';
 
 // ----------------------------------------------------------------------
 
@@ -19,7 +19,7 @@ export default function Page() {
         <title>{metadata.title}</title>
       </Helmet>
 
-      <TournamentBudgetDetailView />
+      <FinanceTournamentDetailView />
     </>
   );
 }

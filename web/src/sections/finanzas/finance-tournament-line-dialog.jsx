@@ -18,13 +18,13 @@ import { NumberField } from 'src/components/number-input';
 
 import { EXPENSE_CATEGORY_OPTIONS } from 'src/sections/finanzas/expense-categories';
 
-import { lineError, newLocalLineId, lineExpectedTotal } from './tournament-budget-logic';
+import { lineError, newLocalLineId, lineExpectedTotal } from './finance-tournament-logic';
 
 // ----------------------------------------------------------------------
-// Alta / edición de una línea de costo del presupuesto del torneo. Solo cambia el borrador: se
-// guarda con "Guardar presupuesto".
+// Alta / edición de una línea de costo de un torneo de Finanzas. Solo cambia el borrador: se guarda
+// con "Guardar cambios".
 
-export function TournamentBudgetLineDialog({ open, line, players, onClose, onSave }) {
+export function FinanceTournamentLineDialog({ open, line, players, onClose, onSave }) {
   const [name, setName] = useState(line?.name || '');
   const [category, setCategory] = useState(line?.category || 'Torneos');
   const [amount, setAmount] = useState(line?.amount || 0);
@@ -79,7 +79,7 @@ export function TournamentBudgetLineDialog({ open, line, players, onClose, onSav
             onChange={setAmount}
             helperText={
               perPlayer
-                ? `× ${players} jugadores = ${fCurrency(lineExpectedTotal({ amount, per_player: true }, players)) || '$0'}`
+                ? `× ${players} jugadores esperados = ${fCurrency(lineExpectedTotal({ amount, per_player: true }, players)) || '$0'}`
                 : 'Costo total, sin importar cuántos jugadores haya'
             }
           />
@@ -90,7 +90,7 @@ export function TournamentBudgetLineDialog({ open, line, players, onClose, onSav
                 onChange={(event) => setPerPlayer(event.target.checked)}
               />
             }
-            label="Por jugador (se multiplica por la plantilla)"
+            label="Por jugador (se multiplica por los jugadores esperados)"
           />
           <TextField
             label="Notas (opcional)"
