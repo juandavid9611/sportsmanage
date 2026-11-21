@@ -8,6 +8,18 @@ maintained only there.
 Storage vs wire: the tenant column is `account_id` (like every table); the BANK account of the
 latest payment is stored as `bank_account_id` and exposed on the wire as `account_id`, which is
 what the frontend contract (jmanage-web#177) expects.
+
+Create/update accept an optional `account_id`: the PLANNED bank account of payment. It is validated with the
+same rules as `mark_paid` (`_resolve_bank`) and stored in `bank_account_id` while the expense has no payments;
+the first/last payment then overwrites it with the account that was actually used. Changing the planned account of
+an APPROVED expense sends it back to "pendiente" (new approval), like changing its amount.
+
+Club scope (Daniel, 2026-11-18): expenses belong to the club. Any admin of a category of the club
+(`auth.ClubFinanceAdminChecker`) sees and manages all of them, can pay them from any bank account of the club, and
+"another admin must approve" counts the admins of the whole club. Each expense keeps the `workspace_id` (category)
+it was created in: a filter on the list, the target category on create (a workspace of the account, else 422) and
+movable on update (body `workspace_id`). On single-expense calls the `workspace_id` argument is the caller's
+category and is NOT used for access; only the tenant (`account_id`) is checked (404 for another club).
 """
 import logging
 import mimetypes
@@ -22,8 +34,9 @@ from api.schemas.finance_constants import (EXPENSE_CATEGORIES, EXPENSE_STATUSES,
 from core.finance_money import new_id, plain_number, valid_file_name, valid_idempotency_key
 from repositories.bank_account_repo_ddb import ConditionFailed
 from repositories.ddb_transactions import TransactionConflict, transact_write
-from services.bank_account_service import FinanceError, account_currency, iso_date, money, now_iso
-from services.finance_access import require_account_workspace_access
+from services.bank_account_service import (FinanceError, account_currency, iso_date, money, now_iso,
+                                           require_club_workspace)
+from services.finance_access import club_admin_ids, require_club_finance_admin
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +44,10 @@ ALLOWED_CONTENT_TYPES = ("image/jpeg", "image/png", "image/webp", "application/p
 MAX_FILES = 10
 PROOF_URL_TTL = 900  # seconds; proofs are private, URLs are short-lived
 UPLOADS_SEGMENT = "uploads"  # S3 segment when the client sends no idempotency key (payment id unknown)
-_REAPPROVAL_FIELDS = ("total_amount", "beneficiary_name", "category", "budget_item_id", "budget_quantity")
+# Editing any of these on an approved expense sends it back to "pendiente". The planned bank account counts: nobody
+# may redirect an already approved expense to another account without a new approval.
+_REAPPROVAL_FIELDS = ("total_amount", "beneficiary_name", "category", "budget_item_id", "budget_quantity",
+                      "bank_account_id")
 
 
 def _plain(item: dict[str, Any], *keys: str) -> dict[str, Any]:
@@ -43,7 +59,8 @@ def _plain(item: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 
 class ExpenseService:
-    def __init__(self, expenses, payments, bank_accounts, budget_items, membership, account_svc, s3, keys):
+    def __init__(self, expenses, payments, bank_accounts, budget_items, membership, account_svc, s3, keys,
+                 workspaces, tournaments=None):
         self.expenses = expenses
         self.payments = payments
         self.bank_accounts = bank_accounts
@@ -52,6 +69,8 @@ class ExpenseService:
         self.account_svc = account_svc
         self.s3 = s3
         self.keys = keys
+        self.workspaces = workspaces  # .get(workspace_id, account_id) -> dict | None (tenant checked)
+        self.tournaments = tournaments  # FinanceTournamentRepo: .get(tournament_id, account_id) (tenant checked)
 
     # ------------------------------------------------------------------ wire
     @staticmethod
@@ -61,6 +80,8 @@ class ExpenseService:
         out["account_id"] = out.pop("bank_account_id", None)
         out.pop("proof_keys", None)  # raw keys never leave the API; the detail returns short-lived URLs
         out.setdefault("proof_images", [])
+        out.setdefault("tournament_id", None)  # rows without a finance tournament (all of them before 2026-11-20)
+        out.setdefault("tournament_line_id", None)
         return out
 
     @staticmethod
@@ -113,9 +134,9 @@ class ExpenseService:
                 keys.append(key)
         return keys
 
-    def _get_or_404(self, expense_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
-        item = self.expenses.get(expense_id, account_id)
-        if not item or item.get("workspace_id") != workspace_id:
+    def _get_or_404(self, expense_id: str, account_id: str) -> dict[str, Any]:
+        item = self.expenses.get(expense_id, account_id)  # tenant check: another club => None
+        if not item:
             raise FinanceError(404, "Expense not found")
         return item
 
@@ -126,28 +147,50 @@ class ExpenseService:
         if category is not None and category not in EXPENSE_CATEGORIES:
             raise FinanceError(422, f"category must be one of {', '.join(EXPENSE_CATEGORIES)}")
 
-    def _check_budget(self, item_id: str | None, quantity: int | None, workspace_id: str, account_id: str) -> None:
+    def _check_budget(self, item_id: str | None, quantity: int | None, account_id: str) -> None:
+        """The budget is club-wide: the item may belong to any category of the club (not another club)."""
         if item_id is None:
             if quantity is not None:
                 raise FinanceError(422, "budget_quantity requires a budget_item_id")
             return
-        found = self.budget_items.get(item_id, account_id)
-        if not found or found.get("workspace_id") != workspace_id:
-            raise FinanceError(422, "budget_item_id does not exist in this workspace")
+        if not self.budget_items.get(item_id, account_id):
+            raise FinanceError(422, "budget_item_id does not exist in this club")
         if quantity is not None and quantity < 1:
             raise FinanceError(422, "budget_quantity must be at least 1")
 
-    def _admin_ids(self, workspace_id: str, account_id: str) -> set[str]:
-        return {
-            m["user_id"]
-            for m in self.membership.list_workspace_memberships(workspace_id)
-            if m.get("role") == "admin" and m.get("status", "active") == "active"
-            and m.get("account_id") == account_id
-        }
+    def _check_tournament(self, tournament_id: str | None, line_id: str | None, account_id: str) -> None:
+        """Optional finance tournament of THIS club and, optionally, one of its cost lines (422 otherwise)."""
+        if tournament_id is None:
+            if line_id is not None:
+                raise FinanceError(422, "tournament_line_id requires a tournament_id")
+            return
+        tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
+        if not tournament:
+            raise FinanceError(422, "tournament_id does not exist in this club")
+        if line_id is not None and line_id not in {line.get("id") for line in tournament.get("lines") or []}:
+            raise FinanceError(422, "tournament_line_id is not a cost line of that tournament")
+
+    def _resolve_bank(self, bank_account_id: str, currency: str, account_id: str,
+                      user_id: str) -> dict[str, Any]:
+        """The bank account an expense is (or will be) paid from: same tenant, active, same currency, and the caller
+        must be a finance admin of the club (any category). Shared by create/update/mark_paid."""
+        bank = self.bank_accounts.get(bank_account_id, account_id)
+        if not bank:
+            raise FinanceError(422, "Bank account not found")
+        if bank.get("is_active") is False:
+            raise FinanceError(422, "Bank account is inactive")
+        if bank.get("currency", "COP") != currency:
+            raise FinanceError(422, "Bank account currency differs from the expense currency")
+        require_club_finance_admin(self.membership, user_id, account_id)  # any bank account of the club
+        return bank
+
+    def _admin_ids(self, account_id: str) -> set[str]:
+        """Admins of the club: the union of the active admins of all its workspaces."""
+        return club_admin_ids(self.membership, account_id)
 
     # ------------------------------------------------------------------ reads
-    def list_expenses(self, workspace_id: str, account_id: str, *, status=None, bank_account_id=None, team=None,
-             category=None, date_from=None, date_to=None) -> list[dict[str, Any]]:
+    def list_expenses(self, workspace_id: str | None, account_id: str, *, status=None, bank_account_id=None, team=None,
+             category=None, date_from=None, date_to=None, tournament_id=None) -> list[dict[str, Any]]:
         if status is not None and status not in EXPENSE_STATUSES:
             raise FinanceError(422, f"status must be one of {', '.join(EXPENSE_STATUSES)}")
         if team is not None and team not in EXPENSE_TEAMS:
@@ -156,17 +199,23 @@ class ExpenseService:
         date_to = iso_date(date_to, field="date_to") if date_to else None
         items = self.expenses.list_filtered(
             account_id, workspace_id, status=status, bank_account_id=bank_account_id, team=team,
-            category=category, date_from=date_from, date_to=date_to,
+            category=category, date_from=date_from, date_to=date_to, tournament_id=tournament_id,
         )
         return [self._wire(i) for i in items]
 
-    def get(self, expense_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
-        return self._detail(self._get_or_404(expense_id, workspace_id, account_id), account_id)
+    def get(self, expense_id: str, workspace_id: str | None, account_id: str) -> dict[str, Any]:
+        return self._detail(self._get_or_404(expense_id, account_id), account_id)
 
     # ------------------------------------------------------------------ create / update / delete
-    def create(self, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
+    def create(self, body, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
+        """`workspace_id` = category the expense is filed under (default in the web: the current one)."""
+        require_club_workspace(self.workspaces, workspace_id, account_id)
         self._check_enums(body.team, body.category)
-        self._check_budget(body.budget_item_id, body.budget_quantity, workspace_id, account_id)
+        self._check_budget(body.budget_item_id, body.budget_quantity, account_id)
+        self._check_tournament(body.tournament_id, body.tournament_line_id, account_id)
+        currency = account_currency(self.account_svc, account_id)
+        bank_id = (self._resolve_bank(body.account_id, currency, account_id, user_id)["id"]
+                   if body.account_id else None)
         now = now_iso()
         item = {
             "id": new_id(ID_PREFIXES["expense"]),
@@ -180,9 +229,9 @@ class ExpenseService:
             "expense_date": iso_date(body.expense_date, field="expense_date"),
             "total_amount": money(body.total_amount, field="total_amount"),
             "paid_amount": Decimal("0"),
-            "currency": account_currency(self.account_svc, account_id),
+            "currency": currency,
             "status": "pendiente",
-            "bank_account_id": None,
+            "bank_account_id": bank_id,
             "budget_item_id": body.budget_item_id,
             "budget_quantity": body.budget_quantity,
             "requested_by": user_id,
@@ -192,14 +241,18 @@ class ExpenseService:
             "updated_at": now,
             "updated_by": user_id,
         }
+        if body.tournament_id:
+            item["tournament_id"] = body.tournament_id
+            if body.tournament_line_id:
+                item["tournament_line_id"] = body.tournament_line_id
         if not item["detail"]:
             raise FinanceError(422, "detail cannot be blank")
         item["proof_keys"] = self._proof_keys(item["id"], account_id, body.proof_images)
         self.expenses.create(item)
         return self._detail(item, account_id)
 
-    def update(self, expense_id: str, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
-        current = self._get_or_404(expense_id, workspace_id, account_id)
+    def update(self, expense_id: str, body, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
+        current = self._get_or_404(expense_id, account_id)
         if Decimal(current.get("paid_amount", 0)) > 0 or current["status"] == "pagado":
             raise FinanceError(409, "Expense already has payments and can no longer be edited")
         if current["status"] == "rechazado":
@@ -227,11 +280,40 @@ class ExpenseService:
             final_qty = current.get("budget_quantity")
         if final_qty is not None:
             final_qty = int(final_qty)
-        self._check_budget(final_item, final_qty, workspace_id, account_id)
+        self._check_budget(final_item, final_qty, account_id)
         if final_item != current.get("budget_item_id"):
             new["budget_item_id"] = final_item
         if final_qty != (int(current["budget_quantity"]) if current.get("budget_quantity") is not None else None):
             new["budget_quantity"] = final_qty
+
+        # Planned account (no payments yet: guarded above and by the update condition). Sending back the account
+        # already stored is a no-op, so editing other fields still works if that account was deactivated since.
+        if "account_id" in fields and body.account_id != current.get("bank_account_id"):
+            new["bank_account_id"] = (
+                self._resolve_bank(body.account_id, current.get("currency", "COP"), account_id,
+                                   user_id)["id"] if body.account_id else None)
+
+        # Finance tournament and cost line: labels (no new approval). Changing the tournament clears the line unless
+        # the body sends one.
+        if "tournament_id" in fields or "tournament_line_id" in fields:
+            final_tournament = body.tournament_id if "tournament_id" in fields else current.get("tournament_id")
+            if "tournament_line_id" in fields:
+                final_line = body.tournament_line_id
+            elif final_tournament != current.get("tournament_id"):
+                final_line = None
+            else:
+                final_line = current.get("tournament_line_id")
+            # Re-sending the stored link is a no-op even if that tournament/line was deleted since (like the
+            # planned account), so editing other fields keeps working.
+            if (final_tournament, final_line) != (current.get("tournament_id"), current.get("tournament_line_id")):
+                self._check_tournament(final_tournament, final_line, account_id)
+            new["tournament_id"] = final_tournament
+            new["tournament_line_id"] = final_line
+
+        # Category (workspace) the expense is filed under: only the BODY moves it (the query `workspace_id` of old
+        # clients is just where they stand). A label, not money: it never needs a new approval.
+        if "workspace_id" in fields and body.workspace_id and body.workspace_id != current.get("workspace_id"):
+            new["workspace_id"] = require_club_workspace(self.workspaces, body.workspace_id, account_id)
 
         changed = {k: v for k, v in new.items() if current.get(k) != v}
         sets = dict(changed)
@@ -248,7 +330,7 @@ class ExpenseService:
         sets["updated_by"] = user_id
         try:
             updated = self.expenses.update_guarded(
-                expense_id, account_id, workspace_id, sets=sets, removes=removes,
+                expense_id, account_id, current["workspace_id"], sets=sets, removes=removes,
                 extra_condition="#st = :seen AND paid_amount = :zero",
                 cond_names={"#st": "status"}, cond_values={":seen": current["status"], ":zero": 0},
             )
@@ -256,27 +338,27 @@ class ExpenseService:
             raise FinanceError(409, "Expense changed while editing; reload and retry") from None
         return self._detail(updated, account_id)
 
-    def delete(self, expense_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
-        current = self._get_or_404(expense_id, workspace_id, account_id)
+    def delete(self, expense_id: str, workspace_id: str | None, account_id: str) -> dict[str, Any]:
+        current = self._get_or_404(expense_id, account_id)
         if current["status"] != "pendiente":
             raise FinanceError(409, "Only pending expenses can be deleted")
         try:
-            self.expenses.delete_pending(expense_id, account_id, workspace_id)
+            self.expenses.delete_pending(expense_id, account_id, current["workspace_id"])
         except ConditionFailed:
             raise FinanceError(409, "Only pending expenses can be deleted") from None
         return {"deleted_expense_id": expense_id}
 
     # ------------------------------------------------------------------ approval flow
-    def approve(self, expense_id: str, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
-        current = self._get_or_404(expense_id, workspace_id, account_id)
+    def approve(self, expense_id: str, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
+        current = self._get_or_404(expense_id, account_id)
         if current["status"] != "pendiente":
             raise FinanceError(409, "Only pending expenses can be approved")
-        if current.get("requested_by") == user_id and len(self._admin_ids(workspace_id, account_id)) > 1:
+        if current.get("requested_by") == user_id and len(self._admin_ids(account_id)) > 1:
             raise FinanceError(409, "Needs another admin: the requester cannot approve their own expense")
         now = now_iso()
         try:
             updated = self.expenses.update_guarded(
-                expense_id, account_id, workspace_id,
+                expense_id, account_id, current["workspace_id"],
                 sets={"status": "aprobado", "approved_by": user_id, "approved_at": now,
                       "updated_at": now, "updated_by": user_id},
                 extra_condition="#st = :pendiente", cond_names={"#st": "status"},
@@ -286,8 +368,9 @@ class ExpenseService:
             raise FinanceError(409, "Only pending expenses can be approved") from None
         return self._detail(updated, account_id)
 
-    def reject(self, expense_id: str, reason: str, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
-        current = self._get_or_404(expense_id, workspace_id, account_id)
+    def reject(self, expense_id: str, reason: str, workspace_id: str | None, account_id: str,
+               user_id: str) -> dict[str, Any]:
+        current = self._get_or_404(expense_id, account_id)
         reason = (reason or "").strip()
         if not reason:
             raise FinanceError(422, "reason is required")
@@ -296,7 +379,7 @@ class ExpenseService:
         now = now_iso()
         try:
             updated = self.expenses.update_guarded(
-                expense_id, account_id, workspace_id,
+                expense_id, account_id, current["workspace_id"],
                 sets={"status": "rechazado", "rejection_reason": reason, "rejected_by": user_id,
                       "rejected_at": now, "updated_at": now, "updated_by": user_id},
                 extra_condition="#st IN (:pend, :apro) AND paid_amount = :zero", cond_names={"#st": "status"},
@@ -320,13 +403,13 @@ class ExpenseService:
                 raise FinanceError(422, f"invalid file name: {name!r}")
         return [self.keys.expense_file(account_id, expense_id, segment, name) for name in file_names]
 
-    def mark_paid(self, expense_id: str, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
+    def mark_paid(self, expense_id: str, body, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
         client_key = body.idempotency_key
         if client_key is not None and not valid_idempotency_key(client_key):
             raise FinanceError(422, "idempotency_key must be 8-64 characters of [A-Za-z0-9_-]")
         key = client_key or uuid.uuid4().hex  # no key: no dedupe, the overpay condition still bounds the damage
         amount = money(body.amount, field="amount") if body.amount is not None else None
-        expense = self._get_or_404(expense_id, workspace_id, account_id)
+        expense = self._get_or_404(expense_id, account_id)
         payment_id = f"{ID_PREFIXES['expense_payment']}_{expense_id}_{key}"
 
         existing = self.payments.get(payment_id, account_id)
@@ -346,17 +429,7 @@ class ExpenseService:
         if date.fromisoformat(paid_at) > datetime.now(timezone.utc).date() + timedelta(days=1):
             raise FinanceError(422, "paid_at cannot be in the future")
 
-        bank = self.bank_accounts.get(body.account_id, account_id)
-        if not bank:
-            raise FinanceError(422, "Bank account not found")
-        if bank.get("is_active") is False:
-            raise FinanceError(422, "Bank account is inactive")
-        if bank.get("currency", "COP") != expense.get("currency", "COP"):
-            raise FinanceError(422, "Bank account currency differs from the expense currency")
-        require_account_workspace_access(
-            self.membership, user_id=user_id, account_id=account_id,
-            request_workspace_id=workspace_id, bank_account=bank,
-        )
+        bank = self._resolve_bank(body.account_id, expense.get("currency", "COP"), account_id, user_id)
 
         segment = payment_id if client_key else UPLOADS_SEGMENT
         file_keys = self._file_keys(account_id, expense_id, segment, body.file_names)
@@ -364,7 +437,7 @@ class ExpenseService:
         payment = {
             "id": payment_id,
             "account_id": account_id,
-            "workspace_id": workspace_id,
+            "workspace_id": expense["workspace_id"],  # the payment lives with its expense
             "expense_id": expense_id,
             "bank_account_id": bank["id"],
             "amount": amount,
@@ -387,14 +460,15 @@ class ExpenseService:
                 ),
             ])
         except TransactionConflict:
-            return self._after_conflict(payment_id, expense_id, workspace_id, account_id, amount, body.account_id)
+            return self._after_conflict(payment_id, expense_id, account_id, amount, body.account_id)
         return self._wire_payment(payment)
 
-    def _after_conflict(self, payment_id, expense_id, workspace_id, account_id, amount, bank_account_id):
-        existing = self.payments.get(payment_id, account_id)
+    def _after_conflict(self, payment_id, expense_id, account_id, amount, bank_account_id):
+        # Strongly consistent reads: right after a conflict an eventually consistent read may not see the winner yet.
+        existing = self.payments.get(payment_id, account_id, consistent=True)
         if existing:  # a concurrent submit of the same key won: same result, nothing duplicated
             return self._replay(existing, amount, bank_account_id)
-        fresh = self.expenses.get(expense_id, account_id)
+        fresh = self.expenses.get(expense_id, account_id, consistent=True)
         if not fresh or fresh["status"] != "aprobado":
             raise FinanceError(409, "Expense must be approved before it can be paid")
         if amount > Decimal(fresh["total_amount"]) - Decimal(fresh.get("paid_amount", 0)):
@@ -403,8 +477,8 @@ class ExpenseService:
 
     # ------------------------------------------------------------------ files
     def presign_uploads(self, expense_id: str, files: list, idempotency_key: str | None,
-                        workspace_id: str, account_id: str) -> dict[str, dict[str, str]]:
-        self._get_or_404(expense_id, workspace_id, account_id)
+                        workspace_id: str | None, account_id: str) -> dict[str, dict[str, str]]:
+        self._get_or_404(expense_id, account_id)
         if not files or len(files) > MAX_FILES:
             raise FinanceError(422, f"send between 1 and {MAX_FILES} files")
         if idempotency_key is not None and not valid_idempotency_key(idempotency_key):

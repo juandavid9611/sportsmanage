@@ -54,7 +54,7 @@ export function InvoiceTableToolbar({ filters, dateError, onResetPage }) {
       >
         <DatePicker
           label={t('start_date')}
-          value={filters.state.endDate}
+          value={filters.state.startDate}
           onChange={handleFilterStartDate}
           slotProps={{ textField: { fullWidth: true } }}
           sx={{ maxWidth: { md: 180 } }}

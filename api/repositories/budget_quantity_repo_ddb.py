@@ -18,13 +18,15 @@ class BudgetQuantityRepo:
     def __init__(self):
         self._table = budget_quantity_table()
 
-    def list_for_month(self, account_id: str, workspace_id: str, month: str) -> list[dict[str, Any]]:
-        return query_all(
-            self._table,
-            IndexName=ACCOUNT_MONTH_GSI,
-            KeyConditionExpression=Key("account_id").eq(account_id) & Key("month").eq(month),
-            FilterExpression=Attr("workspace_id").eq(workspace_id),
-        )
+    def list_for_month(self, account_id: str, workspace_id: str | None, month: str) -> list[dict[str, Any]]:
+        """Rows of the month for the club (account_month_index, paginated); `workspace_id` optional filter."""
+        kwargs: dict[str, Any] = {
+            "IndexName": ACCOUNT_MONTH_GSI,
+            "KeyConditionExpression": Key("account_id").eq(account_id) & Key("month").eq(month),
+        }
+        if workspace_id:
+            kwargs["FilterExpression"] = Attr("workspace_id").eq(workspace_id)
+        return query_all(self._table, **kwargs)
 
     def apply(self, puts: list[dict[str, Any]], delete_ids: list[str]) -> None:
         """Upsert `puts` and delete `delete_ids` with batch writes (the writer resends UnprocessedItems).

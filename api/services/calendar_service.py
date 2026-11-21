@@ -1,3 +1,4 @@
+import logging
 import re
 from uuid import uuid4
 from typing import Any
@@ -11,6 +12,16 @@ from services.account_service import AccountService
 from services.club_dates import event_start_to_local_date
 from services.notification_orchestator import Notifications
 from builders.tour_builder import build_tour_from_calendar_event
+
+
+logger = logging.getLogger(__name__)
+
+# Fields of a tour booker that an admin records after the match. A booker holding any of them is match history.
+_BOOKER_RECORDED_FIELDS = ("goals", "assists", "yellowCard", "redCard", "mvp", "late")
+
+
+def _booker_has_recorded_data(booker: dict[str, Any] | None) -> bool:
+    return any((booker or {}).get(field) for field in _BOOKER_RECORDED_FIELDS)
 
 
 class ClubMatchLinkError(ValueError):
@@ -125,7 +136,12 @@ class CalendarService:
         if tour_id:
             tour = self.tour_svc.get(tour_id, account_id)
             if not tour:
-                print(f"Tour {tour_id} not found")
+                # The sign-up above is already recorded on the event; the tour it points to no longer exists.
+                logger.warning(
+                    "participate: event %s (account %s) points to tour %s, which does not exist; "
+                    "the sign-up of user %s was recorded on the event only",
+                    calendar_event_id, account_id, tour_id, user_id,
+                )
             else:
                 bookers = tour.get("bookers", {})
                 if participate_data.value == True and user_id not in bookers:
@@ -144,7 +160,12 @@ class CalendarService:
                     }
                     bookers[user_id] = user_booked
                 if participate_data.value == False and user_id in bookers:
-                    del bookers[user_id]
+                    # Withdrawing removes the player from the event, but never erases match history: a booker with
+                    # recorded goals, assists, cards, mvp or lateness stays on the tour.
+                    if _booker_has_recorded_data(bookers[user_id]):
+                        logger.info("participate: user %s withdrew from event %s but keeps his tour booker (recorded data)", user_id, calendar_event_id)
+                    else:
+                        del bookers[user_id]
                 
                 self.tour_svc.update_attributes(tour_id, account_id, bookers=bookers)
         return existing

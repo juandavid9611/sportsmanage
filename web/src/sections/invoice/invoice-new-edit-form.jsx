@@ -13,10 +13,8 @@ import {
   Chip,
   Grid,
   Avatar,
-  Button,
   Divider,
   Container,
-  TextField,
   Typography,
   CardHeader,
   InputAdornment,
@@ -27,6 +25,8 @@ import { useRouter } from 'src/routes/hooks';
 
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
+import { uploadAll, uploadGate, describeUploadFailure } from 'src/utils/upload-errors';
+import { contentTypeFor, RECEIPT_ACCEPT, assertReceiptFile } from 'src/utils/upload-content-type';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
@@ -36,7 +36,6 @@ import {
   updatePaymentRequest,
   createPaymentRequests,
   generatePresignedUrls,
-  reviewPaymentSubmission,
 } from 'src/actions/paymentRequest';
 
 import { Image } from 'src/components/image';
@@ -44,7 +43,10 @@ import { toast } from 'src/components/snackbar';
 import { Lightbox, useLightBox } from 'src/components/lightbox';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { useInvoiceReview } from './use-invoice-review';
+import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
+import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
 
 export function getNewInvoiceSchema(t) {
   return zod
@@ -103,6 +105,22 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
+  const {
+    usesAccounts,
+    bankAccounts,
+    accountsReady,
+    accountsError,
+    paidAmount,
+    remainingBalance,
+    installmentsEnabled,
+    isFullyPaid,
+    pendingSubmissions,
+    pendingSubmittedTotal,
+    hasPendingReview,
+    isLast,
+    reviewingId,
+    review: handleReviewSubmission,
+  } = useInvoiceReview(currentInvoice);
 
   const defaultValues = useMemo(
     () => ({
@@ -180,146 +198,92 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     router.push(paths.dashboard.admin.invoice.root);
   });
 
-  // El backend de payment_requests habla camelCase: paidAmount,
-  // allowInstallments, maxInstallments, y el detalle trae `submissions` con
-  // { id, amount, fileNames, images (URLs firmadas), status }. La lista no
-  // trae `submissions`, solo el GET por id.
-  const paidAmount = currentInvoice?.paidAmount || 0;
-  const remainingBalance = Math.max((currentInvoice?.totalAmount || 0) - paidAmount, 0);
-  const installmentsEnabled = !!currentInvoice?.allowInstallments;
-  const isFullyPaid = currentInvoice?.status === 'paid' || remainingBalance <= 0;
-  const pendingSubmissions = (currentInvoice?.submissions || []).filter(
-    (submission) => submission.status === 'pending_review'
-  );
-  const pendingSubmittedTotal = pendingSubmissions.reduce((sum, s) => sum + (s.amount || 0), 0);
-  // Lo que de verdad se puede volver a abonar: el saldo menos lo que ya se
-  // subió y está esperando revisión. Sin restar esto, dos abonos pendientes
-  // podrían sumar más que la deuda real una vez el admin apruebe los dos.
-  const availableToSubmit = Math.max(remainingBalance - pendingSubmittedTotal, 0);
-  const hasPendingReview = pendingSubmissions.length > 0;
-
-  // En la última cuota (la que cierra maxInstallments) el monto no se elige:
-  // tiene que ser todo lo que falta. Cuentan los abonos aprobados y los que
-  // esperan revisión; uno rechazado libera su cuota.
-  const usedInstallments = (currentInvoice?.submissions || []).filter(
-    (submission) => submission.status !== 'rejected'
-  ).length;
-  const isLastInstallment =
-    installmentsEnabled &&
-    !!currentInvoice?.maxInstallments &&
-    usedInstallments >= currentInvoice.maxInstallments - 1;
-
-  // Con cuotas se puede seguir subiendo comprobantes aunque ya haya imágenes
-  // de abonos anteriores, mientras quede saldo libre (no comprometido en un
-  // abono que ya está esperando que lo revisen).
+  // Solo hay un comprobante en revisión a la vez (la API responde 409 si ya hay uno). Con cuotas se puede
+  // seguir subiendo comprobantes aunque ya haya imágenes de abonos anteriores, mientras quede saldo.
   const showUpload = installmentsEnabled
-    ? !isFullyPaid && availableToSubmit > 0
+    ? !isFullyPaid && !hasPendingReview && remainingBalance > 0
     : !currentInvoice?.images?.length;
 
-  const [installmentAmount, setInstallmentAmount] = useState(String(availableToSubmit));
-  const [reviewingId, setReviewingId] = useState(null);
   const [uploading, setUploading] = useState(false);
 
-  useEffect(() => {
-    setInstallmentAmount(String(availableToSubmit));
-  }, [availableToSubmit]);
-
-  const parsedInstallment = Number(installmentAmount);
-  const installmentError = (() => {
-    if (!installmentsEnabled) return '';
-    if (!Number.isInteger(parsedInstallment) || parsedInstallment <= 0) {
-      return t('label_installment_min');
-    }
-    if (parsedInstallment > availableToSubmit) return t('label_installment_max');
-    if (isLastInstallment && parsedInstallment !== availableToSubmit) {
-      return t('label_installment_last');
-    }
-    return '';
-  })();
-
-  const handleReviewSubmission = useCallback(
-    async (submissionId, approve) => {
-      setReviewingId(submissionId);
-      try {
-        await reviewPaymentSubmission(
-          currentInvoice.id,
-          submissionId,
-          approve,
-          selectedWorkspace?.id,
-          currentInvoice.orderId
-        );
-        toast.success(t(approve ? 'label_installment_approved' : 'label_installment_rejected'));
-      } catch (error) {
-        toast.error(error.message);
-      } finally {
-        setReviewingId(null);
-      }
-    },
-    [currentInvoice?.id, currentInvoice?.orderId, selectedWorkspace?.id, t]
+  const uploadErrorMessage = useCallback(
+    (error) => (
+        describeUploadFailure(error, { online: navigator.onLine, t }) ||
+        error?.message ||
+        t('label_file_upload_error')
+      ),
+    [t]
   );
 
   const handleUploadFiles = useCallback(
     async (event) => {
-      if (installmentError) {
-        toast.error(installmentError);
-        return;
-      }
+      // Evita el doble envío: con los reintentos (hasta ~4 s) un segundo toque
+      // podría duplicar el abono.
+      if (uploadGate({ uploading }) === 'busy') return;
       setUploading(true);
+      // Si el fallo ocurre antes de toast.promise (p. ej. un archivo no válido) hay
+      // que avisarlo en el catch; si ocurre dentro, toast.promise ya lo avisó.
+      let notified = false;
       // Step 4: Wait for all uploads to complete
       try {
         // La API rechaza (409) nombres de archivo ya usados en el cobro, así
         // que cada comprobante sube con un prefijo de fecha y hora.
         const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-        const files = values.images.map(
-          (file) => new File([file], `${stamp}-${file.name}`, { type: file.type })
-        );
+        const files = values.images.map((file) => {
+          // HEIC/HEIF no se aceptan en comprobantes (la vista previa no los soporta).
+          assertReceiptFile(file);
+          // En iPhone file.type puede venir vacío: el tipo se deduce de la extensión
+          // ANTES de pedir las URLs y es el mismo que usa uploadFileToS3 en el PUT.
+          // Una extensión desconocida se rechaza aquí con un mensaje claro.
+          return new File([file], `${stamp}-${file.name}`, { type: contentTypeFor(file) });
+        });
 
         // Step 2: Request pre-signed URLs for each file from the backend
         const response = await generatePresignedUrls(values.id, files, selectedWorkspace?.id);
 
         // Step 3: Upload each file to its respective pre-signed URL
-        const uploadPromises = files.map((file) => {
-          const presignedUrl = response.urls[file.name];
-          return uploadFileToS3(file, presignedUrl);
-        });
-
-        const allPromises = Promise.all(uploadPromises);
+        // allSettled: se espera a todos y, si alguno falla, se dice CUÁL (sin el prefijo de fecha).
+        const allPromises = uploadAll(
+          files,
+          (file) => uploadFileToS3(file, response.urls[file.name]),
+          (file) => file.name.slice(stamp.length + 1)
+        );
         toast.promise(allPromises, {
           loading: t('label_loading'),
           success: () => t('label_all_files_uploaded'),
-          error: t('label_file_upload_error'),
+          error: (error) => uploadErrorMessage(error),
         });
+        notified = true;
         // Hay que esperar a que de verdad terminen de subir antes de avisarle
         // al backend del abono — si no, el registro puede quedar apuntando a
         // archivos que todavía no existen en S3.
         await allPromises;
+        notified = false; // lo que falle después (p. ej. el 409 del backend) se avisa en el catch
         const fileNames = files.map((file) => file.name);
-        // Sin cuotas el abono es el saldo completo (un solo paso, como el viejo
-        // request_approval); con cuotas, lo que el jugador escribió.
+        // El jugador solo sube el comprobante: no elige monto. El admin lo define al revisar.
         await submitPaymentProof(
           values.id,
-          { amount: installmentsEnabled ? parsedInstallment : remainingBalance, fileNames },
+          { fileNames },
           selectedWorkspace?.id,
           currentInvoice?.orderId
         );
         router.push(paths.dashboard.user.invoice.invoiceList);
       } catch (error) {
-        console.error(t('label_file_upload_error'), error);
-        toast.error(error.message);
+        // error.code distingue red / http / read (CORS y red caída son iguales para fetch).
+        console.error(t('label_file_upload_error'), error?.code, error);
+        if (!notified) toast.error(uploadErrorMessage(error));
       } finally {
         setUploading(false);
       }
     },
     [
+      uploading,
       values.images,
       values.id,
       router,
       selectedWorkspace?.id,
       currentInvoice?.orderId,
-      installmentError,
-      installmentsEnabled,
-      parsedInstallment,
-      remainingBalance,
+      uploadErrorMessage,
       t,
     ]
   );
@@ -569,15 +533,28 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                     <Typography variant="body2">
                       {t('label_installments_paid_so_far')}: {fCurrency(paidAmount)}
                     </Typography>
-                    {hasPendingReview && (
+                    {hasPendingReview && pendingSubmittedTotal > 0 && (
                       <Typography variant="body2">
                         {t('label_installments_in_review')}: {fCurrency(pendingSubmittedTotal)}
                       </Typography>
                     )}
+                    {hasPendingReview && pendingSubmittedTotal === 0 && (
+                      <Typography variant="body2">
+                        {t('label_installment_awaiting_review')}
+                      </Typography>
+                    )}
                     <Typography variant="subtitle2">
-                      {t('label_remaining_balance')}: {fCurrency(availableToSubmit)}
+                      {t('label_remaining_balance')}: {fCurrency(remainingBalance)}
                     </Typography>
                   </Stack>
+                )}
+
+                {installmentsEnabled && (
+                  <InvoiceInstallmentsSummary
+                    maxInstallments={currentInvoice?.maxInstallments}
+                    submissions={currentInvoice?.submissions}
+                    remainingBalance={remainingBalance}
+                  />
                 )}
 
                 {isAdmin && installmentsEnabled && pendingSubmissions.length === 0 && (
@@ -590,47 +567,23 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                   <Stack spacing={2}>
                     <Typography variant="subtitle2">{t('label_installments_to_review')}</Typography>
                     {pendingSubmissions.map((submission) => (
-                      <Stack
+                      <InvoiceSubmissionReview
                         key={submission.id}
-                        spacing={1.5}
-                        sx={{ p: 2, borderRadius: 1, bgcolor: (theme) => theme.palette.background.neutral }}
-                      >
-                        <Typography variant="subtitle2">{fCurrency(submission.amount)}</Typography>
-                        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                          {(submission.fileNames || []).map((name, index) => (
-                            <Chip
-                              key={name}
-                              size="small"
-                              variant="soft"
-                              label={name}
-                              {...(submission.images?.[index] && {
-                                component: 'a',
-                                href: submission.images[index],
-                                target: '_blank',
-                                rel: 'noopener noreferrer',
-                                clickable: true,
-                              })}
-                            />
-                          ))}
-                        </Stack>
-                        <Stack direction="row" spacing={1} justifyContent="flex-end">
-                          <Button
-                            variant="soft"
-                            color="error"
-                            disabled={reviewingId === submission.id}
-                            onClick={() => handleReviewSubmission(submission.id, false)}
-                          >
-                            {t('label_installment_reject')}
-                          </Button>
-                          <LoadingButton
-                            variant="contained"
-                            loading={reviewingId === submission.id}
-                            onClick={() => handleReviewSubmission(submission.id, true)}
-                          >
-                            {t('label_installment_approve')}
-                          </LoadingButton>
-                        </Stack>
-                      </Stack>
+                        submission={submission}
+                        installmentsEnabled={installmentsEnabled}
+                        isLast={isLast}
+                        remainingBalance={remainingBalance}
+                        usesAccounts={usesAccounts}
+                        bankAccounts={bankAccounts}
+                        accountsReady={accountsReady}
+                        accountsError={accountsError}
+                        lastAccountId={currentInvoice?.accountId}
+                        loading={reviewingId === submission.id}
+                        onApprove={(submissionId, amount, bankAccountId) =>
+                          handleReviewSubmission(submissionId, true, amount, bankAccountId)
+                        }
+                        onReject={(submissionId) => handleReviewSubmission(submissionId, false)}
+                      />
                     ))}
                   </Stack>
                 )}
@@ -641,28 +594,17 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                     <Grid sx={{ mx: 'auto' }}>{renderGallery}</Grid>
                   </Grid>
                 )}
-                {installmentsEnabled && isUser && !isFullyPaid && (
-                  <TextField
-                    size="small"
-                    type="number"
-                    label={t('label_installment_amount')}
-                    inputProps={{ min: 1, step: 1 }}
-                    value={installmentAmount}
-                    onChange={(event) => setInstallmentAmount(event.target.value)}
-                    disabled={isLastInstallment || uploading}
-                    error={!!installmentError}
-                    helperText={installmentError || `${t('label_remaining_balance')}: ${fCurrency(availableToSubmit)}`}
-                    InputLabelProps={{ shrink: true }}
-                    InputProps={{
-                      startAdornment: <InputAdornment position="start">$</InputAdornment>,
-                    }}
-                  />
+                {isUser && showUpload && (
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    {t('label_installment_upload_hint')}
+                  </Typography>
                 )}
                 {showUpload && (
                   <Field.Upload
                     multiple
                     thumbnail
                     name="images"
+                    accept={RECEIPT_ACCEPT}
                     maxSize={3145728}
                     disabled={uploading}
                     onRemove={handleRemoveFile}

@@ -9,15 +9,18 @@ import { uploadFileToS3 } from './filesS3';
 // Finanzas del club: egresos, con flujo pendiente → aprobado → pagado.
 // Reemplaza el seguimiento manual que hoy se lleva en un Excel — ver el
 // contrato de API completo en el issue del módulo de Finanzas.
+//
+// Los egresos son DEL CLUB (2026-11-18): la clave de SWR no lleva la
+// categoría seleccionada, así que al cambiar de categoría no cambian. Cada
+// egreso guarda su categoría (`workspace_id`): se elige al crear y se puede
+// cambiar al editar (`workspace_id` en el cuerpo del PUT).
 
 const URL = endpoints.expenses;
 
-export function useGetExpenses(workspaceId) {
-  const url = workspaceId ? `${URL}?workspace_id=${workspaceId}` : null;
-  const { data, isLoading, error, isValidating } = useSWR(
-    url,
-    fetcher
-  );
+const revalidateAll = () => mutate((key) => typeof key === 'string' && key.startsWith(URL));
+
+export function useGetExpenses(enabled = true) {
+  const { data, isLoading, error, isValidating } = useSWR(enabled ? URL : null, fetcher);
 
   return useMemo(
     () => ({
@@ -31,12 +34,8 @@ export function useGetExpenses(workspaceId) {
   );
 }
 
-export function useGetExpense(id, workspaceId) {
-  const url = id && workspaceId ? `${URL}/${id}?workspace_id=${workspaceId}` : null;
-  const { data, isLoading, error, isValidating } = useSWR(
-    url,
-    fetcher
-  );
+export function useGetExpense(id) {
+  const { data, isLoading, error, isValidating } = useSWR(id ? `${URL}/${id}` : null, fetcher);
 
   return useMemo(
     () => ({
@@ -49,60 +48,53 @@ export function useGetExpense(id, workspaceId) {
   );
 }
 
+// workspaceId = categoría del club donde queda registrado el egreso.
 export async function createExpense(expenseData, workspaceId) {
-  const url = workspaceId ? `${URL}?workspace_id=${workspaceId}` : URL;
-  const res = await axiosInstance.post(url, expenseData);
-  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+  const res = await axiosInstance.post(URL, expenseData, { params: { workspace_id: workspaceId } });
+  revalidateAll();
   return res.data;
 }
 
-export async function updateExpense(id, expenseData, workspaceId) {
-  const url = workspaceId ? `${URL}/${id}?workspace_id=${workspaceId}` : `${URL}/${id}`;
-  const res = await axiosInstance.put(url, expenseData);
-  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+export async function updateExpense(id, expenseData) {
+  const res = await axiosInstance.put(`${URL}/${id}`, expenseData);
+  revalidateAll();
   return res.data;
 }
 
 // Solo permitido server-side mientras status='pendiente'.
-export async function deleteExpense(id, workspaceId) {
-  const url = workspaceId ? `${URL}/${id}?workspace_id=${workspaceId}` : `${URL}/${id}`;
-  const res = await axiosInstance.delete(url);
-  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+export async function deleteExpense(id) {
+  const res = await axiosInstance.delete(`${URL}/${id}`);
+  revalidateAll();
   return res.data;
 }
 
 // ── Flujo pendiente → aprobado → pagado ──────────────────────────────
 
-export async function approveExpense(id, workspaceId) {
-  const url = workspaceId ? `${URL}/${id}/approve?workspace_id=${workspaceId}` : `${URL}/${id}/approve`;
-  const res = await axiosInstance.post(url, {});
-  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+export async function approveExpense(id) {
+  const res = await axiosInstance.post(`${URL}/${id}/approve`, {});
+  revalidateAll();
   return res.data;
 }
 
-export async function rejectExpense(id, reason, workspaceId) {
-  const url = workspaceId ? `${URL}/${id}/reject?workspace_id=${workspaceId}` : `${URL}/${id}/reject`;
-  const res = await axiosInstance.post(url, { reason });
-  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+export async function rejectExpense(id, reason) {
+  const res = await axiosInstance.post(`${URL}/${id}/reject`, { reason });
+  revalidateAll();
   return res.data;
 }
 
 // payment: { amount?, account_id, paid_at, file_names? } — `amount` vacío
 // paga el saldo completo; se puede llamar varias veces para cuotas.
-export async function markExpensePaid(id, payment, workspaceId) {
-  const url = workspaceId ? `${URL}/${id}/mark-paid?workspace_id=${workspaceId}` : `${URL}/${id}/mark-paid`;
-  const res = await axiosInstance.post(url, payment);
-  mutate((key) => typeof key === 'string' && key.startsWith(URL));
+export async function markExpensePaid(id, payment) {
+  const res = await axiosInstance.post(`${URL}/${id}/mark-paid`, payment);
+  revalidateAll();
   return res.data;
 }
 
 // ── Comprobantes de pago (reemplazables, no de una sola subida) ─────
 
-async function uploadExpenseProofFiles(expenseId, files, workspaceId) {
+async function uploadExpenseProofFiles(expenseId, files) {
   if (!files.length) return [];
-  const url = workspaceId
-    ? `${URL}/${expenseId}/generate-presigned-urls?workspace_id=${workspaceId}`
-    : `${URL}/${expenseId}/generate-presigned-urls`;
+  const url = `${URL}/${expenseId}/generate-presigned-urls`;
   const fileMetadata = files.map((file) => ({ file_name: file.name, content_type: file.type }));
 
   const res = await axiosInstance.post(url, fileMetadata);
@@ -124,10 +116,10 @@ async function uploadExpenseProofFiles(expenseId, files, workspaceId) {
 // images: array mixto de rutas ya subidas (string) y archivos nuevos
 // (File) — igual al patrón de processProductImages, para que un tesorero
 // pueda quitar/agregar capturas de pantalla sin perder las que ya subió.
-export async function processExpenseProofImages(expenseId, images, workspaceId) {
+export async function processExpenseProofImages(expenseId, images) {
   if (!images?.length) return [];
   const existingPaths = images.filter((image) => typeof image === 'string');
   const newFiles = images.filter((image) => image instanceof File);
-  const newPaths = await uploadExpenseProofFiles(expenseId, newFiles, workspaceId);
+  const newPaths = await uploadExpenseProofFiles(expenseId, newFiles);
   return [...existingPaths, ...newPaths];
 }

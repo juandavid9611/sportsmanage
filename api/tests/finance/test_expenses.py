@@ -7,9 +7,12 @@ from fastapi import HTTPException
 
 from api.schemas.expenses import CreateExpense, ExpenseFileSpec, MarkPaid, UpdateExpense
 from repositories.ddb_transactions import TransactionConflict
+from services import expense_service
+from tests.finance.concurrency_support import interleave_before_commit
 
 from .test_expenses_support import (ACC, OTHER_WS, WS, approved_expense, env, make_bank,  # noqa: F401
                                     make_expense, pay)
+from .moto_threads import moto_threads
 
 
 def fails(status, call):
@@ -34,25 +37,29 @@ def test_create_defaults_and_validation(env):
 
 def test_client_cannot_write_protected_fields(env):
     body = CreateExpense(team="general", category="Cancha", detail="x", expense_date="2026-05-10",
-                         total_amount=10, **{"status": "pagado", "paid_amount": 99, "account_id": "bac_x"})
+                         total_amount=10, **{"status": "pagado", "paid_amount": 99})
     exp = env.expenses.create(body, WS, ACC, "u1")
     assert exp["status"] == "pendiente" and exp["paid_amount"] == 0 and exp["account_id"] is None
     upd = env.expenses.update(exp["id"], UpdateExpense(detail="y", **{"status": "pagado", "requested_by": "z"}), WS, ACC, "u1")
     assert upd["status"] == "pendiente" and upd["requested_by"] == "u1" and upd["detail"] == "y"
 
 
-def test_budget_item_must_exist_in_this_account_and_workspace(env):
+def test_budget_item_must_exist_in_this_club(env):
+    # Changed 2026-11-18 (budget is club-wide): an item of another workspace of the club was a 422 before.
     env.budget.items["bgi_1"] = {"id": "bgi_1", "account_id": ACC, "workspace_id": WS}
     env.budget.items["bgi_other_ws"] = {"id": "bgi_other_ws", "account_id": ACC, "workspace_id": OTHER_WS}
     env.budget.items["bgi_other_acc"] = {"id": "bgi_other_acc", "account_id": "acc2", "workspace_id": WS}
     ok = make_expense(env, budget_item_id="bgi_1", budget_quantity=3)
     assert ok["budget_item_id"] == "bgi_1" and ok["budget_quantity"] == 3
-    for item in ("bgi_missing", "bgi_other_ws", "bgi_other_acc"):
+    assert make_expense(env, budget_item_id="bgi_other_ws")["budget_item_id"] == "bgi_other_ws"
+    for item in ("bgi_missing", "bgi_other_acc"):
         fails(422, lambda item=item: make_expense(env, budget_item_id=item))
     fails(422, lambda: make_expense(env, budget_item_id="bgi_1", budget_quantity=0))
 
 
-def test_tenant_isolation_and_wrong_workspace(env):
+def test_tenant_isolation_is_404(env):
+    # Changed 2026-11-18 (finance is club-wide): calls from another workspace of the club were 404 before; they work
+    # now (see test_club_finance_scope.py). Another club is still a 404.
     exp = make_expense(env)
     calls = [
         lambda ws, acc: env.expenses.get(exp["id"], ws, acc),
@@ -64,8 +71,8 @@ def test_tenant_isolation_and_wrong_workspace(env):
     ]
     for call in calls:
         fails(404, lambda call=call: call(WS, "acc2"))
-        fails(404, lambda call=call: call(OTHER_WS, ACC))
-    assert env.expenses.list_expenses(WS, "acc2") == [] and env.expenses.list_expenses(OTHER_WS, ACC) == []
+    assert env.expenses.list_expenses(WS, "acc2") == [] and env.expenses.list_expenses(None, "acc2") == []
+    assert env.expenses.list_expenses(OTHER_WS, ACC) == []  # workspace_id is a filter now
 
 
 # ------------------------------------------------------------------ PUT
@@ -230,7 +237,25 @@ def test_replay_after_the_expense_is_fully_paid_still_returns_200_state(env):
     assert pay(env, exp["id"], bank["id"], key="key-full-0001") == first
 
 
-def test_concurrent_double_submit_same_key_one_payment(env):
+def test_double_submit_that_lost_the_race_replays_the_winner(env, monkeypatch):
+    """Deterministic interleaving: the retry read no payment yet, the first request commits, then the retry's
+    transaction is cancelled and its strongly consistent re-read finds the stored payment: same answer."""
+    bank = make_bank(env)
+    exp = approved_expense(env, total=100)
+    winner = {}
+    interleave_before_commit(monkeypatch, expense_service,
+                             lambda: winner.update(pay(env, exp["id"], bank["id"], key="key-double-01")))
+    late = pay(env, exp["id"], bank["id"], key="key-double-01")
+    assert winner and late == winner
+    detail = env.expenses.get(exp["id"], WS, ACC)
+    assert detail["paid_amount"] == 100 and len(detail["payments"]) == 1
+
+
+@moto_threads
+def test_concurrent_double_submit_same_key_any_valid_outcome(env):
+    """Real threads. A loser whose cancelled transaction collided with one still in flight may re-read before the
+    winner is visible and answer 409 ("changed while paying"); if every one is cancelled nothing is written.
+    Never: two payment rows or a paid amount that is not the sum of the rows."""
     bank = make_bank(env)
     exp = approved_expense(env, total=100)
     results, errors = [], []
@@ -238,15 +263,18 @@ def test_concurrent_double_submit_same_key_one_payment(env):
     def go():
         try:
             results.append(pay(env, exp["id"], bank["id"], key="key-double-01"))
-        except HTTPException as exc:  # pragma: no cover - must not happen
-            errors.append(exc)
+        except HTTPException as exc:
+            errors.append(exc.status_code)
 
     threads = [threading.Thread(target=go) for _ in range(8)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert not errors and len(results) == 8 and all(r == results[0] for r in results)
+    assert set(errors) <= {409} and len(results) + len(errors) == 8
+    assert all(r == results[0] for r in results)  # every success is the same stored payment
     detail = env.expenses.get(exp["id"], WS, ACC)
-    assert detail["paid_amount"] == 100 and len(detail["payments"]) == 1
+    stored = len(detail["payments"])
+    assert stored == (1 if results else 0)
+    assert detail["paid_amount"] == 100 * stored
 
 
 def test_concurrent_different_keys_cannot_overpay(env):
@@ -271,7 +299,23 @@ def test_concurrent_different_keys_cannot_overpay(env):
     fails(409, lambda: pay(env, exp["id"], bank["id"], amount=1, key="key-loser-002"))
 
 
-def test_concurrent_threads_with_different_keys_total_never_exceeds(env):
+def test_payment_that_lost_the_race_cannot_overpay(env, monkeypatch):
+    """Deterministic interleaving: A read paid=0 and wants 60, B pays 60 first, then A's transaction (60 + 60 > 100)
+    is cancelled and A is told the balance is gone. Exactly one payment row, paid = 60."""
+    bank = make_bank(env)
+    exp = approved_expense(env, total=100)
+    interleave_before_commit(monkeypatch, expense_service,
+                             lambda: pay(env, exp["id"], bank["id"], amount=60, key="key-winner-01"))
+    detail = fails(409, lambda: pay(env, exp["id"], bank["id"], amount=60, key="key-late-0001"))
+    assert "remaining balance" in detail
+    done = env.expenses.get(exp["id"], WS, ACC)
+    assert done["paid_amount"] == 60 and len(done["payments"]) == 1
+    assert env.banks.get(bank["id"], WS, ACC)["balance"] == 1000 - 60
+
+
+@moto_threads
+def test_concurrent_threads_with_different_keys_any_valid_outcome(env):
+    """Real threads, 60 + 60 > 100: at most one can win (all may be cancelled). Never overpaid, never half-written."""
     bank = make_bank(env)
     exp = approved_expense(env, total=100)
     outcomes = []
@@ -286,8 +330,12 @@ def test_concurrent_threads_with_different_keys_total_never_exceeds(env):
     threads = [threading.Thread(target=go, args=(i,)) for i in range(6)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert outcomes.count("ok") == 1  # 60 + 60 > 100
-    assert env.expenses.get(exp["id"], WS, ACC)["paid_amount"] == 60
+    wins = outcomes.count("ok")
+    # a thread that starts after the winner committed fails the up-front check (422); one that raced it gets a 409
+    assert wins in (0, 1) and all(o == "ok" or o in (409, 422) for o in outcomes)
+    done = env.expenses.get(exp["id"], WS, ACC)
+    assert done["paid_amount"] == 60 * wins <= 100 and len(done["payments"]) == wins
+    assert env.banks.get(bank["id"], WS, ACC)["balance"] == 1000 - 60 * wins
 
 
 def test_mark_paid_account_and_input_validation(env):
@@ -310,13 +358,15 @@ def test_mark_paid_account_and_input_validation(env):
     assert pay(env, exp["id"], live["id"], paid_at="2026-05-11")["amount"] == 100
 
 
-def test_cross_workspace_account_requires_admin_of_its_workspace(env):
+def test_bank_of_another_category_only_needs_club_finance_admin(env):
+    # Changed 2026-11-18 (finance is club-wide): u2 (admin of WS only) paying from a bank of OTHER_WS was a 403
+    # ("cross-workspace rule"). Now any admin of a category of the club may; a non-admin still gets a 403.
     foreign = make_bank(env, ws=OTHER_WS)  # lives in another workspace
     exp = approved_expense(env, total=100)
-    # u2 is admin of WS only -> 403; u1 is admin of both -> allowed
-    fails(403, lambda: pay(env, exp["id"], foreign["id"], user="u2"))
+    fails(403, lambda: pay(env, exp["id"], foreign["id"], user="u_member"))
     assert env.expenses.get(exp["id"], WS, ACC)["paid_amount"] == 0
-    assert pay(env, exp["id"], foreign["id"], user="u1", key="key-xws-0001")["account_id"] == foreign["id"]
+    payment = pay(env, exp["id"], foreign["id"], user="u2", key="key-xws-0001")
+    assert payment["account_id"] == foreign["id"] and payment["workspace_id"] == WS  # lives with its expense
     assert env.banks.get(foreign["id"], OTHER_WS, ACC)["balance"] == 1000 - 100
 
 
@@ -383,5 +433,7 @@ def test_presigned_uploads_are_scoped_validated_and_match_mark_paid_keys(env):
         [],
     ):
         fails(422, lambda bad=bad: env.expenses.presign_uploads(exp["id"], bad, None, WS, ACC))
-    fails(404, lambda: env.expenses.presign_uploads(exp["id"], [ExpenseFileSpec(file_name="a.png", content_type="image/png")], None, OTHER_WS, ACC))
+    # since 2026-11-18 another category of the club may upload (was 404); another club still cannot
+    assert env.expenses.presign_uploads(
+        exp["id"], [ExpenseFileSpec(file_name="a.png", content_type="image/png")], None, OTHER_WS, ACC)["urls"]
     fails(404, lambda: env.expenses.presign_uploads(exp["id"], [ExpenseFileSpec(file_name="a.png", content_type="image/png")], None, WS, "acc2"))

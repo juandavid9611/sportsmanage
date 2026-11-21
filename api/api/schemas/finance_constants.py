@@ -30,8 +30,17 @@ ID_PREFIXES = {
     "budget_item": "bgi",
     "budget_quantity": "bgq",
     "payment_submission": "sub",
+    "finance_tournament": "ftn",
+    "finance_tournament_line": "ftl",
 }
 
 MAX_TEXT = 280
 MAX_NAME = 120
 MAX_FILE_NAME = 120
+
+# Finance is club-wide (Daniel, 2026-11-18): on the finance routes `workspace_id` never decides access.
+FINANCE_WS_DOC = (
+    "Optional. On lists: only rows filed under this category (workspace); absent = the whole club. "
+    "On create: the category the new row is filed under (required, a workspace of this club, else 422). "
+    "On single-row calls it is ignored (kept for old clients)."
+)

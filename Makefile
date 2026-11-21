@@ -4,7 +4,7 @@
 .DEFAULT_GOAL := help
 PYTHON ?= python3.12
 
-.PHONY: help api-venv api-test web-install web-dev web-lint web-build infra-venv infra-synth synth-diff
+.PHONY: help api-venv api-test web-install web-dev web-lint web-build infra-venv infra-synth synth-diff hooks secrets-scan
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -46,3 +46,11 @@ infra-synth: ## Offline synth of the dev and prod stacks (dummy env vars, dummy 
 synth-diff: ## Compare HEAD against a base checkout: make synth-diff BASE=/path/to/other/checkout
 	@test -n "$(BASE)" || (echo "usage: make synth-diff BASE=/path/to/base/checkout" && exit 2)
 	infra/.venv/bin/python tools/synth_diff.py --base $(BASE) --head .
+
+# Secrets: CI scans every pull request (.github/workflows/secret-scan.yml). Same tool, same pinned image.
+hooks: ## Enable the pre-commit guard for this clone (blocks .env files, runs gitleaks if installed)
+	git config core.hooksPath .githooks
+	@echo "pre-commit guard enabled (.githooks/pre-commit)"
+
+secrets-scan: ## Scan the whole git history for committed secrets (needs Docker; known old findings are in .gitleaksignore)
+	docker run --rm -v "$(CURDIR):/repo:ro" zricethezav/gitleaks:v8.24.2 detect --source /repo --redact=100 --no-banner

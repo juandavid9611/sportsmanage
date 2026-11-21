@@ -39,6 +39,10 @@ Makefile             `make help`: api-venv, api-test, web-*, infra-synth, synth-
 - Never commit `.env` files, `lambda_function.zip`, `node_modules`, `.venv`,
   `cdk.out` or any secret value. Refer to secrets by name only.
 - Do not fix unrelated problems inside a feature change; open a separate PR.
+- `.claude/settings.json` holds this repo's permission guardrails (no `cdk deploy`, no push to `main`/`develop`,
+  no force push, no `.env` reads, AWS and `.github/`/`infra/` edits need confirmation). Do not edit or work around
+  it unless the owner asks; if a rule blocks something you need, say so instead of trying another form of the command.
+- Run `make hooks` once per clone (blocks `.env` commits). `make secrets-scan` scans the history for credentials.
 
 ## Working on the API
 

@@ -14,6 +14,8 @@ import { useWorkspace } from 'src/workspace/workspace-provider';
 import { bulletColor } from 'src/components/nav-section';
 import { useSettingsContext } from 'src/components/settings';
 
+import { useClubFinance } from 'src/sections/finanzas/use-club-finance';
+
 import { useAuthContext } from 'src/auth/hooks';
 
 import { Main } from './main';
@@ -44,6 +46,7 @@ export function DashboardLayout({ sx, children, data }) {
   const { user } = useAuthContext();
 
   const { workspaces } = useWorkspace();
+  const { isFinanceAdmin } = useClubFinance();
 
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
   const activeAccountType =
@@ -51,7 +54,11 @@ export function DashboardLayout({ sx, children, data }) {
   const defaultNavData =
     activeRole === 'team_owner'
       ? getTeamOwnerNavData(t)
-      : filterNavByAccountType(getDashboardNavData(t, i18n.resolvedLanguage), activeAccountType);
+      : filterNavByAccountType(
+          getDashboardNavData(t, i18n.resolvedLanguage),
+          activeAccountType,
+          isFinanceAdmin
+        );
   const navData = data?.nav ?? defaultNavData;
 
   const isNavMini = settings.navLayout === 'mini';
@@ -209,11 +216,12 @@ export function DashboardLayout({ sx, children, data }) {
 
 // ----------------------------------------------------------------------
 
-function filterNavByAccountType(navGroups, accountType) {
+function filterNavByAccountType(navGroups, accountType, isFinanceAdmin) {
   return navGroups.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
       if (accountType === 'tournament' && item.clubOnly) return false;
+      if (item.financeAdmin && !isFinanceAdmin) return false;
       if (accountType !== 'tournament' && item.tournamentOnly) return false;
       return true;
     }),

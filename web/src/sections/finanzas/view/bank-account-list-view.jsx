@@ -10,7 +10,6 @@ import TableContainer from '@mui/material/TableContainer';
 import { paths } from 'src/routes/paths';
 
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 import { deleteBankAccount, useGetBankAccounts } from 'src/actions/bankAccounts';
 
 import { toast } from 'src/components/snackbar';
@@ -44,11 +43,8 @@ export function BankAccountListView() {
   const { t } = useTranslation();
   const settings = useSettingsContext();
   const table = useTable({ defaultRowsPerPage: 25 });
-  const { selectedWorkspace } = useWorkspace();
-
-  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    selectedWorkspace?.id
-  );
+  // Cuentas de todo el club: no cambian al cambiar de categoría.
+  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [currentAccount, setCurrentAccount] = useState(null);
@@ -67,14 +63,14 @@ export function BankAccountListView() {
 
   const handleDeactivate = useCallback(async () => {
     try {
-      await deleteBankAccount(deactivateTarget.id, selectedWorkspace?.id);
+      await deleteBankAccount(deactivateTarget.id);
       toast.success(t('label_account_deactivated'));
     } catch (error) {
       toast.error(error.message);
     } finally {
       setDeactivateTarget(null);
     }
-  }, [deactivateTarget, selectedWorkspace?.id, t]);
+  }, [deactivateTarget, t]);
 
   if (bankAccountsLoading) return <LoadingScreen />;
 

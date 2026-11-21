@@ -42,6 +42,8 @@ TABLES = {
         ("account_id_index", "account_id", "id", S),
         ("payment_request_id_index", "payment_request_id", "id", S),
     ]),
+    # Tournaments budgeted in Finanzas (not "Torneos del Club"): payment requests and expenses link them.
+    "FinanceTournament": ("FINANCE_TOURNAMENT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
 }
 
 

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel
 
 from auth import (
+    ClubFinanceAdminChecker,
     PermissionChecker,
     WorkspacePermissionChecker,
     get_account_id,
@@ -50,6 +51,23 @@ async def list_payment_requests(
     
     items = svc.list_payment_requests(account_id, user_id=user_id, group=workspace_id)
     return items
+
+
+@router.get("/club", dependencies=[Depends(ClubFinanceAdminChecker())])
+async def list_club_payment_requests(
+    workspace_id: str | None = None,
+    tournament_id: str | None = Query(None, description="Only the requests linked to this finance tournament (Finanzas > Torneos)"),
+    account_id: str = Depends(get_account_id),
+    svc: PaymentRequestService = Depends(get_payment_request_service)
+):
+    """Read-only list of the payment requests of EVERY category of the club, for the finance budget (income).
+
+    Finance belongs to the club (docs/plans/finance-backend.md section 1): any active admin of at least one category
+    of a club account may read it, whatever category they stand in. `workspace_id` is only an optional filter.
+    `GET /payment_requests` keeps its own rules (players and category admins see what they saw before).
+    Declared before `/{payment_request_id}` so that "club" is not taken as an id.
+    """
+    return svc.list_payment_requests(account_id, group=workspace_id, tournament_id=tournament_id)
 
 @router.post(
     "",
@@ -265,7 +283,7 @@ async def review_payment(
     current_user: dict = Depends(get_current_user),
     svc: PaymentRequestService = Depends(get_payment_request_service)
 ):
-    """Approve or reject a submission (workspace admin). Idempotent for the same decision."""
+    """Approve (with the amount the admin confirms) or reject a submission (workspace admin). Idempotent for the same decision."""
     _get_in_workspace(svc, payment_request_id, account_id, workspace_id)
     return svc.review_payment(
         payment_request_id,
@@ -274,6 +292,7 @@ async def review_payment(
         submission_id=body.submissionId,
         approve=body.approve,
         bank_account_id=body.accountId,
+        amount=body.amount,
     )
 
 

@@ -185,6 +185,22 @@ Never push directly to `main` or `develop` and never force-push.
 > (`github.actor` guard in `api-deploy.yml` and `infra-deploy.yml`), so a push to `main` by anyone else deploys
 > nothing to prod. The guard prevents accidents; it is not a security boundary.
 
+### Automation around pull requests
+
+| What | Where | Does |
+|------|-------|------|
+| PR template | `.github/pull_request_template.md` | Checklist shown when you open a PR (checks run, no secrets, infra rules, Decimal money) |
+| Labels | `.github/labeler.yml`, `labeler.yml` workflow | Adds `api` / `web` / `infra` / `ci` / `docs` and `owner-review` from the files changed |
+| Slack | `notify-slack.yml` | Pings when someone other than the owner opens a PR (with the areas it touches) and when a CI check fails. Webhook: secret `SLACK_WEBHOOK_URL_REVIEWS`, else `SLACK_WEBHOOK_URL_DEV` |
+| Secret scan | `secret-scan.yml`, `.gitleaksignore` | `gitleaks` over the commits a PR or push adds; fails on any new credential. Locally: `make secrets-scan` (Docker) |
+| Pre-commit guard | `.githooks/pre-commit`, `make hooks` | Refuses `.env` files, and runs gitleaks if it is installed. Run `make hooks` once per clone |
+| Claude Code guardrails | `.claude/settings.json` | Rules for every Claude Code session in this repo: no `cdk deploy`, no push to `main`/`develop`, no force push, no `gh pr merge`/`gh workflow run`/`gh secret`, no AWS write or IAM commands, no reading `.env` or `~/.aws`; asks before other pushes, `aws`, and edits to `.github/`, `infra/`, `.claude/`, `.githooks/`, `Makefile` |
+
+The Claude rules are guardrails, not a security boundary: a rule matches the command text as written
+(`git -C . push origin main` is not the same text as `git push origin main`). For hard enforcement use the
+sandbox or a hook. The same goes for the workflow guards above.
+
+
 What each workflow does (the deploys are path-filtered, so a change only deploys its own part; the CI checks run on every PR so they can be required once branch protection is enforced):
 
 | Workflow | Runs when | Does |

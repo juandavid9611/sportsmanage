@@ -55,6 +55,10 @@ class FakeMembership:
     def get_user_role_in_workspace(self, user_id, account_id, workspace_id):
         return self.roles.get((user_id, workspace_id))
 
+    def get_user_account_memberships(self, user_id, account_id, include_workspaceless=False):
+        return [{"user_id": u, "account_id": account_id, "workspace_id": w, "role": r, "status": "active"}
+                for (u, w), r in self.roles.items() if u == user_id]
+
 
 class FakeAccounts:
     def __init__(self, account_type="club"):
@@ -142,13 +146,24 @@ def make_service(*, accounts=None, membership=None, order_repo=None, notifier=No
     )
 
 
+# The player no longer chooses an amount: the receipt is sent without one and the admin types it on review.
+# Tests that only care about the money flow say `submit(svc, amount=...)` for "the amount the admin will
+# approve"; `review()` then sends it. The service itself never sees it at submit time.
+_ADMIN_AMOUNT: dict[str, Decimal] = {}
+
+
 def submit(svc, *, amount=None, files=("r1.png",), pr_id="pr1", user=PAYEE, bank=None, upload_files=True):
     if upload_files:
         for f in files:
             upload(svc, f, pr_id=pr_id)
-    return svc.submit_payment(pr_id, ACC, user_id=user, amount=amount, file_names=list(files), bank_account_id=bank)
+    out = svc.submit_payment(pr_id, ACC, user_id=user, file_names=list(files), bank_account_id=bank)
+    if amount is not None:
+        _ADMIN_AMOUNT[out["submissionId"]] = Decimal(str(amount))
+    return out
 
 
-def review(svc, submission_id, approve=True, *, pr_id="pr1", reviewer=ADMIN, bank=None):
+def review(svc, submission_id, approve=True, *, pr_id="pr1", reviewer=ADMIN, bank=None, amount=None):
+    if amount is None and approve:
+        amount = _ADMIN_AMOUNT.get(submission_id)
     return svc.review_payment(pr_id, ACC, reviewer_id=reviewer, submission_id=submission_id, approve=approve,
-                              bank_account_id=bank)
+                              bank_account_id=bank, amount=amount)

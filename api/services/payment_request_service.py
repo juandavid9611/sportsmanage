@@ -61,6 +61,9 @@ def _paid_of(item: dict[str, Any]) -> Decimal:
     return _dec(item.get("user_price")) if _status_of(item) == "paid" else Decimal("0")
 
 
+paid_amount_of = _paid_of  # public name for other services (finance tournaments)
+
+
 def _remaining_of(item: dict[str, Any]) -> Decimal:
     return max(Decimal("0"), _dec(item.get("user_price")) - _paid_of(item))
 
@@ -95,7 +98,9 @@ class PaymentRequestService:
         bank_accounts=None,
         membership=None,
         accounts=None,
+        tournaments=None,
     ):
+        self.tournaments = tournaments  # FinanceTournamentRepo: .get(tournament_id, account_id) -> dict | None
         self.submissions = submissions  # PaymentSubmissionRepo
         self.adjustments = adjustments  # BankAdjustmentRepo
         self.bank_accounts = bank_accounts  # .get(bank_account_id, account_id) -> dict | None
@@ -128,10 +133,14 @@ class PaymentRequestService:
         return self._map_payment_request(item, get_presigned_url=False) if item else None
 
     def get_detail(
-        self, payment_request_id: str, account_id: str, *, viewer_id: str | None = None, viewer_is_admin: bool = False
+        self, payment_request_id: str, account_id: str, *, viewer_id: str | None = None, viewer_is_admin: bool = False,
+        consistent: bool = False,
     ) -> dict[str, Any] | None:
-        """The payment request plus its `submissions` (admins: all of them; the payee: their own)."""
-        raw = self.repo.get(payment_request_id, account_id)
+        """The payment request plus its `submissions` (admins: all of them; the payee: their own).
+
+        `consistent=True` reads the request itself strongly consistent (used right after a TransactionConflict).
+        The submissions come from a GSI query, which DynamoDB can only serve eventually consistent."""
+        raw = self.repo.get(payment_request_id, account_id, consistent=consistent)
         if not raw:
             return None
         stored = self._stored_submissions(payment_request_id, account_id)
@@ -148,22 +157,55 @@ class PaymentRequestService:
                              if banked and is_admin else None)
         return item
 
-    def list_payment_requests(self, account_id: str, *, user_id: str | None = None, group: str | None = None) -> list[dict[str, Any]]:
-        """List payment requests with optional filtering by user_id and/or group (workspace_id)"""
-        if user_id or group:
+    def list_payment_requests(
+        self, account_id: str, *, user_id: str | None = None, group: str | None = None,
+        tournament_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List payment requests with optional filtering by user_id, group (workspace_id) and/or finance tournament"""
+        if tournament_id:
+            items = [i for i in self.repo.list_by_tournament(account_id, tournament_id)
+                     if (not user_id or i.get("user_id") == user_id) and (not group or i.get("user_group") == group)]
+        elif user_id or group:
             items = self.repo.list_filtered(account_id, user_id=user_id, group=group)
         else:
             items = self.repo.list_all(account_id)
         return [self._map_payment_request(i, get_presigned_url=False) for i in items]
 
-    def bulk_create(self, bulk_item: BulkPutPaymentRequest, account_id: str) -> list[dict[str, Any]]:
+    def tournament_charges(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
+        """Stored rows (snake_case, Decimal) of the payment requests linked to a finance tournament (any status)."""
+        return list(self.repo.list_by_tournament(account_id, tournament_id))
+
+    def charges_with_tournament(self, account_id: str) -> list[dict[str, Any]]:
+        """Stored rows of every payment request linked to some finance tournament (for the tournaments list)."""
+        return list(self.repo.list_with_tournament(account_id))
+
+    def _require_tournament(self, tournament_id: str, account_id: str) -> dict[str, Any]:
+        """A finance tournament (Finanzas > Torneos) of this account (tenant checked by the repo), else 422."""
+        tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
+        if not tournament:
+            raise _http(422, "tournamentId does not exist in this club.")
+        return tournament
+
+    def bulk_create(
+        self, bulk_item: BulkPutPaymentRequest, account_id: str, *, item_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """One payment request per user of `paymentRequestTo` (validation, storage and notification).
+
+        `item_id` (one user only) makes the creation idempotent: the request gets that deterministic id and is
+        written with `attribute_not_exists(id)`; when it already exists nothing is written or notified and the
+        result is `[]` (used by the finance tournament charges, so a retry or two admins never charge twice)."""
         if bulk_item is None or not hasattr(bulk_item, "paymentRequestTo") or not bulk_item.paymentRequestTo:
             raise ValueError("No users provided for payment request creation.")
+        if item_id is not None and len(bulk_item.paymentRequestTo) != 1:
+            raise ValueError("item_id needs exactly one user.")
         allow, max_installments = self._validate_installment_settings(
             bulk_item.allowInstallments, bulk_item.maxInstallments, current_allow=False, current_max=None
         )
         price = self._money(bulk_item.userPrice, "userPrice", allow_zero=True)
         overdue_price = self._money(bulk_item.overduePrice, "overduePrice", allow_zero=True) if bulk_item.overduePrice is not None else None
+        tournament_id = (bulk_item.tournamentId or "").strip() or None
+        if tournament_id:
+            self._require_tournament(tournament_id, account_id)
 
         new_payment_requests = []
         created_time = int(time())
@@ -178,7 +220,14 @@ class PaymentRequestService:
                 "paid_amount": Decimal("0"),
                 "original_amount": price,
             })
-            self.repo.put(new_payment_request)
+            if tournament_id:
+                new_payment_request["tournament_id"] = tournament_id
+            if item_id is None:
+                self.repo.put(new_payment_request)
+            else:
+                new_payment_request["id"] = item_id
+                if not self.repo.put_new(new_payment_request):
+                    return []  # already created (retry / concurrent call): no second charge, no second email
             try:
                 self.notifier.payment_created(
                     email=user["email"],
@@ -219,10 +268,14 @@ class PaymentRequestService:
             and self._has_pending_review(payment_request_id, account_id)
         ):
             waiting = next(s for s in self._stored_submissions(payment_request_id, account_id) if s.get("status") == "pending_review")
+            approving = new_status == "paid"
             self.review_payment(
                 payment_request_id, account_id, reviewer_id=updated_by, submission_id=waiting["id"],
-                approve=(new_status == "paid"),
-                bank_account_id=(item.accountId if new_status == "paid" else None),
+                approve=approving,
+                bank_account_id=(item.accountId if approving else None),
+                # Choosing status "paid" means the balance is settled: a receipt without a fixed amount
+                # pays what is left. (A receipt that carries an amount keeps it.)
+                amount=(_remaining_of(raw) if approving and waiting.get("amount") is None else None),
             )
             raw = self.repo.get(payment_request_id, account_id)
             existing = self._map_payment_request(dict(raw), get_presigned_url=False)
@@ -264,6 +317,14 @@ class PaymentRequestService:
 
         remove: list[str] = []
         extra_items: list[dict[str, Any]] = []
+        if item.tournamentId is not None:  # finance tournament link: absent/null = keep, "" = unlink
+            wanted = item.tournamentId.strip()
+            if not wanted:
+                if raw.get("tournament_id"):
+                    remove.append("tournament_id")
+            elif wanted != raw.get("tournament_id"):
+                self._require_tournament(wanted, account_id)
+                updates["tournament_id"] = wanted
         if new_status is not None:
             if new_status in ("partial", "approval_pending"):
                 raise _http(422, f"status '{new_status}' cannot be set by hand.")
@@ -372,7 +433,7 @@ class PaymentRequestService:
         account_id: str,
         *,
         user_id: str | None,
-        amount: Decimal | None,
+        amount: Decimal | None = None,  # deprecated and ignored: the admin sets the amount when approving
         file_names: list[str],
         bank_account_id: str | None = None,
     ) -> dict[str, Any]:
@@ -391,21 +452,14 @@ class PaymentRequestService:
         if remaining <= 0:
             raise _http(409, "Nothing left to pay.")
 
+        # The player never chooses the amount: they only upload the receipt. The admin sets the real amount
+        # when reviewing, so the submission is stored with `amount = None` (any `amount` a client still sends
+        # is ignored). Only the installment cap is checked here; the amount rules live in review_payment.
         subs = self._stored_submissions(payment_request_id, account_id)
         active = [s for s in subs if s.get("status") != "rejected"]
         allow, max_installments = bool(raw.get("allow_installments")), raw.get("max_installments")
-        if not allow or amount is None:
-            amount = remaining
-        else:
-            amount = self._money(amount, "amount")
-            if amount > remaining:
-                raise _http(422, f"amount exceeds the remaining balance ({plain_number(remaining)}).")
-            if max_installments:
-                n = len(active)
-                if n >= int(max_installments):
-                    raise _http(409, f"The maximum number of installments ({int(max_installments)}) was reached.")
-                if n + 1 == int(max_installments) and amount != remaining:
-                    raise _http(422, f"This is the last allowed installment: it must cover the remaining balance ({plain_number(remaining)}).")
+        if allow and max_installments and len(active) >= int(max_installments):
+            raise _http(409, f"The maximum number of installments ({int(max_installments)}) was reached.")
 
         names = self._validate_file_names(file_names)
         locked = {key for s in active for key in (s.get("images") or [])}
@@ -420,7 +474,7 @@ class PaymentRequestService:
             "account_id": account_id,
             "payment_request_id": payment_request_id,
             "user_id": raw["user_id"],
-            "amount": amount,
+            "amount": None,  # pending: the admin sets it on approval
             "file_names": names,
             "images": keys,
             "bank_account_id": bank["id"] if bank else None,
@@ -457,7 +511,7 @@ class PaymentRequestService:
             "submissionId": submission["id"],
             "paymentRequestId": payment_request_id,
             "status": "approval_pending",
-            "amount": plain_number(amount),
+            "amount": None,
             "paidAmount": plain_number(paid),
             "remaining": plain_number(remaining),
         }
@@ -472,28 +526,37 @@ class PaymentRequestService:
         submission_id: str,
         approve: bool,
         bank_account_id: str | None = None,
+        amount: Decimal | None = None,
     ) -> dict[str, Any]:
+        """Approve (with the amount the admin confirms) or reject a submission.
+
+        `amount` only matters when approving. It is what the player really paid, set by the admin:
+        > 0, at most the remaining balance, and the last allowed installment must close the balance.
+        Omitted, it falls back to the amount an old submission carries, or to the remaining balance when
+        the request has no installments (a single full payment). Rejecting ignores it.
+        """
         raw = self.repo.get(payment_request_id, account_id)
         if not raw:
             raise _http(404, f"Payment Request {payment_request_id} not found")
         sub = self._resolve_submission(raw, account_id, submission_id)
         decision = "approved" if approve else "rejected"
+        requested = self._money(amount, "amount") if (approve and amount is not None) else None
 
         if sub["status"] != "pending_review":
-            if not self._same_decision(sub, decision):
-                raise _http(409, f"This submission was already {sub['status']}.")
+            self._require_same_decision(sub, decision, requested)
             return self._review_result(raw, account_id, sub, replayed=True)
 
         if _status_of(raw) != "approval_pending":
             raise _http(409, "The payment request is not under review.")
-        total, paid, amount = _dec(raw.get("user_price")), _paid_of(raw), _dec(sub["amount"])
+        total, paid = _dec(raw.get("user_price")), _paid_of(raw)
         status_before = raw.get("status_before_review")
+        amount = self._approved_amount(raw, sub, requested, total - paid, account_id) if approve else None
 
         updates: dict[str, Any]
         bank = None
         if approve:
             new_paid = paid + amount
-            if new_paid > total:
+            if new_paid > total:  # only an amount inherited from an old submission can get here
                 raise _http(409, "Approving this payment would exceed the total amount; reject it instead.")
             if new_paid >= total:
                 new_status = "paid"
@@ -519,7 +582,7 @@ class PaymentRequestService:
         items = [
             self.submissions.tx_review(
                 sub["id"], status=decision, reviewed_by=reviewer_id, reviewed_at=now,
-                bank_account_id=bank["id"] if bank else None,
+                bank_account_id=bank["id"] if bank else None, amount=amount,
             ),
             self.repo.tx_update(
                 payment_request_id,
@@ -537,11 +600,12 @@ class PaymentRequestService:
         try:
             transact_write(items)
         except TransactionConflict:
-            fresh = self.submissions.get(sub["id"], account_id)
+            # Strongly consistent: an eventually consistent read could still show `pending_review` right after
+            # the winning transaction and turn a replay into a misleading 409.
+            fresh = self.submissions.get(sub["id"], account_id, consistent=True)
             if fresh and fresh["status"] != "pending_review":
-                if self._same_decision(fresh, decision):
-                    return self._review_result(raw, account_id, fresh, replayed=True)
-                raise _http(409, f"This submission was already {fresh['status']}.")
+                self._require_same_decision(fresh, decision, requested)
+                return self._review_result(raw, account_id, fresh, replayed=True, consistent=True)
             raise _http(409, "The payment request changed meanwhile; reload it and try again.")
 
         new_item = self._get_light(payment_request_id, account_id)
@@ -550,13 +614,54 @@ class PaymentRequestService:
             self._append_order_event_for_status(new_item, account_id)
         return self._review_result(raw, account_id, self.submissions.get(sub["id"], account_id), replayed=False)
 
-    def _review_result(self, raw: dict[str, Any], account_id: str, sub: dict[str, Any], *, replayed: bool) -> dict[str, Any]:
-        detail = self.get_detail(raw["id"], account_id, viewer_is_admin=True)
+    def _review_result(self, raw: dict[str, Any], account_id: str, sub: dict[str, Any], *, replayed: bool,
+                       consistent: bool = False) -> dict[str, Any]:
+        detail = self.get_detail(raw["id"], account_id, viewer_is_admin=True, consistent=consistent)
         return {"submissionId": sub["id"], "decision": sub["status"], "replayed": replayed, "paymentRequest": detail}
 
     @staticmethod
-    def _same_decision(sub: dict[str, Any], decision: str) -> bool:
-        return sub["status"] == decision
+    def _require_same_decision(sub: dict[str, Any], decision: str, requested: Decimal | None) -> None:
+        """Replay guard: an already reviewed submission only answers the same decision (and the same amount)."""
+        if sub["status"] != decision:
+            raise _http(409, f"This submission was already {sub['status']}.")
+        if (
+            decision == "approved"
+            and requested is not None
+            and sub.get("amount") is not None
+            and _dec(sub["amount"]) != requested
+        ):
+            raise _http(409, f"This submission was already approved for {plain_number(_dec(sub['amount']))}.")
+
+    def _approved_amount(
+        self, raw: dict[str, Any], sub: dict[str, Any], requested: Decimal | None, remaining: Decimal, account_id: str
+    ) -> Decimal:
+        """The amount an approval credits, validated against the balance and the installment rules."""
+        allow, max_installments = bool(raw.get("allow_installments")), raw.get("max_installments")
+        if requested is not None:
+            amount = requested
+        elif sub.get("amount") is not None:
+            amount = _dec(sub["amount"])  # old submission: the player's amount, as before
+        elif not allow:
+            amount = remaining  # no installments: a single payment of the whole balance
+        else:
+            raise _http(422, "amount is required: enter how much the player actually paid.")
+        if requested is not None and amount > remaining:
+            raise _http(422, f"amount exceeds the remaining balance ({plain_number(remaining)}).")
+        if requested is not None and not allow and amount != remaining:
+            raise _http(
+                422,
+                f"This payment request has no installments: it must cover the remaining balance ({plain_number(remaining)}).",
+            )
+        if allow and max_installments:
+            used = {s["id"] for s in self._stored_submissions(raw["id"], account_id) if s.get("status") != "rejected"}
+            used.add(sub["id"])
+            if len(used) >= int(max_installments) and amount != remaining:
+                raise _http(
+                    422,
+                    f"This is the last allowed installment ({int(max_installments)} of {int(max_installments)}): "
+                    f"it must cover the remaining balance ({plain_number(remaining)}).",
+                )
+        return amount
 
     def _adjustment_item(self, raw, sub, bank, amount: Decimal, reviewer_id: str, now: str) -> dict[str, Any]:
         concept = raw.get("concept") or ""
@@ -591,7 +696,7 @@ class PaymentRequestService:
                 transact_write([self.submissions.tx_create(legacy)])
             except TransactionConflict:
                 pass  # a concurrent review persisted it first: read it back
-            persisted = self.submissions.get(sub_id, account_id)
+            persisted = self.submissions.get(sub_id, account_id, consistent=True)  # after a conflict or after your own write
             if not persisted:
                 raise _http(409, "Could not persist the legacy submission; retry.")
             return persisted
@@ -644,7 +749,8 @@ class PaymentRequestService:
         return {
             "id": sub["id"],
             "paymentRequestId": sub.get("payment_request_id"),
-            "amount": plain_number(_dec(sub.get("amount"))),
+            # None = the admin has not set it yet (receipts uploaded since the player stopped entering amounts)
+            "amount": plain_number(_dec(sub["amount"])) if sub.get("amount") is not None else None,
             "accountId": sub.get("bank_account_id"),
             "fileNames": list(sub.get("file_names") or []),
             "images": [self.s3.presign_get_from_explicit_key(key=k, content_type="image/png") for k in images] if self.s3 else images,
@@ -732,7 +838,9 @@ class PaymentRequestService:
         try:
             return parse_money(value, allow_zero=allow_zero)
         except MoneyError as exc:
-            raise _http(422, f"{field}: {exc}")
+            # parse_money names the value "amount": keep that text for "amount", prefix any other field with its name
+            detail = str(exc) if exc.field == field else f"{field}: {exc}"
+            raise _http(422, detail)
 
     @staticmethod
     def _validate_installment_settings(
@@ -940,6 +1048,7 @@ class PaymentRequestService:
         item["userId"] = item.pop("user_id", None)
         item["createdTime"] = item.pop("created_time", None)
         item["orderId"] = item.pop("order_id", None)
+        item["tournamentId"] = item.pop("tournament_id", None)  # finance tournament (its income); None for most
         # Installment fields: rows created before installments existed carry none of them.
         total = item["totalAmount"]
         item["allowInstallments"] = bool(item.pop("allow_installments", False))

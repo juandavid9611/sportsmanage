@@ -31,6 +31,25 @@ export function useGetPaymentRequests(workspaceId) {
   return memoizedValue;
 }
 
+// Cobros de TODAS las categorías del club (GET /payment_requests/club, solo lectura): para el
+// presupuesto de ingresos de Finanzas, que los filtra por `group` en pantalla. A diferencia de
+// GET /payment_requests (admin de cuenta o lo propio), lo ve cualquier admin de finanzas del club.
+// Todas las mutaciones de cobros invalidan las claves que empiezan por /payment_requests, así que
+// al aprobar un abono o marcar un cobro pagado esta lista se refresca sola.
+export function useGetClubPaymentRequests(enabled = true) {
+  const { data, isLoading, error, isValidating } = useSWR(enabled ? `${URL}/club` : null, fetcher);
+
+  return useMemo(
+    () => ({
+      paymentRequests: data || [],
+      paymentRequestsLoading: isLoading,
+      paymentRequestsError: error,
+      paymentRequestsValidating: isValidating,
+    }),
+    [data, error, isLoading, isValidating]
+  );
+}
+
 export function useGetPaymentRequestsByUser(userId, workspaceId) {
   const url = workspaceId ? `${URL}?user_id=${userId}&workspace_id=${workspaceId}` : `${URL}?user_id=${userId}`;
   const { data, isLoading, error, isValidating } = useSWR(url, fetcher);
@@ -50,7 +69,7 @@ export function useGetPaymentRequestsByUser(userId, workspaceId) {
 }
 
 export function useGetPaymentRequest(id) {
-  const { data, isLoading, error, isValidating } = useSWR(`${URL}/${id}`, fetcher);
+  const { data, isLoading, error, isValidating } = useSWR(id ? `${URL}/${id}` : null, fetcher);
 
   const memoizedValue = useMemo(
     () => ({
@@ -89,20 +108,39 @@ export async function deletePaymentRequest(id, workspaceId) {
 }
 
 // Contrato en juandavid9611/jmanage-web#190 (el backend habla camelCase). Crea
-// un abono en pending_review; no toca paidAmount hasta que el admin lo apruebe
-// con reviewPaymentSubmission.
-export async function submitPaymentProof(id, { amount, fileNames }, workspaceId, orderId) {
+// un abono en pending_review SIN monto (amount: null): el jugador solo sube el
+// comprobante. No toca paidAmount hasta que el admin lo apruebe con
+// reviewPaymentSubmission, indicando el monto real.
+export async function submitPaymentProof(id, { fileNames }, workspaceId, orderId) {
   const url = workspaceId ? `${URL}/${id}/submit_payment?workspace_id=${workspaceId}` : `${URL}/${id}/submit_payment`;
-  const res = await axiosInstance.post(url, { amount, fileNames });
+  const res = await axiosInstance.post(url, { fileNames });
   mutate((key) => typeof key === 'string' && key.startsWith(URL));
   invalidateOrder(orderId);
   return res.data;
 }
 
-export async function reviewPaymentSubmission(id, submissionId, approve, workspaceId, orderId) {
+// Aprobar lleva `amount` (lo que el jugador realmente pagó, escrito por el admin) y `accountId`
+// (cuenta bancaria del club donde entra el dinero; el backend crea el ajuste en la misma transacción).
+// Sin cuenta (club sin cuentas) se aprueba como antes. Rechazar no manda monto ni cuenta.
+export async function reviewPaymentSubmission({
+  id,
+  submissionId,
+  approve,
+  workspaceId,
+  orderId,
+  amount,
+  accountId,
+}) {
   const url = workspaceId ? `${URL}/${id}/review_payment?workspace_id=${workspaceId}` : `${URL}/${id}/review_payment`;
-  const res = await axiosInstance.post(url, { submissionId, approve });
+  const res = await axiosInstance.post(url, {
+    submissionId,
+    approve,
+    ...(approve && amount != null && { amount }),
+    ...(approve && accountId && { accountId }),
+  });
   mutate((key) => typeof key === 'string' && key.startsWith(URL));
+  // El abono aprobado entra a la cuenta: el saldo y los movimientos cambian.
+  if (approve && accountId) mutate((key) => typeof key === 'string' && key.startsWith(endpoints.bankAccounts));
   invalidateOrder(orderId);
   return res.data;
 }

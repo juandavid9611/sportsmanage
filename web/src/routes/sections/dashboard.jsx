@@ -9,6 +9,7 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { AuthGuard } from 'src/auth/guard';
 import { ClubOnlyGuard } from 'src/auth/guard/club-only-guard';
 import { AdminOnlyGuard } from 'src/auth/guard/admin-only-guard';
+import { ClubFinanceGuard } from 'src/auth/guard/club-finance-guard';
 import { TournamentOnlyGuard } from 'src/auth/guard/tournament-only-guard';
 
 // ----------------------------------------------------------------------
@@ -78,6 +79,9 @@ const FinanzasEditPage = lazy(() => import('src/pages/dashboard/finanzas/edit'))
 const FinanzasDetailsPage = lazy(() => import('src/pages/dashboard/finanzas/details'));
 const FinanzasAccountsPage = lazy(() => import('src/pages/dashboard/finanzas/accounts'));
 const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summary'));
+const FinanzasBudgetPage = lazy(() => import('src/pages/dashboard/finanzas/budget'));
+const FinanzasTournamentsPage = lazy(() => import('src/pages/dashboard/finanzas/tournaments'));
+const FinanzasTournamentPage = lazy(() => import('src/pages/dashboard/finanzas/tournament-details'));
 // ----------------------------------------------------------------------
 
 const layoutContent = (
@@ -114,8 +118,24 @@ export const dashboardRoutes = [
       {
         path: 'invoice',
         children: [
-          { element: <InvoiceListPage />, index: true },
-          { path: 'list', element: <InvoiceListPage /> },
+          // La lista de cobros del admin (editar, borrar, revisar comprobantes); el jugador usa 'user-list'.
+          // Solo el menú de admin enlaza aquí, así que se protege igual que el resto de pantallas de admin.
+          {
+            element: (
+              <AdminOnlyGuard>
+                <InvoiceListPage />
+              </AdminOnlyGuard>
+            ),
+            index: true,
+          },
+          {
+            path: 'list',
+            element: (
+              <AdminOnlyGuard>
+                <InvoiceListPage />
+              </AdminOnlyGuard>
+            ),
+          },
           { path: ':id/edit', element: <InvoiceEditPage /> },
           { path: 'new', element: <InvoiceCreatePage /> },
           { path: 'user-list', element: <UserInvoiceListPage /> },
@@ -228,13 +248,13 @@ export const dashboardRoutes = [
       },
       {
         path: 'finanzas',
-        // La plata de todo el club, no un cobro individual como en Pagos —
-        // a diferencia de ese módulo, acá solo un admin puede entrar.
+        // La plata de todo el club, no un cobro individual como en Pagos: entra quien sea admin
+        // de al menos una categoría del club, y ve lo mismo en cualquier categoría (2026-11-18).
         element: (
           <ClubOnlyGuard>
-            <AdminOnlyGuard>
+            <ClubFinanceGuard>
               <Outlet />
-            </AdminOnlyGuard>
+            </ClubFinanceGuard>
           </ClubOnlyGuard>
         ),
         children: [
@@ -242,6 +262,9 @@ export const dashboardRoutes = [
           { path: 'new', element: <FinanzasNewPage /> },
           { path: 'accounts', element: <FinanzasAccountsPage /> },
           { path: 'summary', element: <FinanzasSummaryPage /> },
+          { path: 'budget', element: <FinanzasBudgetPage /> },
+          { path: 'torneos', element: <FinanzasTournamentsPage /> },
+          { path: 'torneos/:id', element: <FinanzasTournamentPage /> },
           { path: ':id', element: <FinanzasDetailsPage /> },
           { path: ':id/edit', element: <FinanzasEditPage /> },
         ],

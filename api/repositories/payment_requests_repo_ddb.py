@@ -1,7 +1,7 @@
 import os
 from botocore.exceptions import ClientError
 from .ddb_session import payment_request_table
-from .ddb_transactions import tx_update
+from .ddb_transactions import query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
 
@@ -26,9 +26,12 @@ class PaymentRequestsRepo:
         self._status_gsi = os.getenv("PAYMENT_REQUEST_STATUS_GSI", "status_index")
         self._account_gsi = os.getenv("PAYMENT_REQUEST_ACCOUNT_GSI", "account_id_index")
 
-    def get(self, payment_request_id: str, account_id: str) -> dict[str, Any] | None:
-        """Get payment request by ID, validating it belongs to the account"""
-        resp = self._table.get_item(Key={"id": payment_request_id})
+    def get(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
+        """Get payment request by ID, validating it belongs to the account.
+
+        `consistent=True` is a strongly consistent read (for re-reads after a TransactionConflict)."""
+        kwargs = {"ConsistentRead": True} if consistent else {}
+        resp = self._table.get_item(Key={"id": payment_request_id}, **kwargs)
         item = resp.get("Item")
         
         # Validate account ownership
@@ -60,6 +63,26 @@ class PaymentRequestsRepo:
                 self._table,
                 FilterExpression=Attr("account_id").eq(account_id)
             )
+
+    def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
+        """The payment requests linked to a finance tournament: the account GSI (fully paginated) filtered by the
+        `tournament_id` attribute. No index of its own: a club has at most a few thousand requests."""
+        return query_all(
+            self._table,
+            IndexName=self._account_gsi,
+            KeyConditionExpression=Key("account_id").eq(account_id),
+            FilterExpression=Attr("tournament_id").eq(tournament_id),
+        )
+
+    def list_with_tournament(self, account_id: str) -> list[dict[str, Any]]:
+        """Every payment request of the account linked to SOME finance tournament (account GSI, fully paginated,
+        `attribute_exists(tournament_id)`): one query for the totals of the whole tournaments list."""
+        return query_all(
+            self._table,
+            IndexName=self._account_gsi,
+            KeyConditionExpression=Key("account_id").eq(account_id),
+            FilterExpression=Attr("tournament_id").exists(),
+        )
 
     def list_filtered(self, account_id: str, user_id: str | None = None, group: str | None = None) -> Iterable[dict[str, Any]]:
         """List payment requests with optional filters within the specified account"""
@@ -106,6 +129,18 @@ class PaymentRequestsRepo:
         if "account_id" not in item:
             raise ValueError("account_id is required")
         self._table.put_item(Item=item)
+
+    def put_new(self, item: dict[str, Any]) -> bool:
+        """Put only if no item has this id (`attribute_not_exists(id)`). False when it already exists."""
+        if "account_id" not in item:
+            raise ValueError("account_id is required")
+        try:
+            self._table.put_item(Item=item, ConditionExpression="attribute_not_exists(id)")
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
 
     @staticmethod
     def _build_update(

@@ -56,11 +56,15 @@ def test_reject_delete_and_error_codes(env):
     assert client.delete(f"/expenses/{pending}?workspace_id={WS}").json() == {"deleted_expense_id": pending}
     assert client.get(f"/expenses/{pending}?workspace_id={WS}").status_code == 404
     assert client.post(f"/expenses/{eid}/mark-paid?workspace_id={WS}", json={"paid_at": "2026-05-11"}).status_code == 422
-    assert client.get(f"/expenses/{eid}?workspace_id={OTHER_WS}").status_code == 404
+    # since 2026-11-18 the query workspace is not used for access (was 404 from another category)
+    assert client.get(f"/expenses/{eid}?workspace_id={OTHER_WS}").status_code == 200
 
 
 def test_expense_permissions(env):
+    # Changed 2026-11-18 (finance is club-wide): admin of another category gets 200 (was 403) and the list without
+    # workspace_id is the whole club (was 422).
     assert build_client(env, workspace_roles={WS: "user"}).get(f"/expenses?workspace_id={WS}").status_code == 403
-    assert build_client(env, workspace_roles={OTHER_WS: "admin"}).get(f"/expenses?workspace_id={WS}").status_code == 403
+    assert build_client(env, workspace_roles={WS: "user"}).get("/expenses").status_code == 403
+    assert build_client(env, workspace_roles={OTHER_WS: "admin"}).get(f"/expenses?workspace_id={WS}").status_code == 200
     assert build_client(env, club=False).post(f"/expenses?workspace_id={WS}", json={}).status_code == 403
-    assert build_client(env).get("/expenses").status_code in (403, 422)  # workspace_id required
+    assert build_client(env).get("/expenses").status_code == 200

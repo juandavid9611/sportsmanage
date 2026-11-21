@@ -13,6 +13,7 @@ if "auth" not in sys.modules:
     with mock.patch("requests.get") as _get, mock.patch("dotenv.load_dotenv"):
         _get.return_value.json.return_value = {"keys": []}
         import auth  # noqa: F401
+import auth  # noqa: E402
 
 from api import budget as budget_api  # noqa: E402
 from api.budget import router  # noqa: E402
@@ -22,13 +23,19 @@ from repositories.budget_item_repo_ddb import BudgetItemRepo
 from repositories.budget_quantity_repo_ddb import BudgetQuantityRepo
 from repositories.ddb_session import budget_item_table, budget_quantity_table
 from services.budget_service import BudgetConflict, BudgetNotFound, BudgetService, BudgetValidationError
+from tests.finance.test_expenses_support import FakeWorkspaces
 
 ACC, WS = "acc_1", "ws_1"
+WORKSPACES = {WS: ACC, "ws_other": ACC, "ws_x": "acc_2"}  # workspace -> club
+
+
+def _service():
+    return BudgetService(BudgetItemRepo(), BudgetQuantityRepo(), FakeWorkspaces(WORKSPACES))
 
 
 @pytest.fixture
 def svc(finance_db):
-    return BudgetService(BudgetItemRepo(), BudgetQuantityRepo())
+    return _service()
 
 
 def _item(svc, name="Cancha Servita", category="Cancha", cost=525000, acc=ACC, ws=WS):
@@ -62,12 +69,15 @@ def test_category_and_name_validation(svc):
         _item(svc, name="x" * 121)
 
 
-def test_name_unique_per_workspace_and_category_among_active(svc):
+def test_name_unique_per_club_and_category_among_active(svc):
+    # Changed 2026-11-18 (budget is club-wide): the same name in ANOTHER workspace of the club was allowed before.
     first = _item(svc)
     with pytest.raises(BudgetConflict):
         _item(svc, name="  cancha   SERVITA ")
     _item(svc, category="Otros")            # same name, other category: fine
-    _item(svc, ws="ws_2")                   # same name, other workspace: fine
+    with pytest.raises(BudgetConflict):     # same name, other workspace of the same club: now a conflict
+        _item(svc, ws="ws_other")
+    _item(svc, acc="acc_2", ws="ws_x")      # same name in another club: fine
     svc.delete_item(ACC, WS, first["id"])
     again = _item(svc)                      # inactive items do not block the name
     with pytest.raises(BudgetConflict):     # reactivating the old one would duplicate
@@ -91,23 +101,26 @@ def test_delete_is_soft_idempotent_and_listed(svc):
     assert budget_item_table().get_item(Key={"id": item["id"]}).get("Item")
 
 
-def test_tenant_and_workspace_isolation(svc):
+def test_tenant_isolation_and_workspace_is_only_a_filter(svc):
+    # Changed 2026-11-18 (budget is club-wide): update/delete from another workspace of the club were 404 before.
     mine = _item(svc)
     foreign = _item(svc, acc="acc_2", ws="ws_x")
     assert svc.list_items(ACC, WS) == [mine]
     assert svc.list_items(ACC, "ws_other") == []
+    assert svc.list_items(ACC) == [mine]
     repo = BudgetItemRepo()
     assert repo.get(mine["id"], ACC)["id"] == mine["id"]
     assert repo.get(mine["id"], "acc_2") is None and repo.get("bgi_missing", ACC) is None
     assert repo.get_for_workspace(mine["id"], ACC, "ws_other") is None
     for call in (
         lambda: svc.update_item("acc_2", "ws_x", mine["id"], "Cancha", "x", 1, None),
-        lambda: svc.update_item(ACC, "ws_other", mine["id"], "Cancha", "x", 1, None),
-        lambda: svc.delete_item(ACC, "ws_other", mine["id"]),
         lambda: svc.delete_item("acc_2", "ws_x", mine["id"]),
     ):
         with pytest.raises(BudgetNotFound):
             call()
+    upd = svc.update_item(ACC, "ws_other", mine["id"], "Cancha", "x", 1, None)  # caller stands in ws_other
+    assert upd["workspace_id"] == WS  # the query workspace never moves the item
+    assert svc.delete_item(ACC, "ws_other", mine["id"])["is_active"] is False
     assert svc.list_items("acc_2", "ws_x") == [foreign]
 
 
@@ -166,10 +179,10 @@ def test_month_validation(svc, month):
 
 
 def test_atomic_validation_nothing_written(svc):
+    # Changed 2026-11-18: an item of another workspace of the SAME club is valid now (see test_club_finance_scope).
     a = _item(svc)["id"]
     foreign = _item(svc, acc="acc_2", ws="ws_x")["id"]
-    other_ws = _item(svc, ws="ws_2")["id"]
-    for bad in ("bgi_ghost", foreign, other_ws):
+    for bad in ("bgi_ghost", foreign):
         with pytest.raises(BudgetValidationError) as err:
             svc.set_quantities(ACC, WS, "2026-10", [{"item_id": a, "quantity": 5}, {"item_id": bad, "quantity": 1}])
         assert bad in str(err.value)
@@ -220,10 +233,9 @@ def test_more_than_100_quantities_in_one_call(svc):
 def client(finance_db):
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[budget_api.CLUB_ONLY] = lambda: True
-    app.dependency_overrides[budget_api.ADMIN] = lambda: True
+    app.dependency_overrides[budget_api.FINANCE_ADMIN] = lambda: True
     app.dependency_overrides[get_account_id] = lambda: ACC
-    app.dependency_overrides[get_budget_service] = lambda: BudgetService(BudgetItemRepo(), BudgetQuantityRepo())
+    app.dependency_overrides[get_budget_service] = _service
     return TestClient(app)
 
 
@@ -243,7 +255,9 @@ def test_http_item_crud_and_snake_case(client):
     assert put.status_code == 200 and put.json()["unit_cost"] == 0.1
     assert client.put("/budget-items/bgi_x", params=q, json={"category": "Cancha", "name": "n", "unit_cost": 1}).status_code == 404
     assert client.get("/budget-items", params={"workspace_id": "other"}).json() == []
-    assert client.delete(f"/budget-items/{item['id']}", params={"workspace_id": "other"}).status_code == 404
+    assert [i["id"] for i in client.get("/budget-items").json()] == [item["id"]]  # no filter: the whole club
+    assert client.post("/budget-items", params={"workspace_id": "ws_x"},  # a category of another club
+                       json={"category": "Cancha", "name": "n", "unit_cost": 1}).status_code == 422
     deleted = client.delete(f"/budget-items/{item['id']}", params=q)
     assert deleted.status_code == 200 and deleted.json()["is_active"] is False
     assert client.get("/budget-items", params=q).json()[0]["is_active"] is False
@@ -266,11 +280,11 @@ def test_http_quantities(client):
     assert client.put("/budget-quantities", params=q, json=[{"item_id": item["id"], "quantity": 0}]).json() == []
 
 
-def test_http_requires_club_and_admin():
-    """Without overrides the routes depend on the real checkers (wiring proof, no handler is reached)."""
+def test_http_requires_club_finance_admin():
+    """Without overrides the routes depend on the real checker (wiring proof, no handler is reached)."""
     deps = {d.dependency for d in router.dependencies}
-    assert deps == {budget_api.CLUB_ONLY, budget_api.ADMIN}
-    assert budget_api.ADMIN.required_permissions == ["admin"]
+    assert deps == {budget_api.FINANCE_ADMIN}
+    assert isinstance(budget_api.FINANCE_ADMIN, auth.ClubFinanceAdminChecker)
     from fastapi import HTTPException
 
     app = FastAPI()
@@ -279,8 +293,7 @@ def test_http_requires_club_and_admin():
     def deny():
         raise HTTPException(status_code=403, detail="no")
 
-    app.dependency_overrides[budget_api.ADMIN] = deny
-    app.dependency_overrides[budget_api.CLUB_ONLY] = lambda: True
+    app.dependency_overrides[budget_api.FINANCE_ADMIN] = deny
     app.dependency_overrides[get_account_id] = lambda: ACC
     resp = TestClient(app).get("/budget-items", params={"workspace_id": WS})
     assert resp.status_code == 403

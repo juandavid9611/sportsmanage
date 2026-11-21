@@ -1,0 +1,112 @@
+name: Slack notifications
+
+# Two kinds of message, both short:
+#   1. A pull request from someone other than the owner is opened or marked ready for review: who, what it
+#      touches (api / web / infra / ci / docs / tools) and a warning when it touches infra, CI or tools.
+#   2. A CI check (API CI, Web CI, Infra CI, Secret scan) fails. For Infra CI that usually means the CDK diff
+#      needs owner review: a resource removed/replaced, a key changed, several new GSIs.
+# Deploy results are posted by the deploy workflows themselves. Nothing is sent for the owner's own PRs.
+#
+# Webhook: SLACK_WEBHOOK_URL_REVIEWS (a channel for reviews) if set, else SLACK_WEBHOOK_URL_DEV (the dev
+# deploy channel). With neither the job does nothing. Values the user controls (PR title, branch) only ever
+# reach the script through `env:` and `jq --arg`, never inside the script text.
+# NOTE: `workflow_run` workflows only run once this file is on the default branch (develop).
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+  workflow_run:
+    workflows: ["API CI", "Web CI", "Infra CI", "Secret scan"]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  notify:
+    if: >-
+      ${{ (github.event_name == 'pull_request'
+            && !github.event.pull_request.draft
+            && github.event.pull_request.user.login != 'juandavid9611')
+        || (github.event_name == 'workflow_run'
+            && github.event.workflow_run.conclusion == 'failure'
+            && !(github.event.workflow_run.event == 'pull_request'
+                 && github.event.workflow_run.actor.login == 'juandavid9611')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Slack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL_REVIEWS || secrets.SLACK_WEBHOOK_URL_DEV }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          # pull_request event
+          PR_NUMBER_OPEN: ${{ github.event.pull_request.number }}
+          PR_TITLE_OPEN: ${{ github.event.pull_request.title }}
+          PR_AUTHOR_OPEN: ${{ github.event.pull_request.user.login }}
+          PR_URL_OPEN: ${{ github.event.pull_request.html_url }}
+          PR_BASE_OPEN: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_OPEN: ${{ github.event.pull_request.head.ref }}
+          PR_ACTION: ${{ github.event.action }}
+          # workflow_run event
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_ACTOR: ${{ github.event.workflow_run.actor.login }}
+          RUN_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -eu
+          WEBHOOK=$(printf '%s' "${WEBHOOK:-}" | tr -d '[:space:]')
+          if [ -z "$WEBHOOK" ]; then
+            echo "::notice::No Slack webhook secret (SLACK_WEBHOOK_URL_REVIEWS or SLACK_WEBHOOK_URL_DEV); nothing sent."
+            exit 0
+          fi
+
+          # Slack mrkdwn needs & < > escaped in text we do not control.
+          esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+          # areas_of <PR number> -> "api, infra"  (from the files the PR changes)
+          areas_of() {
+            files=$(gh api --paginate "repos/$REPO/pulls/$1/files" --jq '.[].filename' 2>/dev/null || true)
+            out=""
+            for a in api web infra .github docs tools; do
+              if grep -q "^$a/" <<<"$files"; then
+                name=$a; [ "$a" = ".github" ] && name=ci
+                out="${out:+$out, }$name"
+              fi
+            done
+            printf '%s' "${out:-other}"
+          }
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            title=$(printf '%s' "$PR_TITLE_OPEN" | esc)
+            areas=$(areas_of "$PR_NUMBER_OPEN")
+            color=good; warn=""
+            if grep -qE '(^|, )(infra|ci|tools)(,|$)' <<<"$areas"; then
+              color=warning
+              warn=$'\n'"Touches infra/CI/tools: needs your review before merging."
+            fi
+            text="*PR #$PR_NUMBER_OPEN* <$PR_URL_OPEN|$title> by $PR_AUTHOR_OPEN, into \`$PR_BASE_OPEN\`"$'\n'"Touches: $areas$warn"
+            footer="Branch \`$PR_HEAD_OPEN\` · $PR_ACTION"
+          else
+            color=danger
+            footer="<$RUN_URL|View run>"
+            if [ -n "$RUN_PR_NUMBER" ]; then
+              info=$(gh pr view "$RUN_PR_NUMBER" --repo "$REPO" --json title,url,author --jq '[.title,.url,.author.login] | @tsv' 2>/dev/null || true)
+              IFS=$'\t' read -r title url author <<<"$info"
+              title=$(printf '%s' "${title:-}" | esc)
+              text="*$WORKFLOW_NAME failed* on PR #$RUN_PR_NUMBER <${url:-$RUN_URL}|${title:-open the run}> by ${author:-$RUN_ACTOR}"
+            elif [ "$RUN_EVENT" = "pull_request" ]; then
+              text="*$WORKFLOW_NAME failed* on a pull request from branch \`$RUN_BRANCH\` by $RUN_ACTOR"
+            else
+              text="*$WORKFLOW_NAME failed* on a push to \`$RUN_BRANCH\` by $RUN_ACTOR"
+            fi
+            if [ "$WORKFLOW_NAME" = "Infra CI" ]; then
+              text="$text"$'\n'"Usually the CDK diff needs owner review (a resource removed or replaced, a key changed, several new GSIs). The run summary says which."
+            fi
+          fi
+
+          payload=$(jq -n --arg color "$color" --arg text "$text" --arg footer "$footer" \
+            '{attachments:[{color:$color,text:$text,footer:$footer,mrkdwn_in:["text","footer"]}]}')
+          curl -fsS -X POST "$WEBHOOK" -H "Content-Type: application/json" -d "$payload"
