@@ -30,6 +30,7 @@ import {
   toggleAllVisible,
   quickBudgetError,
   quickBudgetLines,
+  translateMessage,
   lineExpectedTotal,
   tournamentToDraft,
   chargeStatusOption,
@@ -136,13 +137,13 @@ test('tournament form validation', () => {
   const ok = { name: 'Copa', expectedPlayers: 30, pricePerPlayer: 200000 };
   assert.equal(tournamentFormError(ok), null);
   assert.equal(tournamentFormError({ ...ok, pricePerPlayer: 0 }), null);
-  assert.match(tournamentFormError({ ...ok, name: '  ' }), /nombre/);
-  assert.match(tournamentFormError({ ...ok, expectedPlayers: 2.5 }), /entero/);
-  assert.match(tournamentFormError({ ...ok, expectedPlayers: -1 }), /entero/);
-  assert.match(tournamentFormError({ ...ok, pricePerPlayer: 10.123 }), /decimales/);
-  assert.match(
+  assert.equal(tournamentFormError({ ...ok, name: '  ' }), 'label_finance_tournament_err_name');
+  assert.equal(tournamentFormError({ ...ok, expectedPlayers: 2.5 }), 'label_finance_tournament_err_players');
+  assert.equal(tournamentFormError({ ...ok, expectedPlayers: -1 }), 'label_finance_tournament_err_players');
+  assert.equal(tournamentFormError({ ...ok, pricePerPlayer: 10.123 }), 'label_finance_tournament_err_price_decimals');
+  assert.equal(
     tournamentFormError({ ...ok, startDate: '2026-12-10', endDate: '2026-12-01' }),
-    /anterior/
+    'label_finance_tournament_err_end_before_start'
   );
 });
 
@@ -206,16 +207,16 @@ test("quick budget (Nuevo torneo): Daniel's costs become fixed lines and give th
   assert.equal(quickBudgetSummary({ ...form, expectedPlayers: 0 }).breakEvenPrice, null);
   assert.equal(newTournamentPayload(form).lines.length, 4);
   assert.equal(quickBudgetError(form), null);
-  assert.match(quickBudgetError({ ...form, coachCost: -5 }), /DT/);
-  assert.match(
+  assert.equal(quickBudgetError({ ...form, coachCost: -5 }), 'label_finance_tournament_err_quick_coach_cost');
+  assert.deepEqual(
     quickBudgetError({ ...form, otherCosts: [{ id: 'x', description: 'Bus', amount: 10.555 }] }),
-    /otro costo 1/
+    { key: 'label_finance_tournament_err_other_amount', values: { index: 1 } }
   );
-  assert.match(
+  assert.deepEqual(
     quickBudgetError({ ...form, otherCosts: [{ id: 'x', description: '  ', amount: 1000 }] }),
-    /Describe el otro costo 1/
+    { key: 'label_finance_tournament_err_other_description', values: { index: 1 } }
   );
-  assert.match(quickBudgetError({ ...form, name: '' }), /nombre/);
+  assert.equal(quickBudgetError({ ...form, name: '' }), 'label_finance_tournament_err_name');
 });
 
 test('other costs list helpers', () => {
@@ -238,10 +239,10 @@ test('line validation and list helpers', () => {
   const categories = ['Torneos', 'Entrenador'];
   const line = { name: 'DT', category: 'Entrenador', amount: 1000000 };
   assert.equal(lineError(line, categories), null);
-  assert.match(lineError({ ...line, name: ' ' }, categories), /nombre/);
-  assert.match(lineError({ ...line, category: 'Comida' }, categories), /categoría/);
-  assert.match(lineError({ ...line, amount: 0 }, categories), /mayor a cero/);
-  assert.match(lineError({ ...line, amount: 1.005 }, categories), /decimales/);
+  assert.equal(lineError({ ...line, name: ' ' }, categories), 'label_finance_tournament_err_line_name');
+  assert.equal(lineError({ ...line, category: 'Comida' }, categories), 'label_finance_tournament_err_line_category');
+  assert.equal(lineError({ ...line, amount: 0 }, categories), 'label_finance_tournament_err_amount');
+  assert.equal(lineError({ ...line, amount: 1.005 }, categories), 'label_finance_tournament_err_decimals');
   assert.equal(isLocalLineId(newLocalLineId()), true);
   assert.equal(isLocalLineId('ftl_1'), false);
   const edited = upsertLine(DANIEL_LINES, { ...DANIEL_LINES[1], amount: 1200000 });
@@ -264,7 +265,7 @@ test('real side helpers', () => {
   assert.equal(canOfferDelete({ real: { charges_count: 0, expenses_count: 0 } }), true);
   assert.equal(canOfferDelete({ real: { charges_count: 1, expenses_count: 0 } }), false);
   assert.equal(canOfferDelete(undefined), false);
-  assert.equal(tournamentStatusOption('cerrado').label, 'Cerrado');
+  assert.equal(tournamentStatusOption('cerrado').labelKey, 'label_finance_tournament_status_closed');
   assert.equal(tournamentStatusOption(undefined).value, 'planeado');
 });
 
@@ -334,12 +335,12 @@ test('charges payload, validation and result counts', () => {
     workspace_id: 'ws1',
   });
   assert.equal(chargesPayload({ ...form, allowInstallments: true }).max_installments, 3);
-  assert.match(chargesFormError({ ...form, userIds: new Set() }), /jugador/);
-  assert.match(chargesFormError({ ...form, workspaceId: '' }), /categoría/);
-  assert.match(chargesFormError({ ...form, dueDate: '' }), /vencimiento/);
-  assert.match(
+  assert.equal(chargesFormError({ ...form, userIds: new Set() }), 'label_finance_tournament_err_charges_players');
+  assert.equal(chargesFormError({ ...form, workspaceId: '' }), 'label_finance_tournament_err_charges_category');
+  assert.equal(chargesFormError({ ...form, dueDate: '' }), 'label_finance_tournament_err_charges_due_date');
+  assert.equal(
     chargesFormError({ ...form, allowInstallments: true, maxInstallments: 1 }),
-    /cuotas/
+    'label_finance_tournament_err_charges_installments'
   );
   assert.deepEqual(
     chargesResultCounts({
@@ -356,7 +357,8 @@ test('charges payload, validation and result counts', () => {
 });
 
 test('charge list helpers', () => {
-  assert.equal(chargeStatusOption('paid').label, 'Pagado');
+  assert.equal(chargeStatusOption('paid').labelKey, 'label_finance_tournament_charge_paid');
+  assert.equal(chargeStatusOption('weird').labelKey, null);
   assert.equal(chargeStatusOption('weird').label, 'weird');
   assert.equal(chargePaid({ status: 'paid', totalAmount: 200000, paidAmount: null }), 200000);
   assert.equal(chargePaid({ status: 'partial', totalAmount: 200000, paidAmount: 50000 }), 50000);
@@ -408,8 +410,19 @@ test('expense form: tournament/line options and initial selection', () => {
   );
 });
 
+test('translateMessage resolves plain keys and { key, values }', () => {
+  const t = (key, values) => (values ? `${key}:${JSON.stringify(values)}` : key);
+  assert.equal(translateMessage(t, 'k'), 'k');
+  assert.equal(translateMessage(t, { key: 'k', values: { a: 1 } }), 'k:{"a":1}');
+  assert.equal(translateMessage(t, null), '');
+});
+
 test('a 503 (table not deployed) gets a clear message', () => {
-  assert.match(financeTournamentsErrorMessage({ status: 503, message: 'x' }), /desplegar/);
-  assert.equal(financeTournamentsErrorMessage({ status: 500, message: 'Boom' }), 'Boom');
-  assert.equal(financeTournamentsErrorMessage(undefined), 'No se pudieron cargar los torneos');
+  const t = (key) => key;
+  assert.equal(
+    financeTournamentsErrorMessage({ status: 503, message: 'x' }, t),
+    'label_finance_tournament_err_not_deployed'
+  );
+  assert.equal(financeTournamentsErrorMessage({ status: 500, message: 'Boom' }, t), 'Boom');
+  assert.equal(financeTournamentsErrorMessage(undefined, t), 'label_finance_tournament_err_load');
 });

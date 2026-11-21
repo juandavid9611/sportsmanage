@@ -54,8 +54,8 @@ export function FinanceTournamentListView() {
       title={
         financeTournamentsError
           ? notDeployed
-            ? 'No disponible en este entorno hasta desplegar la tabla de torneos'
-            : 'Primero tienen que cargar los torneos'
+            ? t('label_finance_tournament_new_disabled_not_deployed')
+            : t('label_finance_tournament_new_disabled_loading')
           : ''
       }
     >
@@ -66,7 +66,7 @@ export function FinanceTournamentListView() {
           onClick={() => setNewOpen(true)}
           disabled={!!financeTournamentsError}
         >
-          Nuevo torneo
+          {t('label_finance_tournament_new')}
         </Button>
       </span>
     </Tooltip>
@@ -90,10 +90,10 @@ export function FinanceTournamentListView() {
           filled
           title={
             notDeployed
-              ? 'Torneos de Finanzas aún no está disponible aquí'
-              : 'No se pudieron cargar los torneos'
+              ? t('label_finance_tournament_unavailable_title')
+              : t('label_finance_tournament_err_load')
           }
-          description={financeTournamentsErrorMessage(financeTournamentsError)}
+          description={financeTournamentsErrorMessage(financeTournamentsError, t)}
           sx={{ py: 10 }}
         />
       ) : financeTournamentsLoading ? (
@@ -101,8 +101,8 @@ export function FinanceTournamentListView() {
       ) : financeTournaments.length === 0 ? (
         <EmptyContent
           filled
-          title="Todavía no hay torneos"
-          description="Crea un torneo para presupuestarlo: inscripción, DT y otros costos, jugadores esperados y precio por jugador. Después ves lo cobrado y lo gastado contra ese presupuesto."
+          title={t('label_finance_tournament_empty_title')}
+          description={t('label_finance_tournament_empty_description')}
           action={
             <Box sx={{ mt: 3 }}>
               <Button
@@ -110,7 +110,7 @@ export function FinanceTournamentListView() {
                 startIcon={<Iconify icon="mingcute:add-line" />}
                 onClick={() => setNewOpen(true)}
               >
-                Nuevo torneo
+                {t('label_finance_tournament_new')}
               </Button>
             </Box>
           }
@@ -134,6 +134,7 @@ export function FinanceTournamentListView() {
 // ----------------------------------------------------------------------
 
 function FinanceTournamentCard({ row }) {
+  const { t } = useTranslation();
   const { categoryNameOf } = useClubFinance();
   const totals = row.totals || {};
   const status = tournamentStatusOption(row.status);
@@ -168,10 +169,11 @@ function FinanceTournamentCard({ row }) {
             {row.name}
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
-            {subtitle || `${fCurrency(row.price_per_player) || '$0'} por jugador`}
+            {subtitle ||
+              t('label_finance_tournament_price_per_player_short', { price: fCurrency(row.price_per_player) || '$0' })}
           </Typography>
         </Box>
-        <Chip size="small" variant="soft" color={status.color} label={status.label} />
+        <Chip size="small" variant="soft" color={status.color} label={t(status.labelKey)} />
       </Stack>
 
       <Stack spacing={2} sx={{ mt: 2.5 }}>
@@ -182,11 +184,11 @@ function FinanceTournamentCard({ row }) {
             gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' },
           }}
         >
-          <Metric label="Jugadores esperados" value={String(row.expected_players ?? 0)} />
-          <Metric label="Ingreso esperado" value={fCurrency(income) || '$0'} />
-          <Metric label="Costos" value={fCurrency(totals.costs) || '$0'} />
+          <Metric label={t('label_finance_tournament_expected_players')} value={String(row.expected_players ?? 0)} />
+          <Metric label={t('label_finance_tournament_expected_income')} value={fCurrency(income) || '$0'} />
+          <Metric label={t('label_finance_tournament_costs')} value={fCurrency(totals.costs) || '$0'} />
           <Metric
-            label="Utilidad esperada"
+            label={t('label_finance_tournament_expected_profit')}
             value={fCurrency(profit) || '$0'}
             color={profitColor(profit)}
           />
@@ -195,10 +197,13 @@ function FinanceTournamentCard({ row }) {
         <Box>
           <Stack direction="row" justifyContent="space-between" spacing={2}>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Recaudado
+              {t('label_finance_tournament_collected')}
             </Typography>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {fCurrency(totals.collected) || '$0'} de {fCurrency(income) || '$0'}
+              {t('label_finance_tournament_collected_of', {
+                collected: fCurrency(totals.collected) || '$0',
+                total: fCurrency(income) || '$0',
+              })}
             </Typography>
           </Stack>
           <LinearProgress
@@ -209,7 +214,9 @@ function FinanceTournamentCard({ row }) {
           />
           {Number(totals.spent) > 0 && (
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              Gastado {fCurrency(totals.spent)} · utilidad real{' '}
+              {t('label_finance_tournament_spent_amount', { amount: fCurrency(totals.spent) })}
+              {' · '}
+              {t('label_finance_tournament_real_profit_lower')}{' '}
               <Box component="span" sx={{ color: profitColor(totals.real_profit) }}>
                 {fCurrency(totals.real_profit) || '$0'}
               </Box>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -25,6 +26,7 @@ import { lineError, newLocalLineId, lineExpectedTotal } from './finance-tourname
 // con "Guardar cambios".
 
 export function FinanceTournamentLineDialog({ open, line, players, onClose, onSave }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(line?.name || '');
   const [category, setCategory] = useState(line?.category || 'Torneos');
   const [amount, setAmount] = useState(line?.amount || 0);
@@ -42,7 +44,7 @@ export function FinanceTournamentLineDialog({ open, line, players, onClose, onSa
     };
     const problem = lineError(next, EXPENSE_CATEGORY_OPTIONS);
     if (problem) {
-      toast.error(problem);
+      toast.error(t(problem));
       return;
     }
     onSave(next);
@@ -50,20 +52,20 @@ export function FinanceTournamentLineDialog({ open, line, players, onClose, onSa
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{line ? 'Editar costo' : 'Agregar costo'}</DialogTitle>
+      <DialogTitle>{line ? t('label_finance_tournament_edit_cost') : t('label_finance_tournament_add_cost')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2.5} sx={{ pt: 1 }}>
           <TextField
             autoFocus
-            label="Nombre"
-            placeholder="Ej. Inscripción, DT, arbitraje"
+            label={t('label_finance_tournament_name')}
+            placeholder={t('label_finance_tournament_line_name_placeholder')}
             value={name}
             onChange={(event) => setName(event.target.value)}
             inputProps={{ maxLength: 120 }}
           />
           <TextField
             select
-            label="Categoría de gasto"
+            label={t('label_finance_tournament_expense_category')}
             value={category}
             onChange={(event) => setCategory(event.target.value)}
           >
@@ -74,13 +76,21 @@ export function FinanceTournamentLineDialog({ open, line, players, onClose, onSa
             ))}
           </TextField>
           <NumberField
-            label={perPlayer ? 'Monto por jugador' : 'Monto'}
+            label={
+              perPlayer
+                ? t('label_finance_tournament_amount_per_player')
+                : t('label_finance_tournament_amount')
+            }
             value={amount}
             onChange={setAmount}
             helperText={
               perPlayer
-                ? `× ${players} jugadores esperados = ${fCurrency(lineExpectedTotal({ amount, per_player: true }, players)) || '$0'}`
-                : 'Costo total, sin importar cuántos jugadores haya'
+                ? t('label_finance_tournament_per_player_helper', {
+                    players,
+                    total:
+                      fCurrency(lineExpectedTotal({ amount, per_player: true }, players)) || '$0',
+                  })
+                : t('label_finance_tournament_total_cost_helper')
             }
           />
           <FormControlLabel
@@ -90,10 +100,10 @@ export function FinanceTournamentLineDialog({ open, line, players, onClose, onSa
                 onChange={(event) => setPerPlayer(event.target.checked)}
               />
             }
-            label="Por jugador (se multiplica por los jugadores esperados)"
+            label={t('label_finance_tournament_per_player_switch')}
           />
           <TextField
-            label="Notas (opcional)"
+            label={t('label_finance_tournament_notes_optional')}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             multiline
@@ -104,10 +114,10 @@ export function FinanceTournamentLineDialog({ open, line, players, onClose, onSa
       </DialogContent>
       <DialogActions>
         <Button variant="soft" color="inherit" onClick={onClose}>
-          Cancelar
+          {t('label_finance_tournament_cancel')}
         </Button>
         <Button variant="contained" onClick={handleSave}>
-          {line ? 'Aplicar' : 'Agregar'}
+          {line ? t('label_finance_tournament_apply') : t('label_finance_tournament_add')}
         </Button>
       </DialogActions>
     </Dialog>

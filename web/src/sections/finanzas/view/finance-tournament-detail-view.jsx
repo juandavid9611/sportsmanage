@@ -48,10 +48,10 @@ export function FinanceTournamentDetailView() {
           filled
           title={
             tournamentError.status === 404
-              ? 'No se encontró el torneo'
-              : financeTournamentsErrorMessage(tournamentError)
+              ? t('label_finance_tournament_not_found')
+              : financeTournamentsErrorMessage(tournamentError, t)
           }
-          description={tournamentError.status === 404 ? 'Puede que se haya borrado.' : undefined}
+          description={tournamentError.status === 404 ? t('label_finance_tournament_not_found_hint') : undefined}
           action={
             <Button
               variant="soft"
@@ -60,7 +60,7 @@ export function FinanceTournamentDetailView() {
               startIcon={<Iconify icon="eva:arrow-ios-back-fill" />}
               sx={{ mt: 2 }}
             >
-              Volver a Torneos
+              {t('label_finance_tournament_back_to_list')}
             </Button>
           }
           sx={{ py: 10 }}

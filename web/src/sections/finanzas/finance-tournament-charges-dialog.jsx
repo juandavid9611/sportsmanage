@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import List from '@mui/material/List';
@@ -43,6 +44,7 @@ import {
   chargedUserIds,
   chargesPayload,
   toggleSelected,
+  translateMessage,
   chargesFormError,
   selectionSummary,
   toggleAllVisible,
@@ -55,6 +57,7 @@ import {
 // ya tiene un cobro del torneo (no cancelado) aparece marcado y no se puede volver a elegir.
 
 export function FinanceTournamentChargesDialog({ open, tournament, onClose, onShowCharges }) {
+  const { t } = useTranslation();
   const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
   const { users, usersLoading } = useGetUsers(null, false, true);
   const { charges, chargesLoading } = useGetFinanceTournamentCharges(tournament.id);
@@ -87,14 +90,14 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
     const form = { userIds: selected, dueDate, allowInstallments, maxInstallments, workspaceId };
     const problem = chargesFormError(form);
     if (problem) {
-      toast.error(problem);
+      toast.error(translateMessage(t, problem));
       return;
     }
     try {
       setSubmitting(true);
       setResult(await createFinanceTournamentCharges(tournament.id, chargesPayload(form)));
     } catch (error) {
-      toast.error(error.message || 'No se pudieron generar los cobros');
+      toast.error(error.message || t('label_finance_tournament_charges_create_error'));
     } finally {
       setSubmitting(false);
     }
@@ -109,24 +112,30 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Generar cobros del torneo</DialogTitle>
+      <DialogTitle>{t('label_finance_tournament_charges_title')}</DialogTitle>
 
       {!result ? (
         <DialogContent>
           <Stack spacing={2.5} sx={{ pt: 1 }}>
             <Alert severity="info">
-              Se crea un cobro de <strong>{fCurrency(price)}</strong> &quot;Torneo {tournament.name}
-              &quot; para cada jugador que elijas. A quien ya tenga un cobro de este torneo no se le
-              crea otro.
+              <Trans
+                i18nKey="label_finance_tournament_charges_info"
+                values={{
+                  price: fCurrency(price),
+                  name: tournament.name,
+                  interpolation: { escapeValue: false },
+                }}
+                components={{ strong: <strong /> }}
+              />
             </Alert>
 
             <TextField
               select
               size="small"
-              label="Categoría donde se crean los cobros"
+              label={t('label_finance_tournament_charges_workspace')}
               value={workspaceId}
               onChange={(event) => setWorkspaceId(event.target.value)}
-              helperText="Los cobros aparecen en la lista de cobros de esa categoría"
+              helperText={t('label_finance_tournament_charges_workspace_helper')}
             >
               {categories.map((category) => (
                 <MenuItem key={category.id} value={category.id}>
@@ -136,7 +145,7 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
             </TextField>
 
             <MobileDatePicker
-              label="Vence el"
+              label={t('label_finance_tournament_charges_due_on')}
               value={dayjs(dueDate)}
               onChange={(value) =>
                 value && value.isValid() && setDueDate(value.format('YYYY-MM-DD'))
@@ -153,15 +162,15 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                     onChange={(event) => setAllowInstallments(event.target.checked)}
                   />
                 }
-                label="Permitir pagar en cuotas"
+                label={t('label_finance_tournament_charges_allow_installments')}
               />
               {allowInstallments && (
                 <NumberField
                   size="small"
-                  label="Máximo de cuotas"
+                  label={t('label_finance_tournament_charges_max_installments')}
                   value={maxInstallments}
                   onChange={setMaxInstallments}
-                  helperText="Entre 2 y 100"
+                  helperText={t('label_finance_tournament_charges_max_installments_helper')}
                 />
               )}
             </Stack>
@@ -175,20 +184,19 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                 alignItems={{ xs: 'flex-start', sm: 'center' }}
                 spacing={1}
               >
-                <Typography variant="subtitle2">Jugadores</Typography>
+                <Typography variant="subtitle2">{t('label_finance_tournament_players')}</Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-                  <Label color="primary">{selected.size} elegidos</Label>
-                  {charged.size > 0 && <Label color="default">{charged.size} ya con cobro</Label>}
+                  <Label color="primary">{t('label_finance_tournament_selected_count', { count: selected.size })}</Label>
+                  {charged.size > 0 && <Label color="default">{t('label_finance_tournament_already_charged_count', { count: charged.size })}</Label>}
                   <Label color={counts.over ? 'warning' : 'default'}>
-                    {counts.total} de {counts.expected} esperados
+                    {t('label_finance_tournament_total_of_expected', { total: counts.total, expected: counts.expected })}
                   </Label>
                 </Stack>
               </Stack>
 
               {counts.over && (
                 <Alert severity="warning" sx={{ py: 0 }}>
-                  Vas a cobrar a más jugadores de los esperados ({counts.expected}). Puedes subir
-                  los jugadores esperados en el torneo para que el presupuesto cuadre.
+                  {t('label_finance_tournament_over_expected', { expected: counts.expected })}
                 </Alert>
               )}
 
@@ -196,12 +204,12 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                 <TextField
                   select
                   size="small"
-                  label="Categoría"
+                  label={t('label_finance_tournament_category')}
                   value={filterWorkspace}
                   onChange={(event) => setFilterWorkspace(event.target.value)}
                   sx={{ minWidth: { sm: 180 } }}
                 >
-                  <MenuItem value="">Todas</MenuItem>
+                  <MenuItem value="">{t('label_finance_tournament_all')}</MenuItem>
                   {categories.map((category) => (
                     <MenuItem key={category.id} value={category.id}>
                       {category.name}
@@ -211,7 +219,7 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                 <TextField
                   size="small"
                   fullWidth
-                  placeholder="Buscar por nombre o correo"
+                  placeholder={t('label_finance_tournament_search_placeholder')}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   InputProps={{
@@ -239,7 +247,7 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                     )
                   }
                 >
-                  Marcar / desmarcar los {visible.length} visibles
+                  {t('label_finance_tournament_toggle_visible', { count: visible.length })}
                 </Button>
               </Box>
 
@@ -260,7 +268,7 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                     variant="body2"
                     sx={{ p: 3, textAlign: 'center', color: 'text.secondary' }}
                   >
-                    No hay usuarios con ese filtro
+                    {t('label_finance_tournament_no_users')}
                   </Typography>
                 ) : (
                   <List dense disablePadding>
@@ -287,7 +295,7 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
                           />
                           {already && (
                             <Label color="success" sx={{ ml: 1, flexShrink: 0 }}>
-                              Ya tiene cobro
+                              {t('label_finance_tournament_has_charge')}
                             </Label>
                           )}
                         </ListItemButton>
@@ -302,19 +310,21 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
       ) : (
         <DialogContent>
           <Stack spacing={1.5} sx={{ pt: 1 }}>
-            <ResultRow label="Cobros creados" value={resultCounts.created} color="success.main" />
-            <ResultRow label="Ya tenían cobro del torneo" value={resultCounts.alreadyCharged} />
+            <ResultRow label={t('label_finance_tournament_result_created')} value={resultCounts.created} color="success.main" />
+            <ResultRow label={t('label_finance_tournament_result_already')} value={resultCounts.alreadyCharged} />
             {resultCounts.notMember > 0 && (
-              <ResultRow label="No son miembros activos del club" value={resultCounts.notMember} />
+              <ResultRow label={t('label_finance_tournament_result_not_member')} value={resultCounts.notMember} />
             )}
             {resultCounts.userNotFound > 0 && (
-              <ResultRow label="Usuario no encontrado" value={resultCounts.userNotFound} />
+              <ResultRow label={t('label_finance_tournament_result_user_not_found')} value={resultCounts.userNotFound} />
             )}
             {resultCounts.errors > 0 && (
               <Alert severity="error">
-                {resultCounts.errors} no se pudieron crear:{' '}
-                {result.errors.map((row) => row.name || row.user_id).join(', ')}. Vuelve a
-                intentarlo: los ya creados no se duplican.
+                {t('label_finance_tournament_result_errors', {
+                  count: resultCounts.errors,
+                  names: result.errors.map((row) => row.name || row.user_id).join(', '),
+                  interpolation: { escapeValue: false },
+                })}
               </Alert>
             )}
           </Stack>
@@ -325,7 +335,7 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
         {!result ? (
           <>
             <Button variant="soft" color="inherit" onClick={onClose}>
-              Cancelar
+              {t('label_finance_tournament_cancel')}
             </Button>
             <LoadingButton
               variant="contained"
@@ -334,17 +344,22 @@ export function FinanceTournamentChargesDialog({ open, tournament, onClose, onSh
               onClick={handleSubmit}
             >
               {selected.size
-                ? `Generar ${selected.size} ${selected.size === 1 ? 'cobro' : 'cobros'}`
-                : 'Generar cobros'}
+                ? t(
+                    selected.size === 1
+                      ? 'label_finance_tournament_generate_one_charge'
+                      : 'label_finance_tournament_generate_n_charges',
+                    { count: selected.size }
+                  )
+                : t('label_finance_tournament_generate_charges')}
             </LoadingButton>
           </>
         ) : (
           <>
             <Button variant="soft" onClick={onShowCharges}>
-              Ver cobros
+              {t('label_finance_tournament_view_charges')}
             </Button>
             <Button variant="contained" onClick={onClose}>
-              Listo
+              {t('label_finance_tournament_done')}
             </Button>
           </>
         )}

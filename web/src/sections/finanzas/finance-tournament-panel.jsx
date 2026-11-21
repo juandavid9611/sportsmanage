@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -58,6 +59,7 @@ import {
   canOfferDelete,
   draftToPayload,
   computeExpected,
+  translateMessage,
   tournamentToDraft,
   tournamentFormError,
   MAX_TOURNAMENT_LINES,
@@ -75,6 +77,7 @@ import {
 const outlined = { boxShadow: 'none', border: (t) => `1px solid ${t.palette.divider}` };
 
 export function FinanceTournamentPanel({ tournament }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const tournamentId = tournament.id;
   const { categories, categoryNameOf } = useClubFinance();
@@ -119,7 +122,7 @@ export function FinanceTournamentPanel({ tournament }) {
   const handleSave = async () => {
     const problem = tournamentFormError(draft);
     if (problem) {
-      toast.error(problem);
+      toast.error(translateMessage(t, problem));
       return;
     }
     try {
@@ -127,12 +130,12 @@ export function FinanceTournamentPanel({ tournament }) {
       const saved = await updateFinanceTournament(tournamentId, draftToPayload(draft));
       setBase(saved);
       setDraft(tournamentToDraft(saved));
-      toast.success('Torneo guardado');
+      toast.success(t('label_finance_tournament_saved'));
     } catch (error) {
       toast.error(
         error.status === 409
-          ? 'Otro admin cambió el torneo mientras editabas. Descarta tus cambios para ver la versión nueva.'
-          : error.message || 'No se pudo guardar'
+          ? t('label_finance_tournament_err_save_conflict')
+          : error.message || t('label_finance_tournament_err_save')
       );
     } finally {
       setSaving(false);
@@ -149,12 +152,16 @@ export function FinanceTournamentPanel({ tournament }) {
     if (value === tournament.status) return;
     try {
       await updateFinanceTournament(tournamentId, statusPayload(tournament, value));
-      toast.success(`Torneo ${tournamentStatusOption(value).label.toLowerCase()}`);
+      toast.success(
+        t('label_finance_tournament_status_changed', {
+          status: t(tournamentStatusOption(value).labelKey).toLowerCase(),
+        })
+      );
     } catch (error) {
       toast.error(
         error.status === 409
-          ? 'Otro admin cambió el torneo. Recarga e inténtalo de nuevo.'
-          : error.message || 'No se pudo cambiar el estado'
+          ? t('label_finance_tournament_err_status_conflict')
+          : error.message || t('label_finance_tournament_err_status')
       );
     }
   };
@@ -163,13 +170,13 @@ export function FinanceTournamentPanel({ tournament }) {
     try {
       setDeleting(true);
       await deleteFinanceTournament(tournamentId);
-      toast.success('Torneo borrado');
+      toast.success(t('label_finance_tournament_deleted'));
       router.push(paths.dashboard.finanzas.tournaments);
     } catch (error) {
       toast.error(
         error.status === 409
-          ? 'El torneo tiene cobros o egresos vinculados (aunque estén cancelados o rechazados): no se puede borrar. Ciérralo en su lugar.'
-          : error.message || 'No se pudo borrar'
+          ? t('label_finance_tournament_err_delete_conflict')
+          : error.message || t('label_finance_tournament_err_delete')
       );
       setConfirmDelete(false);
     } finally {
@@ -186,11 +193,11 @@ export function FinanceTournamentPanel({ tournament }) {
     .join(' · ');
 
   const chargeHint = dirty
-    ? 'Guarda los cambios primero'
+    ? t('label_finance_tournament_hint_save_first')
     : closed
-      ? 'El torneo está cerrado: reábrelo para generar cobros'
+      ? t('label_finance_tournament_hint_closed')
       : price <= 0
-        ? 'Define un precio por jugador mayor a cero y guarda'
+        ? t('label_finance_tournament_hint_price')
         : '';
 
   return (
@@ -203,12 +210,12 @@ export function FinanceTournamentPanel({ tournament }) {
         spacing={2}
       >
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minWidth: 0 }}>
-          <Tooltip title={dirty ? 'Guarda los cambios primero' : 'Cambiar estado'}>
+          <Tooltip title={dirty ? t('label_finance_tournament_hint_save_first') : t('label_finance_tournament_change_status')}>
             <span>
               <Chip
                 variant="soft"
                 color={status.color}
-                label={status.label}
+                label={t(status.labelKey)}
                 disabled={dirty}
                 onClick={(event) => setStatusAnchor(event.currentTarget)}
                 onDelete={(event) => setStatusAnchor(event.currentTarget)}
@@ -230,7 +237,7 @@ export function FinanceTournamentPanel({ tournament }) {
             onClick={() => setChargesListOpen(true)}
             startIcon={<Iconify icon="solar:bill-list-bold" />}
           >
-            Ver cobros
+            {t('label_finance_tournament_view_charges')}
           </Button>
           <Button
             variant="soft"
@@ -239,7 +246,7 @@ export function FinanceTournamentPanel({ tournament }) {
             href={tournamentExpenseHref(paths.dashboard.finanzas.new, tournamentId)}
             startIcon={<Iconify icon="solar:wallet-money-bold" />}
           >
-            Registrar egreso
+            {t('label_finance_tournament_register_expense')}
           </Button>
           <Tooltip title={chargeHint}>
             <span>
@@ -250,12 +257,12 @@ export function FinanceTournamentPanel({ tournament }) {
                 onClick={() => setChargesOpen(true)}
                 startIcon={<Iconify icon="solar:users-group-rounded-bold" />}
               >
-                Generar cobros
+                {t('label_finance_tournament_generate_charges')}
               </Button>
             </span>
           </Tooltip>
           {canOfferDelete(summary) && (
-            <Tooltip title="Borrar torneo (no tiene cobros ni egresos)">
+            <Tooltip title={t('label_finance_tournament_delete_tooltip')}>
               <IconButton
                 size="small"
                 onClick={() => setConfirmDelete(true)}
@@ -275,15 +282,14 @@ export function FinanceTournamentPanel({ tournament }) {
             selected={option.value === tournament.status}
             onClick={() => handleStatus(option.value)}
           >
-            {option.label}
+            {t(option.labelKey)}
           </MenuItem>
         ))}
       </Menu>
 
       {closed && (
         <Alert severity="info">
-          El torneo está cerrado. Sigue mostrando lo esperado y lo real; los egresos tardíos se
-          pueden seguir registrando.
+          {t('label_finance_tournament_closed_alert')}
         </Alert>
       )}
 
@@ -292,23 +298,31 @@ export function FinanceTournamentPanel({ tournament }) {
         <Grid xs={12} md={6}>
           <Card sx={{ ...outlined, p: 2.5, height: 1 }}>
             <Typography variant="overline" sx={{ color: 'text.secondary' }}>
-              Esperado
+              {t('label_finance_tournament_expected')}
             </Typography>
             <Stack spacing={1.25} sx={{ mt: 1.5 }}>
               <StatRow
-                label={`Ingreso (${players} × ${fCurrency(draft.pricePerPlayer) || '$0'})`}
+                label={t('label_finance_tournament_income_label', {
+                  players,
+                  price: fCurrency(draft.pricePerPlayer) || '$0',
+                })}
                 value={expected.income}
               />
-              <StatRow label="Costos" value={expected.costs} />
+              <StatRow label={t('label_finance_tournament_costs')} value={expected.costs} />
               <Divider sx={{ borderStyle: 'dashed' }} />
-              <StatRow label="Utilidad esperada" value={expected.profit} emphasis signed />
               <StatRow
-                label="Precio de equilibrio por jugador"
+                label={t('label_finance_tournament_expected_profit')}
+                value={expected.profit}
+                emphasis
+                signed
+              />
+              <StatRow
+                label={t('label_finance_tournament_break_even')}
                 value={expected.breakEvenPrice}
                 hint={
                   expected.breakEvenPrice === null
-                    ? 'Define los jugadores esperados'
-                    : 'Lo mínimo que debe pagar cada jugador para no perder'
+                    ? t('label_finance_tournament_break_even_hint_no_players')
+                    : t('label_finance_tournament_break_even_hint')
                 }
               />
             </Stack>
@@ -318,11 +332,11 @@ export function FinanceTournamentPanel({ tournament }) {
         <Grid xs={12} md={6}>
           <Card sx={{ ...outlined, p: 2.5, height: 1 }}>
             <Typography variant="overline" sx={{ color: 'text.secondary' }}>
-              Real a la fecha
+              {t('label_finance_tournament_real_to_date')}
             </Typography>
             {summaryError ? (
               <Typography variant="body2" sx={{ mt: 2, color: 'error.main' }}>
-                No se pudo cargar lo real: {summaryError.message}
+                {t('label_finance_tournament_real_load_error', { message: summaryError.message })}
               </Typography>
             ) : !real ? (
               <Box sx={{ py: 3 }}>
@@ -332,9 +346,9 @@ export function FinanceTournamentPanel({ tournament }) {
               <Stack spacing={1.25} sx={{ mt: 1.5 }}>
                 <Box>
                   <StatRow
-                    label="Recaudado"
+                    label={t('label_finance_tournament_collected')}
                     value={real.collected}
-                    suffix={` de ${fCurrency(expected.income) || '$0'} esperado`}
+                    suffix={t('label_finance_tournament_of_expected', { amount: fCurrency(expected.income) || '$0' })}
                   />
                   <LinearProgress
                     variant="determinate"
@@ -344,15 +358,20 @@ export function FinanceTournamentPanel({ tournament }) {
                   />
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                     {real.charges_count
-                      ? `${real.paid_full_charges} de ${real.charges_count} cobros pagados completos · cobrado ${fCurrency(real.billed) || '$0'} · pendiente ${fCurrency(real.pending) || '$0'}`
-                      : 'Todavía no hay cobros del torneo'}
+                      ? t('label_finance_tournament_charges_summary', {
+                          paid: real.paid_full_charges,
+                          total: real.charges_count,
+                          billed: fCurrency(real.billed) || '$0',
+                          pending: fCurrency(real.pending) || '$0',
+                        })
+                      : t('label_finance_tournament_no_charges')}
                   </Typography>
                 </Box>
                 <Box>
                   <StatRow
-                    label="Gastado"
+                    label={t('label_finance_tournament_spent')}
                     value={real.spent}
-                    suffix={` de ${fCurrency(expected.costs) || '$0'} presupuestado`}
+                    suffix={t('label_finance_tournament_of_budgeted', { amount: fCurrency(expected.costs) || '$0' })}
                   />
                   <LinearProgress
                     variant="determinate"
@@ -362,16 +381,23 @@ export function FinanceTournamentPanel({ tournament }) {
                   />
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                     {real.expenses_count
-                      ? `${real.expenses_count} ${real.expenses_count === 1 ? 'egreso' : 'egresos'}${
+                      ? `${t(
+                          real.expenses_count === 1
+                            ? 'label_finance_tournament_expense_one'
+                            : 'label_finance_tournament_expenses_n',
+                          { count: real.expenses_count }
+                        )}${
                           Number(real.unassigned_spent)
-                            ? ` · ${fCurrency(real.unassigned_spent)} sin línea de costo`
+                            ? ` · ${t('label_finance_tournament_unassigned_spent', {
+                                amount: fCurrency(real.unassigned_spent),
+                              })}`
                             : ''
                         }`
-                      : 'Sin egresos registrados para el torneo'}
+                      : t('label_finance_tournament_no_expenses')}
                   </Typography>
                 </Box>
                 <Divider sx={{ borderStyle: 'dashed' }} />
-                <StatRow label="Utilidad real" value={real.profit} emphasis signed />
+                <StatRow label={t('label_finance_tournament_real_profit')} value={real.profit} emphasis signed />
               </Stack>
             )}
           </Card>
@@ -381,14 +407,14 @@ export function FinanceTournamentPanel({ tournament }) {
       {/* Datos del torneo */}
       <Card sx={{ ...outlined, p: 2.5 }}>
         <Typography variant="subtitle1" sx={{ mb: 2 }}>
-          Datos del torneo
+          {t('label_finance_tournament_data')}
         </Typography>
         <Grid container spacing={2}>
           <Grid xs={12} md={6}>
             <TextField
               fullWidth
               size="small"
-              label="Nombre"
+              label={t('label_finance_tournament_name')}
               value={draft.name}
               onChange={(event) => setField('name')(event.target.value)}
               inputProps={{ maxLength: 120 }}
@@ -399,11 +425,11 @@ export function FinanceTournamentPanel({ tournament }) {
               select
               fullWidth
               size="small"
-              label="Categoría (opcional)"
+              label={t('label_finance_tournament_category_optional')}
               value={draft.workspaceId}
               onChange={(event) => setField('workspaceId')(event.target.value)}
             >
-              <MenuItem value="">Sin categoría</MenuItem>
+              <MenuItem value="">{t('label_finance_tournament_no_category')}</MenuItem>
               {categories.map((category) => (
                 <MenuItem key={category.id} value={category.id}>
                   {category.name}
@@ -413,14 +439,14 @@ export function FinanceTournamentPanel({ tournament }) {
           </Grid>
           <Grid xs={12} sm={6} md={3}>
             <OptionalDateField
-              label="Inicio (opcional)"
+              label={t('label_finance_tournament_start_optional')}
               value={draft.startDate}
               onChange={setField('startDate')}
             />
           </Grid>
           <Grid xs={12} sm={6} md={3}>
             <OptionalDateField
-              label="Fin (opcional)"
+              label={t('label_finance_tournament_end_optional')}
               value={draft.endDate}
               onChange={setField('endDate')}
               minDate={draft.startDate}
@@ -430,7 +456,7 @@ export function FinanceTournamentPanel({ tournament }) {
             <NumberField
               fullWidth
               size="small"
-              label="Jugadores esperados"
+              label={t('label_finance_tournament_expected_players')}
               value={draft.expectedPlayers}
               onChange={(value) => setField('expectedPlayers')(Math.trunc(value))}
             />
@@ -439,7 +465,7 @@ export function FinanceTournamentPanel({ tournament }) {
             <NumberField
               fullWidth
               size="small"
-              label="Precio por jugador"
+              label={t('label_finance_tournament_price_per_player')}
               value={draft.pricePerPlayer}
               onChange={setField('pricePerPlayer')}
             />
@@ -448,7 +474,7 @@ export function FinanceTournamentPanel({ tournament }) {
             <TextField
               fullWidth
               size="small"
-              label="Notas (opcional)"
+              label={t('label_finance_tournament_notes_optional')}
               value={draft.notes}
               onChange={(event) => setField('notes')(event.target.value)}
               inputProps={{ maxLength: 280 }}
@@ -467,9 +493,9 @@ export function FinanceTournamentPanel({ tournament }) {
           sx={{ p: 2.5 }}
         >
           <Box>
-            <Typography variant="subtitle1">Costos del torneo</Typography>
+            <Typography variant="subtitle1">{t('label_finance_tournament_costs_title')}</Typography>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              Fijos (inscripción, DT) o por jugador (uniformes, seguro).
+              {t('label_finance_tournament_costs_subtitle')}
             </Typography>
           </Box>
           <Button
@@ -479,7 +505,7 @@ export function FinanceTournamentPanel({ tournament }) {
             onClick={() => setLineDialog({ open: true, line: null })}
             disabled={draft.lines.length >= MAX_TOURNAMENT_LINES}
           >
-            Agregar costo
+            {t('label_finance_tournament_add_cost')}
           </Button>
         </Stack>
 
@@ -487,11 +513,11 @@ export function FinanceTournamentPanel({ tournament }) {
           <Table size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>
-                <TableCell>Costo</TableCell>
-                <TableCell>Tipo</TableCell>
-                <TableCell align="right">Monto</TableCell>
-                <TableCell align="right">Presupuestado</TableCell>
-                <TableCell sx={{ minWidth: 180 }}>Gastado</TableCell>
+                <TableCell>{t('label_finance_tournament_col_cost')}</TableCell>
+                <TableCell>{t('label_finance_tournament_col_type')}</TableCell>
+                <TableCell align="right">{t('label_finance_tournament_col_amount')}</TableCell>
+                <TableCell align="right">{t('label_finance_tournament_col_budgeted')}</TableCell>
+                <TableCell sx={{ minWidth: 180 }}>{t('label_finance_tournament_col_spent')}</TableCell>
                 <TableCell align="right" sx={{ width: 120 }} />
               </TableRow>
             </TableHead>
@@ -502,7 +528,7 @@ export function FinanceTournamentPanel({ tournament }) {
                     colSpan={6}
                     sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}
                   >
-                    Sin costos todavía. Ej.: inscripción, DT, arbitraje, transporte, uniformes.
+                    {t('label_finance_tournament_costs_empty')}
                   </TableCell>
                 </TableRow>
               )}
@@ -524,7 +550,7 @@ export function FinanceTournamentPanel({ tournament }) {
                         size="small"
                         variant="soft"
                         color={line.per_player ? 'info' : 'default'}
-                        label={line.per_player ? 'Por jugador' : 'Fijo'}
+                        label={line.per_player ? t('label_finance_tournament_type_per_player') : t('label_finance_tournament_type_fixed')}
                       />
                     </TableCell>
                     <TableCell align="right">{fCurrency(line.amount)}</TableCell>
@@ -551,19 +577,21 @@ export function FinanceTournamentPanel({ tournament }) {
                             variant="caption"
                             sx={{ color: over ? 'error.main' : 'text.secondary' }}
                           >
-                            {fCurrency(lineSpent) || '$0'} de{' '}
-                            {fCurrency(line.expected_total) || '$0'}
+                            {t('label_finance_tournament_amount_of_amount', {
+                              spent: fCurrency(lineSpent) || '$0',
+                              total: fCurrency(line.expected_total) || '$0',
+                            })}
                           </Typography>
                         </>
                       ) : (
                         <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                          Sin guardar
+                          {t('label_finance_tournament_unsaved')}
                         </Typography>
                       )}
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {saved && (
-                        <Tooltip title="Registrar egreso de este costo">
+                        <Tooltip title={t('label_finance_tournament_register_line_expense')}>
                           <IconButton
                             size="small"
                             component={RouterLink}
@@ -577,7 +605,7 @@ export function FinanceTournamentPanel({ tournament }) {
                           </IconButton>
                         </Tooltip>
                       )}
-                      <Tooltip title="Editar">
+                      <Tooltip title={t('label_finance_tournament_edit')}>
                         <IconButton
                           size="small"
                           onClick={() => setLineDialog({ open: true, line })}
@@ -585,7 +613,7 @@ export function FinanceTournamentPanel({ tournament }) {
                           <Iconify icon="solar:pen-bold" width={18} />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="Quitar">
+                      <Tooltip title={t('label_finance_tournament_remove')}>
                         <IconButton
                           size="small"
                           onClick={() =>
@@ -616,7 +644,7 @@ export function FinanceTournamentPanel({ tournament }) {
             bottom: 16,
             zIndex: 2,
             p: 2,
-            bgcolor: (t) => t.palette.background.neutral,
+            bgcolor: (theme) => theme.palette.background.neutral,
           }}
         >
           <Stack
@@ -627,15 +655,15 @@ export function FinanceTournamentPanel({ tournament }) {
           >
             <Alert severity="warning" sx={{ py: 0, bgcolor: 'transparent' }}>
               {stale
-                ? 'Otro admin guardó cambios mientras editabas: descarta los tuyos para ver la versión nueva.'
-                : 'Hay cambios sin guardar. Los egresos de un costo quitado pasan a "sin línea".'}
+                ? t('label_finance_tournament_stale_alert')
+                : t('label_finance_tournament_dirty_alert')}
             </Alert>
             <Stack direction="row" spacing={1} justifyContent="flex-end">
               <Button variant="soft" color="inherit" onClick={handleDiscard}>
-                Descartar
+                {t('label_finance_tournament_discard')}
               </Button>
               <LoadingButton variant="contained" loading={saving} onClick={handleSave}>
-                Guardar cambios
+                {t('label_finance_tournament_save_changes')}
               </LoadingButton>
             </Stack>
           </Stack>
@@ -678,8 +706,11 @@ export function FinanceTournamentPanel({ tournament }) {
       <ConfirmDialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        title="Borrar torneo"
-        content={`¿Borrar "${tournament.name}"? No tiene cobros ni egresos; esta acción no se puede deshacer.`}
+        title={t('label_finance_tournament_delete_title')}
+        content={t('label_finance_tournament_delete_confirm', {
+          name: tournament.name,
+          interpolation: { escapeValue: false },
+        })}
         action={
           <LoadingButton
             variant="contained"
@@ -687,7 +718,7 @@ export function FinanceTournamentPanel({ tournament }) {
             loading={deleting}
             onClick={handleDelete}
           >
-            Borrar
+            {t('label_finance_tournament_delete')}
           </LoadingButton>
         }
       />

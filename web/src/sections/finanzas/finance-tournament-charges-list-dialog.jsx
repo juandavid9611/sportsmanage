@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -33,6 +35,7 @@ import { chargePaid, chargeStatusOption } from './finance-tournament-logic';
 // cualquier categoría, con lo pagado y el estado. Cada uno abre su edición en Cobros.
 
 export function FinanceTournamentChargesListDialog({ open, tournament, onClose }) {
+  const { t } = useTranslation();
   const { categoryNameOf } = useClubFinance();
   const { charges, chargesLoading, chargesError } = useGetFinanceTournamentCharges(tournament.id);
 
@@ -42,28 +45,31 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Cobros de {tournament.name}</DialogTitle>
+      <DialogTitle>{t('label_finance_tournament_charges_of', {
+          name: tournament.name,
+          interpolation: { escapeValue: false },
+        })}</DialogTitle>
       <DialogContent sx={{ px: { xs: 1, sm: 3 } }}>
         {chargesLoading ? (
           <LinearProgress sx={{ my: 4 }} />
         ) : chargesError ? (
           <Typography sx={{ py: 4, textAlign: 'center', color: 'error.main' }}>
-            {chargesError.message || 'No se pudieron cargar los cobros'}
+            {chargesError.message || t('label_finance_tournament_charges_load_error')}
           </Typography>
         ) : rows.length === 0 ? (
           <Typography sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
-            Todavía no hay cobros de este torneo. Usa &quot;Generar cobros&quot;.
+            {t('label_finance_tournament_charges_empty')}
           </Typography>
         ) : (
           <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small" sx={{ minWidth: 640 }}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Jugador</TableCell>
-                  <TableCell>Vence</TableCell>
-                  <TableCell align="right">Monto</TableCell>
-                  <TableCell align="right">Pagado</TableCell>
-                  <TableCell>Estado</TableCell>
+                  <TableCell>{t('label_finance_tournament_col_player')}</TableCell>
+                  <TableCell>{t('label_finance_tournament_col_due')}</TableCell>
+                  <TableCell align="right">{t('label_finance_tournament_col_amount')}</TableCell>
+                  <TableCell align="right">{t('label_finance_tournament_col_paid')}</TableCell>
+                  <TableCell>{t('label_finance_tournament_col_status')}</TableCell>
                   <TableCell sx={{ width: 48 }} />
                 </TableRow>
               </TableHead>
@@ -86,10 +92,10 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
                       <TableCell align="right">{fCurrency(charge.totalAmount) || '$0'}</TableCell>
                       <TableCell align="right">{fCurrency(chargePaid(charge)) || '$0'}</TableCell>
                       <TableCell>
-                        <Label color={status.color}>{status.label}</Label>
+                        <Label color={status.color}>{status.labelKey ? t(status.labelKey) : status.label}</Label>
                       </TableCell>
                       <TableCell align="right">
-                        <Tooltip title="Abrir cobro">
+                        <Tooltip title={t('label_finance_tournament_open_charge')}>
                           <IconButton
                             size="small"
                             component={RouterLink}
@@ -109,7 +115,7 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
       </DialogContent>
       <DialogActions>
         <Button variant="contained" onClick={onClose}>
-          Cerrar
+          {t('label_finance_tournament_close')}
         </Button>
       </DialogActions>
     </Dialog>

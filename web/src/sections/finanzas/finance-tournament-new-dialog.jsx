@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -33,6 +34,7 @@ import {
   removeOtherCost,
   updateOtherCost,
   quickBudgetError,
+  translateMessage,
   quickBudgetSummary,
   newTournamentPayload,
   MAX_TOURNAMENT_LINES,
@@ -65,6 +67,7 @@ export function OptionalDateField({ label, value, onChange, minDate }) {
 // línea fija del torneo (en el detalle se editan, se agregan más y se cambian categoría y fin).
 
 export function FinanceTournamentNewDialog({ open, onClose }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const [form, setForm] = useState({
     name: '',
@@ -89,17 +92,17 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
   const handleSubmit = async () => {
     const problem = quickBudgetError(values);
     if (problem) {
-      toast.error(problem);
+      toast.error(translateMessage(t, problem));
       return;
     }
     try {
       setSubmitting(true);
       const created = await createFinanceTournament(newTournamentPayload(values));
-      toast.success('Torneo creado');
+      toast.success(t('label_finance_tournament_created'));
       onClose();
       router.push(paths.dashboard.finanzas.tournament(created.id));
     } catch (error) {
-      toast.error(error.message || 'No se pudo crear el torneo');
+      toast.error(error.message || t('label_finance_tournament_err_create'));
     } finally {
       setSubmitting(false);
     }
@@ -107,40 +110,40 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Nuevo torneo</DialogTitle>
+      <DialogTitle>{t('label_finance_tournament_new')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2.5} sx={{ pt: 1 }}>
           <TextField
             autoFocus
             size="small"
-            label="Nombre del torneo"
-            placeholder="Ej. Copa Lichi 2026"
+            label={t('label_finance_tournament_tournament_name')}
+            placeholder={t('label_finance_tournament_name_placeholder')}
             value={form.name}
             onChange={(event) => set('name')(event.target.value)}
             inputProps={{ maxLength: 120 }}
           />
           <OptionalDateField
-            label="Fecha de inicio (opcional)"
+            label={t('label_finance_tournament_start_date_optional')}
             value={form.startDate}
             onChange={set('startDate')}
           />
           <NumberField
             size="small"
-            label="Costo del torneo (inscripción)"
+            label={t('label_finance_tournament_cost_tournament')}
             value={form.tournamentCost}
             onChange={set('tournamentCost')}
           />
           <NumberField
             size="small"
-            label="Costo del DT"
+            label={t('label_finance_tournament_cost_coach')}
             value={form.coachCost}
             onChange={set('coachCost')}
           />
           <Stack spacing={1.5}>
             <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-              <Typography variant="subtitle2">Otros costos</Typography>
+              <Typography variant="subtitle2">{t('label_finance_tournament_other_costs')}</Typography>
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                Total {fCurrency(otherCostsTotal(form.otherCosts)) || '$0'}
+                {t('label_finance_tournament_total_amount', { amount: fCurrency(otherCostsTotal(form.otherCosts)) || '$0' })}
               </Typography>
             </Stack>
             {form.otherCosts.map((row, index) => (
@@ -148,8 +151,8 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
                 <Stack spacing={1} sx={{ flex: 1, minWidth: 0 }}>
                   <TextField
                     size="small"
-                    label={`Descripción ${index + 1}`}
-                    placeholder="Ej. Arbitraje, transporte, uniformes"
+                    label={t('label_finance_tournament_description_n', { index: index + 1 })}
+                    placeholder={t('label_finance_tournament_description_placeholder')}
                     value={row.description}
                     onChange={(event) =>
                       setOtherCosts(
@@ -162,14 +165,14 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
                   />
                   <NumberField
                     size="small"
-                    label="Monto"
+                    label={t('label_finance_tournament_amount')}
                     value={row.amount}
                     onChange={(value) =>
                       setOtherCosts(updateOtherCost(form.otherCosts, row.id, { amount: value }))
                     }
                   />
                 </Stack>
-                <Tooltip title="Quitar">
+                <Tooltip title={t('label_finance_tournament_remove')}>
                   <IconButton
                     size="small"
                     onClick={() => setOtherCosts(removeOtherCost(form.otherCosts, row.id))}
@@ -188,13 +191,13 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
                 onClick={() => setOtherCosts([...form.otherCosts, newOtherCost()])}
                 disabled={form.otherCosts.length >= MAX_TOURNAMENT_LINES - 2}
               >
-                Agregar otro costo
+                {t('label_finance_tournament_add_other_cost')}
               </Button>
             </Box>
           </Stack>
           <NumberField
             size="small"
-            label="Jugadores esperados"
+            label={t('label_finance_tournament_expected_players')}
             value={form.expectedPlayers}
             onChange={(value) => set('expectedPlayers')(Math.trunc(value))}
           />
@@ -203,11 +206,11 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
             sx={{ p: 2, borderRadius: 1.5, bgcolor: (theme) => theme.palette.background.neutral }}
           >
             <Stack spacing={1}>
-              <SummaryRow label="Costo total" value={fCurrency(summary.costs) || '$0'} />
+              <SummaryRow label={t('label_finance_tournament_total_cost')} value={fCurrency(summary.costs) || '$0'} />
               <SummaryRow
-                label="Precio de equilibrio por jugador"
+                label={t('label_finance_tournament_break_even')}
                 value={breakEven === null ? '—' : fCurrency(breakEven) || '$0'}
-                hint={breakEven === null ? 'Indica los jugadores esperados' : ''}
+                hint={breakEven === null ? t('label_finance_tournament_break_even_hint_players') : ''}
               />
             </Stack>
           </Box>
@@ -216,7 +219,7 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
 
           <NumberField
             size="small"
-            label="Precio por jugador"
+            label={t('label_finance_tournament_price_per_player')}
             value={price}
             onChange={(value) => {
               setPriceTouched(true);
@@ -224,18 +227,21 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
             }}
             helperText={
               priceTouched
-                ? `Ingreso esperado ${fCurrency(summary.income) || '$0'} · utilidad ${fCurrency(summary.profit) || '$0'}`
-                : 'Propuesto: el precio de equilibrio. Cámbialo si quieres cobrar otro valor (0 si el club paga todo).'
+                ? t('label_finance_tournament_price_helper_touched', {
+                    income: fCurrency(summary.income) || '$0',
+                    profit: fCurrency(summary.profit) || '$0',
+                  })
+                : t('label_finance_tournament_price_helper_proposed')
             }
           />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button variant="soft" color="inherit" onClick={onClose}>
-          Cancelar
+          {t('label_finance_tournament_cancel')}
         </Button>
         <LoadingButton variant="contained" loading={submitting} onClick={handleSubmit}>
-          Crear torneo
+          {t('label_finance_tournament_create')}
         </LoadingButton>
       </DialogActions>
     </Dialog>

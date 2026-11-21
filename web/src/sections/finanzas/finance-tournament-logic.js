@@ -13,10 +13,17 @@
 
 export const MAX_TOURNAMENT_LINES = 50;
 
+// Los validadores y etiquetas de este archivo no traducen: devuelven CLAVES de i18n (string) o
+// { key, values } con interpolación. El componente las pasa por t() con translateMessage.
+export function translateMessage(t, message) {
+  if (!message) return '';
+  return typeof message === 'string' ? t(message) : t(message.key, message.values);
+}
+
 export const TOURNAMENT_STATUS_OPTIONS = [
-  { value: 'planeado', label: 'Planeado', color: 'info' },
-  { value: 'en_curso', label: 'En curso', color: 'warning' },
-  { value: 'cerrado', label: 'Cerrado', color: 'default' },
+  { value: 'planeado', labelKey: 'label_finance_tournament_status_planned', color: 'info' },
+  { value: 'en_curso', labelKey: 'label_finance_tournament_status_in_progress', color: 'warning' },
+  { value: 'cerrado', labelKey: 'label_finance_tournament_status_closed', color: 'default' },
 ];
 
 export function tournamentStatusOption(status) {
@@ -117,17 +124,17 @@ export function isDraftDirty(draft, tournament) {
   return JSON.stringify({ ...saved, revision: 0 }) !== JSON.stringify({ ...current, revision: 0 });
 }
 
-// Problemas de los datos del torneo (mismas reglas que la API), en español, o null.
+// Problemas de los datos del torneo (mismas reglas que la API): clave de i18n, o null.
 export function tournamentFormError({ name, startDate, endDate, expectedPlayers, pricePerPlayer }) {
-  if (!(name || '').trim()) return 'Escribe el nombre del torneo';
+  if (!(name || '').trim()) return 'label_finance_tournament_err_name';
   const players = Number(expectedPlayers);
   if (!Number.isInteger(players) || players < 0 || players > 10000)
-    return 'Los jugadores esperados deben ser un número entero entre 0 y 10.000';
-  if (!(Number(pricePerPlayer) >= 0)) return 'El precio por jugador no puede ser negativo';
+    return 'label_finance_tournament_err_players';
+  if (!(Number(pricePerPlayer) >= 0)) return 'label_finance_tournament_err_price_negative';
   if (!/^\d+(\.\d{1,2})?$/.test(String(Number(pricePerPlayer) || 0)))
-    return 'El precio admite máximo 2 decimales';
+    return 'label_finance_tournament_err_price_decimals';
   if (startDate && endDate && endDate < startDate)
-    return 'La fecha de fin no puede ser anterior a la de inicio';
+    return 'label_finance_tournament_err_end_before_start';
   return null;
 }
 
@@ -137,8 +144,8 @@ export function tournamentFormError({ name, startDate, endDate, expectedPlayers,
 // como una línea fija del torneo; los "otros" usan su descripción como nombre de la línea.
 
 export const QUICK_COST_LINES = [
-  { key: 'tournamentCost', name: 'Inscripción del torneo', category: 'Torneos' },
-  { key: 'coachCost', name: 'DT', category: 'Entrenador' },
+  { key: 'tournamentCost', name: 'Inscripción del torneo', category: 'Torneos', errorKey: 'label_finance_tournament_err_quick_tournament_cost' },
+  { key: 'coachCost', name: 'DT', category: 'Entrenador', errorKey: 'label_finance_tournament_err_quick_coach_cost' },
 ];
 export const OTHER_COST_CATEGORY = 'Otros';
 
@@ -200,22 +207,22 @@ const validAmount = (value) => {
   return n >= 0 && /^\d+(\.\d{1,2})?$/.test(String(n));
 };
 
-// Problemas del presupuesto previo, o null.
+// Problemas del presupuesto previo (clave de i18n o { key, values }), o null.
 export function quickBudgetError(form) {
   const base = tournamentFormError(form);
   if (base) return base;
   const bad = QUICK_COST_LINES.find((line) => !validAmount(form?.[line.key]));
-  if (bad) return `Revisa el monto de "${bad.name}" (no negativo, máximo 2 decimales)`;
+  if (bad) return bad.errorKey;
   const others = form?.otherCosts || [];
   const badOther = others.findIndex((row) => !validAmount(row.amount));
   if (badOther !== -1)
-    return `Revisa el monto del otro costo ${badOther + 1} (no negativo, máximo 2 decimales)`;
+    return { key: 'label_finance_tournament_err_other_amount', values: { index: badOther + 1 } };
   const unnamed = others.findIndex(
     (row) => Number(row.amount) > 0 && !(row.description || '').trim()
   );
-  if (unnamed !== -1) return `Describe el otro costo ${unnamed + 1} (ej. arbitraje, transporte)`;
+  if (unnamed !== -1) return { key: 'label_finance_tournament_err_other_description', values: { index: unnamed + 1 } };
   if (quickBudgetLines(form).length > MAX_TOURNAMENT_LINES)
-    return `Máximo ${MAX_TOURNAMENT_LINES} costos por torneo`;
+    return { key: 'label_finance_tournament_err_max_lines', values: { max: MAX_TOURNAMENT_LINES } };
   return null;
 }
 
@@ -246,12 +253,12 @@ export function isLocalLineId(id) {
   return typeof id === 'string' && id.startsWith('new_');
 }
 
-// Validación de una línea antes de agregarla al borrador (mismas reglas que la API), o null.
+// Validación de una línea antes de agregarla al borrador (mismas reglas que la API): clave de i18n, o null.
 export function lineError(line, categories) {
-  if (!(line?.name || '').trim()) return 'Escribe el nombre del costo';
-  if (categories && !categories.includes(line.category)) return 'Elige una categoría de gasto';
-  if (!(Number(line.amount) > 0)) return 'El monto debe ser mayor a cero';
-  if (!/^\d+(\.\d{1,2})?$/.test(String(line.amount))) return 'Máximo 2 decimales';
+  if (!(line?.name || '').trim()) return 'label_finance_tournament_err_line_name';
+  if (categories && !categories.includes(line.category)) return 'label_finance_tournament_err_line_category';
+  if (!(Number(line.amount) > 0)) return 'label_finance_tournament_err_amount';
+  if (!/^\d+(\.\d{1,2})?$/.test(String(line.amount))) return 'label_finance_tournament_err_decimals';
   return null;
 }
 
@@ -400,25 +407,25 @@ export function chargesFormError({
   maxInstallments,
   workspaceId,
 }) {
-  if (!(userIds && [...userIds].length)) return 'Elige al menos un jugador';
-  if (!workspaceId) return 'Elige la categoría donde se crean los cobros';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate || '')) return 'Elige la fecha de vencimiento';
+  if (!(userIds && [...userIds].length)) return 'label_finance_tournament_err_charges_players';
+  if (!workspaceId) return 'label_finance_tournament_err_charges_category';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate || '')) return 'label_finance_tournament_err_charges_due_date';
   if (allowInstallments && !(Number(maxInstallments) >= 2))
-    return 'Las cuotas necesitan un máximo de 2 o más';
+    return 'label_finance_tournament_err_charges_installments';
   return null;
 }
 
 const CHARGE_STATUS = {
-  paid: { label: 'Pagado', color: 'success' },
-  partial: { label: 'Abonado', color: 'info' },
-  pending: { label: 'Pendiente', color: 'warning' },
-  overdue: { label: 'Vencido', color: 'error' },
-  approval_pending: { label: 'Por revisar', color: 'secondary' },
-  canceled: { label: 'Cancelado', color: 'default' },
+  paid: { labelKey: 'label_finance_tournament_charge_paid', color: 'success' },
+  partial: { labelKey: 'label_finance_tournament_charge_partial', color: 'info' },
+  pending: { labelKey: 'label_finance_tournament_charge_pending', color: 'warning' },
+  overdue: { labelKey: 'label_finance_tournament_charge_overdue', color: 'error' },
+  approval_pending: { labelKey: 'label_finance_tournament_charge_approval_pending', color: 'secondary' },
+  canceled: { labelKey: 'label_finance_tournament_charge_canceled', color: 'default' },
 };
 
 export function chargeStatusOption(status) {
-  return CHARGE_STATUS[status] || { label: status || '—', color: 'default' };
+  return CHARGE_STATUS[status] || { labelKey: null, label: status || '—', color: 'default' };
 }
 
 // Lo pagado de un cobro (filas viejas "paid" sin paidAmount cuentan completas, como en la API).
@@ -463,8 +470,8 @@ export function initialTournamentSelection({ expense, query, tournaments }) {
 }
 
 // Mensaje claro cuando la API no tiene la tabla (503: falta desplegar infra en ese entorno).
-export function financeTournamentsErrorMessage(error) {
-  if (error?.status === 503)
-    return 'Los torneos de Finanzas todavía no están disponibles en este entorno: falta desplegar la tabla de torneos (infra). El resto de Finanzas funciona normal.';
-  return error?.message || 'No se pudieron cargar los torneos';
+// `t` es la función de traducción del componente (este archivo no importa i18n).
+export function financeTournamentsErrorMessage(error, t) {
+  if (error?.status === 503) return t('label_finance_tournament_err_not_deployed');
+  return error?.message || t('label_finance_tournament_err_load');
 }
