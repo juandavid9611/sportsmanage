@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import TableRow from '@mui/material/TableRow';
 import TableCell from '@mui/material/TableCell';
 import IconButton from '@mui/material/IconButton';
@@ -24,7 +25,17 @@ const STATUS_COLOR = {
   pagado: 'success',
 };
 
-export function ExpenseTableRow({ expense, detailsHref, editHref, onDelete }) {
+export function ExpenseTableRow({
+  expense,
+  accountName,
+  categoryLabel,
+  isAdmin,
+  detailsHref,
+  editHref,
+  onDelete,
+  onApprove,
+  onMarkPaid,
+}) {
   const { t } = useTranslation();
 
   return (
@@ -41,6 +52,16 @@ export function ExpenseTableRow({ expense, detailsHref, editHref, onDelete }) {
         </Typography>
       </TableCell>
 
+      <TableCell>
+        {categoryLabel ? (
+          <Label variant="soft" color="default">
+            {categoryLabel}
+          </Label>
+        ) : (
+          '—'
+        )}
+      </TableCell>
+
       <TableCell>{expense.beneficiary_name || '—'}</TableCell>
 
       <TableCell>{fDate(expense.expense_date)}</TableCell>
@@ -51,6 +72,8 @@ export function ExpenseTableRow({ expense, detailsHref, editHref, onDelete }) {
         {fCurrency(Math.max(expense.total_amount - expense.paid_amount, 0))}
       </TableCell>
 
+      <TableCell>{accountName || '—'}</TableCell>
+
       <TableCell>
         <Label variant="soft" color={STATUS_COLOR[expense.status] || 'default'}>
           {t(`label_status_${expense.status}`)}
@@ -58,7 +81,17 @@ export function ExpenseTableRow({ expense, detailsHref, editHref, onDelete }) {
       </TableCell>
 
       <TableCell align="right" sx={{ px: 1 }}>
-        <Stack direction="row" justifyContent="flex-end">
+        <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={0.5}>
+          {isAdmin && expense.status === 'pendiente' && (
+            <Button size="small" variant="soft" color="success" onClick={onApprove}>
+              {t('label_approve')}
+            </Button>
+          )}
+          {isAdmin && expense.status === 'aprobado' && (
+            <Button size="small" variant="soft" color="primary" onClick={onMarkPaid} sx={{ whiteSpace: 'nowrap' }}>
+              {t('label_mark_paid')}
+            </Button>
+          )}
           {expense.status === 'pendiente' && !(expense.paid_amount > 0) && (
             <IconButton component={RouterLink} href={editHref}>
               <Iconify icon="solar:pen-bold" />

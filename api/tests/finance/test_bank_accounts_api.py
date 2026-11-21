@@ -32,11 +32,14 @@ def test_status_codes_and_permissions(env):
                        "opening_balance": 0, "opening_balance_date": "2026-01-01"}).status_code == 422
     assert client.post(f"/bank-accounts?workspace_id={WS}", json={"name": "x"}).status_code == 422
     assert client.get(f"/bank-accounts/bac_missing?workspace_id={WS}").status_code == 404
-    assert client.get("/bank-accounts").status_code in (403, 422)  # workspace_id is required
+    assert client.get("/bank-accounts").status_code == 200  # since 2026-11-18 the whole club (was 422)
+    assert client.post("/bank-accounts", json={"name": "x", "type": "cash", "opening_balance": 0,
+                       "opening_balance_date": "2026-01-01"}).status_code == 422  # create needs its category
     # a plain member of the workspace, a stranger and a tournament account are all refused
     assert build_client(env, workspace_roles={WS: "user"}).get(f"/bank-accounts?workspace_id={WS}").status_code == 403
     assert build_client(env, workspace_roles={}).get(f"/bank-accounts?workspace_id={WS}").status_code == 403
     assert build_client(env, club=False).get(f"/bank-accounts?workspace_id={WS}").status_code == 403
-    # admin of ANOTHER workspace only: the requested workspace is what counts
+    assert build_client(env, workspace_roles={WS: "admin:disabled"}).get("/bank-accounts").status_code == 403
+    # admin of ANOTHER category only: finance is club-wide since 2026-11-18 (this was a 403 before)
     other = build_client(env, workspace_roles={OTHER_WS: "admin"})
-    assert other.get(f"/bank-accounts?workspace_id={WS}").status_code == 403
+    assert other.get(f"/bank-accounts?workspace_id={WS}").status_code == 200

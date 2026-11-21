@@ -72,20 +72,29 @@ def test_a_player_request_approved_by_editing_credits_the_chosen_account(finance
     assert adj["bank_account_id"] == "bac_1" and adj["amount"] == Decimal("100000")
 
 
-@pytest.mark.parametrize("case", ["unknown", "inactive", "other_tenant", "other_workspace_not_admin"])
+@pytest.mark.parametrize("case", ["unknown", "inactive", "other_tenant"])
 def test_a_bad_account_is_refused_and_nothing_is_written(finance_db, case):
+    # Changed 2026-11-18: the "other_workspace_not_admin" case is allowed now (see the next test).
     if case == "inactive":
         put_bank(finance_db, "bac_x", active=False)
     elif case == "other_tenant":
         put_bank(finance_db, "bac_x", account_id="acc_other")
-    elif case == "other_workspace_not_admin":
-        put_bank(finance_db, "bac_x", workspace_id="ws_other")
     put_pr("pr1", total="100000")
     svc = make_service(membership=FakeMembership({(ADMIN, WS): "admin"}))  # admin here, nothing in ws_other
     with pytest.raises(HTTPException) as e:
         svc.update("pr1", ACC, body(status="paid", account_id="bac_x"), updated_by=ADMIN)
     assert e.value.status_code in (403, 422)
     assert get_pr("pr1")["payment_status"] == "pending" and adjustments() == []
+
+
+def test_a_bank_account_of_another_category_of_the_club_can_be_credited(finance_db):
+    put_bank(finance_db, "bac_x", workspace_id="ws_other")
+    put_pr("pr1", total="100000")
+    svc = make_service(membership=FakeMembership({(ADMIN, WS): "admin"}))  # admin here, nothing in ws_other
+    svc.update("pr1", ACC, body(status="paid", account_id="bac_x"), updated_by=ADMIN)
+    assert get_pr("pr1")["payment_status"] == "paid"
+    [adj] = adjustments()
+    assert adj["bank_account_id"] == "bac_x" and adj["amount"] == Decimal("100000")
 
 
 def test_tournament_accounts_do_not_use_bank_accounts(finance_db):

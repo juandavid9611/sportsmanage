@@ -61,23 +61,28 @@ def test_balance_reads_every_page_of_both_sets(env):
     assert env.banks.get(bank["id"], WS, ACC)["balance"] == 30 - 7
 
 
-def test_tenant_isolation_and_wrong_workspace_are_404(env):
+def test_tenant_isolation_is_404_but_another_category_of_the_club_sees_the_account(env):
+    # Changed 2026-11-18 (finance is club-wide): before, the OTHER_WS calls below were 404 too.
     bank = make_bank(env)
     with pytest.raises(HTTPException) as other_tenant:
         env.banks.get(bank["id"], WS, "acc2")
-    with pytest.raises(HTTPException) as other_ws:
-        env.banks.get(bank["id"], OTHER_WS, ACC)
-    assert status_of(other_tenant) == status_of(other_ws) == 404
-    assert env.banks.list_accounts(OTHER_WS, ACC) == [] and env.banks.list_accounts(WS, "acc2") == []
+    assert status_of(other_tenant) == 404
+    assert env.banks.get(bank["id"], OTHER_WS, ACC)["id"] == bank["id"]  # caller standing in another category
+    assert env.banks.list_accounts(OTHER_WS, ACC) == []  # workspace_id is now only a filter
+    assert [b["id"] for b in env.banks.list_accounts(None, ACC)] == [bank["id"]]
+    assert env.banks.list_accounts(WS, "acc2") == [] and env.banks.list_accounts(None, "acc2") == []
     for call in (
         lambda: env.banks.update(bank["id"], UpdateBankAccount(name="x"), WS, "acc2", "u1"),
-        lambda: env.banks.deactivate(bank["id"], OTHER_WS, ACC, "u1"),
+        lambda: env.banks.deactivate(bank["id"], WS, "acc2", "u1"),
         lambda: env.banks.list_adjustments(bank["id"], WS, "acc2"),
-        lambda: env.banks.create_adjustment(bank["id"], CreateAdjustment(amount=1, date="2026-01-01"), OTHER_WS, ACC, "u1"),
+        lambda: env.banks.create_adjustment(bank["id"], CreateAdjustment(amount=1, date="2026-01-01"), WS, "acc2", "u1"),
     ):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.status_code == 404
+    adj = env.banks.create_adjustment(bank["id"], CreateAdjustment(amount=1, date="2026-01-01"), OTHER_WS, ACC, "u1")
+    assert adj["workspace_id"] == WS  # the adjustment lives with its bank account
+    assert env.banks.deactivate(bank["id"], OTHER_WS, ACC, "u1")["is_active"] is False
 
 
 def test_validation(env):

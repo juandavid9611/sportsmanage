@@ -101,6 +101,7 @@ export const WorkspaceProvider = ({ children }) => {
       setSelectedWorkspace: selectWorkspace,
       selectWorkspace,
       workspaces,
+      workspacesLoading: isLoading,
       allWorkspaces,
       workspaceRole: activePreviewRole || realWorkspaceRole,
       realWorkspaceRole,
@@ -111,6 +112,7 @@ export const WorkspaceProvider = ({ children }) => {
     [
       selectedWorkspace,
       workspaces,
+      isLoading,
       allWorkspaces,
       selectWorkspace,
       activePreviewRole,

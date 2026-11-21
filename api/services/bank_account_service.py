@@ -1,6 +1,12 @@
 """Bank accounts and manual adjustments. Balance is always derived, never stored:
 
     balance = opening_balance + sum(adjustments.amount) - sum(expense payments.amount)
+
+Club scope (Daniel, 2026-11-18): bank accounts belong to the club. Any admin of a category of the club
+(`auth.ClubFinanceAdminChecker`) sees and manages all of them. `workspace_id` is the category where an account was
+created: a filter on the list and the target category on create (it must be a workspace of the account, else 422).
+On get/update/delete/adjustments the `workspace_id` argument is the caller's category and is NOT used for access;
+only the tenant (`account_id`) is checked (404 for another club).
 """
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -11,6 +17,7 @@ from fastapi import HTTPException
 from api.schemas.finance_constants import BANK_ACCOUNT_TYPES, ID_PREFIXES
 from core.finance_money import MoneyError, new_id, parse_money, plain_number
 from repositories.bank_account_repo_ddb import ConditionFailed
+from services.finance_access import is_club_workspace
 
 
 class FinanceError(HTTPException):
@@ -54,12 +61,20 @@ def _num(item: dict[str, Any], *keys: str) -> dict[str, Any]:
     return out
 
 
+def require_club_workspace(workspaces, workspace_id: str | None, account_id: str) -> str:
+    """The category a new finance row is created in: required and a workspace of this account (422)."""
+    if not is_club_workspace(workspaces, workspace_id, account_id):
+        raise FinanceError(422, "workspace_id must be a category (workspace) of this club")
+    return workspace_id
+
+
 class BankAccountService:
-    def __init__(self, accounts, adjustments, payments, account_svc):
+    def __init__(self, accounts, adjustments, payments, account_svc, workspaces):
         self.accounts = accounts
         self.adjustments = adjustments
         self.payments = payments
         self.account_svc = account_svc
+        self.workspaces = workspaces  # .get(workspace_id, account_id) -> dict | None (tenant checked)
 
     # ------------------------------------------------------------------ wire
     @staticmethod
@@ -85,26 +100,26 @@ class BankAccountService:
         return total
 
     # ------------------------------------------------------------------ reads
-    def _get_or_404(self, bank_account_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
-        item = self.accounts.get(bank_account_id, account_id)
-        if not item or item.get("workspace_id") != workspace_id:
+    def _get_or_404(self, bank_account_id: str, account_id: str) -> dict[str, Any]:
+        item = self.accounts.get(bank_account_id, account_id)  # tenant check: another club => None
+        if not item:
             raise FinanceError(404, "Bank account not found")
         return item
 
-    def get_raw(self, bank_account_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
-        return self._get_or_404(bank_account_id, workspace_id, account_id)
-
-    def list_accounts(self, workspace_id: str, account_id: str) -> list[dict[str, Any]]:
-        items = [i for i in self.accounts.list_by_account(account_id) if i.get("workspace_id") == workspace_id]
+    def list_accounts(self, workspace_id: str | None, account_id: str) -> list[dict[str, Any]]:
+        """Every bank account of the club; `workspace_id` (optional) keeps only those created in that category."""
+        items = [i for i in self.accounts.list_by_account(account_id)
+                 if not workspace_id or i.get("workspace_id") == workspace_id]
         items.sort(key=lambda i: (i.get("name", "").lower(), i["id"]))
         return [self._wire(i, self.balance_of(i, account_id)) for i in items]
 
-    def get(self, bank_account_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
-        item = self._get_or_404(bank_account_id, workspace_id, account_id)
+    def get(self, bank_account_id: str, workspace_id: str | None, account_id: str) -> dict[str, Any]:
+        item = self._get_or_404(bank_account_id, account_id)
         return self._wire(item, self.balance_of(item, account_id))
 
     # ------------------------------------------------------------------ writes
-    def create(self, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
+    def create(self, body, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
+        require_club_workspace(self.workspaces, workspace_id, account_id)
         if body.type not in BANK_ACCOUNT_TYPES:
             raise FinanceError(422, f"type must be one of {', '.join(BANK_ACCOUNT_TYPES)}")
         now = now_iso()
@@ -128,8 +143,8 @@ class BankAccountService:
         self.accounts.create(item)
         return self._wire(item, item["opening_balance"])
 
-    def update(self, bank_account_id: str, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
-        self._get_or_404(bank_account_id, workspace_id, account_id)
+    def update(self, bank_account_id: str, body, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
+        current = self._get_or_404(bank_account_id, account_id)
         sets: dict[str, Any] = {}
         fields = body.model_fields_set
         if "name" in fields and body.name is not None:
@@ -150,7 +165,7 @@ class BankAccountService:
             sets["is_active"] = body.is_active
         sets["updated_at"] = now_iso()
         sets["updated_by"] = user_id
-        updated = self._update(bank_account_id, workspace_id, account_id, sets)
+        updated = self._update(bank_account_id, current["workspace_id"], account_id, sets)
         return self._wire(updated, self.balance_of(updated, account_id))
 
     def _update(self, bank_account_id, workspace_id, account_id, sets):
@@ -159,32 +174,33 @@ class BankAccountService:
         except ConditionFailed:
             raise FinanceError(404, "Bank account not found") from None
 
-    def deactivate(self, bank_account_id: str, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
+    def deactivate(self, bank_account_id: str, workspace_id: str | None, account_id: str, user_id: str) -> dict[str, Any]:
         """Soft delete. Already inactive = 200 no-op."""
-        current = self._get_or_404(bank_account_id, workspace_id, account_id)
+        current = self._get_or_404(bank_account_id, account_id)
         if current.get("is_active") is False:
             return self._wire(current, self.balance_of(current, account_id))
         updated = self._update(
-            bank_account_id, workspace_id, account_id,
+            bank_account_id, current["workspace_id"], account_id,
             {"is_active": False, "updated_at": now_iso(), "updated_by": user_id},
         )
         return self._wire(updated, self.balance_of(updated, account_id))
 
     # ------------------------------------------------------------------ adjustments
-    def list_adjustments(self, bank_account_id: str, workspace_id: str, account_id: str) -> list[dict[str, Any]]:
-        self._get_or_404(bank_account_id, workspace_id, account_id)
+    def list_adjustments(self, bank_account_id: str, workspace_id: str | None, account_id: str) -> list[dict[str, Any]]:
+        self._get_or_404(bank_account_id, account_id)
         items = self.adjustments.list_by_bank_account(bank_account_id, account_id)
         items.sort(key=lambda i: (i.get("date", ""), i.get("created_at", ""), i["id"]), reverse=True)
         return [self._wire_adjustment(i) for i in items]
 
-    def create_adjustment(self, bank_account_id: str, body, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any]:
-        bank = self._get_or_404(bank_account_id, workspace_id, account_id)
+    def create_adjustment(self, bank_account_id: str, body, workspace_id: str | None, account_id: str,
+                          user_id: str) -> dict[str, Any]:
+        bank = self._get_or_404(bank_account_id, account_id)
         if bank.get("is_active") is False:
             raise FinanceError(409, "Bank account is inactive")
         item = {
             "id": new_id(ID_PREFIXES["adjustment"]),
             "account_id": account_id,
-            "workspace_id": workspace_id,
+            "workspace_id": bank["workspace_id"],  # the adjustment lives with its bank account
             "bank_account_id": bank_account_id,
             "amount": money(body.amount, allow_negative=True),
             "date": iso_date(body.date, field="date"),

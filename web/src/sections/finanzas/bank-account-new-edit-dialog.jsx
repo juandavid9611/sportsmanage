@@ -64,8 +64,9 @@ export function BankAccountNewEditDialog({ open, onClose, currentAccount }) {
     };
     try {
       if (currentAccount) {
-        await updateBankAccount(currentAccount.id, payload, selectedWorkspace?.id);
+        await updateBankAccount(currentAccount.id, payload);
       } else {
+        // La cuenta es del club; queda registrada en la categoría actual (solo una etiqueta).
         await createBankAccount(payload, selectedWorkspace?.id);
       }
       toast.success(t(currentAccount ? 'update_success' : 'create_success'));

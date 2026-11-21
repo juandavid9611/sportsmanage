@@ -1,8 +1,8 @@
 import dayjs from 'dayjs';
 import { z as zod } from 'zod';
-import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useMemo, useState, useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 
 import Alert from '@mui/material/Alert';
@@ -17,7 +17,6 @@ import DialogActions from '@mui/material/DialogActions';
 
 import { markExpensePaid } from 'src/actions/expenses';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
@@ -45,9 +44,12 @@ function getSchema(t, pendingBalance) {
 
 export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
   const { t } = useTranslation();
-  const { selectedWorkspace } = useWorkspace();
-  const { bankAccounts } = useGetBankAccounts(selectedWorkspace?.id);
+  // Cualquier cuenta del club, sin importar la categoría del egreso ni la seleccionada.
+  const { bankAccounts } = useGetBankAccounts();
   const activeAccounts = bankAccounts.filter((account) => account.is_active);
+
+  // Cuenta prevista del egreso (o la del último pago): se propone, pero se puede cambiar. Solo si sigue activa.
+  const plannedAccountId = activeAccounts.find((account) => account.id === expense?.account_id)?.id || '';
 
   const pendingBalance = Math.max((expense?.total_amount || 0) - (expense?.paid_amount || 0), 0);
   const canMarkPaid = expense?.status === 'aprobado';
@@ -62,7 +64,7 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
     mode: 'all',
     resolver: zodResolver(schema),
     defaultValues: {
-      account_id: expense?.account_id || '',
+      account_id: plannedAccountId,
       amount: pendingBalance,
       paid_at: dayjs().valueOf(),
     },
@@ -70,8 +72,20 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
 
   const {
     handleSubmit,
+    getValues,
+    setValue,
     formState: { isSubmitting },
   } = methods;
+
+  // Las cuentas pueden terminar de cargar con el diálogo ya abierto: preselecciona la prevista si el campo
+  // sigue vacío, y suelta una elección que ya no es una cuenta activa.
+  useEffect(() => {
+    const current = getValues('account_id');
+    if (!current && plannedAccountId) setValue('account_id', plannedAccountId);
+    else if (current && !activeAccounts.some((account) => account.id === current)) {
+      setValue('account_id', plannedAccountId);
+    }
+  }, [bankAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = handleSubmit(async (data) => {
     try {
@@ -82,9 +96,7 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
           amount: data.amount > 0 ? data.amount : undefined,
           paid_at: dayjs(data.paid_at).format('YYYY-MM-DD'),
           idempotency_key: idempotencyKey,
-        },
-        selectedWorkspace?.id
-      );
+        });
       toast.success(t('label_expense_paid'));
       onClose();
     } catch (error) {

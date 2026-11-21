@@ -297,7 +297,7 @@ def get_standings_service() -> StandingsService:
     return StandingsService(match_repo, team_repo=team_repo)
 
 def get_budget_service() -> BudgetService:
-    return BudgetService(BudgetItemRepo(), BudgetQuantityRepo())
+    return BudgetService(BudgetItemRepo(), BudgetQuantityRepo(), WorkspaceRepo())
 
 
 def get_votation_service() -> VotationService:
@@ -349,7 +349,8 @@ def get_public_club_service() -> PublicClubService:
 # ── Finance: bank accounts + expenses ────────────────────────────────────────
 
 def get_bank_account_service() -> BankAccountService:
-    return BankAccountService(BankAccountRepo(), BankAdjustmentRepo(), ExpensePaymentRepo(), get_account_service())
+    return BankAccountService(BankAccountRepo(), BankAdjustmentRepo(), ExpensePaymentRepo(), get_account_service(),
+                              WorkspaceRepo())
 
 
 def get_expense_service() -> ExpenseService:
@@ -362,4 +363,5 @@ def get_expense_service() -> ExpenseService:
         account_svc=get_account_service(),
         s3=S3Adapter(),
         keys=KeyBuilder(env=_env()),
+        workspaces=WorkspaceRepo(),
     )

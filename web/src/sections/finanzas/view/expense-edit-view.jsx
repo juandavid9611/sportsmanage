@@ -8,7 +8,6 @@ import { RouterLink } from 'src/routes/components';
 
 import { useGetExpense } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
@@ -45,8 +44,7 @@ function ExpenseEditViewError({ title }) {
 export function ExpenseEditView() {
   const { t } = useTranslation();
   const { id } = useParams();
-  const { selectedWorkspace } = useWorkspace();
-  const { expense, expenseLoading } = useGetExpense(id, selectedWorkspace?.id);
+  const { expense, expenseLoading } = useGetExpense(id);
 
   if (expenseLoading) return <LoadingScreen />;
 

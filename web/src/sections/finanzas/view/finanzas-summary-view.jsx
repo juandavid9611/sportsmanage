@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Card from '@mui/material/Card';
@@ -16,32 +17,42 @@ import { fCurrency } from 'src/utils/format-number';
 import { useGetExpenses } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useWorkspace } from 'src/workspace/workspace-provider';
-import { useGetPaymentRequests } from 'src/actions/paymentRequest';
+import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
 
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { useClubFinance } from '../use-club-finance';
 import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
+import { FinanceCategoryFilter } from '../finance-category-filter';
+import { ALL_CATEGORIES, filterByCategory } from '../club-finance';
 
 // ----------------------------------------------------------------------
 
 export function FinanzasSummaryView() {
   const { t } = useTranslation();
   const theme = useTheme();
-  const { selectedWorkspace } = useWorkspace();
+  // Resumen de todo el club (no cambia al cambiar de categoría). El filtro "Categoría" aplica a
+  // egresos y cobros; los saldos de las cuentas son siempre los del club.
+  const { categories } = useClubFinance();
+  const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
 
-  const { expenses, expensesLoading, expensesError } = useGetExpenses(selectedWorkspace?.id);
-  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    selectedWorkspace?.id
-  );
+  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
+  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts();
   const {
-    paymentRequests,
+    paymentRequests: allPaymentRequests,
     paymentRequestsLoading,
     paymentRequestsError,
-  } = useGetPaymentRequests(selectedWorkspace?.id);
+  } = useGetClubPaymentRequests();
+
+  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
+  // Los cobros guardan su categoría en `group`.
+  const paymentRequests = useMemo(
+    () => filterByCategory(allPaymentRequests, categoryId, 'group'),
+    [allPaymentRequests, categoryId]
+  );
 
   if (expensesLoading || bankAccountsLoading || paymentRequestsLoading) return <LoadingScreen />;
 
@@ -88,6 +99,9 @@ export function FinanzasSummaryView() {
           { name: t('label_finanzas'), href: paths.dashboard.finanzas.root },
           { name: t('label_finanzas_summary') },
         ]}
+        action={
+          <FinanceCategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} />
+        }
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 

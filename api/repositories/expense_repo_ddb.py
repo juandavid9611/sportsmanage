@@ -11,6 +11,10 @@ from .ddb_transactions import query_all, tx_update
 _TENANT_GUARD = "attribute_exists(id) AND account_id = :tenant AND workspace_id = :ws"
 
 
+def _and(cond, other):
+    return other if cond is None else cond & other
+
+
 class ExpenseRepo:
     """Expenses (egresos). Tenant column `account_id`; the bank account is stored as `bank_account_id`."""
 
@@ -32,7 +36,7 @@ class ExpenseRepo:
     def list_filtered(
         self,
         account_id: str,
-        workspace_id: str,
+        workspace_id: str | None = None,
         *,
         status: str | None = None,
         bank_account_id: str | None = None,
@@ -41,25 +45,28 @@ class ExpenseRepo:
         date_from: str | None = None,
         date_to: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Server-side filters (FilterExpression over the paginated GSI query), expense_date desc then id."""
-        cond = Attr("workspace_id").eq(workspace_id)
+        """Every expense of the club (account_id_index, fully paginated) with optional server-side filters
+        (FilterExpression), expense_date desc then id. `workspace_id` is one more optional filter."""
+        cond = None
         for attr, value in (
+            ("workspace_id", workspace_id),
             ("status", status),
             ("bank_account_id", bank_account_id),
             ("team", team),
             ("category", category),
         ):
             if value:
-                cond = cond & Attr(attr).eq(value)
+                cond = _and(cond, Attr(attr).eq(value))
         if date_from:
-            cond = cond & Attr("expense_date").gte(date_from)
+            cond = _and(cond, Attr("expense_date").gte(date_from))
         if date_to:
-            cond = cond & Attr("expense_date").lte(date_to)
+            cond = _and(cond, Attr("expense_date").lte(date_to))
         kwargs: dict[str, Any] = {
             "IndexName": self._account_gsi,
             "KeyConditionExpression": Key("account_id").eq(account_id),
-            "FilterExpression": cond,
         }
+        if cond is not None:
+            kwargs["FilterExpression"] = cond
         if self.page_limit:
             kwargs["Limit"] = self.page_limit
         items = query_all(self._table, **kwargs)
@@ -83,7 +90,8 @@ class ExpenseRepo:
         cond_names: dict[str, str] | None = None,
         cond_values: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Update guarded by tenant + workspace + `extra_condition`; ConditionFailed when any does not hold."""
+        """Update guarded by tenant + the workspace the caller READ the expense in (so a concurrent move of
+        category is noticed) + `extra_condition`; ConditionFailed when any does not hold."""
         values = {":tenant": account_id, ":ws": workspace_id, **(cond_values or {})}
         condition = _TENANT_GUARD + (f" AND ({extra_condition})" if extra_condition else "")
         return conditional_update(

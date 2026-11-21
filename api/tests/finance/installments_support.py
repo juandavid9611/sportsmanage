@@ -55,6 +55,10 @@ class FakeMembership:
     def get_user_role_in_workspace(self, user_id, account_id, workspace_id):
         return self.roles.get((user_id, workspace_id))
 
+    def get_user_account_memberships(self, user_id, account_id, include_workspaceless=False):
+        return [{"user_id": u, "account_id": account_id, "workspace_id": w, "role": r, "status": "active"}
+                for (u, w), r in self.roles.items() if u == user_id]
+
 
 class FakeAccounts:
     def __init__(self, account_type="club"):

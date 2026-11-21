@@ -15,6 +15,8 @@ class BudgetItemUpdate(BaseModel):
     name: str
     unit_cost: Any
     is_active: bool | None = None
+    # Category (workspace of this club) to move the item to; null / absent = keep it where it is.
+    workspace_id: str | None = None
 
 
 class BudgetQuantityIn(BaseModel):

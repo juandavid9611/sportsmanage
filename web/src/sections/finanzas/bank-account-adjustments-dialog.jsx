@@ -18,7 +18,6 @@ import DialogActions from '@mui/material/DialogActions';
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
-import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
   createBankAccountAdjustment,
   useGetBankAccountAdjustments,
@@ -43,12 +42,7 @@ function getSchema(t) {
 
 export function BankAccountAdjustmentsDialog({ open, onClose, account }) {
   const { t } = useTranslation();
-  const { selectedWorkspace } = useWorkspace();
-
-  const { adjustments, adjustmentsLoading } = useGetBankAccountAdjustments(
-    account?.id,
-    selectedWorkspace?.id
-  );
+  const { adjustments, adjustmentsLoading } = useGetBankAccountAdjustments(account?.id);
 
   const schema = useMemo(() => getSchema(t), [t]);
 
@@ -68,8 +62,7 @@ export function BankAccountAdjustmentsDialog({ open, onClose, account }) {
     try {
       await createBankAccountAdjustment(
         account.id,
-        { ...data, date: dayjs(data.date).format('YYYY-MM-DD') },
-        selectedWorkspace?.id
+        { ...data, date: dayjs(data.date).format('YYYY-MM-DD') }
       );
       toast.success(t('create_success'));
       reset({ amount: 0, date: dayjs().valueOf(), note: '' });

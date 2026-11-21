@@ -111,9 +111,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
   // Las cuentas bancarias son solo de clubes (la API responde 403 en cuentas de torneo): ahí ni se piden.
+  // Son las de TODO el club (finanzas del club): un abono se acredita a cualquiera de ellas.
   const usesAccounts = accountTypeUsesBankAccounts(useAccountType());
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    usesAccounts ? selectedWorkspace?.id : undefined
+    usesAccounts && !!selectedWorkspace?.id
   );
 
   const defaultValues = useMemo(
