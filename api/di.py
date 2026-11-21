@@ -54,6 +54,7 @@ from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_match_repo_ddb import ClubMatchRepo
 from services.club_tournament_service import ClubTournamentService
+from services.club_tournament_budget_service import TournamentBudgetService
 from services.public_club_service import PublicClubService
 from repositories.bank_account_repo_ddb import BankAccountRepo
 from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
@@ -324,6 +325,15 @@ def get_club_tournament_service() -> ClubTournamentService:
         ClubRosterRepo(),
         ClubMatchRepo(),
         calendar_repo=CalendarRepo(),
+    )
+
+
+def get_tournament_budget_service() -> TournamentBudgetService:
+    """Budget of a club tournament (finance of the club: ClubFinanceAdminChecker on its routes)."""
+    return TournamentBudgetService(
+        ClubTournamentRepo(),
+        ClubRosterRepo(),
+        get_account_service(),
     )
 
 

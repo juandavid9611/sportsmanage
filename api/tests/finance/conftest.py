@@ -42,6 +42,13 @@ TABLES = {
         ("account_id_index", "account_id", "id", S),
         ("payment_request_id_index", "payment_request_id", "id", S),
     ]),
+    # Club tournaments: the tournament budget lives in the tournament item and charges the roster.
+    "ClubTournament": ("CLUB_TOURNAMENT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "ClubRosterEntry": ("CLUB_ROSTER_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("tournament_index", "tournament_id", "id", S),
+        ("user_id_index", "user_id", "id", S),
+    ]),
 }
 
 
