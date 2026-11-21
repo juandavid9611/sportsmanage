@@ -127,9 +127,9 @@ class PaymentRequestService:
             return self._map_payment_request(item)
         return None
 
-    def _get_light(self, payment_request_id: str, account_id: str) -> dict[str, Any] | None:
+    def _get_light(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
         """Mapped payment request without presigning its images (notifications / order events)."""
-        item = self.repo.get(payment_request_id, account_id)
+        item = self.repo.get(payment_request_id, account_id, consistent=consistent)
         return self._map_payment_request(item, get_presigned_url=False) if item else None
 
     def get_detail(
@@ -608,11 +608,14 @@ class PaymentRequestService:
                 return self._review_result(raw, account_id, fresh, replayed=True, consistent=True)
             raise _http(409, "The payment request changed meanwhile; reload it and try again.")
 
-        new_item = self._get_light(payment_request_id, account_id)
+        # Right after our own committed write: strongly consistent, so `decision`, the notifications and the order
+        # event never come from a replica that still shows the row from before the commit.
+        new_item = self._get_light(payment_request_id, account_id, consistent=True)
         self._notify_changes(raw, existing, new_item)
         if existing.get("status") != new_item.get("status"):
             self._append_order_event_for_status(new_item, account_id)
-        return self._review_result(raw, account_id, self.submissions.get(sub["id"], account_id), replayed=False)
+        reviewed = self.submissions.get(sub["id"], account_id, consistent=True)
+        return self._review_result(raw, account_id, reviewed, replayed=False, consistent=True)
 
     def _review_result(self, raw: dict[str, Any], account_id: str, sub: dict[str, Any], *, replayed: bool,
                        consistent: bool = False) -> dict[str, Any]:
