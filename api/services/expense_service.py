@@ -304,7 +304,10 @@ class ExpenseService:
                 final_line = None
             else:
                 final_line = current.get("tournament_line_id")
-            self._check_tournament(final_tournament, final_line, account_id)
+            # Re-sending the stored link is a no-op even if that tournament/line was deleted since (like the
+            # planned account), so editing other fields keeps working.
+            if (final_tournament, final_line) != (current.get("tournament_id"), current.get("tournament_line_id")):
+                self._check_tournament(final_tournament, final_line, account_id)
             new["tournament_id"] = final_tournament
             new["tournament_line_id"] = final_line
 

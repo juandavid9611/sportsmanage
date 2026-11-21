@@ -153,3 +153,16 @@ def test_list_expenses_filters_by_tournament(env):
     make_expense(env)
     assert [e["id"] for e in env.expenses.list_expenses(None, ACC, tournament_id=TRN)] == [a["id"]]
     assert len(env.expenses.list_expenses(None, ACC)) == 3
+
+
+def test_resending_a_link_whose_line_was_removed_is_a_no_op(env):
+    from repositories.ddb_session import club_tournament_table
+
+    exp = make_expense(env, tournament_id=TRN, tournament_line_id="tbl_dt")
+    club_tournament_table().update_item(Key={"id": TRN}, UpdateExpression="SET #b.#l = :l",
+                                        ExpressionAttributeNames={"#b": "budget", "#l": "lines"},
+                                        ExpressionAttributeValues={":l": []})
+    same = UpdateExpense(tournament_id=TRN, tournament_line_id="tbl_dt", detail="Editado")
+    assert env.expenses.update(exp["id"], same, WS, ACC, "u1")["detail"] == "Editado"
+    with pytest.raises(FinanceError):  # a NEW link to a line that does not exist is still rejected
+        make_expense(env, tournament_id=TRN, tournament_line_id="tbl_dt")
