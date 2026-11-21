@@ -35,6 +35,10 @@ class ClubTournamentRepo:
             return None
         return item
 
+    def list_by_account(self, account_id: str) -> list[dict[str, Any]]:
+        """Every tournament of the club, all categories (account GSI, fully paginated)."""
+        return _query_all(self._table, IndexName=self._account_gsi, KeyConditionExpression=Key("account_id").eq(account_id))
+
     def list_by_workspace(self, workspace_id: str, account_id: str) -> list[dict[str, Any]]:
         return _query_all(
             self._table,

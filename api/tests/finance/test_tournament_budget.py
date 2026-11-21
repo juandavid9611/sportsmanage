@@ -163,3 +163,19 @@ def test_non_finance_admins_get_403(svc, roles, club):
     assert client.get(f"/club-tournaments/{TRN}/budget").status_code == 403
     assert client.put(f"/club-tournaments/{TRN}/budget", json=daniel_body()).status_code == 403
     assert "budget" not in get_tournament()
+
+
+def test_list_budgets_returns_every_category_of_the_club(client, svc):
+    put_tournament("a", workspace=WS, name="A", created_at="2026-11-01T00:00:00")
+    put_tournament("b", workspace=OTHER_WS, name="B", created_at="2026-11-05T00:00:00")
+    put_tournament("foreign", account="acc2", workspace=FOREIGN_WS)
+    client.put("/club-tournaments/a/budget", json=daniel_body())
+    res = client.get("/club-tournament-budgets")
+    assert res.status_code == 200, res.text
+    rows = res.json()
+    assert [r["tournament_id"] for r in rows] == ["b", "a"]
+    assert rows[0]["configured"] is False and rows[1]["configured"] is True
+    assert [line["name"] for line in rows[1]["lines"]] == ["Inscripción", "DT", "Uniformes"]
+    assert [r["tournament_id"] for r in client.get("/club-tournament-budgets", params={"workspace_id": WS}).json()] == ["a"]
+    coach = build_budget_client(svc, user="u9", workspace_roles={WS: "coach"})
+    assert coach.get("/club-tournament-budgets").status_code == 403

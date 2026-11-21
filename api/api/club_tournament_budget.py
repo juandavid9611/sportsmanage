@@ -14,13 +14,24 @@ from di import get_tournament_budget_service
 from services.club_tournament_budget_service import TournamentBudgetService
 
 router = APIRouter(
-    prefix="/club-tournaments",
     tags=["finance"],
     dependencies=[Depends(ClubFinanceAdminChecker())],
 )
 
 
-@router.get("/{tournament_id}/budget")
+@router.get("/club-tournament-budgets")
+async def list_tournament_budgets(
+    workspace_id: str | None = Query(None, description=FINANCE_WS_DOC),
+    account_id: str = Depends(get_account_id),
+    svc: TournamentBudgetService = Depends(get_tournament_budget_service),
+):
+    """Every club tournament of every category with its budget (lines included), newest first.
+    Its own path: `/club-tournaments/<word>` would be taken as a tournament id by the club tournaments router."""
+    items = svc.list_budgets(account_id)
+    return [i for i in items if i["workspace_id"] == workspace_id] if workspace_id else items
+
+
+@router.get("/club-tournaments/{tournament_id}/budget")
 async def get_tournament_budget(
     tournament_id: str,
     workspace_id: str | None = Query(None, description=FINANCE_WS_DOC),
@@ -31,7 +42,7 @@ async def get_tournament_budget(
     return svc.get_budget(tournament_id, account_id)
 
 
-@router.put("/{tournament_id}/budget")
+@router.put("/club-tournaments/{tournament_id}/budget")
 async def put_tournament_budget(
     tournament_id: str,
     body: TournamentBudgetIn,
@@ -44,7 +55,7 @@ async def put_tournament_budget(
     return svc.put_budget(tournament_id, body, account_id, user["sub"])
 
 
-@router.post("/{tournament_id}/budget/charges")
+@router.post("/club-tournaments/{tournament_id}/budget/charges")
 async def create_tournament_charges(
     tournament_id: str,
     body: TournamentChargesIn,
@@ -58,7 +69,7 @@ async def create_tournament_charges(
     return svc.create_charges(tournament_id, body, account_id, user["sub"])
 
 
-@router.get("/{tournament_id}/budget/summary")
+@router.get("/club-tournaments/{tournament_id}/budget/summary")
 async def get_tournament_budget_summary(
     tournament_id: str,
     workspace_id: str | None = Query(None, description=FINANCE_WS_DOC),

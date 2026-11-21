@@ -259,6 +259,14 @@ class TournamentBudgetService:
             raise FinanceError(404, "Tournament not found")
         return item
 
+    def list_budgets(self, account_id: str) -> list[dict[str, Any]]:
+        """Every tournament of the club (all categories) with its budget, newest first: the finance screens use it
+        to pick a tournament and a line (e.g. the expense form)."""
+        currency = account_currency(self.account_svc, account_id)
+        items = sorted(self.tournaments.list_by_account(account_id),
+                       key=lambda t: (t.get("created_at", ""), t["id"]), reverse=True)
+        return [{**_wire_budget(t, currency), "category": t.get("category", "")} for t in items]
+
     def get_budget(self, tournament_id: str, account_id: str) -> dict[str, Any]:
         tournament = self._tournament_or_404(tournament_id, account_id)
         return _wire_budget(tournament, account_currency(self.account_svc, account_id))
