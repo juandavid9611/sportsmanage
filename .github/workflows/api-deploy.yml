@@ -40,8 +40,10 @@ jobs:
         run: |
           changed=false
           # Same paths that start infra-deploy.yml. A new branch has no "before" commit: deploy the API.
+          # `.files[]?`: for a push with many commits the compare API paginates, and only some pages carry `files`
+          # (the others have it null). Without the `?` jq failed on those pages and the gate never detected infra/.
           if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
-            if files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename'); then
+            if files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[]?.filename'); then
               if grep -Eq '^(infra/|\.github/workflows/infra-deploy\.yml$)' <<<"$files"; then changed=true; fi
             else
               echo "::warning::could not compare $BEFORE...$AFTER; deploying the API anyway"
