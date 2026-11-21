@@ -52,13 +52,13 @@ def test_submit_review_flow_over_http(api):
     put_bank(None)
     upload(api.svc, "r1.png")
     r = api.post("/payment_requests/pr1/submit_payment", params={"workspace_id": WS},
-                 json={"amount": 25000.5, "fileNames": ["r1.png"], "accountId": "bac_1"})
+                 json={"amount": 99999, "fileNames": ["r1.png"], "accountId": "bac_1"})  # amount is ignored
     assert r.status_code == 200, r.text
     sub_id = r.json()["submissionId"]
-    assert r.json()["amount"] == 25000.5 and r.json()["status"] == "approval_pending"
+    assert r.json()["amount"] is None and r.json()["status"] == "approval_pending"
 
     detail = api.get("/payment_requests/pr1").json()
-    assert detail["status"] == "approval_pending"
+    assert detail["status"] == "approval_pending" and detail["submissions"][0]["amount"] is None
     assert detail["submissions"][0]["accountId"] == "bac_1" and detail["submissions"][0]["fileNames"] == ["r1.png"]
 
     # the payee cannot review
@@ -68,14 +68,25 @@ def test_submit_review_flow_over_http(api):
     assert denied.status_code == 403
 
     as_admin(api)
+    # installments: the admin must say how much was paid
+    missing = api.post("/payment_requests/pr1/review_payment", params={"workspace_id": WS},
+                       json={"submissionId": sub_id, "approve": True})
+    assert missing.status_code == 422 and "amount is required" in missing.json()["detail"]
+    too_much = api.post("/payment_requests/pr1/review_payment", params={"workspace_id": WS},
+                        json={"submissionId": sub_id, "approve": True, "amount": 100000.01})
+    assert too_much.status_code == 422
+    assert api.get("/payment_requests/pr1").json()["status"] == "approval_pending"  # nothing was written
     ok = api.post("/payment_requests/pr1/review_payment", params={"workspace_id": WS},
-                  json={"submissionId": sub_id, "approve": True})
+                  json={"submissionId": sub_id, "approve": True, "amount": 25000.5})
     assert ok.status_code == 200, ok.text
     body = ok.json()
     assert body["decision"] == "approved" and body["replayed"] is False
     assert body["paymentRequest"]["status"] == "partial" and body["paymentRequest"]["paidAmount"] == 25000.5
+    assert body["paymentRequest"]["submissions"][0]["amount"] == 25000.5
     assert api.post("/payment_requests/pr1/review_payment", params={"workspace_id": WS},
-                    json={"submissionId": sub_id, "approve": True}).json()["replayed"] is True
+                    json={"submissionId": sub_id, "approve": True, "amount": 25000.5}).json()["replayed"] is True
+    assert api.post("/payment_requests/pr1/review_payment", params={"workspace_id": WS},
+                    json={"submissionId": sub_id, "approve": True, "amount": 10}).status_code == 409
     assert api.post("/payment_requests/pr1/review_payment", params={"workspace_id": WS},
                     json={"submissionId": sub_id, "approve": False}).status_code == 409
 

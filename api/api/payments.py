@@ -265,7 +265,7 @@ async def review_payment(
     current_user: dict = Depends(get_current_user),
     svc: PaymentRequestService = Depends(get_payment_request_service)
 ):
-    """Approve or reject a submission (workspace admin). Idempotent for the same decision."""
+    """Approve (with the amount the admin confirms) or reject a submission (workspace admin). Idempotent for the same decision."""
     _get_in_workspace(svc, payment_request_id, account_id, workspace_id)
     return svc.review_payment(
         payment_request_id,
@@ -274,6 +274,7 @@ async def review_payment(
         submission_id=body.submissionId,
         approve=body.approve,
         bank_account_id=body.accountId,
+        amount=body.amount,
     )
 
 

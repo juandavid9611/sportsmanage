@@ -35,7 +35,7 @@ class BulkPutPaymentRequest(BaseModel):
 
 class SubmitPaymentRequest(BaseModel):
     """Body of POST /payment_requests/{id}/submit_payment (camelCase like the rest of the payment fields)."""
-    amount: Decimal | None = None  # ignored (forced to the full balance) when the request has no installments
+    amount: Decimal | None = None  # deprecated and ignored: the player does not set amounts, the admin does on review
     fileNames: list[str]
     accountId: str | None = None
 
@@ -45,3 +45,6 @@ class ReviewPaymentRequest(BaseModel):
     submissionId: str
     approve: bool
     accountId: str | None = None
+    # What the player really paid, confirmed by the admin. Used when approving (ignored when rejecting).
+    # Omitted: the amount of an old submission, or the remaining balance for a request without installments.
+    amount: Decimal | None = None

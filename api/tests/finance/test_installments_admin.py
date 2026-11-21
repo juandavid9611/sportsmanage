@@ -68,7 +68,7 @@ def test_request_approval_alias_pays_the_full_remaining_balance(finance_db):
     upload(svc, "legacy.png")
     assert svc.request_payment_request_approval("pr1", ACC, ["legacy.png"], user_id=PAYEE) == "pr1"
     sub = svc.submissions.list_by_payment_request("pr1", ACC)[0]
-    assert sub["amount"] == Decimal("70000")
+    assert sub["amount"] is None  # the admin sets the amount when approving
     with pytest.raises(HTTPException) as e:  # still payee-only (security fix)
         svc.request_payment_request_approval("pr1", ACC, ["legacy.png"], user_id="stranger")
     assert code(e) == 403
@@ -151,6 +151,28 @@ def test_bulk_create_without_installments_and_validation(finance_db):
         with pytest.raises(HTTPException) as e:
             svc.bulk_create(body(userPrice=bad_price), ACC)
         assert code(e) == 422
+
+
+@pytest.mark.parametrize("field, bad, detail", [
+    ("userPrice", Decimal("-1"), "userPrice: amount cannot be negative"),
+    ("userPrice", Decimal("1.234"), "userPrice: amount can have at most 2 decimals"),
+    ("overduePrice", Decimal("-1"), "overduePrice: amount cannot be negative"),
+    ("overduePrice", Decimal("1.234"), "overduePrice: amount can have at most 2 decimals"),
+])
+def test_bulk_create_money_errors_keep_their_422_detail_text(finance_db, field, bad, detail):
+    """parse_money is the single source of the message; the endpoints that already existed keep their text."""
+    with pytest.raises(HTTPException) as e:
+        make_service().bulk_create(body(**{field: bad}), ACC)
+    assert code(e) == 422 and e.value.detail == detail
+
+
+def test_money_error_carries_the_field_parse_money_named():
+    from core.finance_money import MoneyError, parse_money
+
+    with pytest.raises(MoneyError) as e:
+        parse_money("1.005")
+    assert (e.value.field, e.value.problem, str(e.value)) == ("amount", "can have at most 2 decimals",
+                                                              "amount can have at most 2 decimals")
 
 
 # ------------------------------------------------------------------ PUT guards
@@ -274,10 +296,24 @@ def test_admin_edit_while_a_submission_is_waiting_is_a_review_decision(finance_d
     assert [x["status"] for x in svc.submissions.list_by_payment_request("hand", ACC)] == ["pending_review"]
 
 
-def test_admin_marks_paid_a_request_with_a_partial_submission_waiting(finance_db):
+def test_admin_marks_paid_a_request_with_an_amountless_receipt_waiting(finance_db):
     put_pr(total="100000", allow=True, max_installments=3)
     svc = make_service()
-    submit(svc, amount="30000")
+    submit(svc)  # receipt without amount (the player no longer sets one)
+    svc.update("pr1", ACC, body(status="paid"), updated_by=ADMIN)  # status paid = the balance is settled
+    raw = get_pr()
+    assert raw["payment_status"] == "paid" and raw["paid_amount"] == Decimal("100000")
+    subs = svc.submissions.list_by_payment_request("pr1", ACC)
+    assert [(x["source"], x["status"], x["amount"]) for x in subs] == [("player", "approved", Decimal("100000"))]
+
+
+def test_admin_marks_paid_a_request_with_an_old_partial_submission_waiting(finance_db):
+    put_pr(total="100000", allow=True, max_installments=3)
+    svc = make_service()
+    out = submit(svc)
+    # an old submission (created before this change) carries the amount the player typed
+    svc.submissions.table.update_item(Key={"id": out["submissionId"]}, UpdateExpression="SET amount = :a",
+                                      ExpressionAttributeValues={":a": Decimal("30000")})
     svc.update("pr1", ACC, body(status="paid"), updated_by=ADMIN)  # approve the 30k, then close the rest by hand
     raw = get_pr()
     assert raw["payment_status"] == "paid" and raw["paid_amount"] == Decimal("100000")

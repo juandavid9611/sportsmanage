@@ -10,8 +10,8 @@ from .ddb_transactions import query_all, tx_put, tx_update
 class PaymentSubmissionRepo:
     """One item per installment (abono) of a payment request. No business rules here.
 
-    Items: id, account_id (tenant), payment_request_id, user_id, amount, file_names, images (S3 keys),
-    bank_account_id (nullable), status (pending_review|approved|rejected), source (player|manual|legacy),
+    Items: id, account_id (tenant), payment_request_id, user_id, amount (Decimal; None until the admin approves, old rows carry
+    the player's amount), file_names, images (S3 keys), bank_account_id (nullable), status (pending_review|approved|rejected), source (player|manual|legacy),
     submitted_at, reviewed_by, reviewed_at.
     """
 
@@ -47,8 +47,11 @@ class PaymentSubmissionRepo:
         return tx_put(self.table, item, condition="attribute_not_exists(id)")
 
     def tx_review(self, submission_id: str, *, status: str, reviewed_by: str, reviewed_at: str,
-                  bank_account_id: str | None = None) -> dict[str, Any]:
-        """pending_review -> approved|rejected (fails when it was already reviewed)."""
+                  bank_account_id: str | None = None, amount=None) -> dict[str, Any]:
+        """pending_review -> approved|rejected (fails when it was already reviewed).
+
+        `amount` (Decimal) is stored on approval: it is what the admin confirmed, and may differ from
+        (or fill in for) the amount an old submission was created with."""
         names = {"#st": "status"}
         values: dict[str, Any] = {
             ":new": status, ":pending": "pending_review", ":by": reviewed_by, ":at": reviewed_at,
@@ -57,5 +60,8 @@ class PaymentSubmissionRepo:
         if bank_account_id:
             update += ", bank_account_id = :bank"
             values[":bank"] = bank_account_id
+        if amount is not None:
+            update += ", amount = :amount"
+            values[":amount"] = amount
         return tx_update(self.table, {"id": submission_id}, update, condition="#st = :pending",
                          names=names, values=values)
