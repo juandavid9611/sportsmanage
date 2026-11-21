@@ -9,6 +9,7 @@
     "dev": "vite",
     "start": "vite preview",
     "build": "vite build",
+    "test": "node --test",
     "lint": "eslint \"src/**/*.{js,jsx,ts,tsx}\"",
     "lint:fix": "eslint --fix \"src/**/*.{js,jsx,ts,tsx}\"",
     "fm:check": "prettier --check \"src/**/*.{js,jsx,ts,tsx}\"",
