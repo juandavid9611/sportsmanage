@@ -103,7 +103,7 @@ Stored on the PaymentRequest item (internal snake_case): `allow_installments` (b
 - Tournament accounts: installments work, `accountId` is rejected, no adjustments.
 
 ## 5. Infra (me): tables, GSIs, env vars, grants
-BankAccount (`account_id_index`: account_id/id) | BankAccountAdjustment (`bank_account_id_index`: bank_account_id/id, `account_id_index`: account_id/id) | Expense (`account_id_index`) | ExpensePayment (`expense_id_index`: expense_id/id, `bank_account_id_index`: bank_account_id/id) | BudgetItem (`account_id_index`) | BudgetQuantity (`account_month_index`: account_id/month) | PaymentSubmission (`payment_request_id_index`: payment_request_id/id). All PAY_PER_REQUEST + RETAIN + PITR, projection ALL. Env: `BANK_ACCOUNT_TABLE_NAME, BANK_ADJUSTMENT_TABLE_NAME, EXPENSE_TABLE_NAME, EXPENSE_PAYMENT_TABLE_NAME, BUDGET_ITEM_TABLE_NAME, BUDGET_QUANTITY_TABLE_NAME, PAYMENT_SUBMISSION_TABLE_NAME` on the API Lambda; the PaymentScheduler Lambda also gets `PAYMENT_SUBMISSION_TABLE_NAME` and `BANK_ADJUSTMENT_TABLE_NAME` (+ grants) because `di.get_payment_request_service()` builds those repos.
+BankAccount (`account_id_index`: account_id/id) | BankAccountAdjustment (`bank_account_id_index`: bank_account_id/id, `account_id_index`: account_id/id) | Expense (`account_id_index`) | ExpensePayment (`expense_id_index`: expense_id/id, `bank_account_id_index`: bank_account_id/id) | BudgetItem (`account_id_index`) | BudgetQuantity (`account_month_index`: account_id/month) | PaymentSubmission (`payment_request_id_index`: payment_request_id/id) | FinanceTournament (`account_id_index`, 2026-11-20, section 8). All PAY_PER_REQUEST + RETAIN + PITR, projection ALL. Env: `BANK_ACCOUNT_TABLE_NAME, BANK_ADJUSTMENT_TABLE_NAME, EXPENSE_TABLE_NAME, EXPENSE_PAYMENT_TABLE_NAME, BUDGET_ITEM_TABLE_NAME, BUDGET_QUANTITY_TABLE_NAME, PAYMENT_SUBMISSION_TABLE_NAME, FINANCE_TOURNAMENT_TABLE_NAME` on the API Lambda; the PaymentScheduler Lambda also gets `PAYMENT_SUBMISSION_TABLE_NAME` and `BANK_ADJUSTMENT_TABLE_NAME` (+ grants) because `di.get_payment_request_service()` builds those repos.
 
 ## 6. Tests (all agents; pytest + moto in /tmp/finance-venv)
 Real DynamoDB semantics through moto (conditions, transactions, GSIs, pagination with > 1 MB or a forced small `Limit`), not hand-written fakes for the money paths. Required cases per part: tenant isolation (other account => 404), club scope (admin of another category sees and manages; non-admin => 403; since 2026-11-18, was "wrong workspace => 404/403, cross-workspace account => 403"), replay idempotency (mark-paid, review, adjustment), concurrent double submit (two transactions, one wins), overpay/underpay boundaries, status machine illegal moves, pagination (> 1 page), Decimal exactness (0.1+0.2), max installments incl. the "last must cover the balance" rule, legacy rows (no new fields) behave as before, overdue job on `partial`, PUT guards. Existing tests must still pass: `/tmp/finance-venv/bin/python -m pytest tests -q`.
@@ -111,40 +111,52 @@ Real DynamoDB semantics through moto (conditions, transactions, GSIs, pagination
 ## 7. Out of scope (state in the PR)
 Private S3 prefix/bucket policy; account-wide admin role; reversal of paid requests; frontend changes (Daniel's repo); `feat/finanzas-*` branches; Excel import beyond the CSV migration script.
 
-## 8. Club tournament budget (Daniel, 2026-11-20)
+## 8. Finance tournaments: budget of a tournament (Daniel, 2026-11-20)
 
-Budget a club tournament ("Torneos del Club") and compare it with what really happened. Example: registration
-5,000,000, 30 players x 200,000, coach 1,000,000, kits 50,000 per player => costs 7,500,000, expected profit
--1,500,000, break-even price 250,000. **No new table or index; no infra change.**
+Budget a tournament in **Finanzas > Torneos** and compare it with what really happened. Daniel's decision: it does NOT
+depend on "Torneos del Club" (that module is only the sports record: roster, matches; it stays exactly as before).
+The admin creates the club's OWN financial tournament, budgets it first and then sees the real charges and expenses
+against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,000,000 + coach 1,000,000 + kits
+50,000 per player => costs 7,500,000, expected profit -1,500,000, break-even price 250,000.
 
-- **Storage:** map `budget` on the ClubTournament item: `{price_per_player: Decimal, currency, revision, updated_at,
-  updated_by, lines: [{id: "tbl_<hex>", name, category (EXPENSE_CATEGORIES), amount: Decimal, per_player, notes?}]}`.
-  Written with `SET budget` only (never a rewrite of the tournament), guarded by tenant + the revision read
-  (optimistic lock, 409). Tournaments without `budget` behave as before.
-- **Routes** (`api/club_tournament_budget.py`, snake_case like the rest of finance, `ClubFinanceAdminChecker`,
-  `workspace_id` ignored, other club => 404):
-  `GET|PUT /club-tournaments/{id}/budget` (PUT replaces price + lines; existing lines send their `id` back, new ones
-  omit it; unknown/repeated ids, blank names, amounts <= 0 or with > 2 decimals, > 50 lines => 422; price may be 0
-  = the club pays everything), `POST /club-tournaments/{id}/budget/charges`, `GET /club-tournaments/{id}/budget/summary`,
-  `GET /club-tournament-budgets` (every tournament of the club with its lines, for the expense form; its own path
-  because `/club-tournaments/<word>` is read as a tournament id).
-- **Links (optional attributes, no index):** payment requests `tournamentId` (camelCase; also accepts
-  `tournament_id`; PUT: absent = keep, "" = unlink), expenses `tournament_id` + `tournament_line_id` (line requires the
-  tournament; changing the tournament clears the line; a label: never sends an approved expense back to
-  "pendiente"). The tournament must exist in the account and the line in its budget (422); re-sending a stored link is
-  a no-op. Filters: `GET /payment_requests/club?tournament_id=`, `GET /expenses?tournament_id=` (account GSI +
+- **Table `FinanceTournament`** (`club_table`: key `id`, `account_id_index`, PAY_PER_REQUEST, RETAIN, PITR; env
+  `FINANCE_TOURNAMENT_TABLE_NAME` + grant on the API Lambda only). Item: `{id: "ftn_<hex>", account_id, workspace_id?
+  (category label), name, start_date?, end_date?, status (planeado | en_curso | cerrado), expected_players (int
+  0..10000), price_per_player (Decimal >= 0), currency, notes?, revision (int), created_at/by, updated_at/by,
+  lines: [{id: "ftl_<hex>", name, category (EXPENSE_CATEGORIES), amount (Decimal > 0, 2 decimals), per_player, notes?}]}`
+  (max 50 lines). Line ids are stable (existing lines send their id back; unknown/repeated ids => 422).
+- **Routes** (`api/finance_tournaments.py`, snake_case, `ClubFinanceAdminChecker`, other club => 404):
+  `GET|POST /finance-tournaments` (the list carries `totals`: expected income/costs/profit, billed, collected, spent,
+  real profit, counts; two queries for the whole list), `GET|PUT|DELETE /finance-tournaments/{id}`,
+  `GET /finance-tournaments/{id}/summary`, `POST /finance-tournaments/{id}/charges`. PUT: absent fields are kept,
+  `lines` replaces all lines, `revision` is required and guarded (`account_id = :a AND revision = :r`, 409 if another
+  admin saved). DELETE only without ANY linked payment request or expense (any status), else 409 "close it instead".
+  Without the env var (table not deployed yet) the routes answer 503 with a clear message; nothing else breaks.
+- **Links (optional attributes, no index):** payment requests `tournamentId` (camelCase; also accepts `tournament_id`;
+  PUT: absent = keep, "" = unlink), expenses `tournament_id` + `tournament_line_id` (line requires the tournament;
+  changing the tournament clears the line; a label: never sends an approved expense back to "pendiente"). Validated
+  against `FinanceTournament` (tournament of the account, line among its lines; 422); re-sending a stored link is a
+  no-op. Filters: `GET /payment_requests/club?tournament_id=`, `GET /expenses?tournament_id=` (account GSI +
   FilterExpression, paginated).
-- **Charges:** one payment request per rostered player with a user, through `PaymentRequestService.bulk_create`
-  (same validation and notification): `userPrice = price_per_player`, concept `Torneo <name>`, category `Torneos`,
-  group = the tournament's workspace, due date = body `due_date` at 23:59:59, optional installments, `tournament_id`.
-  Idempotent: players with a non-canceled charge of the tournament are skipped, and the id is deterministic
-  (`charge_id` = uuid5 of account/tournament/user/attempt, attempt = number of canceled charges) with
-  `attribute_not_exists(id)`, so a retry or two admins never charge twice (lost put => consistent re-read). Guests =>
-  `skipped: no_user`; deleted users => `user_not_found`. Answer `{created, skipped, errors}`.
-- **Summary** (`compute_summary`, Decimal): expected = roster entries x price, line = amount (x players when
-  `per_player`), profit, break-even = costs / players rounded up to the unit. Real = non-canceled charges of the
-  tournament (collected = paid amount, legacy `paid` rows in full; pending; players paid in full), non-rejected
-  expenses of the tournament per line (total amount; expenses without a line or whose line was removed =
-  `unassigned_spent`), real profit = collected - spent.
+- **Charges** body `{user_ids, due_date, workspace_id?, allow_installments?, max_installments?}` (camelCase spellings
+  accepted): one payment request per chosen user through `PaymentRequestService.bulk_create` (same validation and
+  notification): `userPrice = price_per_player`, concept `Torneo <name>`, category `Torneos`, group = body
+  `workspace_id` or the tournament's (must be a category of the club, 422), due date at 23:59:59, `tournament_id`.
+  422 if the price is 0, 409 if the tournament is `cerrado`. Users must be active members of the club
+  (`skipped: not_member`; `UserRepo.get` has no tenant check) and exist (`user_not_found`). Idempotent per
+  (tournament, user): users with a non-canceled charge are skipped (`already_charged`) and the id is deterministic
+  (uuid5 of account/tournament/user/attempt, attempt = number of canceled charges) with `attribute_not_exists(id)`, so a
+  retry or two admins never charge twice (lost put => consistent re-read). Answer `{created, skipped, errors}`.
+- **Summary** (`compute_summary`, Decimal): expected = expected_players x price; line = amount (x expected_players when
+  `per_player`); profit; break-even = ceil(costs / expected_players), null with 0 players. Real = non-canceled charges of
+  the tournament (collected = paid amount, legacy `paid` rows in full; pending; charges paid in full vs all charges),
+  non-rejected expenses per line (total amount; without a line or whose line was removed = `unassigned_spent`), real
+  profit = collected - spent.
+- **Web:** Finanzas > Torneos lists the finance tournaments (+ "Nuevo torneo"); the detail edits data and cost lines in
+  one draft (revision lock), shows Expected and Real, changes the status, deletes when there are no movements,
+  "Generar cobros" with a picker of the club's users (category filter, chosen vs expected), "Ver cobros" (charges of
+  the tournament) and "Registrar egreso" per line. The expense form offers Torneo / Línea de costo (optional).
+- **Replaced design (never deployed):** the earlier draft of this branch stored a `budget` map on the ClubTournament
+  item and charged its roster (`/club-tournaments/{id}/budget*`, `/club-tournament-budgets`); all of it was removed.
 - **Monthly budget unchanged:** tournament charges count as income by their due date (category `Torneos`) and
   tournament expenses by their date, as any other.
