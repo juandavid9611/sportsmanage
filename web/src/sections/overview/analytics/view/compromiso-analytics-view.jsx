@@ -36,9 +36,11 @@ import { LoadingScreen } from 'src/components/loading-screen';
 
 import { RosterPanel } from 'src/sections/engagement/roster-panel';
 import { MatchesPanel } from 'src/sections/engagement/matches-panel';
+import { useClubFinance } from 'src/sections/finanzas/use-club-finance';
 import { CompromisoTable } from 'src/sections/engagement/compromiso-table';
 import { CompromisoCharts } from 'src/sections/engagement/compromiso-charts';
 import { TournamentSelector } from 'src/sections/engagement/tournament-selector';
+import { TournamentBudgetPanel } from 'src/sections/engagement/tournament-budget-panel';
 
 // ----------------------------------------------------------------------
 
@@ -51,6 +53,9 @@ export function CompromisoAnalyticsView() {
   const [tournamentId, setTournamentId] = useState('');
   const [newDialog, setNewDialog] = useState(false);
   const [tab, setTab] = useState('plantilla');
+  // Presupuesto = finanzas del club: solo admins de al menos una categoría (los coaches no lo ven).
+  const { isFinanceAdmin } = useClubFinance();
+  const activeTab = tab === 'presupuesto' && !isFinanceAdmin ? 'plantilla' : tab;
 
   useEffect(() => {
     if (!tournamentId && tournaments.length) setTournamentId(tournaments[0].id);
@@ -153,7 +158,7 @@ export function CompromisoAnalyticsView() {
                 </Stack>
 
                 <Tabs
-                  value={tab}
+                  value={activeTab}
                   onChange={(_, v) => setTab(v)}
                   variant="scrollable"
                   scrollButtons="auto"
@@ -163,10 +168,11 @@ export function CompromisoAnalyticsView() {
                   <Tab value="plantilla" label={`Plantilla (${roster.length})`} />
                   <Tab value="partidos" label={`Partidos (${matches.length})`} />
                   <Tab value="compromiso" label="Compromiso" />
+                  {isFinanceAdmin && <Tab value="presupuesto" label="Presupuesto" />}
                 </Tabs>
 
                 <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
-                  {tab === 'plantilla' && (
+                  {activeTab === 'plantilla' && (
                     <RosterPanel
                       tournamentId={tournamentId}
                       users={users}
@@ -174,7 +180,7 @@ export function CompromisoAnalyticsView() {
                       workspaceId={workspaceId}
                     />
                   )}
-                  {tab === 'partidos' && (
+                  {activeTab === 'partidos' && (
                     <MatchesPanel
                       tournamentId={tournamentId}
                       roster={roster}
@@ -182,11 +188,14 @@ export function CompromisoAnalyticsView() {
                       workspaceId={workspaceId}
                     />
                   )}
-                  {tab === 'compromiso' && (
+                  {activeTab === 'compromiso' && (
                     <Stack spacing={3}>
                       <CompromisoCharts roster={roster} matches={matches} />
                       <CompromisoTable roster={roster} matches={matches} />
                     </Stack>
+                  )}
+                  {activeTab === 'presupuesto' && (
+                    <TournamentBudgetPanel key={tournament.id} tournament={tournament} roster={roster} />
                   )}
                 </Box>
               </Card>
