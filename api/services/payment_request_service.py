@@ -598,7 +598,7 @@ class PaymentRequestService:
                 transact_write([self.submissions.tx_create(legacy)])
             except TransactionConflict:
                 pass  # a concurrent review persisted it first: read it back
-            persisted = self.submissions.get(sub_id, account_id, consistent=True)  # after a possible conflict
+            persisted = self.submissions.get(sub_id, account_id, consistent=True)  # after a conflict or after your own write
             if not persisted:
                 raise _http(409, "Could not persist the legacy submission; retry.")
             return persisted
