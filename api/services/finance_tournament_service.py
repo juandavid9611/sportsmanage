@@ -280,8 +280,9 @@ class FinanceTournamentService:
 
     def list_tournaments(self, account_id: str, workspace_id: str | None = None) -> list[dict[str, Any]]:
         """Every tournament of the club (newest start first, then newest created), each with its `totals`
-        (expected income/costs/profit and collected/spent) for the list screen: two queries for the whole list
-        (charges linked to any tournament, expenses of the club), never one per tournament."""
+        (expected income/costs/profit and collected/spent) for the list screen: one
+        `tournament_id_index` query per listed tournament for the charges (each reads only its own rows) and one
+        query for the expenses of the club."""
         items = self.tournaments.list_by_account(account_id)
         if workspace_id:
             items = [i for i in items if i.get("workspace_id") == workspace_id]
@@ -289,7 +290,7 @@ class FinanceTournamentService:
         if not items:
             return []
         charges: dict[str, list] = {}
-        for row in self.payment_requests.charges_with_tournament(account_id):
+        for row in self.payment_requests.charges_with_tournament(account_id, [i["id"] for i in items]):
             charges.setdefault(row.get("tournament_id"), []).append(row)
         expenses: dict[str, list] = {}
         for row in self.expenses.list_filtered(account_id):
