@@ -131,12 +131,59 @@ export function tournamentFormError({ name, startDate, endDate, expectedPlayers,
   return null;
 }
 
+// ----------------------------------------------------------------------
+// Diálogo "Nuevo torneo" = presupuesto previo: costo del torneo (inscripción), DT y otros costos,
+// jugadores esperados. Cada costo mayor a cero queda como una línea fija del torneo.
+
+export const QUICK_COST_LINES = [
+  { key: 'tournamentCost', name: 'Inscripción del torneo', category: 'Torneos' },
+  { key: 'coachCost', name: 'DT', category: 'Entrenador' },
+  { key: 'otherCost', name: 'Otros', category: 'Otros' },
+];
+
+export function quickBudgetLines(form) {
+  return QUICK_COST_LINES.filter((line) => Number(form?.[line.key]) > 0).map((line) => ({
+    name: line.name,
+    category: line.category,
+    amount: Number(form[line.key]),
+    per_player: false,
+  }));
+}
+
+// Totales del presupuesto previo (mismas reglas que computeExpected).
+export function quickBudgetSummary(form) {
+  const expected = computeExpected({
+    pricePerPlayer: form?.pricePerPlayer,
+    lines: quickBudgetLines(form),
+    players: form?.expectedPlayers,
+  });
+  return {
+    costs: expected.costs,
+    breakEvenPrice: expected.breakEvenPrice,
+    income: expected.income,
+    profit: expected.profit,
+  };
+}
+
+// Problemas del presupuesto previo, o null.
+export function quickBudgetError(form) {
+  const base = tournamentFormError(form);
+  if (base) return base;
+  const bad = QUICK_COST_LINES.find((line) => {
+    const value = Number(form?.[line.key]) || 0;
+    return value < 0 || !/^\d+(\.\d{1,2})?$/.test(String(value));
+  });
+  if (bad) return `Revisa el monto de "${bad.name}" (no negativo, máximo 2 decimales)`;
+  return null;
+}
+
 // Cuerpo de POST /finance-tournaments a partir del diálogo "Nuevo torneo".
 export function newTournamentPayload(form) {
   const body = {
     name: (form?.name || '').trim(),
     expected_players: Math.max(0, Math.trunc(Number(form?.expectedPlayers) || 0)),
     price_per_player: Number(form?.pricePerPlayer) || 0,
+    lines: quickBudgetLines(form),
   };
   if (form?.workspaceId) body.workspace_id = form.workspaceId;
   if (form?.startDate) body.start_date = form.startDate;

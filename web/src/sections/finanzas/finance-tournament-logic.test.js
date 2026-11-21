@@ -24,9 +24,12 @@ import {
   chargesFormError,
   selectionSummary,
   toggleAllVisible,
+  quickBudgetError,
+  quickBudgetLines,
   lineExpectedTotal,
   tournamentToDraft,
   chargeStatusOption,
+  quickBudgetSummary,
   chargesResultCounts,
   tournamentFormError,
   newTournamentPayload,
@@ -142,7 +145,7 @@ test('tournament form validation', () => {
 test('new tournament payload only sends optional fields when filled', () => {
   assert.deepEqual(
     newTournamentPayload({ name: ' Copa ', expectedPlayers: '30', pricePerPlayer: 200000 }),
-    { name: 'Copa', expected_players: 30, price_per_player: 200000 }
+    { name: 'Copa', expected_players: 30, price_per_player: 200000, lines: [] }
   );
   assert.deepEqual(
     newTournamentPayload({
@@ -157,11 +160,46 @@ test('new tournament payload only sends optional fields when filled', () => {
       name: 'Copa',
       expected_players: 0,
       price_per_player: 0,
+      lines: [],
       workspace_id: 'ws1',
       start_date: '2026-12-01',
       end_date: '2026-12-20',
     }
   );
+});
+
+test("quick budget (Nuevo torneo): Daniel's costs become fixed lines and give the break-even", () => {
+  const form = {
+    name: 'Copa',
+    startDate: '2026-12-01',
+    tournamentCost: 5000000,
+    coachCost: 1000000,
+    otherCost: 1500000,
+    expectedPlayers: 30,
+    pricePerPlayer: 200000,
+  };
+  assert.deepEqual(quickBudgetLines(form), [
+    { name: 'Inscripción del torneo', category: 'Torneos', amount: 5000000, per_player: false },
+    { name: 'DT', category: 'Entrenador', amount: 1000000, per_player: false },
+    { name: 'Otros', category: 'Otros', amount: 1500000, per_player: false },
+  ]);
+  assert.deepEqual(quickBudgetSummary(form), {
+    costs: 7500000,
+    breakEvenPrice: 250000,
+    income: 6000000,
+    profit: -1500000,
+  });
+  // costs left at 0 are not created; without players there is no break-even
+  assert.deepEqual(
+    quickBudgetLines({ ...form, coachCost: 0, otherCost: 0 }).map((l) => l.name),
+    ['Inscripción del torneo']
+  );
+  assert.equal(quickBudgetSummary({ ...form, expectedPlayers: 0 }).breakEvenPrice, null);
+  assert.equal(newTournamentPayload(form).lines.length, 3);
+  assert.equal(quickBudgetError(form), null);
+  assert.match(quickBudgetError({ ...form, coachCost: -5 }), /DT/);
+  assert.match(quickBudgetError({ ...form, otherCost: 10.555 }), /Otros/);
+  assert.match(quickBudgetError({ ...form, name: '' }), /nombre/);
 });
 
 test('line validation and list helpers', () => {
