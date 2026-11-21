@@ -153,6 +153,28 @@ def test_bulk_create_without_installments_and_validation(finance_db):
         assert code(e) == 422
 
 
+@pytest.mark.parametrize("field, bad, detail", [
+    ("userPrice", Decimal("-1"), "userPrice: amount cannot be negative"),
+    ("userPrice", Decimal("1.234"), "userPrice: amount can have at most 2 decimals"),
+    ("overduePrice", Decimal("-1"), "overduePrice: amount cannot be negative"),
+    ("overduePrice", Decimal("1.234"), "overduePrice: amount can have at most 2 decimals"),
+])
+def test_bulk_create_money_errors_keep_their_422_detail_text(finance_db, field, bad, detail):
+    """parse_money is the single source of the message; the endpoints that already existed keep their text."""
+    with pytest.raises(HTTPException) as e:
+        make_service().bulk_create(body(**{field: bad}), ACC)
+    assert code(e) == 422 and e.value.detail == detail
+
+
+def test_money_error_carries_the_field_parse_money_named():
+    from core.finance_money import MoneyError, parse_money
+
+    with pytest.raises(MoneyError) as e:
+        parse_money("1.005")
+    assert (e.value.field, e.value.problem, str(e.value)) == ("amount", "can have at most 2 decimals",
+                                                              "amount can have at most 2 decimals")
+
+
 # ------------------------------------------------------------------ PUT guards
 def test_put_cannot_set_partial_but_the_form_may_send_the_current_status_back(finance_db):
     put_pr(status="pending")
