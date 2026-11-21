@@ -18,7 +18,7 @@ from tests.finance.test_installments_api import api  # noqa: F401  (fixture)
 from tests.finance.test_expenses_support import (  # noqa: F401
     approved_expense, env, make_bank, make_expense, pay,
 )
-from tests.finance.moto_threads import moto_threads
+from .moto_threads import moto_threads
 
 PAST = "2000-01-01T00:00:00"
 

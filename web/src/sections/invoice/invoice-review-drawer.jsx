@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { mutate } from 'swr';
 import { useTranslation } from 'react-i18next';
+import { useRef, useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -15,6 +16,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
+import { endpoints } from 'src/utils/axios';
 import { fCurrency } from 'src/utils/format-number';
 
 import { useGetPaymentRequest } from 'src/actions/paymentRequest';
@@ -52,13 +54,33 @@ export function InvoiceReviewDrawer({
   const { t } = useTranslation();
   const open = !!invoiceId;
 
+  const paperRef = useRef(null);
+
+  // El panel no es modal (variant="persistent": sin fondo que tape la lista): las filas siguen recibiendo
+  // clic y pasar a otro cobro solo cambia el panel. Como no es modal, el foco se maneja a mano: al abrir
+  // pasa al panel y al cerrar vuelve a donde estaba.
+  useEffect(() => {
+    if (!open) return undefined;
+    const previous = document.activeElement;
+    paperRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [open]);
+
   return (
     <Drawer
+      variant="persistent"
       open={open}
-      onClose={onClose}
       anchor="right"
-      slotProps={{ backdrop: { invisible: true } }}
-      PaperProps={{ sx: { width: { xs: 1, sm: 480, md: 560 } } }}
+      PaperProps={{
+        ref: paperRef,
+        tabIndex: -1,
+        onKeyDown: (event) => {
+          if (event.key === 'Escape') onClose();
+        },
+        sx: { width: { xs: 1, sm: 480, md: 560 }, outline: 'none' },
+      }}
     >
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ py: 2, pl: 2.5, pr: 1.5 }}>
         <Typography variant="h6" sx={{ flexGrow: 1 }}>
@@ -97,20 +119,43 @@ export function InvoiceReviewDrawer({
 function ReviewContent({ invoiceId, nextId, onOpenInvoice, onClose }) {
   const { t } = useTranslation();
 
-  const { paymentRequest: invoice, paymentRequestLoading, paymentRequestError } =
-    useGetPaymentRequest(invoiceId);
+  const {
+    paymentRequest: invoice,
+    paymentRequestLoading,
+    paymentRequestError,
+    paymentRequestValidating,
+  } = useGetPaymentRequest(invoiceId);
 
   const reviewState = useInvoiceReview(invoice);
   const { pendingSubmissions, installmentsEnabled, remainingBalance, paidAmount } = reviewState;
 
-  const slides = useMemo(
+  // Comprobantes que no cargaron (URL firmada vencida, o PDF/HEIC que <img> no muestra).
+  const [failedSrcs, setFailedSrcs] = useState(() => new Set());
+
+  const receipts = useMemo(
     () =>
       pendingSubmissions.flatMap((submission) =>
-        (submission.images || []).map((src) => ({ src }))
+        (submission.images || []).map((src, index) => ({
+          key: `${submission.id}-${index}`,
+          src,
+        }))
       ),
     [pendingSubmissions]
   );
+  // El visor solo recibe los que sí se pueden mostrar.
+  const slides = useMemo(
+    () => receipts.filter((receipt) => !failedSrcs.has(receipt.src)).map(({ src }) => ({ src })),
+    [receipts, failedSrcs]
+  );
   const lightbox = useLightBox(slides);
+
+  const markFailed = (src) => setFailedSrcs((prev) => new Set(prev).add(src));
+
+  // Vuelve a pedir el cobro: la API responde con URLs firmadas nuevas (duran unos 15 minutos).
+  const reloadInvoice = () => {
+    setFailedSrcs(new Set());
+    mutate((key) => typeof key === 'string' && key.startsWith(`${endpoints.paymentRequests}/${invoiceId}`));
+  };
 
   // Salta al siguiente cobro por revisar de la lista; sin más, avisa y cierra el panel.
   const goNext = (targetId) => {
@@ -208,27 +253,56 @@ function ReviewContent({ invoiceId, nextId, onOpenInvoice, onClose }) {
             <Stack spacing={2}>
               <Typography variant="subtitle2">{t('label_installments_to_review')}</Typography>
 
-              {slides.length > 0 ? (
+              {receipts.length > 0 ? (
                 <Stack spacing={1.5}>
-                  {slides.map((slide) => (
-                    <Box
-                      key={slide.src}
-                      component="img"
-                      alt={t('label_review_receipt')}
-                      src={slide.src}
-                      onClick={() => lightbox.onOpen(slide.src)}
-                      sx={{
-                        width: 1,
-                        maxHeight: 520,
-                        borderRadius: 1,
-                        cursor: 'zoom-in',
-                        objectFit: 'contain',
-                        bgcolor: (theme) => theme.palette.background.neutral,
-                        transition: (theme) => theme.transitions.create('opacity'),
-                        '&:hover': { opacity: 0.85 },
-                      }}
-                    />
-                  ))}
+                  {receipts.map((receipt) =>
+                    failedSrcs.has(receipt.src) ? (
+                      <Alert key={receipt.key} severity="warning">
+                        {t('label_review_image_failed')}
+                        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                          <Button
+                            size="small"
+                            color="inherit"
+                            variant="outlined"
+                            disabled={paymentRequestValidating}
+                            onClick={reloadInvoice}
+                          >
+                            {t('label_review_reload')}
+                          </Button>
+                          <Button
+                            size="small"
+                            color="inherit"
+                            variant="outlined"
+                            component="a"
+                            href={receipt.src}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {t('label_review_open_receipt')}
+                          </Button>
+                        </Stack>
+                      </Alert>
+                    ) : (
+                      <Box
+                        key={receipt.key}
+                        component="img"
+                        alt={t('label_review_receipt')}
+                        src={receipt.src}
+                        onClick={() => lightbox.onOpen(receipt.src)}
+                        onError={() => markFailed(receipt.src)}
+                        sx={{
+                          width: 1,
+                          maxHeight: 520,
+                          borderRadius: 1,
+                          cursor: 'zoom-in',
+                          objectFit: 'contain',
+                          bgcolor: (theme) => theme.palette.background.neutral,
+                          transition: (theme) => theme.transitions.create('opacity'),
+                          '&:hover': { opacity: 0.85 },
+                        }}
+                      />
+                    )
+                  )}
                 </Stack>
               ) : (
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -282,12 +356,16 @@ function ReviewContent({ invoiceId, nextId, onOpenInvoice, onClose }) {
         </Button>
       </Stack>
 
-      <Lightbox
-        index={lightbox.selected}
-        slides={slides}
-        open={lightbox.open}
-        close={lightbox.onClose}
-      />
+      {/* El visor se pinta en un portal, pero sus eventos suben por el árbol de React hasta el panel: sin esto
+          Escape cerraría también el panel. El visor ya atendió la tecla antes de que llegue aquí. */}
+      <Box onKeyDown={(event) => event.stopPropagation()}>
+        <Lightbox
+          index={lightbox.selected}
+          slides={slides}
+          open={lightbox.open}
+          close={lightbox.onClose}
+        />
+      </Box>
     </>
   );
 }

@@ -124,7 +124,7 @@ export function UploadAvatar({ sx, error, value, disabled, helperText, ...other 
 
       {helperText && helperText}
 
-      <RejectionFiles files={fileRejections} />
+      <RejectionFiles files={fileRejections} accept={other.accept} />
     </>
   );
 }

@@ -168,3 +168,32 @@ export function getNextPendingReviewId(rows, currentId) {
   const ordered = [...list.slice(currentIndex + 1), ...list.slice(0, Math.max(currentIndex, 0))];
   return ordered.find((row) => isPendingReview(row) && row.id !== currentId)?.id ?? null;
 }
+
+// ----------------------------------------------------------------------
+// Sincronía con la URL (atrás/adelante, clic en el menú "Cobros")
+
+// Huella del estado de la lista tal como quedaría en la URL: dos estados con la misma huella se ven igual.
+export function listParamsSignature(state) {
+  return JSON.stringify(serializeListParams(state));
+}
+
+// La URL cambia por dos motivos: la escribe la propia lista (su huella ya es `lastSignature`) o alguien
+// navega (atrás/adelante, el menú "Cobros" sin query). Devuelve null si la URL ya coincide con lo último
+// que la lista escribió o leyó; si no, el estado que trae la URL y su huella para aplicarlo. Los parámetros
+// ajenos a la lista no cuentan.
+export function getExternalListState(searchParams, lastSignature) {
+  const state = parseListParams(searchParams);
+  const signature = listParamsSignature(state);
+  return signature === lastSignature ? null : { state, signature };
+}
+
+export const NAME_DEBOUNCE_MS = 400;
+
+// Cuánto esperar antes de escribir la URL: solo escribir en el buscador espera (no se escribe en cada
+// tecla); cualquier otro cambio, o el buscador junto con otro, se escribe al instante.
+export function getUrlWriteDelay(searchParams, state) {
+  const current = searchParams.toString();
+  if (mergeListParams(searchParams, state).toString() === current) return 0;
+  const withUrlName = { ...state, name: parseListParams(searchParams).name };
+  return mergeListParams(searchParams, withUrlName).toString() === current ? NAME_DEBOUNCE_MS : 0;
+}

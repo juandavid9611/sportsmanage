@@ -12,7 +12,7 @@ from tests.finance.installments_support import (
     ACC, ADMIN, PAYEE, WS, FakeAccounts, FakeMembership, FakeNotifier, FakeOrderRepo,
     get_pr, make_service, put_bank, put_pr, review, submit, upload,
 )
-from tests.finance.moto_threads import moto_threads
+from .moto_threads import moto_threads
 
 
 def code(exc_info):

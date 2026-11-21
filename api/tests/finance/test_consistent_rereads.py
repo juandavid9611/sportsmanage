@@ -3,6 +3,9 @@
 DynamoDB `get_item` is eventually consistent by default: right after another transaction commits it can still
 return the old row, which would turn a replay into a misleading 409. moto always answers consistently, so these
 tests spy on `get_item` and check the `ConsistentRead` flag instead of the (unobservable) staleness.
+
+Note: the interleaving tests here would pass even without the fix (moto never returns stale data); only the
+spy tests detect a missing `consistent=True`.
 """
 from decimal import Decimal
 
