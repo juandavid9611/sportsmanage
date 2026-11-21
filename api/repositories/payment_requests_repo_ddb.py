@@ -2,18 +2,11 @@ import logging
 import os
 from botocore.exceptions import ClientError
 from .ddb_session import payment_request_table
-from .ddb_transactions import query_all, tx_update
+from .ddb_transactions import is_missing_index, query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
 
 logger = logging.getLogger(__name__)
-
-
-def _is_missing_index(exc: ClientError) -> bool:
-    """A query on a GSI that does not exist (or is not ACTIVE yet): ValidationException on AWS ("The table does not
-    have the specified index"), ResourceNotFoundException ("Invalid index") on moto."""
-    err = exc.response.get("Error", {})
-    return err.get("Code") in ("ValidationException", "ResourceNotFoundException") and "index" in err.get("Message", "").lower()
 
 
 def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
@@ -89,7 +82,7 @@ class PaymentRequestsRepo:
                 FilterExpression=Attr("account_id").eq(account_id),
             )
         except ClientError as exc:
-            if not _is_missing_index(exc):
+            if not is_missing_index(exc):
                 raise
             logger.warning("%s not available yet, falling back to %s", self._tournament_gsi, self._account_gsi)
             return self._list_by_tournament_via_account(account_id, tournament_id)
