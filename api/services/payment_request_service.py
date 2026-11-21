@@ -61,6 +61,9 @@ def _paid_of(item: dict[str, Any]) -> Decimal:
     return _dec(item.get("user_price")) if _status_of(item) == "paid" else Decimal("0")
 
 
+paid_amount_of = _paid_of  # public name for other services (club tournament budget)
+
+
 def _remaining_of(item: dict[str, Any]) -> Decimal:
     return max(Decimal("0"), _dec(item.get("user_price")) - _paid_of(item))
 
@@ -168,6 +171,10 @@ class PaymentRequestService:
             items = self.repo.list_all(account_id)
         return [self._map_payment_request(i, get_presigned_url=False) for i in items]
 
+    def tournament_charges(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
+        """Stored rows (snake_case, Decimal) of the payment requests linked to a club tournament (any status)."""
+        return list(self.repo.list_by_tournament(account_id, tournament_id))
+
     def _require_tournament(self, tournament_id: str, account_id: str) -> dict[str, Any]:
         """A club tournament of this account (tenant checked by the repo), else 422."""
         tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
@@ -175,9 +182,18 @@ class PaymentRequestService:
             raise _http(422, "tournamentId does not exist in this club.")
         return tournament
 
-    def bulk_create(self, bulk_item: BulkPutPaymentRequest, account_id: str) -> list[dict[str, Any]]:
+    def bulk_create(
+        self, bulk_item: BulkPutPaymentRequest, account_id: str, *, item_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """One payment request per user of `paymentRequestTo` (validation, storage and notification).
+
+        `item_id` (one user only) makes the creation idempotent: the request gets that deterministic id and is
+        written with `attribute_not_exists(id)`; when it already exists nothing is written or notified and the
+        result is `[]` (used by the club tournament charges, so a retry or two admins never charge twice)."""
         if bulk_item is None or not hasattr(bulk_item, "paymentRequestTo") or not bulk_item.paymentRequestTo:
             raise ValueError("No users provided for payment request creation.")
+        if item_id is not None and len(bulk_item.paymentRequestTo) != 1:
+            raise ValueError("item_id needs exactly one user.")
         allow, max_installments = self._validate_installment_settings(
             bulk_item.allowInstallments, bulk_item.maxInstallments, current_allow=False, current_max=None
         )
@@ -202,7 +218,12 @@ class PaymentRequestService:
             })
             if tournament_id:
                 new_payment_request["tournament_id"] = tournament_id
-            self.repo.put(new_payment_request)
+            if item_id is None:
+                self.repo.put(new_payment_request)
+            else:
+                new_payment_request["id"] = item_id
+                if not self.repo.put_new(new_payment_request):
+                    return []  # already created (retry / concurrent call): no second charge, no second email
             try:
                 self.notifier.payment_created(
                     email=user["email"],

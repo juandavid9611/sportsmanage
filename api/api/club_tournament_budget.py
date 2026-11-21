@@ -7,7 +7,7 @@ checked (a tournament of another club => 404).
 """
 from fastapi import APIRouter, Depends, Query
 
-from api.schemas.club_tournament_budget import TournamentBudgetIn
+from api.schemas.club_tournament_budget import TournamentBudgetIn, TournamentChargesIn
 from api.schemas.finance_constants import FINANCE_WS_DOC
 from auth import ClubFinanceAdminChecker, get_account_id, get_current_user
 from di import get_tournament_budget_service
@@ -42,3 +42,28 @@ async def put_tournament_budget(
 ):
     """Replace price and lines. Send each existing line's `id` back (stable ids) and the `revision` you read."""
     return svc.put_budget(tournament_id, body, account_id, user["sub"])
+
+
+@router.post("/{tournament_id}/budget/charges")
+async def create_tournament_charges(
+    tournament_id: str,
+    body: TournamentChargesIn,
+    workspace_id: str | None = Query(None, description=FINANCE_WS_DOC),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    svc: TournamentBudgetService = Depends(get_tournament_budget_service),
+):
+    """One payment request per rostered player (price per player). Idempotent: players who already have a
+    non-canceled charge of this tournament are skipped. Answers {created, skipped, errors}."""
+    return svc.create_charges(tournament_id, body, account_id, user["sub"])
+
+
+@router.get("/{tournament_id}/budget/summary")
+async def get_tournament_budget_summary(
+    tournament_id: str,
+    workspace_id: str | None = Query(None, description=FINANCE_WS_DOC),
+    account_id: str = Depends(get_account_id),
+    svc: TournamentBudgetService = Depends(get_tournament_budget_service),
+):
+    """Expected (roster x price, costs, profit, break-even price) vs real (collected, spent per line, profit)."""
+    return svc.summary(tournament_id, account_id)

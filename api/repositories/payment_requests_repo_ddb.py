@@ -127,6 +127,18 @@ class PaymentRequestsRepo:
             raise ValueError("account_id is required")
         self._table.put_item(Item=item)
 
+    def put_new(self, item: dict[str, Any]) -> bool:
+        """Put only if no item has this id (`attribute_not_exists(id)`). False when it already exists."""
+        if "account_id" not in item:
+            raise ValueError("account_id is required")
+        try:
+            self._table.put_item(Item=item, ConditionExpression="attribute_not_exists(id)")
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
+
     @staticmethod
     def _build_update(
         updates: dict[str, Any], remove: Iterable[str] = (), raw_sets: Iterable[str] = ()

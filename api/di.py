@@ -335,6 +335,9 @@ def get_tournament_budget_service() -> TournamentBudgetService:
         ClubTournamentRepo(),
         ClubRosterRepo(),
         get_account_service(),
+        payment_requests=get_payment_request_service(),
+        expenses=ExpenseRepo(),
+        users=UserRepo(),
     )
 
 
