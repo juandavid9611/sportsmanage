@@ -2099,7 +2099,7 @@
   "label_installments_used": "Usadas",
   "label_installments_left_single": "Queda 1 cuota",
   "label_installments_left_many": "Quedan {{count}} cuotas",
-  "label_installments_none_left": "No te quedan cuotas",
+  "label_installments_none_left": "No quedan cuotas",
   "label_installments_last_msg": "El siguiente abono es la última cuota: debe cubrir todo el saldo restante.",
   "label_installments_exhausted_msg": "Ya se usaron todas las cuotas permitidas de este cobro.",
   "label_installments_paid_msg": "Este cobro ya está pagado.",
