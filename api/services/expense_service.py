@@ -31,6 +31,7 @@ from urllib.parse import unquote, urlparse
 
 from api.schemas.finance_constants import (EXPENSE_CATEGORIES, EXPENSE_STATUSES, EXPENSE_TEAMS, ID_PREFIXES,
                                            MAX_FILE_NAME)
+from core.finance_month import month_bounds
 from core.finance_money import new_id, plain_number, valid_file_name, valid_idempotency_key
 from repositories.bank_account_repo_ddb import ConditionFailed
 from repositories.ddb_transactions import TransactionConflict, transact_write
@@ -190,13 +191,21 @@ class ExpenseService:
 
     # ------------------------------------------------------------------ reads
     def list_expenses(self, workspace_id: str | None, account_id: str, *, status=None, bank_account_id=None, team=None,
-             category=None, date_from=None, date_to=None, tournament_id=None) -> list[dict[str, Any]]:
+             category=None, date_from=None, date_to=None, tournament_id=None, month=None) -> list[dict[str, Any]]:
         if status is not None and status not in EXPENSE_STATUSES:
             raise FinanceError(422, f"status must be one of {', '.join(EXPENSE_STATUSES)}")
         if team is not None and team not in EXPENSE_TEAMS:
             raise FinanceError(422, f"team must be one of {', '.join(EXPENSE_TEAMS)}")
         date_from = iso_date(date_from, field="date_from") if date_from else None
         date_to = iso_date(date_to, field="date_to") if date_to else None
+        if month is not None:
+            # `month` is one more date range (by expense_date), intersected with date_from / date_to if given.
+            try:
+                first, last = month_bounds(month)
+            except ValueError:
+                raise FinanceError(422, "month must be YYYY-MM") from None
+            date_from = max(date_from, first) if date_from else first
+            date_to = min(date_to, last) if date_to else last
         items = self.expenses.list_filtered(
             account_id, workspace_id, status=status, bank_account_id=bank_account_id, team=team,
             category=category, date_from=date_from, date_to=date_to, tournament_id=tournament_id,

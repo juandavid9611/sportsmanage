@@ -5,15 +5,14 @@ import assert from 'node:assert/strict';
 /* eslint-disable import/extensions */
 import {
   toggleItem,
-  toMonthKey,
   copySelection,
   previousMonth,
   isSameSelection,
   setItemQuantity,
   progressPercent,
   selectionToPayload,
-  filterMonthExpenses,
   computeBudgetStatus,
+  filterCountedExpenses,
   quantitiesToSelection,
 } from './budget-logic.js';
 /* eslint-enable import/extensions */
@@ -24,14 +23,6 @@ const items = [
   { id: 'i_arb', category: 'Arbitraje', name: 'Arbitraje', unit_cost: 100000, is_active: true },
   { id: 'i_old', category: 'Otros', name: 'Viejo', unit_cost: 50000, is_active: false },
 ];
-
-test('toMonthKey reads YYYY-MM from a date or ISO string and rejects junk', () => {
-  assert.equal(toMonthKey('2026-11-18'), '2026-11');
-  assert.equal(toMonthKey('2026-03-01T10:00:00Z'), '2026-03');
-  assert.equal(toMonthKey('2026-13-01'), null);
-  assert.equal(toMonthKey(undefined), null);
-  assert.equal(toMonthKey(20261118), null);
-});
 
 test('previousMonth wraps around the year', () => {
   assert.equal(previousMonth('2026-11'), '2026-10');
@@ -97,7 +88,7 @@ test('selectionToPayload sends every active item (0 = remove) and never touches 
   ]);
 });
 
-test('filterMonthExpenses uses expense_date and skips rejected expenses', () => {
+test('filterCountedExpenses skips rejected expenses and does not filter by month (the API does)', () => {
   const expenses = [
     { id: 1, expense_date: '2026-11-02', status: 'pendiente', total_amount: 10 },
     { id: 2, expense_date: '2026-11-30', status: 'pagado', total_amount: 10 },
@@ -106,9 +97,10 @@ test('filterMonthExpenses uses expense_date and skips rejected expenses', () => 
     { id: 5, status: 'pagado', total_amount: 10 },
   ];
   assert.deepEqual(
-    filterMonthExpenses(expenses, '2026-11').map((e) => e.id),
-    [1, 2]
+    filterCountedExpenses(expenses).map((e) => e.id),
+    [1, 2, 3, 5]
   );
+  assert.deepEqual(filterCountedExpenses(undefined), []);
 });
 
 test('progressPercent caps at 100 and handles a zero budget', () => {
@@ -125,13 +117,11 @@ test('computeBudgetStatus: budgeted = unit_cost x quantity vs spent on the linke
     { expense_date: '2026-11-12', status: 'pendiente', total_amount: 60000 }, // sin ítem
     { expense_date: '2026-11-13', status: 'pagado', total_amount: 25000, budget_item_id: 'i_dt' }, // ítem no incluido
     { expense_date: '2026-11-14', status: 'rechazado', total_amount: 999999, budget_item_id: 'i_cancha' },
-    { expense_date: '2026-10-28', status: 'pagado', total_amount: 777777, budget_item_id: 'i_cancha' }, // otro mes
   ];
   const result = computeBudgetStatus({
     items,
     selection: { i_cancha: 1, i_arb: 4 },
     expenses,
-    month: '2026-11',
   });
 
   assert.equal(result.rows.length, 2);
@@ -162,7 +152,6 @@ test('computeBudgetStatus with an empty selection puts all month spending out of
     items,
     selection: {},
     expenses: [{ expense_date: '2026-11-05', status: 'pagado', total_amount: 100, budget_item_id: 'i_cancha' }],
-    month: '2026-11',
   });
   assert.deepEqual(result.rows, []);
   assert.deepEqual(result.outOfBudget, { amount: 100, count: 1 });

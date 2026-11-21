@@ -9,13 +9,6 @@
 // ----------------------------------------------------------------------
 // Meses ('YYYY-MM')
 
-// 'YYYY-MM' de una fecha 'YYYY-MM-DD' (o ISO). null si no es una fecha usable.
-export function toMonthKey(date) {
-  if (typeof date !== 'string') return null;
-  const key = date.slice(0, 7);
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(key) ? key : null;
-}
-
 export function previousMonth(month) {
   const [year, mon] = month.split('-').map(Number);
   const prev = new Date(Date.UTC(year, mon - 2, 1));
@@ -83,12 +76,10 @@ export function selectionToPayload(selection, items) {
 // ----------------------------------------------------------------------
 // Gastado real
 
-// Egresos que cuentan como gasto del mes: no rechazados y con fecha dentro del mes. El campo de
-// fecha del egreso es `expense_date` (YYYY-MM-DD); `status === 'rechazado'` nunca movió plata.
-export function filterMonthExpenses(expenses, month) {
-  return (expenses || []).filter(
-    (expense) => expense.status !== 'rechazado' && toMonthKey(expense.expense_date) === month
-  );
+// Egresos que cuentan como gasto: los no rechazados (`status === 'rechazado'` nunca movió plata). El mes
+// ya lo filtra la API (`GET /expenses?month=YYYY-MM`, por `expense_date`): aquí no se vuelve a filtrar.
+export function filterCountedExpenses(expenses) {
+  return (expenses || []).filter((expense) => expense.status !== 'rechazado');
 }
 
 // ----------------------------------------------------------------------
@@ -100,11 +91,11 @@ export function progressPercent(spent, budgeted) {
   return Math.min(100, Math.max(0, (spent / budgeted) * 100));
 }
 
-// items: catálogo; selection: { itemId: quantity }; expenses: TODOS los egresos (se filtra el mes).
+// items: catálogo; selection: { itemId: quantity }; expenses: los egresos DEL MES (ya filtrados por la API).
 // Devuelve las filas de los ítems incluidos, el gasto "fuera de presupuesto" (egresos del mes sin
 // ítem, o ligados a un ítem que ese mes no está incluido) y los totales.
-export function computeBudgetStatus({ items, selection, expenses, month }) {
-  const monthExpenses = filterMonthExpenses(expenses, month);
+export function computeBudgetStatus({ items, selection, expenses }) {
+  const monthExpenses = filterCountedExpenses(expenses);
   const included = (items || []).filter((item) => Number(selection?.[item.id]) > 0);
   const includedIds = new Set(included.map((item) => item.id));
 

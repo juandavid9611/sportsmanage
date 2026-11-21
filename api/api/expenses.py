@@ -4,6 +4,7 @@ from fastapi import APIRouter, Body, Depends, Query
 
 from api.schemas.expenses import CreateExpense, ExpenseFileSpec, MarkPaid, RejectExpense, UpdateExpense
 from api.schemas.finance_constants import FINANCE_WS_DOC
+from core.finance_month import MONTH_DOC, MONTH_PATTERN
 from auth import ClubFinanceAdminChecker, get_account_id, get_current_user
 from di import get_expense_service
 from services.expense_service import ExpenseService
@@ -26,12 +27,13 @@ async def list_expenses(
     date_from: str | None = Query(None, description="YYYY-MM-DD, inclusive"),
     date_to: str | None = Query(None, description="YYYY-MM-DD, inclusive"),
     tournament_id: str | None = Query(None, description="Only the expenses of this finance tournament (Finanzas > Torneos)"),
+    month: str | None = Query(None, pattern=MONTH_PATTERN, description=MONTH_DOC + " Filters by expense_date."),
     account_id: str = Depends(get_account_id),
     svc: ExpenseService = Depends(get_expense_service),
 ):
     return svc.list_expenses(
         workspace_id, account_id, status=status, bank_account_id=account_id_filter or bank_account_id, team=team,
-        category=category, date_from=date_from, date_to=date_to, tournament_id=tournament_id,
+        category=category, date_from=date_from, date_to=date_to, tournament_id=tournament_id, month=month,
     )
 
 
