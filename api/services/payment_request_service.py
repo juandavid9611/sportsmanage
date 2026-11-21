@@ -95,7 +95,9 @@ class PaymentRequestService:
         bank_accounts=None,
         membership=None,
         accounts=None,
+        tournaments=None,
     ):
+        self.tournaments = tournaments  # ClubTournamentRepo: .get(tournament_id, account_id) -> dict | None
         self.submissions = submissions  # PaymentSubmissionRepo
         self.adjustments = adjustments  # BankAdjustmentRepo
         self.bank_accounts = bank_accounts  # .get(bank_account_id, account_id) -> dict | None
@@ -152,13 +154,26 @@ class PaymentRequestService:
                              if banked and is_admin else None)
         return item
 
-    def list_payment_requests(self, account_id: str, *, user_id: str | None = None, group: str | None = None) -> list[dict[str, Any]]:
-        """List payment requests with optional filtering by user_id and/or group (workspace_id)"""
-        if user_id or group:
+    def list_payment_requests(
+        self, account_id: str, *, user_id: str | None = None, group: str | None = None,
+        tournament_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List payment requests with optional filtering by user_id, group (workspace_id) and/or club tournament"""
+        if tournament_id:
+            items = [i for i in self.repo.list_by_tournament(account_id, tournament_id)
+                     if (not user_id or i.get("user_id") == user_id) and (not group or i.get("user_group") == group)]
+        elif user_id or group:
             items = self.repo.list_filtered(account_id, user_id=user_id, group=group)
         else:
             items = self.repo.list_all(account_id)
         return [self._map_payment_request(i, get_presigned_url=False) for i in items]
+
+    def _require_tournament(self, tournament_id: str, account_id: str) -> dict[str, Any]:
+        """A club tournament of this account (tenant checked by the repo), else 422."""
+        tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
+        if not tournament:
+            raise _http(422, "tournamentId does not exist in this club.")
+        return tournament
 
     def bulk_create(self, bulk_item: BulkPutPaymentRequest, account_id: str) -> list[dict[str, Any]]:
         if bulk_item is None or not hasattr(bulk_item, "paymentRequestTo") or not bulk_item.paymentRequestTo:
@@ -168,6 +183,9 @@ class PaymentRequestService:
         )
         price = self._money(bulk_item.userPrice, "userPrice", allow_zero=True)
         overdue_price = self._money(bulk_item.overduePrice, "overduePrice", allow_zero=True) if bulk_item.overduePrice is not None else None
+        tournament_id = (bulk_item.tournamentId or "").strip() or None
+        if tournament_id:
+            self._require_tournament(tournament_id, account_id)
 
         new_payment_requests = []
         created_time = int(time())
@@ -182,6 +200,8 @@ class PaymentRequestService:
                 "paid_amount": Decimal("0"),
                 "original_amount": price,
             })
+            if tournament_id:
+                new_payment_request["tournament_id"] = tournament_id
             self.repo.put(new_payment_request)
             try:
                 self.notifier.payment_created(
@@ -272,6 +292,14 @@ class PaymentRequestService:
 
         remove: list[str] = []
         extra_items: list[dict[str, Any]] = []
+        if item.tournamentId is not None:  # club tournament link: absent/null = keep, "" = unlink
+            wanted = item.tournamentId.strip()
+            if not wanted:
+                if raw.get("tournament_id"):
+                    remove.append("tournament_id")
+            elif wanted != raw.get("tournament_id"):
+                self._require_tournament(wanted, account_id)
+                updates["tournament_id"] = wanted
         if new_status is not None:
             if new_status in ("partial", "approval_pending"):
                 raise _http(422, f"status '{new_status}' cannot be set by hand.")
@@ -995,6 +1023,7 @@ class PaymentRequestService:
         item["userId"] = item.pop("user_id", None)
         item["createdTime"] = item.pop("created_time", None)
         item["orderId"] = item.pop("order_id", None)
+        item["tournamentId"] = item.pop("tournament_id", None)  # club tournament (budget income); None for most
         # Installment fields: rows created before installments existed carry none of them.
         total = item["totalAmount"]
         item["allowInstallments"] = bool(item.pop("allow_installments", False))

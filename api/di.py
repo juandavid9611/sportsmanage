@@ -125,6 +125,7 @@ def get_payment_request_service() -> PaymentRequestService:
         bank_accounts=_Lazy(_bank_account_repo),
         membership=_Lazy(get_membership_service),
         accounts=_Lazy(get_account_service),
+        tournaments=_Lazy(ClubTournamentRepo),  # lazy: the overdue scheduler has no club tournament table
     )
 
 def get_tournament_invitation_service() -> TournamentInvitationService | None:
@@ -374,4 +375,5 @@ def get_expense_service() -> ExpenseService:
         s3=S3Adapter(),
         keys=KeyBuilder(env=_env()),
         workspaces=WorkspaceRepo(),
+        tournaments=_Lazy(ClubTournamentRepo),
     )
