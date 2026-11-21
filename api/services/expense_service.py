@@ -60,7 +60,7 @@ def _plain(item: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 class ExpenseService:
     def __init__(self, expenses, payments, bank_accounts, budget_items, membership, account_svc, s3, keys,
-                 workspaces):
+                 workspaces, tournaments=None):
         self.expenses = expenses
         self.payments = payments
         self.bank_accounts = bank_accounts
@@ -70,6 +70,7 @@ class ExpenseService:
         self.s3 = s3
         self.keys = keys
         self.workspaces = workspaces  # .get(workspace_id, account_id) -> dict | None (tenant checked)
+        self.tournaments = tournaments  # FinanceTournamentRepo: .get(tournament_id, account_id) (tenant checked)
 
     # ------------------------------------------------------------------ wire
     @staticmethod
@@ -79,6 +80,8 @@ class ExpenseService:
         out["account_id"] = out.pop("bank_account_id", None)
         out.pop("proof_keys", None)  # raw keys never leave the API; the detail returns short-lived URLs
         out.setdefault("proof_images", [])
+        out.setdefault("tournament_id", None)  # rows without a finance tournament (all of them before 2026-11-20)
+        out.setdefault("tournament_line_id", None)
         return out
 
     @staticmethod
@@ -155,6 +158,18 @@ class ExpenseService:
         if quantity is not None and quantity < 1:
             raise FinanceError(422, "budget_quantity must be at least 1")
 
+    def _check_tournament(self, tournament_id: str | None, line_id: str | None, account_id: str) -> None:
+        """Optional finance tournament of THIS club and, optionally, one of its cost lines (422 otherwise)."""
+        if tournament_id is None:
+            if line_id is not None:
+                raise FinanceError(422, "tournament_line_id requires a tournament_id")
+            return
+        tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
+        if not tournament:
+            raise FinanceError(422, "tournament_id does not exist in this club")
+        if line_id is not None and line_id not in {line.get("id") for line in tournament.get("lines") or []}:
+            raise FinanceError(422, "tournament_line_id is not a cost line of that tournament")
+
     def _resolve_bank(self, bank_account_id: str, currency: str, account_id: str,
                       user_id: str) -> dict[str, Any]:
         """The bank account an expense is (or will be) paid from: same tenant, active, same currency, and the caller
@@ -175,7 +190,7 @@ class ExpenseService:
 
     # ------------------------------------------------------------------ reads
     def list_expenses(self, workspace_id: str | None, account_id: str, *, status=None, bank_account_id=None, team=None,
-             category=None, date_from=None, date_to=None) -> list[dict[str, Any]]:
+             category=None, date_from=None, date_to=None, tournament_id=None) -> list[dict[str, Any]]:
         if status is not None and status not in EXPENSE_STATUSES:
             raise FinanceError(422, f"status must be one of {', '.join(EXPENSE_STATUSES)}")
         if team is not None and team not in EXPENSE_TEAMS:
@@ -184,7 +199,7 @@ class ExpenseService:
         date_to = iso_date(date_to, field="date_to") if date_to else None
         items = self.expenses.list_filtered(
             account_id, workspace_id, status=status, bank_account_id=bank_account_id, team=team,
-            category=category, date_from=date_from, date_to=date_to,
+            category=category, date_from=date_from, date_to=date_to, tournament_id=tournament_id,
         )
         return [self._wire(i) for i in items]
 
@@ -197,6 +212,7 @@ class ExpenseService:
         require_club_workspace(self.workspaces, workspace_id, account_id)
         self._check_enums(body.team, body.category)
         self._check_budget(body.budget_item_id, body.budget_quantity, account_id)
+        self._check_tournament(body.tournament_id, body.tournament_line_id, account_id)
         currency = account_currency(self.account_svc, account_id)
         bank_id = (self._resolve_bank(body.account_id, currency, account_id, user_id)["id"]
                    if body.account_id else None)
@@ -225,6 +241,10 @@ class ExpenseService:
             "updated_at": now,
             "updated_by": user_id,
         }
+        if body.tournament_id:
+            item["tournament_id"] = body.tournament_id
+            if body.tournament_line_id:
+                item["tournament_line_id"] = body.tournament_line_id
         if not item["detail"]:
             raise FinanceError(422, "detail cannot be blank")
         item["proof_keys"] = self._proof_keys(item["id"], account_id, body.proof_images)
@@ -272,6 +292,23 @@ class ExpenseService:
             new["bank_account_id"] = (
                 self._resolve_bank(body.account_id, current.get("currency", "COP"), account_id,
                                    user_id)["id"] if body.account_id else None)
+
+        # Finance tournament and cost line: labels (no new approval). Changing the tournament clears the line unless
+        # the body sends one.
+        if "tournament_id" in fields or "tournament_line_id" in fields:
+            final_tournament = body.tournament_id if "tournament_id" in fields else current.get("tournament_id")
+            if "tournament_line_id" in fields:
+                final_line = body.tournament_line_id
+            elif final_tournament != current.get("tournament_id"):
+                final_line = None
+            else:
+                final_line = current.get("tournament_line_id")
+            # Re-sending the stored link is a no-op even if that tournament/line was deleted since (like the
+            # planned account), so editing other fields keeps working.
+            if (final_tournament, final_line) != (current.get("tournament_id"), current.get("tournament_line_id")):
+                self._check_tournament(final_tournament, final_line, account_id)
+            new["tournament_id"] = final_tournament
+            new["tournament_line_id"] = final_line
 
         # Category (workspace) the expense is filed under: only the BODY moves it (the query `workspace_id` of old
         # clients is just where they stand). A label, not money: it never needs a new approval.

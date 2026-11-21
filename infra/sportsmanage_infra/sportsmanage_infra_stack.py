@@ -312,6 +312,9 @@ class SportsManageInfraStack(Stack):
         payment_submission_table = club_table("PaymentSubmission", [
             ("payment_request_id_index", "payment_request_id", "id"),
         ])
+        # Tournaments the club budgets in Finanzas (own entity, not "Torneos del Club"); charges and expenses
+        # point at them with a plain `tournament_id` attribute (no index).
+        finance_tournament_table = club_table("FinanceTournament")
 
         # ── Tournaments Feature ──────────────────────────────────────────
 
@@ -582,6 +585,7 @@ class SportsManageInfraStack(Stack):
                 "BUDGET_ITEM_TABLE_NAME": budget_item_table.table_name,
                 "BUDGET_QUANTITY_TABLE_NAME": budget_quantity_table.table_name,
                 "PAYMENT_SUBMISSION_TABLE_NAME": payment_submission_table.table_name,
+                "FINANCE_TOURNAMENT_TABLE_NAME": finance_tournament_table.table_name,
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
@@ -776,6 +780,7 @@ class SportsManageInfraStack(Stack):
         budget_item_table.grant_read_write_data(api);
         budget_quantity_table.grant_read_write_data(api);
         payment_submission_table.grant_read_write_data(api);
+        finance_tournament_table.grant_read_write_data(api);
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")
         pool.grant(api, "cognito-idp:AdminGetUser")

@@ -56,6 +56,7 @@ async def list_payment_requests(
 @router.get("/club", dependencies=[Depends(ClubFinanceAdminChecker())])
 async def list_club_payment_requests(
     workspace_id: str | None = None,
+    tournament_id: str | None = Query(None, description="Only the requests linked to this finance tournament (Finanzas > Torneos)"),
     account_id: str = Depends(get_account_id),
     svc: PaymentRequestService = Depends(get_payment_request_service)
 ):
@@ -66,7 +67,7 @@ async def list_club_payment_requests(
     `GET /payment_requests` keeps its own rules (players and category admins see what they saw before).
     Declared before `/{payment_request_id}` so that "club" is not taken as an id.
     """
-    return svc.list_payment_requests(account_id, group=workspace_id)
+    return svc.list_payment_requests(account_id, group=workspace_id, tournament_id=tournament_id)
 
 @router.post(
     "",

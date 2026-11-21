@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
@@ -22,6 +23,7 @@ import { fCurrency } from 'src/utils/format-number';
 
 import { useGetBudgetItems } from 'src/actions/budgets';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
+import { useGetFinanceTournaments } from 'src/actions/finance-tournaments';
 import { createExpense, updateExpense, processExpenseProofImages } from 'src/actions/expenses';
 
 import { toast } from 'src/components/snackbar';
@@ -30,6 +32,10 @@ import { Form, Field } from 'src/components/hook-form';
 import { defaultCategoryId } from './club-finance';
 import { useClubFinance } from './use-club-finance';
 import { EXPENSE_CATEGORY_OPTIONS as CATEGORY_OPTIONS } from './expense-categories';
+import {
+  tournamentLineOptions,
+  initialTournamentSelection,
+} from './finance-tournament-logic';
 
 // ----------------------------------------------------------------------
 
@@ -52,6 +58,10 @@ function getExpenseSchema(t) {
     budget_quantity: zod.number().int().min(0).optional(),
     // Cuenta del club de donde saldrá el dinero (opcional; el pago puede usar otra).
     account_id: zod.string().optional(),
+    // Torneo de Finanzas al que pertenece el gasto y línea de costo (opcionales): así cuenta como
+    // "gastado" en Finanzas > Torneos (detalle del torneo).
+    tournament_id: zod.string().optional(),
+    tournament_line_id: zod.string().optional(),
     proof_images: zod.array(zod.any()).optional(),
   });
 }
@@ -62,6 +72,22 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
   const { budgetItems } = useGetBudgetItems();
   const { bankAccounts, bankAccountsLoading } = useGetBankAccounts();
+  // Torneos de Finanzas (Finanzas > Torneos). Si la lista falla (p. ej. la tabla aún no está
+  // desplegada) el formulario sigue funcionando sin el campo.
+  const { financeTournaments, financeTournamentsLoading, financeTournamentsError } =
+    useGetFinanceTournaments();
+  const [searchParams] = useSearchParams();
+  // Al crear desde "Registrar egreso" de un torneo de Finanzas la URL trae ?tournament_id=…&tournament_line_id=…
+  const [initialTournament] = useState(() =>
+    initialTournamentSelection({
+      expense: currentExpense,
+      query: {
+        tournament_id: searchParams.get('tournament_id') || '',
+        tournament_line_id: searchParams.get('tournament_line_id') || '',
+      },
+      tournaments: [],
+    })
+  );
 
   const schema = useMemo(() => getExpenseSchema(t), [t]);
 
@@ -86,6 +112,8 @@ export function ExpenseNewEditForm({ currentExpense }) {
       budget_item_id: currentExpense?.budget_item_id || '',
       budget_quantity: currentExpense?.budget_quantity || 0,
       account_id: currentExpense?.account_id || '',
+      tournament_id: initialTournament.tournamentId,
+      tournament_line_id: initialTournament.lineId,
       proof_images: currentExpense?.proof_images || [],
     },
   });
@@ -111,6 +139,38 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const watchedAccountId = watch('account_id');
   const watchedBudgetItemId = watch('budget_item_id');
   const watchedBudgetQuantity = watch('budget_quantity');
+  const watchedTournamentId = watch('tournament_id');
+  const watchedTournamentLineId = watch('tournament_line_id');
+  const tournamentLines = tournamentLineOptions(financeTournaments, watchedTournamentId);
+  const selectedTournamentLine = tournamentLines.find((line) => line.id === watchedTournamentLineId);
+
+  // Torneo / línea que ya no existen (o un enlace viejo): se limpian cuando la lista ya cargó.
+  useEffect(() => {
+    // Si la lista no cargó (error) no se toca nada: no se quita un vínculo por un fallo de red.
+    if (financeTournamentsLoading || financeTournamentsError || !watchedTournamentId) return;
+    if (!financeTournaments.some((tournament) => tournament.id === watchedTournamentId)) {
+      setValue('tournament_id', '');
+      setValue('tournament_line_id', '');
+    } else if (watchedTournamentLineId && !selectedTournamentLine) {
+      setValue('tournament_line_id', '');
+    }
+  }, [
+    financeTournaments,
+    financeTournamentsLoading,
+    financeTournamentsError,
+    watchedTournamentId,
+    watchedTournamentLineId,
+    selectedTournamentLine,
+    setValue,
+  ]);
+
+  // Al elegir una línea sin categoría de gasto todavía, se propone la de la línea.
+  useEffect(() => {
+    if (selectedTournamentLine && !watchedCategory) {
+      setValue('category', selectedTournamentLine.category, { shouldValidate: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedTournamentLineId, selectedTournamentLine]);
 
   // Ítems de la categoría elegida. Si el egreso ya está ligado a un ítem desactivado se sigue
   // ofreciendo, para que editarlo no borre el vínculo en silencio.
@@ -188,6 +248,8 @@ export function ExpenseNewEditForm({ currentExpense }) {
       budget_item_id: budgetItemId,
       account_id: accountId,
       workspace_id: workspaceId,
+      tournament_id: tournamentId,
+      tournament_line_id: tournamentLineId,
       ...rest
     } = data;
     const basePayload = {
@@ -198,6 +260,9 @@ export function ExpenseNewEditForm({ currentExpense }) {
       // null (no undefined) para que al editar se pueda quitar el vínculo.
       budget_item_id: budgetItemId || null,
       budget_quantity: budgetItemId && rest.budget_quantity > 0 ? rest.budget_quantity : null,
+      // null (no undefined) para que al editar se pueda quitar el vínculo con el torneo.
+      tournament_id: tournamentId || null,
+      tournament_line_id: (tournamentId && tournamentLineId) || null,
       expense_date: dayjs(data.expense_date).format('YYYY-MM-DD'),
     };
 
@@ -306,6 +371,46 @@ export function ExpenseNewEditForm({ currentExpense }) {
                   inputProps={{ min: 1 }}
                   sx={{ flex: 1 }}
                 />
+              )}
+            </Stack>
+          )}
+
+          {(financeTournaments.length > 0 || watchedTournamentId) && (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3}>
+              <Field.Select
+                name="tournament_id"
+                label={t('label_expense_tournament')}
+                helperText={t('label_expense_tournament_helper')}
+                sx={{ flex: 1 }}
+              >
+                <MenuItem value="">—</MenuItem>
+                {financeTournaments.map((tournament) => (
+                  <MenuItem key={tournament.id} value={tournament.id}>
+                    {tournament.name}
+                    {categoryNameOf(tournament.workspace_id)
+                      ? ` · ${categoryNameOf(tournament.workspace_id)}`
+                      : ''}
+                    {tournament.status === 'cerrado' ? ' (cerrado)' : ''}
+                  </MenuItem>
+                ))}
+              </Field.Select>
+
+              {watchedTournamentId && (
+                <Field.Select
+                  name="tournament_line_id"
+                  label={t('label_expense_tournament_line')}
+                  helperText={tournamentLines.length ? '' : t('label_expense_tournament_no_lines')}
+                  disabled={!tournamentLines.length}
+                  sx={{ flex: 1 }}
+                >
+                  <MenuItem value="">—</MenuItem>
+                  {tournamentLines.map((line) => (
+                    <MenuItem key={line.id} value={line.id}>
+                      {line.name} ({fCurrency(line.amount)}
+                      {line.per_player ? ` ${t('label_expense_tournament_per_player')}` : ''})
+                    </MenuItem>
+                  ))}
+                </Field.Select>
               )}
             </Stack>
           )}

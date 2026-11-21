@@ -5,3 +5,5 @@ export * from './expense-create-view';
 export * from './expense-details-view';
 export * from './finanzas-summary-view';
 export * from './bank-account-list-view';
+export * from './finance-tournament-list-view';
+export * from './finance-tournament-detail-view';

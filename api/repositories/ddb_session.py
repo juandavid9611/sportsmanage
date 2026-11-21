@@ -121,3 +121,34 @@ def budget_quantity_table():
 
 def payment_submission_table():
     return dynamodb.Table(os.getenv("PAYMENT_SUBMISSION_TABLE_NAME"))
+
+
+def finance_tournament_table():
+    endpoint = os.getenv("FINANCE_TOURNAMENT_DDB_ENDPOINT")
+    resource = local_dynamodb(endpoint) if endpoint else dynamodb
+    return resource.Table(os.getenv("FINANCE_TOURNAMENT_TABLE_NAME"))
+
+
+# ── Local-only DynamoDB (try a table before infra deploys it) ──────────────────
+# `FINANCE_TOURNAMENT_DDB_ENDPOINT=http://127.0.0.1:8010` in a LOCAL .env sends ONLY that table to a DynamoDB on this
+# machine (api/scripts/local_ddb.py); every other table keeps using the real dev tables. Refused inside Lambda and for
+# any host that is not this machine, and it uses dummy credentials, so real keys never go to that endpoint.
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+_local_resources: dict[str, object] = {}
+
+
+def local_dynamodb(endpoint: str):
+    from urllib.parse import urlparse
+
+    if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        raise RuntimeError("A local DynamoDB endpoint is not allowed inside AWS Lambda")
+    parsed = urlparse(endpoint)
+    host = parsed.hostname or ""
+    if parsed.scheme != "http" or (host not in _LOCAL_HOSTS and f"[{host}]" not in _LOCAL_HOSTS):
+        raise RuntimeError(f"Local DynamoDB endpoint must be http://localhost:<port> (got {endpoint!r})")
+    if endpoint not in _local_resources:
+        _local_resources[endpoint] = boto3.resource(
+            "dynamodb", endpoint_url=endpoint, region_name="us-west-2",
+            aws_access_key_id="local", aws_secret_access_key="local",
+        )
+    return _local_resources[endpoint]

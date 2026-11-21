@@ -31,6 +31,10 @@ class BulkPutPaymentRequest(BaseModel):
     # Bank account the money of this edit goes to when the admin marks the request paid (the invoice form
     # sends it as `account_id`; the contract name is camelCase). Ignored unless the status becomes paid.
     accountId: str | None = Field(default=None, validation_alias=AliasChoices("accountId", "account_id"))
+    # Optional link to a finance tournament (Finanzas > Torneos) of the same account (counts as its income). It is
+    # validated (422 when the tournament does not exist in the account). On PUT: absent/null = keep, "" = unlink.
+    tournamentId: str | None = Field(
+        default=None, max_length=120, validation_alias=AliasChoices("tournamentId", "tournament_id"))
 
 
 class SubmitPaymentRequest(BaseModel):

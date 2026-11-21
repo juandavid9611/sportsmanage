@@ -44,6 +44,7 @@ class ExpenseRepo:
         category: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
+        tournament_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Every expense of the club (account_id_index, fully paginated) with optional server-side filters
         (FilterExpression), expense_date desc then id. `workspace_id` is one more optional filter."""
@@ -54,6 +55,7 @@ class ExpenseRepo:
             ("bank_account_id", bank_account_id),
             ("team", team),
             ("category", category),
+            ("tournament_id", tournament_id),
         ):
             if value:
                 cond = _and(cond, Attr(attr).eq(value))
