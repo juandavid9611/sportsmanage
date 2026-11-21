@@ -6,8 +6,8 @@
 // los dos lados juntos.
 
 /* eslint-disable import/extensions */
+import { progressPercent } from './budget-logic.js';
 import { getPaidAmount } from '../../utils/payment-request.js';
-import { toMonthKey, progressPercent } from './budget-logic.js';
 /* eslint-enable import/extensions */
 
 // Estados reales de un cobro (api/schemas/payments.py): paid, partial, pending, overdue,
@@ -17,12 +17,6 @@ const EXCLUDED_STATUSES = new Set(['canceled', 'rejected']);
 
 // Grupo de los cobros sin `category`.
 export const NO_CATEGORY = 'other';
-
-// Mes ('YYYY-MM') en que cuenta un cobro: el de su fecha de vencimiento; si no tiene (o no es una
-// fecha usable), el de su fecha de creación. null si no hay ninguna.
-export function paymentRequestMonth(request) {
-  return toMonthKey(request?.dueDate) || toMonthKey(request?.createDate);
-}
 
 export function countsAsIncome(request) {
   return !EXCLUDED_STATUSES.has(request?.status);
@@ -44,15 +38,16 @@ function finish(group) {
   };
 }
 
-// Cobros del mes agrupados por concepto (`category` del cobro). `paymentRequests` = los cobros del
-// club ya filtrados por categoría de workspace si hace falta; aquí solo se filtra el mes y el estado.
+// Cobros del mes agrupados por concepto (`category` del cobro). `paymentRequests` = los cobros DEL MES
+// (la API filtra con `GET /payment_requests/club?month=YYYY-MM`: por vencimiento o, si no tiene, por
+// fecha de creación) ya filtrados por categoría de workspace si hace falta; aquí solo se filtra el estado.
 // Devuelve los totales y `groups` (uno por concepto, de mayor a menor presupuestado).
-export function summarizeIncome(paymentRequests, month) {
+export function summarizeIncome(paymentRequests) {
   const total = emptyGroup(null);
   const byCategory = new Map();
 
   (paymentRequests || []).forEach((request) => {
-    if (!countsAsIncome(request) || paymentRequestMonth(request) !== month) return;
+    if (!countsAsIncome(request)) return;
     const amount = Number(request.totalAmount) || 0;
     const paid = getPaidAmount(request) || 0;
     const key = (request.category || '').trim() || NO_CATEGORY;

@@ -164,12 +164,12 @@ export function BudgetView() {
   } = useGetBudgetQuantities(month);
   const { budgetQuantities: previousQuantities, budgetQuantitiesLoaded: previousLoaded } =
     useGetBudgetQuantities(previousMonth(month));
-  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
+  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses(true, month);
   const {
     paymentRequests: allPaymentRequests,
     paymentRequestsLoading,
     paymentRequestsError,
-  } = useGetClubPaymentRequests();
+  } = useGetClubPaymentRequests(true, month);
 
   // La selección del mes ({itemId: quantity}) es de TODO el club; lo filtrado es lo que se muestra.
   const budgetItems = useMemo(() => filterByCategory(allItems, categoryId), [allItems, categoryId]);
@@ -184,8 +184,8 @@ export function BudgetView() {
   const dirty = draft !== null && !isSameSelection(draft, savedSelection);
 
   const status = useMemo(
-    () => computeBudgetStatus({ items: budgetItems, selection, expenses, month }),
-    [budgetItems, selection, expenses, month]
+    () => computeBudgetStatus({ items: budgetItems, selection, expenses }),
+    [budgetItems, selection, expenses]
   );
   const statusByItem = useMemo(() => {
     const map = {};
@@ -195,7 +195,7 @@ export function BudgetView() {
     return map;
   }, [status.rows]);
 
-  const income = useMemo(() => summarizeIncome(paymentRequests, month), [paymentRequests, month]);
+  const income = useMemo(() => summarizeIncome(paymentRequests), [paymentRequests]);
 
   const balance = useMemo(
     () => computeMonthBalance(income, status.totals),

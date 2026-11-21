@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from api.schemas.files import FileSpec
 from core.account_type import is_club
+from core.finance_month import month_bounds, month_key_of
 from core.finance_money import MoneyError, new_id, parse_money, plain_number, valid_file_name
 from repositories.bank_adjustment_repo_ddb import payment_request_adjustment_id
 from repositories.ddb_transactions import TransactionConflict, transact_write
@@ -159,9 +160,15 @@ class PaymentRequestService:
 
     def list_payment_requests(
         self, account_id: str, *, user_id: str | None = None, group: str | None = None,
-        tournament_id: str | None = None,
+        tournament_id: str | None = None, month: str | None = None,
     ) -> list[dict[str, Any]]:
-        """List payment requests with optional filtering by user_id, group (workspace_id) and/or finance tournament"""
+        """List payment requests with optional filtering by user_id, group (workspace_id), finance tournament
+        and/or month ('YYYY-MM': by due_date, or create_date when it has none; same rule as the web income-budget)."""
+        if month is not None:
+            try:
+                month_bounds(month)
+            except ValueError:
+                raise _http(422, "month must be YYYY-MM") from None
         if tournament_id:
             items = [i for i in self.repo.list_by_tournament(account_id, tournament_id)
                      if (not user_id or i.get("user_id") == user_id) and (not group or i.get("user_group") == group)]
@@ -169,6 +176,8 @@ class PaymentRequestService:
             items = self.repo.list_filtered(account_id, user_id=user_id, group=group)
         else:
             items = self.repo.list_all(account_id)
+        if month is not None:
+            items = [i for i in items if (month_key_of(i.get("due_date")) or month_key_of(i.get("create_date"))) == month]
         return [self._map_payment_request(i, get_presigned_url=False) for i in items]
 
     def tournament_charges(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
