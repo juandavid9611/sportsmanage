@@ -2113,5 +2113,18 @@
   "label_installment_no_accounts": "The club has no bank accounts: the payment will be approved without being recorded in any account.",
   "label_installment_create_account": "Create a bank account",
   "label_installment_accounts_error": "The club accounts could not be loaded. Reload the page to approve.",
+  "label_upload_error_offline": "No connection: check your internet and tap Upload again. Your receipt is still selected.",
+  "label_upload_error_network": "The receipt could not be sent: the connection dropped or is too slow. Try again with a better signal or Wi-Fi. If it keeps failing with a good signal, tell the administrator.",
+  "label_upload_error_too_large": "The file is too large. Use a lighter photo or screenshot.",
+  "label_upload_error_expired": "The upload link expired or was rejected. Tap Upload again to get a new one.",
+  "label_upload_error_server": "The file server did not respond properly. Try again in a few minutes.",
+  "label_upload_error_unreadable": "The file could not be read on your phone. Choose it again or take a screenshot and upload that instead.",
+  "label_upload_rejected_too_large": "The file exceeds the allowed size. Use a lighter photo or screenshot.",
+  "label_upload_rejected_type": "Unsupported format: upload an image ({{formats}}). HEIC photos from iPhone are not accepted.",
+  "label_upload_rejected_count": "You exceeded the maximum number of files allowed.",
+  "label_upload_rejected_type_any": "Unsupported format: upload an image.",
+  "label_upload_error_type": "The file type is not recognized. Upload a JPG, PNG, WEBP or GIF image.",
+  "label_upload_error_heic": "HEIC/HEIF photos cannot be used as a receipt. Pick the photo from the gallery so it is converted to JPG, or upload a screenshot.",
+  "label_upload_failed_files": "Could not upload: {{names}}.",
   "unnamed_user": "Unnamed"
 }
