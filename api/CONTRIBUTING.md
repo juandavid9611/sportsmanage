@@ -77,16 +77,27 @@ did, on CI only). Test it in two ways (helpers in `tests/finance/concurrency_sup
 
 Re-reads after a `TransactionConflict` (in `except TransactionConflict:` branches) must pass `consistent=True`
 to the repo `get` (`ConsistentRead=True`): an eventually consistent read can still show the state from before
-the winning transaction and turn a replay into a misleading 409. Use it ONLY there; the normal path stays
-eventually consistent (half the cost). moto always answers consistently, so assert the flag with
-`spy_get_item` (see `tests/finance/test_consistent_rereads.py`). Queries on a GSI can never be consistent.
+the winning transaction and turn a replay into a misleading 409. Use it ONLY there (and right after your own
+write); the normal path stays eventually consistent (half the cost). Queries on a GSI can never be consistent.
 
-**Why the threaded variants are skipped in CI.** moto's `transact_write_items` deep-copies every table it touches and,
-when the transaction fails, puts that copy back. A write that another thread committed in between is erased by
-the restore, so threaded tests against moto can report outcomes that real DynamoDB never produces (an approved
-submission whose payment request lost `paid_amount`). Mark such tests with `@moto_threads`
-(`tests/finance/moto_threads.py`): they are skipped unless `RUN_MOTO_THREAD_TESTS=1`. The deterministic
-interleaving test next to each one is the one that guards the rule.
+**What does and does not stabilize CI (read this before touching these tests).**
+
+- moto ALWAYS reads consistently, so `ConsistentRead` is NOT what makes CI stable, and no moto test can observe
+  a stale read. The only way to detect a missing `consistent=True` is to spy on the call and assert the flag
+  (`spy_get_item`, `tests/finance/test_consistent_rereads.py`). The interleaving tests would pass even without
+  the flag.
+- CI is stable because the tests accept every valid outcome (one wins and the rest replay or answer 409, or all
+  answer 409 and nothing is written) and assert the money invariant, not because of any read mode.
+- moto does not apply transactions atomically across threads: `transact_write_items` deep-copies every table it
+  touches and, when the transaction fails, puts that copy back. A write that another thread committed in between
+  is erased by the restore, so threaded tests against moto can report outcomes that real DynamoDB never produces
+  (an approved submission whose payment request lost `paid_amount`). Conversely, on real DynamoDB both competing
+  transactions can be cancelled.
+- The five threaded tests, marked `@moto_threads` (`tests/finance/moto_threads.py`), are OPT-IN: they are skipped
+  unless `RUN_MOTO_THREAD_TESTS=1`, and CI does NOT run them (`api-ci.yml` runs plain `pytest tests`). Run them
+  by hand when you change this code: `RUN_MOTO_THREAD_TESTS=1 make api-test`.
+- What CI still runs: the deterministic interleaving tests (they guard the rules) and the spy tests (they guard
+  `consistent=True`), plus the rest of the suite.
 
 ## 3. Rules (each one cost us something)
 
