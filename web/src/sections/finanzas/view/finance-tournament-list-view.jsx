@@ -6,6 +6,7 @@ import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
+import Tooltip from '@mui/material/Tooltip';
 import Grid from '@mui/material/Unstable_Grid2';
 import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -46,15 +47,29 @@ export function FinanceTournamentListView() {
     useGetFinanceTournaments();
   const [newOpen, setNewOpen] = useState(false);
 
+  const notDeployed = financeTournamentsError?.status === 503;
+  // Sin la tabla (503) crear también fallaría: el botón se desactiva y dice por qué.
   const newButton = (
-    <Button
-      variant="contained"
-      startIcon={<Iconify icon="mingcute:add-line" />}
-      onClick={() => setNewOpen(true)}
-      disabled={!!financeTournamentsError}
+    <Tooltip
+      title={
+        financeTournamentsError
+          ? notDeployed
+            ? 'No disponible en este entorno hasta desplegar la tabla de torneos'
+            : 'Primero tienen que cargar los torneos'
+          : ''
+      }
     >
-      Nuevo torneo
-    </Button>
+      <span>
+        <Button
+          variant="contained"
+          startIcon={<Iconify icon="mingcute:add-line" />}
+          onClick={() => setNewOpen(true)}
+          disabled={!!financeTournamentsError}
+        >
+          Nuevo torneo
+        </Button>
+      </span>
+    </Tooltip>
   );
 
   return (
@@ -73,7 +88,11 @@ export function FinanceTournamentListView() {
       {financeTournamentsError ? (
         <EmptyContent
           filled
-          title="No se pudieron cargar los torneos"
+          title={
+            notDeployed
+              ? 'Torneos de Finanzas aún no está disponible aquí'
+              : 'No se pudieron cargar los torneos'
+          }
           description={financeTournamentsErrorMessage(financeTournamentsError)}
           sx={{ py: 10 }}
         />
