@@ -3,6 +3,7 @@ import { useMemo, useState, useEffect } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
+import Link from '@mui/material/Link';
 import Table from '@mui/material/Table';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
@@ -54,17 +55,19 @@ import {
 } from './tournament-budget-logic';
 
 // ----------------------------------------------------------------------
-// Pestaña "Presupuesto" del torneo del club (solo admins de finanzas del club). El admin edita un
-// borrador (precio por jugador + líneas de costo) y lo guarda de una vez; el "Esperado" se recalcula
-// en vivo con la plantilla actual. El "Real" viene del resumen de la API: lo cobrado a la plantilla
-// (cobros del torneo) y los egresos ligados al torneo / a cada línea.
+// Presupuesto de un torneo del club (Finanzas > Torneos > detalle; solo admins de finanzas del club).
+// El admin edita un borrador (precio por jugador + líneas de costo) y lo guarda de una vez; el
+// "Esperado" se recalcula en vivo con la plantilla actual. La plantilla es de solo lectura aquí: el
+// número de jugadores sale del resumen de la API y se edita en Torneos del Club. El "Real" también
+// viene del resumen: lo cobrado a la plantilla (cobros del torneo) y los egresos ligados al torneo /
+// a cada línea.
 
 const outlined = { boxShadow: 'none', border: (t) => `1px solid ${t.palette.divider}` };
 
-export function TournamentBudgetPanel({ tournament, roster }) {
+export function TournamentBudgetPanel({ tournament }) {
   const tournamentId = tournament.id;
   const { budget, budgetLoading, budgetError } = useGetTournamentBudget(tournamentId);
-  const { summary } = useGetTournamentBudgetSummary(tournamentId);
+  const { summary, summaryError } = useGetTournamentBudgetSummary(tournamentId);
 
   const [draft, setDraft] = useState(() => budgetToDraft(budget));
   const [saving, setSaving] = useState(false);
@@ -79,8 +82,8 @@ export function TournamentBudgetPanel({ tournament, roster }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revisionKey]);
 
-  const players = roster.length;
-  const playersWithUser = roster.filter((entry) => !entry.isGuest).length;
+  const players = summary?.players ?? 0;
+  const playersWithUser = summary?.players_with_user ?? 0;
   const expected = useMemo(
     () => computeExpected({ pricePerPlayer: draft.pricePerPlayer, lines: draft.lines, players }),
     [draft, players]
@@ -89,10 +92,11 @@ export function TournamentBudgetPanel({ tournament, roster }) {
   const dirty = !!budget && isDraftDirty(draft, budget);
   const canCharge = !!budget?.configured && Number(budget.price_per_player) > 0 && !dirty;
 
-  if (budgetError) {
+  if (budgetError || summaryError) {
     return <EmptyContent filled title="No se pudo cargar el presupuesto" sx={{ py: 6 }} />;
   }
-  if (budgetLoading || !budget) return <LoadingScreen />;
+  // Sin el resumen no se sabe cuántos jugadores hay y el esperado saldría en cero.
+  if (budgetLoading || !budget || !summary) return <LoadingScreen />;
 
   const handleSave = async () => {
     try {
@@ -125,6 +129,15 @@ export function TournamentBudgetPanel({ tournament, roster }) {
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {players} {players === 1 ? 'jugador' : 'jugadores'} en la plantilla
             {players !== playersWithUser && ` (${players - playersWithUser} sin usuario)`}
+            {' · '}
+            <Link
+              component={RouterLink}
+              href={paths.dashboard.clubTournaments}
+              color="inherit"
+              underline="always"
+            >
+              Editar plantilla en Torneos del Club
+            </Link>
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>

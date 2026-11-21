@@ -29,14 +29,13 @@ import { createExpense, updateExpense, processExpenseProofImages } from 'src/act
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 
-import {
-  tournamentLineOptions,
-  initialTournamentSelection,
-} from 'src/sections/engagement/tournament-budget-logic';
-
 import { defaultCategoryId } from './club-finance';
 import { useClubFinance } from './use-club-finance';
 import { EXPENSE_CATEGORY_OPTIONS as CATEGORY_OPTIONS } from './expense-categories';
+import {
+  tournamentLineOptions,
+  initialTournamentSelection,
+} from './tournament-budget-logic';
 
 // ----------------------------------------------------------------------
 
@@ -60,7 +59,7 @@ function getExpenseSchema(t) {
     // Cuenta del club de donde saldrá el dinero (opcional; el pago puede usar otra).
     account_id: zod.string().optional(),
     // Torneo del club al que pertenece el gasto y línea de su presupuesto (opcionales): así cuenta
-    // como "gastado" en la pestaña Presupuesto del torneo.
+    // como "gastado" en Finanzas > Torneos (detalle del torneo).
     tournament_id: zod.string().optional(),
     tournament_line_id: zod.string().optional(),
     proof_images: zod.array(zod.any()).optional(),

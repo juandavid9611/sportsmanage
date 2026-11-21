@@ -80,6 +80,8 @@ const FinanzasDetailsPage = lazy(() => import('src/pages/dashboard/finanzas/deta
 const FinanzasAccountsPage = lazy(() => import('src/pages/dashboard/finanzas/accounts'));
 const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summary'));
 const FinanzasBudgetPage = lazy(() => import('src/pages/dashboard/finanzas/budget'));
+const FinanzasTournamentsPage = lazy(() => import('src/pages/dashboard/finanzas/tournaments'));
+const FinanzasTournamentPage = lazy(() => import('src/pages/dashboard/finanzas/tournament-details'));
 // ----------------------------------------------------------------------
 
 const layoutContent = (
@@ -245,6 +247,8 @@ export const dashboardRoutes = [
           { path: 'accounts', element: <FinanzasAccountsPage /> },
           { path: 'summary', element: <FinanzasSummaryPage /> },
           { path: 'budget', element: <FinanzasBudgetPage /> },
+          { path: 'torneos', element: <FinanzasTournamentsPage /> },
+          { path: 'torneos/:id', element: <FinanzasTournamentPage /> },
           { path: ':id', element: <FinanzasDetailsPage /> },
           { path: ':id/edit', element: <FinanzasEditPage /> },
         ],
