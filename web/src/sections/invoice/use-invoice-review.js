@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAccountType } from 'src/hooks/use-account-type';
 
 import { endpoints } from 'src/utils/axios';
+import { accountTypeUsesBankAccounts } from 'src/utils/account-type';
 
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -35,7 +36,7 @@ export function useInvoiceReview(invoice) {
 
   // Las cuentas bancarias son solo de clubes (la API responde 403 en cuentas de torneo): ahí ni se piden.
   // Son las de TODO el club (finanzas del club): un abono se acredita a cualquiera de ellas.
-  const usesAccounts = useAccountType() === 'club';
+  const usesAccounts = accountTypeUsesBankAccounts(useAccountType());
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
     usesAccounts && !!selectedWorkspace?.id
   );

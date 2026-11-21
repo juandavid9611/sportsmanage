@@ -643,7 +643,7 @@ class PaymentRequestService:
                 transact_write([self.submissions.tx_create(legacy)])
             except TransactionConflict:
                 pass  # a concurrent review persisted it first: read it back
-            persisted = self.submissions.get(sub_id, account_id, consistent=True)  # after a possible conflict
+            persisted = self.submissions.get(sub_id, account_id, consistent=True)  # after a conflict or after your own write
             if not persisted:
                 raise _http(409, "Could not persist the legacy submission; retry.")
             return persisted
@@ -785,8 +785,8 @@ class PaymentRequestService:
         try:
             return parse_money(value, allow_zero=allow_zero)
         except MoneyError as exc:
-            # parse_money's messages already start with the field name ("amount can have at most 2 decimals")
-            detail = str(exc) if str(exc).startswith(f"{field} ") else f"{field}: {exc}"
+            # parse_money names the value "amount": keep that text for "amount", prefix any other field with its name
+            detail = str(exc) if exc.field == field else f"{field}: {exc}"
             raise _http(422, detail)
 
     @staticmethod

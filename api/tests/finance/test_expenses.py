@@ -12,7 +12,7 @@ from tests.finance.concurrency_support import interleave_before_commit
 
 from .test_expenses_support import (ACC, OTHER_WS, WS, approved_expense, env, make_bank,  # noqa: F401
                                     make_expense, pay)
-from tests.finance.moto_threads import moto_threads
+from .moto_threads import moto_threads
 
 
 def fails(status, call):
