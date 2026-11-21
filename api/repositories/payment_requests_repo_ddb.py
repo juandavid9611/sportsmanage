@@ -1,9 +1,20 @@
+import logging
 import os
 from botocore.exceptions import ClientError
 from .ddb_session import payment_request_table
 from .ddb_transactions import query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
+
+logger = logging.getLogger(__name__)
+
+
+def _is_missing_index(exc: ClientError) -> bool:
+    """A query on a GSI that does not exist (or is not ACTIVE yet): ValidationException on AWS ("The table does not
+    have the specified index"), ResourceNotFoundException ("Invalid index") on moto."""
+    err = exc.response.get("Error", {})
+    return err.get("Code") in ("ValidationException", "ResourceNotFoundException") and "index" in err.get("Message", "").lower()
+
 
 def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
@@ -25,6 +36,7 @@ class PaymentRequestsRepo:
         self._user_gsi = os.getenv("PAYMENT_REQUEST_USER_GSI", "user_index")
         self._status_gsi = os.getenv("PAYMENT_REQUEST_STATUS_GSI", "status_index")
         self._account_gsi = os.getenv("PAYMENT_REQUEST_ACCOUNT_GSI", "account_id_index")
+        self._tournament_gsi = os.getenv("PAYMENT_REQUEST_TOURNAMENT_GSI", "tournament_id_index")
 
     def get(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
         """Get payment request by ID, validating it belongs to the account.
@@ -65,8 +77,25 @@ class PaymentRequestsRepo:
             )
 
     def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
-        """The payment requests linked to a finance tournament: the account GSI (fully paginated) filtered by the
-        `tournament_id` attribute. No index of its own: a club has at most a few thousand requests."""
+        """The payment requests linked to a finance tournament, read from the sparse `tournament_id_index`
+        (only that tournament's rows, not the club's whole history). The tenant is still checked on every row.
+        While the index does not exist yet (infra deploy pending / GSI backfilling) it falls back to the
+        account GSI filtered by `tournament_id`, which returns the same rows."""
+        try:
+            items = query_all(
+                self._table,
+                IndexName=self._tournament_gsi,
+                KeyConditionExpression=Key("tournament_id").eq(tournament_id),
+                FilterExpression=Attr("account_id").eq(account_id),
+            )
+        except ClientError as exc:
+            if not _is_missing_index(exc):
+                raise
+            logger.warning("%s not available yet, falling back to %s", self._tournament_gsi, self._account_gsi)
+            return self._list_by_tournament_via_account(account_id, tournament_id)
+        return [i for i in items if i.get("account_id") == account_id]
+
+    def _list_by_tournament_via_account(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
         return query_all(
             self._table,
             IndexName=self._account_gsi,
@@ -74,9 +103,12 @@ class PaymentRequestsRepo:
             FilterExpression=Attr("tournament_id").eq(tournament_id),
         )
 
-    def list_with_tournament(self, account_id: str) -> list[dict[str, Any]]:
-        """Every payment request of the account linked to SOME finance tournament (account GSI, fully paginated,
-        `attribute_exists(tournament_id)`): one query for the totals of the whole tournaments list."""
+    def list_with_tournament(self, account_id: str, tournament_ids: Iterable[str] | None = None) -> list[dict[str, Any]]:
+        """Payment requests of the account linked to a finance tournament, for the totals of the tournaments list.
+        With `tournament_ids`: one `list_by_tournament` query per id (bounded by the club's tournaments, each reading
+        only its own rows). Without: the account GSI with `attribute_exists(tournament_id)` (reads the whole history)."""
+        if tournament_ids is not None:
+            return [row for tid in dict.fromkeys(tournament_ids) for row in self.list_by_tournament(account_id, tid)]
         return query_all(
             self._table,
             IndexName=self._account_gsi,

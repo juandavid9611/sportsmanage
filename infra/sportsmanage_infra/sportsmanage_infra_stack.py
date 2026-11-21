@@ -64,6 +64,20 @@ class SportsManageInfraStack(Stack):
             ),
         )
 
+        # Sparse: only rows that carry `tournament_id` (charges linked to a Finanzas > Torneos tournament) are indexed.
+        payment_request_table.add_global_secondary_index(
+            index_name="tournament_id_index",
+            partition_key=dynamodb.Attribute(
+                name="tournament_id",
+                type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(
+                name="id",
+                type=dynamodb.AttributeType.STRING
+            ),
+            projection_type=dynamodb.ProjectionType.ALL,
+        )
+
         user_table = dynamodb.Table(self, "User",
             partition_key=dynamodb.Attribute(
                 name="id",

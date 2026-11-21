@@ -184,9 +184,10 @@ class PaymentRequestService:
         """Stored rows (snake_case, Decimal) of the payment requests linked to a finance tournament (any status)."""
         return list(self.repo.list_by_tournament(account_id, tournament_id))
 
-    def charges_with_tournament(self, account_id: str) -> list[dict[str, Any]]:
-        """Stored rows of every payment request linked to some finance tournament (for the tournaments list)."""
-        return list(self.repo.list_with_tournament(account_id))
+    def charges_with_tournament(self, account_id: str, tournament_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        """Stored rows of the payment requests linked to finance tournaments (for the tournaments list): those of
+        `tournament_ids` (one index query each) or, without ids, of any tournament."""
+        return list(self.repo.list_with_tournament(account_id, tournament_ids))
 
     def _require_tournament(self, tournament_id: str, account_id: str) -> dict[str, Any]:
         """A finance tournament (Finanzas > Torneos) of this account (tenant checked by the repo), else 422."""
