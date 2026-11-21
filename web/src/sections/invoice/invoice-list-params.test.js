@@ -10,8 +10,12 @@ import {
   isPendingReview,
   parseListParams,
   LIST_PARAM_KEYS,
+  getUrlWriteDelay,
+  NAME_DEBOUNCE_MS,
   countPendingReview,
   serializeListParams,
+  listParamsSignature,
+  getExternalListState,
   getNextPendingReviewId,
 } from './invoice-list-params.js';
 /* eslint-enable import/extensions */
@@ -181,4 +185,59 @@ test('getNextPendingReviewId starts from the beginning when the current row is n
   ];
   assert.equal(getNextPendingReviewId(rows, 'gone'), 'c');
   assert.equal(getNextPendingReviewId(rows, null), 'c');
+});
+
+// ----------------------------------------------------------------------
+// Sincronía con la URL
+
+const params = (query) => new URLSearchParams(query);
+
+test('signature ignores foreign params and invalid values', () => {
+  const clean = listParamsSignature(parse('status=paid'));
+  assert.equal(listParamsSignature(parse('status=paid&utm=1')), clean);
+  assert.equal(listParamsSignature(parse('status=paid&page=zzz&rows=7')), clean);
+  assert.notEqual(listParamsSignature(parse('status=pending')), clean);
+});
+
+test('a URL equal to the last synced state is not external', () => {
+  const last = listParamsSignature(parse('status=paid&page=2'));
+  assert.equal(getExternalListState(params('status=paid&page=2'), last), null);
+  assert.equal(getExternalListState(params('page=2&status=paid&other=x'), last), null);
+});
+
+test('a clean URL (menu click) after filters is external and gives the defaults', () => {
+  const last = listParamsSignature(parse('status=paid&name=ana&revisar=abc'));
+  const external = getExternalListState(params(''), last);
+  assert.deepEqual(external.state, LIST_DEFAULTS);
+  assert.equal(external.signature, listParamsSignature(LIST_DEFAULTS));
+  // applying it once settles: no second external change, so no loop
+  assert.equal(getExternalListState(params(''), external.signature), null);
+});
+
+test('back/forward to another filter set is external and parsed', () => {
+  const last = listParamsSignature(parse('status=paid'));
+  const external = getExternalListState(params('status=overdue&page=3&revisar=x1'), last);
+  assert.equal(external.state.status, 'overdue');
+  assert.equal(external.state.page, 2);
+  assert.equal(external.state.reviewId, 'x1');
+  assert.equal(getExternalListState(params('status=overdue&page=3&revisar=x1'), external.signature), null);
+});
+
+test('write delay: only the search box waits', () => {
+  const state = { ...LIST_DEFAULTS, status: 'paid' };
+  // URL already equal: nothing to write
+  assert.equal(getUrlWriteDelay(params('status=paid'), state), 0);
+  // only the name differs: debounce
+  assert.equal(getUrlWriteDelay(params('status=paid'), { ...state, name: 'an' }), NAME_DEBOUNCE_MS);
+  assert.equal(
+    getUrlWriteDelay(params('name=an&status=paid'), { ...state, name: 'ana' }),
+    NAME_DEBOUNCE_MS
+  );
+  // another param changed (with or without the name): immediate
+  assert.equal(getUrlWriteDelay(params('status=paid'), { ...state, status: 'pending' }), 0);
+  assert.equal(
+    getUrlWriteDelay(params('status=paid'), { ...state, status: 'pending', name: 'an' }),
+    0
+  );
+  assert.equal(getUrlWriteDelay(params('status=paid'), { ...state, page: 1 }), 0);
 });

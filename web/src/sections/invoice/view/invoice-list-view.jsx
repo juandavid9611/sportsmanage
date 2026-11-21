@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -21,7 +21,6 @@ import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { useBoolean } from 'src/hooks/use-boolean';
-import { useDebounce } from 'src/hooks/use-debounce';
 import { useSetState } from 'src/hooks/use-set-state';
 
 import { sumBy, includesText } from 'src/utils/helper';
@@ -60,7 +59,10 @@ import {
   clampPage,
   mergeListParams,
   parseListParams,
+  getUrlWriteDelay,
   countPendingReview,
+  listParamsSignature,
+  getExternalListState,
   getNextPendingReviewId,
 } from '../invoice-list-params';
 
@@ -100,8 +102,9 @@ export function InvoiceListView() {
 
   const router = useRouter();
 
-  // Filtros, orden, página y cobro abierto en el panel viven en la URL: se leen una vez al cargar y se
-  // escriben (replace) al cambiar, así recargar o volver desde un cobro deja la lista igual.
+  // Filtros, orden, página y cobro abierto en el panel viven en la URL: se leen al cargar y se escriben
+  // (replace) al cambiar, así recargar o volver desde un cobro deja la lista igual. Si la URL cambia por
+  // otro lado (atrás/adelante, el menú "Cobros" sin query) el estado se vuelve a leer de ella (más abajo).
   const [searchParams, setSearchParams] = useSearchParams();
   const [initial] = useState(() => parseListParams(searchParams));
 
@@ -262,12 +265,19 @@ export function InvoiceListView() {
       setPage(page);
   }, [paymentRequestsLoading, tableData.length, paymentRequests.length, page, table.page, setPage]);
 
-  // Escribe el estado en la URL (replace: no llena el historial). La búsqueda va con debounce para no
-  // escribir en cada tecla; el resto de parámetros se escribe al instante.
-  const debouncedName = useDebounce(filters.state.name, 400);
-  const currentQuery = searchParams.toString();
-  const nextQuery = mergeListParams(searchParams, {
-    name: debouncedName,
+  // Estado de la lista <-> URL, en un solo efecto para que nunca se pisen:
+  //  1. Si la URL ya no es lo último que esta lista escribió o leyó, alguien navegó (atrás/adelante, menú
+  //     "Cobros"): se aplica el estado de la URL. `lastSignature` evita bucles: aplicar o escribir fija la huella,
+  //     y los cambios que la propia lista hace a la URL no se vuelven a leer. Son estados locales: no hay
+  //     peticiones nuevas (el filtrado es en pantalla).
+  //  2. Si no, se escribe el estado en la URL (replace: no llena el historial). Escribir en el buscador espera
+  //     un poco para no escribir en cada tecla; el resto se escribe al instante.
+  const lastSignature = useRef(listParamsSignature(initial));
+  const { setOrder, setOrderBy, setRowsPerPage } = table;
+  const { setState: setFilters } = filters;
+
+  const listState = {
+    name: filters.state.name,
     status: filters.state.status,
     service: filters.state.service,
     startDate: toIsoDate(filters.state.startDate),
@@ -277,14 +287,41 @@ export function InvoiceListView() {
     orderBy: table.orderBy,
     order: table.order,
     reviewId,
-  }).toString();
+  };
+  const currentQuery = searchParams.toString();
+  const nextQuery = mergeListParams(searchParams, listState).toString();
 
   useEffect(() => {
-    if (nextQuery !== currentQuery)
+    const external = getExternalListState(searchParams, lastSignature.current);
+    if (external) {
+      const next = external.state;
+      lastSignature.current = external.signature;
+      setFilters({
+        name: next.name,
+        service: next.service,
+        status: next.status,
+        startDate: toDate(next.startDate),
+        endDate: toDate(next.endDate),
+      });
+      setPage(next.page);
+      setRowsPerPage(next.rowsPerPage);
+      setOrderBy(next.orderBy);
+      setOrder(next.order);
+      setReviewId(next.reviewId);
+      return undefined;
+    }
+
+    if (nextQuery === currentQuery) return undefined;
+
+    const timer = setTimeout(() => {
+      lastSignature.current = listParamsSignature(parseListParams(new URLSearchParams(nextQuery)));
       setSearchParams(new URLSearchParams(nextQuery), { replace: true });
-    // Solo reacciona a cambios del estado de la lista, no a la URL (evita bucles al escribirla).
+    }, getUrlWriteDelay(searchParams, listState));
+    return () => clearTimeout(timer);
+    // Solo reacciona a la URL y al estado de la lista (nextQuery lo resume): `listState` se recalcula en
+    // cada render y las funciones de estado son estables.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextQuery]);
+  }, [searchParams, nextQuery]);
 
   // Revisión rápida: cobros con abono por revisar dentro de la lista actual (filtrada y ordenada).
   const pendingReviewCount = useMemo(() => countPendingReview(dataFiltered), [dataFiltered]);
