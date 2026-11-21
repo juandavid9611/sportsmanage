@@ -2192,5 +2192,10 @@
   "label_review_receipt": "Payment receipt",
   "label_review_no_images": "This payment has no receipt images",
   "label_review_load_error": "Could not load the payment. It may no longer exist or belong to another group.",
+  "label_review_already_decided": "This decision was already recorded; no new change was applied.",
+  "label_review_conflict": "This payment was already reviewed with the opposite decision, or the charge changed. The charge was refreshed.",
+  "label_review_image_failed": "The receipt could not be loaded. The link may have expired or the file (PDF, HEIC) cannot be displayed here.",
+  "label_review_reload": "Reload",
+  "label_review_open_receipt": "Open receipt",
   "unnamed_user": "Unnamed"
 }

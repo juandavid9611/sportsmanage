@@ -2192,5 +2192,10 @@
   "label_review_receipt": "Comprobante del abono",
   "label_review_no_images": "El abono no trae imágenes del comprobante",
   "label_review_load_error": "No se pudo cargar el cobro. Puede que ya no exista o que pertenezca a otro grupo.",
+  "label_review_already_decided": "Esta decisión ya estaba registrada; no se aplicó ningún cambio nuevo.",
+  "label_review_conflict": "Este abono ya se revisó con la decisión contraria o el cobro cambió. Se actualizó el cobro.",
+  "label_review_image_failed": "No se pudo cargar el comprobante. El enlace puede haber vencido o el archivo (PDF, HEIC) no se puede mostrar aquí.",
+  "label_review_reload": "Recargar",
+  "label_review_open_receipt": "Abrir comprobante",
   "unnamed_user": "Sin nombre"
 }
