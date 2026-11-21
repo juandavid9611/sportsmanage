@@ -156,6 +156,12 @@ against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,0
   one draft (revision lock), shows Expected and Real, changes the status, deletes when there are no movements,
   "Generar cobros" with a picker of the club's users (category filter, chosen vs expected), "Ver cobros" (charges of
   the tournament) and "Registrar egreso" per line. The expense form offers Torneo / Línea de costo (optional).
+- **Trying it before infra deploys (local only):** `api/scripts/local_ddb.py` runs a moto DynamoDB on 127.0.0.1:8010
+  with the `local-FinanceTournament` table (items kept in `~/.cache/sportsmanage/local-ddb/tables.json`); a LOCAL
+  `api/.env` with `FINANCE_TOURNAMENT_TABLE_NAME=local-FinanceTournament` and
+  `FINANCE_TOURNAMENT_DDB_ENDPOINT=http://127.0.0.1:8010` sends only that table there (`ddb_session.local_dynamodb`:
+  localhost only, refused in Lambda, dummy credentials). Everything else, including the charges and expenses created
+  from the screen, still goes to the dev tables. Never set the variable on a deployed function.
 - **Replaced design (never deployed):** the earlier draft of this branch stored a `budget` map on the ClubTournament
   item and charged its roster (`/club-tournaments/{id}/budget*`, `/club-tournament-budgets`); all of it was removed.
 - **Monthly budget unchanged:** tournament charges count as income by their due date (category `Torneos`) and
