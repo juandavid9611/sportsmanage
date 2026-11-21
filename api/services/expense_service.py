@@ -36,7 +36,6 @@ from repositories.bank_account_repo_ddb import ConditionFailed
 from repositories.ddb_transactions import TransactionConflict, transact_write
 from services.bank_account_service import (FinanceError, account_currency, iso_date, money, now_iso,
                                            require_club_workspace)
-from services.club_tournament_budget_service import budget_line_ids
 from services.finance_access import club_admin_ids, require_club_finance_admin
 
 logger = logging.getLogger(__name__)
@@ -71,7 +70,7 @@ class ExpenseService:
         self.s3 = s3
         self.keys = keys
         self.workspaces = workspaces  # .get(workspace_id, account_id) -> dict | None (tenant checked)
-        self.tournaments = tournaments  # ClubTournamentRepo: .get(tournament_id, account_id) (tenant checked)
+        self.tournaments = tournaments  # FinanceTournamentRepo: .get(tournament_id, account_id) (tenant checked)
 
     # ------------------------------------------------------------------ wire
     @staticmethod
@@ -81,7 +80,7 @@ class ExpenseService:
         out["account_id"] = out.pop("bank_account_id", None)
         out.pop("proof_keys", None)  # raw keys never leave the API; the detail returns short-lived URLs
         out.setdefault("proof_images", [])
-        out.setdefault("tournament_id", None)  # rows without a club tournament (all of them before 2026-11-20)
+        out.setdefault("tournament_id", None)  # rows without a finance tournament (all of them before 2026-11-20)
         out.setdefault("tournament_line_id", None)
         return out
 
@@ -160,7 +159,7 @@ class ExpenseService:
             raise FinanceError(422, "budget_quantity must be at least 1")
 
     def _check_tournament(self, tournament_id: str | None, line_id: str | None, account_id: str) -> None:
-        """Optional club tournament of THIS club and, optionally, a line of its budget (422 otherwise)."""
+        """Optional finance tournament of THIS club and, optionally, one of its cost lines (422 otherwise)."""
         if tournament_id is None:
             if line_id is not None:
                 raise FinanceError(422, "tournament_line_id requires a tournament_id")
@@ -168,8 +167,8 @@ class ExpenseService:
         tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
         if not tournament:
             raise FinanceError(422, "tournament_id does not exist in this club")
-        if line_id is not None and line_id not in budget_line_ids(tournament):
-            raise FinanceError(422, "tournament_line_id is not a line of that tournament's budget")
+        if line_id is not None and line_id not in {line.get("id") for line in tournament.get("lines") or []}:
+            raise FinanceError(422, "tournament_line_id is not a cost line of that tournament")
 
     def _resolve_bank(self, bank_account_id: str, currency: str, account_id: str,
                       user_id: str) -> dict[str, Any]:
@@ -294,7 +293,7 @@ class ExpenseService:
                 self._resolve_bank(body.account_id, current.get("currency", "COP"), account_id,
                                    user_id)["id"] if body.account_id else None)
 
-        # Club tournament and budget line: labels (no new approval). Changing the tournament clears the line unless
+        # Finance tournament and cost line: labels (no new approval). Changing the tournament clears the line unless
         # the body sends one.
         if "tournament_id" in fields or "tournament_line_id" in fields:
             final_tournament = body.tournament_id if "tournament_id" in fields else current.get("tournament_id")

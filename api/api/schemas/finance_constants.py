@@ -30,6 +30,8 @@ ID_PREFIXES = {
     "budget_item": "bgi",
     "budget_quantity": "bgq",
     "payment_submission": "sub",
+    "finance_tournament": "ftn",
+    "finance_tournament_line": "ftl",
 }
 
 MAX_TEXT = 280

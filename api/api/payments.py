@@ -56,7 +56,7 @@ async def list_payment_requests(
 @router.get("/club", dependencies=[Depends(ClubFinanceAdminChecker())])
 async def list_club_payment_requests(
     workspace_id: str | None = None,
-    tournament_id: str | None = Query(None, description="Only the requests linked to this club tournament"),
+    tournament_id: str | None = Query(None, description="Only the requests linked to this finance tournament (Finanzas > Torneos)"),
     account_id: str = Depends(get_account_id),
     svc: PaymentRequestService = Depends(get_payment_request_service)
 ):

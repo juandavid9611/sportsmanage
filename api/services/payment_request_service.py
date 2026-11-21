@@ -61,7 +61,7 @@ def _paid_of(item: dict[str, Any]) -> Decimal:
     return _dec(item.get("user_price")) if _status_of(item) == "paid" else Decimal("0")
 
 
-paid_amount_of = _paid_of  # public name for other services (club tournament budget)
+paid_amount_of = _paid_of  # public name for other services (finance tournaments)
 
 
 def _remaining_of(item: dict[str, Any]) -> Decimal:
@@ -100,7 +100,7 @@ class PaymentRequestService:
         accounts=None,
         tournaments=None,
     ):
-        self.tournaments = tournaments  # ClubTournamentRepo: .get(tournament_id, account_id) -> dict | None
+        self.tournaments = tournaments  # FinanceTournamentRepo: .get(tournament_id, account_id) -> dict | None
         self.submissions = submissions  # PaymentSubmissionRepo
         self.adjustments = adjustments  # BankAdjustmentRepo
         self.bank_accounts = bank_accounts  # .get(bank_account_id, account_id) -> dict | None
@@ -161,7 +161,7 @@ class PaymentRequestService:
         self, account_id: str, *, user_id: str | None = None, group: str | None = None,
         tournament_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """List payment requests with optional filtering by user_id, group (workspace_id) and/or club tournament"""
+        """List payment requests with optional filtering by user_id, group (workspace_id) and/or finance tournament"""
         if tournament_id:
             items = [i for i in self.repo.list_by_tournament(account_id, tournament_id)
                      if (not user_id or i.get("user_id") == user_id) and (not group or i.get("user_group") == group)]
@@ -172,11 +172,15 @@ class PaymentRequestService:
         return [self._map_payment_request(i, get_presigned_url=False) for i in items]
 
     def tournament_charges(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
-        """Stored rows (snake_case, Decimal) of the payment requests linked to a club tournament (any status)."""
+        """Stored rows (snake_case, Decimal) of the payment requests linked to a finance tournament (any status)."""
         return list(self.repo.list_by_tournament(account_id, tournament_id))
 
+    def charges_with_tournament(self, account_id: str) -> list[dict[str, Any]]:
+        """Stored rows of every payment request linked to some finance tournament (for the tournaments list)."""
+        return list(self.repo.list_with_tournament(account_id))
+
     def _require_tournament(self, tournament_id: str, account_id: str) -> dict[str, Any]:
-        """A club tournament of this account (tenant checked by the repo), else 422."""
+        """A finance tournament (Finanzas > Torneos) of this account (tenant checked by the repo), else 422."""
         tournament = self.tournaments.get(tournament_id, account_id) if self.tournaments is not None else None
         if not tournament:
             raise _http(422, "tournamentId does not exist in this club.")
@@ -189,7 +193,7 @@ class PaymentRequestService:
 
         `item_id` (one user only) makes the creation idempotent: the request gets that deterministic id and is
         written with `attribute_not_exists(id)`; when it already exists nothing is written or notified and the
-        result is `[]` (used by the club tournament charges, so a retry or two admins never charge twice)."""
+        result is `[]` (used by the finance tournament charges, so a retry or two admins never charge twice)."""
         if bulk_item is None or not hasattr(bulk_item, "paymentRequestTo") or not bulk_item.paymentRequestTo:
             raise ValueError("No users provided for payment request creation.")
         if item_id is not None and len(bulk_item.paymentRequestTo) != 1:
@@ -313,7 +317,7 @@ class PaymentRequestService:
 
         remove: list[str] = []
         extra_items: list[dict[str, Any]] = []
-        if item.tournamentId is not None:  # club tournament link: absent/null = keep, "" = unlink
+        if item.tournamentId is not None:  # finance tournament link: absent/null = keep, "" = unlink
             wanted = item.tournamentId.strip()
             if not wanted:
                 if raw.get("tournament_id"):
@@ -1044,7 +1048,7 @@ class PaymentRequestService:
         item["userId"] = item.pop("user_id", None)
         item["createdTime"] = item.pop("created_time", None)
         item["orderId"] = item.pop("order_id", None)
-        item["tournamentId"] = item.pop("tournament_id", None)  # club tournament (budget income); None for most
+        item["tournamentId"] = item.pop("tournament_id", None)  # finance tournament (its income); None for most
         # Installment fields: rows created before installments existed carry none of them.
         total = item["totalAmount"]
         item["allowInstallments"] = bool(item.pop("allow_installments", False))

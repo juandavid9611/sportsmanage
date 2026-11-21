@@ -25,7 +25,7 @@ async def list_expenses(
     category: str | None = Query(None),
     date_from: str | None = Query(None, description="YYYY-MM-DD, inclusive"),
     date_to: str | None = Query(None, description="YYYY-MM-DD, inclusive"),
-    tournament_id: str | None = Query(None, description="Only the expenses of this club tournament"),
+    tournament_id: str | None = Query(None, description="Only the expenses of this finance tournament (Finanzas > Torneos)"),
     account_id: str = Depends(get_account_id),
     svc: ExpenseService = Depends(get_expense_service),
 ):

@@ -121,3 +121,7 @@ def budget_quantity_table():
 
 def payment_submission_table():
     return dynamodb.Table(os.getenv("PAYMENT_SUBMISSION_TABLE_NAME"))
+
+
+def finance_tournament_table():
+    return dynamodb.Table(os.getenv("FINANCE_TOURNAMENT_TABLE_NAME"))

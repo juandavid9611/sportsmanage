@@ -32,8 +32,8 @@ class CreateExpense(BaseModel):
     account_id: str | None = Field(default=None, max_length=MAX_NAME)
     # Attachments of the expense itself (quote, invoice): bare file names from /generate-presigned-urls.
     proof_images: list[str] = Field(default_factory=list, max_length=10)
-    # Optional club tournament of this club the expense belongs to, and the line of its budget (requires the
-    # tournament). 422 when the tournament does not exist in the club or the line is not in its budget.
+    # Optional finance tournament (Finanzas > Torneos) of this club the expense belongs to, and one of its cost
+    # lines (requires the tournament). 422 when the tournament is not of this club or the line is not one of its lines.
     tournament_id: str | None = Field(default=None, max_length=MAX_NAME)
     tournament_line_id: str | None = Field(default=None, max_length=MAX_NAME)
 
@@ -59,7 +59,7 @@ class UpdateExpense(BaseModel):
     proof_images: list[str] | None = Field(default=None, max_length=10)
     # Category (workspace of this club) to move the expense to; null / blank / absent = keep it where it is.
     workspace_id: str | None = Field(default=None, max_length=MAX_NAME)
-    # Club tournament / budget line: absent = keep; null or blank = unlink. Changing the tournament without
+    # Finance tournament / cost line: absent = keep; null or blank = unlink. Changing the tournament without
     # sending the line clears the line. A label: it never sends an approved expense back to "pendiente".
     tournament_id: str | None = Field(default=None, max_length=MAX_NAME)
     tournament_line_id: str | None = Field(default=None, max_length=MAX_NAME)

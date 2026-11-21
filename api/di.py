@@ -1,5 +1,6 @@
 import os
 import boto3
+from fastapi import HTTPException
 from repositories.cognito_idp_actions import CognitoIdentityProviderWrapper
 from repositories.workspace_repo_ddb import WorkspaceRepo
 from services.tour_service import TourService
@@ -54,11 +55,12 @@ from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_match_repo_ddb import ClubMatchRepo
 from services.club_tournament_service import ClubTournamentService
-from services.club_tournament_budget_service import TournamentBudgetService
 from services.public_club_service import PublicClubService
 from repositories.bank_account_repo_ddb import BankAccountRepo
 from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
 from repositories.expense_repo_ddb import ExpenseRepo
+from repositories.finance_tournament_repo_ddb import FinanceTournamentRepo
+from services.finance_tournament_service import FinanceTournamentService
 from repositories.expense_payment_repo_ddb import ExpensePaymentRepo
 from repositories.s3_keys import KeyBuilder
 from services.bank_account_service import BankAccountService
@@ -125,7 +127,7 @@ def get_payment_request_service() -> PaymentRequestService:
         bank_accounts=_Lazy(_bank_account_repo),
         membership=_Lazy(get_membership_service),
         accounts=_Lazy(get_account_service),
-        tournaments=_Lazy(ClubTournamentRepo),  # lazy: the overdue scheduler has no club tournament table
+        tournaments=_Lazy(FinanceTournamentRepo),  # lazy: the overdue scheduler has no finance tournament table
     )
 
 def get_tournament_invitation_service() -> TournamentInvitationService | None:
@@ -329,18 +331,6 @@ def get_club_tournament_service() -> ClubTournamentService:
     )
 
 
-def get_tournament_budget_service() -> TournamentBudgetService:
-    """Budget of a club tournament (finance of the club: ClubFinanceAdminChecker on its routes)."""
-    return TournamentBudgetService(
-        ClubTournamentRepo(),
-        ClubRosterRepo(),
-        get_account_service(),
-        payment_requests=get_payment_request_service(),
-        expenses=ExpenseRepo(),
-        users=UserRepo(),
-    )
-
-
 _public_club_service: PublicClubService | None = None
 
 
@@ -378,5 +368,23 @@ def get_expense_service() -> ExpenseService:
         s3=S3Adapter(),
         keys=KeyBuilder(env=_env()),
         workspaces=WorkspaceRepo(),
-        tournaments=_Lazy(ClubTournamentRepo),
+        tournaments=_Lazy(FinanceTournamentRepo),
+    )
+
+
+def get_finance_tournament_service() -> FinanceTournamentService:
+    """Tournaments budgeted in Finanzas (ClubFinanceAdminChecker on its routes)."""
+    if not os.getenv("FINANCE_TOURNAMENT_TABLE_NAME"):
+        # The table arrives with the infra deploy; until then (or in a local .env without it) only these routes
+        # answer 503 with a clear message instead of a 500.
+        raise HTTPException(status_code=503, detail="Finance tournaments are not available yet: "
+                                                    "FINANCE_TOURNAMENT_TABLE_NAME is not configured.")
+    return FinanceTournamentService(
+        FinanceTournamentRepo(),
+        get_account_service(),
+        WorkspaceRepo(),
+        payment_requests=get_payment_request_service(),
+        expenses=ExpenseRepo(),
+        users=UserRepo(),
+        membership=get_membership_service(),
     )
