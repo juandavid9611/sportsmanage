@@ -20,8 +20,10 @@ class ExpensePaymentRepo:
     def table(self):
         return self._table
 
-    def get(self, payment_id: str, account_id: str) -> dict[str, Any] | None:
-        item = self._table.get_item(Key={"id": payment_id}).get("Item")
+    def get(self, payment_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
+        """`consistent=True`: strongly consistent read (for re-reads after a TransactionConflict)."""
+        kwargs = {"ConsistentRead": True} if consistent else {}
+        item = self._table.get_item(Key={"id": payment_id}, **kwargs).get("Item")
         return item if item and item.get("account_id") == account_id else None
 
     def _query(self, index: str, key_name: str, key_value: str, account_id: str) -> list[dict[str, Any]]:

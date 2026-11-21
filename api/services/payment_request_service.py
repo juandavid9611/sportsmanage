@@ -128,10 +128,14 @@ class PaymentRequestService:
         return self._map_payment_request(item, get_presigned_url=False) if item else None
 
     def get_detail(
-        self, payment_request_id: str, account_id: str, *, viewer_id: str | None = None, viewer_is_admin: bool = False
+        self, payment_request_id: str, account_id: str, *, viewer_id: str | None = None, viewer_is_admin: bool = False,
+        consistent: bool = False,
     ) -> dict[str, Any] | None:
-        """The payment request plus its `submissions` (admins: all of them; the payee: their own)."""
-        raw = self.repo.get(payment_request_id, account_id)
+        """The payment request plus its `submissions` (admins: all of them; the payee: their own).
+
+        `consistent=True` reads the request itself strongly consistent (used right after a TransactionConflict).
+        The submissions come from a GSI query, which DynamoDB can only serve eventually consistent."""
+        raw = self.repo.get(payment_request_id, account_id, consistent=consistent)
         if not raw:
             return None
         stored = self._stored_submissions(payment_request_id, account_id)
@@ -537,10 +541,12 @@ class PaymentRequestService:
         try:
             transact_write(items)
         except TransactionConflict:
-            fresh = self.submissions.get(sub["id"], account_id)
+            # Strongly consistent: an eventually consistent read could still show `pending_review` right after
+            # the winning transaction and turn a replay into a misleading 409.
+            fresh = self.submissions.get(sub["id"], account_id, consistent=True)
             if fresh and fresh["status"] != "pending_review":
                 if self._same_decision(fresh, decision):
-                    return self._review_result(raw, account_id, fresh, replayed=True)
+                    return self._review_result(raw, account_id, fresh, replayed=True, consistent=True)
                 raise _http(409, f"This submission was already {fresh['status']}.")
             raise _http(409, "The payment request changed meanwhile; reload it and try again.")
 
@@ -550,8 +556,9 @@ class PaymentRequestService:
             self._append_order_event_for_status(new_item, account_id)
         return self._review_result(raw, account_id, self.submissions.get(sub["id"], account_id), replayed=False)
 
-    def _review_result(self, raw: dict[str, Any], account_id: str, sub: dict[str, Any], *, replayed: bool) -> dict[str, Any]:
-        detail = self.get_detail(raw["id"], account_id, viewer_is_admin=True)
+    def _review_result(self, raw: dict[str, Any], account_id: str, sub: dict[str, Any], *, replayed: bool,
+                       consistent: bool = False) -> dict[str, Any]:
+        detail = self.get_detail(raw["id"], account_id, viewer_is_admin=True, consistent=consistent)
         return {"submissionId": sub["id"], "decision": sub["status"], "replayed": replayed, "paymentRequest": detail}
 
     @staticmethod
@@ -591,7 +598,7 @@ class PaymentRequestService:
                 transact_write([self.submissions.tx_create(legacy)])
             except TransactionConflict:
                 pass  # a concurrent review persisted it first: read it back
-            persisted = self.submissions.get(sub_id, account_id)
+            persisted = self.submissions.get(sub_id, account_id, consistent=True)  # after a conflict or after your own write
             if not persisted:
                 raise _http(409, "Could not persist the legacy submission; retry.")
             return persisted
