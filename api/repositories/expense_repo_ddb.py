@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import Any
 
@@ -6,7 +7,9 @@ from botocore.exceptions import ClientError
 
 from .bank_account_repo_ddb import ConditionFailed, conditional_update
 from .ddb_session import expense_table
-from .ddb_transactions import query_all, tx_update
+from .ddb_transactions import is_missing_index, query_all, tx_update
+
+logger = logging.getLogger(__name__)
 
 _TENANT_GUARD = "attribute_exists(id) AND account_id = :tenant AND workspace_id = :ws"
 
@@ -21,6 +24,7 @@ class ExpenseRepo:
     def __init__(self):
         self._table = expense_table()
         self._account_gsi = os.getenv("EXPENSE_ACCOUNT_GSI", "account_id_index")
+        self._tournament_gsi = os.getenv("EXPENSE_TOURNAMENT_GSI", "tournament_id_index")
         self.page_limit: int | None = None
 
     @property
@@ -47,7 +51,10 @@ class ExpenseRepo:
         tournament_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Every expense of the club (account_id_index, fully paginated) with optional server-side filters
-        (FilterExpression), expense_date desc then id. `workspace_id` is one more optional filter."""
+        (FilterExpression), expense_date desc then id. `workspace_id` is one more optional filter.
+
+        With `tournament_id` it reads the sparse `tournament_id_index` (only that tournament's rows) and still
+        filters on `account_id`; while that index does not exist yet it falls back to the account index."""
         cond = None
         for attr, value in (
             ("workspace_id", workspace_id),
@@ -55,7 +62,6 @@ class ExpenseRepo:
             ("bank_account_id", bank_account_id),
             ("team", team),
             ("category", category),
-            ("tournament_id", tournament_id),
         ):
             if value:
                 cond = _and(cond, Attr(attr).eq(value))
@@ -63,18 +69,36 @@ class ExpenseRepo:
             cond = _and(cond, Attr("expense_date").gte(date_from))
         if date_to:
             cond = _and(cond, Attr("expense_date").lte(date_to))
-        kwargs: dict[str, Any] = {
+        account_kwargs: dict[str, Any] = {
             "IndexName": self._account_gsi,
             "KeyConditionExpression": Key("account_id").eq(account_id),
         }
-        if cond is not None:
-            kwargs["FilterExpression"] = cond
-        if self.page_limit:
-            kwargs["Limit"] = self.page_limit
-        items = query_all(self._table, **kwargs)
+        if tournament_id:
+            account_cond = _and(cond, Attr("tournament_id").eq(tournament_id))
+            tournament_kwargs: dict[str, Any] = {
+                "IndexName": self._tournament_gsi,
+                "KeyConditionExpression": Key("tournament_id").eq(tournament_id),
+                "FilterExpression": _and(cond, Attr("account_id").eq(account_id)),
+            }
+            account_kwargs["FilterExpression"] = account_cond
+            try:
+                items = query_all(self._table, **self._with_limit(tournament_kwargs))
+                items = [i for i in items if i.get("account_id") == account_id]
+            except ClientError as exc:
+                if not is_missing_index(exc):
+                    raise
+                logger.warning("%s not available yet, falling back to %s", self._tournament_gsi, self._account_gsi)
+                items = query_all(self._table, **self._with_limit(account_kwargs))
+        else:
+            if cond is not None:
+                account_kwargs["FilterExpression"] = cond
+            items = query_all(self._table, **self._with_limit(account_kwargs))
         items.sort(key=lambda i: i["id"])
         items.sort(key=lambda i: i.get("expense_date", ""), reverse=True)
         return items
+
+    def _with_limit(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        return {**kwargs, "Limit": self.page_limit} if self.page_limit else kwargs
 
     def create(self, item: dict[str, Any]) -> dict[str, Any]:
         self._table.put_item(Item=item, ConditionExpression="attribute_not_exists(id)")
