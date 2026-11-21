@@ -6,7 +6,9 @@ import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
+import Tooltip from '@mui/material/Tooltip';
 import TextField from '@mui/material/TextField';
+import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -22,12 +24,18 @@ import { fCurrency } from 'src/utils/format-number';
 import { createFinanceTournament } from 'src/actions/finance-tournaments';
 
 import { toast } from 'src/components/snackbar';
+import { Iconify } from 'src/components/iconify';
 import { NumberField } from 'src/components/number-input';
 
 import {
+  newOtherCost,
+  otherCostsTotal,
+  removeOtherCost,
+  updateOtherCost,
   quickBudgetError,
   quickBudgetSummary,
   newTournamentPayload,
+  MAX_TOURNAMENT_LINES,
 } from './finance-tournament-logic';
 
 // ----------------------------------------------------------------------
@@ -51,7 +59,8 @@ export function OptionalDateField({ label, value, onChange, minDate }) {
 
 // ----------------------------------------------------------------------
 // "Nuevo torneo" = presupuesto previo: nombre, fecha de inicio, costo del torneo (inscripción), DT,
-// otros costos y jugadores esperados. Muestra en vivo el costo total y el precio de equilibrio; el
+// otros costos desglosados (descripción + monto, cada uno queda como su propia línea) y jugadores
+// esperados. Muestra en vivo el costo total y el precio de equilibrio; el
 // precio por jugador arranca en ese valor hasta que el admin lo cambia. Cada costo queda como una
 // línea fija del torneo (en el detalle se editan, se agregan más y se cambian categoría y fin).
 
@@ -62,7 +71,7 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
     startDate: '',
     tournamentCost: 0,
     coachCost: 0,
-    otherCost: 0,
+    otherCosts: [newOtherCost()],
     expectedPlayers: 0,
     pricePerPlayer: 0,
   });
@@ -70,6 +79,7 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
   const [submitting, setSubmitting] = useState(false);
 
   const set = (key) => (value) => setForm((prev) => ({ ...prev, [key]: value }));
+  const setOtherCosts = (otherCosts) => setForm((prev) => ({ ...prev, otherCosts }));
   const breakEven = quickBudgetSummary(form).breakEvenPrice;
   // Hasta que el admin escriba un precio, se propone el de equilibrio.
   const price = priceTouched ? form.pricePerPlayer : breakEven || 0;
@@ -126,13 +136,62 @@ export function FinanceTournamentNewDialog({ open, onClose }) {
             value={form.coachCost}
             onChange={set('coachCost')}
           />
-          <NumberField
-            size="small"
-            label="Otros costos"
-            value={form.otherCost}
-            onChange={set('otherCost')}
-            helperText="Arbitraje, transporte, uniformes... En el detalle puedes separarlos."
-          />
+          <Stack spacing={1.5}>
+            <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+              <Typography variant="subtitle2">Otros costos</Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                Total {fCurrency(otherCostsTotal(form.otherCosts)) || '$0'}
+              </Typography>
+            </Stack>
+            {form.otherCosts.map((row, index) => (
+              <Stack key={row.id} direction="row" spacing={1} alignItems="flex-start">
+                <Stack spacing={1} sx={{ flex: 1, minWidth: 0 }}>
+                  <TextField
+                    size="small"
+                    label={`Descripción ${index + 1}`}
+                    placeholder="Ej. Arbitraje, transporte, uniformes"
+                    value={row.description}
+                    onChange={(event) =>
+                      setOtherCosts(
+                        updateOtherCost(form.otherCosts, row.id, {
+                          description: event.target.value,
+                        })
+                      )
+                    }
+                    inputProps={{ maxLength: 120 }}
+                  />
+                  <NumberField
+                    size="small"
+                    label="Monto"
+                    value={row.amount}
+                    onChange={(value) =>
+                      setOtherCosts(updateOtherCost(form.otherCosts, row.id, { amount: value }))
+                    }
+                  />
+                </Stack>
+                <Tooltip title="Quitar">
+                  <IconButton
+                    size="small"
+                    onClick={() => setOtherCosts(removeOtherCost(form.otherCosts, row.id))}
+                    sx={{ mt: 0.5, '&:hover': { color: 'error.main' } }}
+                  >
+                    <Iconify icon="solar:trash-bin-trash-bold" width={18} />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            ))}
+            <Box>
+              <Button
+                size="small"
+                variant="soft"
+                startIcon={<Iconify icon="mingcute:add-line" />}
+                onClick={() => setOtherCosts([...form.otherCosts, newOtherCost()])}
+                disabled={form.otherCosts.length >= MAX_TOURNAMENT_LINES - 2}
+              >
+                Agregar otro costo
+              </Button>
+            </Box>
+          </Stack>
           <NumberField
             size="small"
             label="Jugadores esperados"

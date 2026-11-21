@@ -11,6 +11,7 @@ import {
   profitColor,
   spentByLine,
   isDraftDirty,
+  newOtherCost,
   playerOptions,
   isLocalLineId,
   statusPayload,
@@ -21,6 +22,9 @@ import {
   newLocalLineId,
   toggleSelected,
   computeExpected,
+  otherCostsTotal,
+  removeOtherCost,
+  updateOtherCost,
   chargesFormError,
   selectionSummary,
   toggleAllVisible,
@@ -174,32 +178,60 @@ test("quick budget (Nuevo torneo): Daniel's costs become fixed lines and give th
     startDate: '2026-12-01',
     tournamentCost: 5000000,
     coachCost: 1000000,
-    otherCost: 1500000,
+    otherCosts: [
+      { id: 'o1', description: ' Arbitraje ', amount: 900000 },
+      { id: 'o2', description: 'Transporte', amount: 600000 },
+      { id: 'o3', description: '', amount: 0 }, // empty row: ignored
+    ],
     expectedPlayers: 30,
     pricePerPlayer: 200000,
   };
   assert.deepEqual(quickBudgetLines(form), [
     { name: 'Inscripción del torneo', category: 'Torneos', amount: 5000000, per_player: false },
     { name: 'DT', category: 'Entrenador', amount: 1000000, per_player: false },
-    { name: 'Otros', category: 'Otros', amount: 1500000, per_player: false },
+    { name: 'Arbitraje', category: 'Otros', amount: 900000, per_player: false },
+    { name: 'Transporte', category: 'Otros', amount: 600000, per_player: false },
   ]);
+  assert.equal(otherCostsTotal(form.otherCosts), 1500000);
   assert.deepEqual(quickBudgetSummary(form), {
     costs: 7500000,
     breakEvenPrice: 250000,
     income: 6000000,
     profit: -1500000,
   });
-  // costs left at 0 are not created; without players there is no break-even
   assert.deepEqual(
-    quickBudgetLines({ ...form, coachCost: 0, otherCost: 0 }).map((l) => l.name),
+    quickBudgetLines({ ...form, coachCost: 0, otherCosts: [] }).map((l) => l.name),
     ['Inscripción del torneo']
   );
   assert.equal(quickBudgetSummary({ ...form, expectedPlayers: 0 }).breakEvenPrice, null);
-  assert.equal(newTournamentPayload(form).lines.length, 3);
+  assert.equal(newTournamentPayload(form).lines.length, 4);
   assert.equal(quickBudgetError(form), null);
   assert.match(quickBudgetError({ ...form, coachCost: -5 }), /DT/);
-  assert.match(quickBudgetError({ ...form, otherCost: 10.555 }), /Otros/);
+  assert.match(
+    quickBudgetError({ ...form, otherCosts: [{ id: 'x', description: 'Bus', amount: 10.555 }] }),
+    /otro costo 1/
+  );
+  assert.match(
+    quickBudgetError({ ...form, otherCosts: [{ id: 'x', description: '  ', amount: 1000 }] }),
+    /Describe el otro costo 1/
+  );
   assert.match(quickBudgetError({ ...form, name: '' }), /nombre/);
+});
+
+test('other costs list helpers', () => {
+  const a = newOtherCost();
+  const b = newOtherCost();
+  assert.notEqual(a.id, b.id);
+  let list = [a, b];
+  list = updateOtherCost(list, b.id, { description: 'Hotel', amount: 300000 });
+  assert.deepEqual(list[1], { id: b.id, description: 'Hotel', amount: 300000 });
+  assert.equal(list[0].amount, 0);
+  list = removeOtherCost(list, a.id);
+  assert.deepEqual(
+    list.map((row) => row.id),
+    [b.id]
+  );
+  assert.equal(otherCostsTotal([{ amount: 0.1 }, { amount: 0.2 }]), 0.3);
 });
 
 test('line validation and list helpers', () => {

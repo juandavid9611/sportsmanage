@@ -132,22 +132,52 @@ export function tournamentFormError({ name, startDate, endDate, expectedPlayers,
 }
 
 // ----------------------------------------------------------------------
-// Diálogo "Nuevo torneo" = presupuesto previo: costo del torneo (inscripción), DT y otros costos,
-// jugadores esperados. Cada costo mayor a cero queda como una línea fija del torneo.
+// Diálogo "Nuevo torneo" = presupuesto previo: costo del torneo (inscripción), DT, otros costos
+// desglosados (cada uno con su descripción) y jugadores esperados. Cada costo mayor a cero queda
+// como una línea fija del torneo; los "otros" usan su descripción como nombre de la línea.
 
 export const QUICK_COST_LINES = [
   { key: 'tournamentCost', name: 'Inscripción del torneo', category: 'Torneos' },
   { key: 'coachCost', name: 'DT', category: 'Entrenador' },
-  { key: 'otherCost', name: 'Otros', category: 'Otros' },
 ];
+export const OTHER_COST_CATEGORY = 'Otros';
+
+let otherSeq = 0;
+export function newOtherCost() {
+  otherSeq += 1;
+  return { id: `other_${otherSeq}`, description: '', amount: 0 };
+}
+
+export function updateOtherCost(list, id, patch) {
+  return (list || []).map((row) => (row.id === id ? { ...row, ...patch } : row));
+}
+
+export function removeOtherCost(list, id) {
+  return (list || []).filter((row) => row.id !== id);
+}
+
+export function otherCostsTotal(list) {
+  return (
+    (list || []).reduce((sum, row) => sum + Math.round((Number(row.amount) || 0) * 100), 0) / 100
+  );
+}
 
 export function quickBudgetLines(form) {
-  return QUICK_COST_LINES.filter((line) => Number(form?.[line.key]) > 0).map((line) => ({
+  const fixed = QUICK_COST_LINES.filter((line) => Number(form?.[line.key]) > 0).map((line) => ({
     name: line.name,
     category: line.category,
     amount: Number(form[line.key]),
     per_player: false,
   }));
+  const others = (form?.otherCosts || [])
+    .filter((row) => Number(row.amount) > 0)
+    .map((row) => ({
+      name: (row.description || '').trim() || 'Otros',
+      category: OTHER_COST_CATEGORY,
+      amount: Number(row.amount),
+      per_player: false,
+    }));
+  return [...fixed, ...others];
 }
 
 // Totales del presupuesto previo (mismas reglas que computeExpected).
@@ -165,15 +195,27 @@ export function quickBudgetSummary(form) {
   };
 }
 
+const validAmount = (value) => {
+  const n = Number(value) || 0;
+  return n >= 0 && /^\d+(\.\d{1,2})?$/.test(String(n));
+};
+
 // Problemas del presupuesto previo, o null.
 export function quickBudgetError(form) {
   const base = tournamentFormError(form);
   if (base) return base;
-  const bad = QUICK_COST_LINES.find((line) => {
-    const value = Number(form?.[line.key]) || 0;
-    return value < 0 || !/^\d+(\.\d{1,2})?$/.test(String(value));
-  });
+  const bad = QUICK_COST_LINES.find((line) => !validAmount(form?.[line.key]));
   if (bad) return `Revisa el monto de "${bad.name}" (no negativo, máximo 2 decimales)`;
+  const others = form?.otherCosts || [];
+  const badOther = others.findIndex((row) => !validAmount(row.amount));
+  if (badOther !== -1)
+    return `Revisa el monto del otro costo ${badOther + 1} (no negativo, máximo 2 decimales)`;
+  const unnamed = others.findIndex(
+    (row) => Number(row.amount) > 0 && !(row.description || '').trim()
+  );
+  if (unnamed !== -1) return `Describe el otro costo ${unnamed + 1} (ej. arbitraje, transporte)`;
+  if (quickBudgetLines(form).length > MAX_TOURNAMENT_LINES)
+    return `Máximo ${MAX_TOURNAMENT_LINES} costos por torneo`;
   return null;
 }
 
