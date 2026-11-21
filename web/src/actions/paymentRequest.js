@@ -36,8 +36,14 @@ export function useGetPaymentRequests(workspaceId) {
 // GET /payment_requests (admin de cuenta o lo propio), lo ve cualquier admin de finanzas del club.
 // Todas las mutaciones de cobros invalidan las claves que empiezan por /payment_requests, así que
 // al aprobar un abono o marcar un cobro pagado esta lista se refresca sola.
-export function useGetClubPaymentRequests(enabled = true) {
-  const { data, isLoading, error, isValidating } = useSWR(enabled ? `${URL}/club` : null, fetcher);
+//
+// month ('YYYY-MM', opcional): la API devuelve solo los cobros de ese mes (por vencimiento o, si no
+// tiene, por fecha de creación) y la clave de SWR lleva el mes. Sin mes devuelve todo el historial.
+export function useGetClubPaymentRequests(enabled = true, month = null) {
+  const { data, isLoading, error, isValidating } = useSWR(
+    enabled ? (month && `${URL}/club?month=${month}`) || `${URL}/club` : null,
+    fetcher
+  );
 
   return useMemo(
     () => ({
