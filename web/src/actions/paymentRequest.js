@@ -69,7 +69,7 @@ export function useGetPaymentRequestsByUser(userId, workspaceId) {
 }
 
 export function useGetPaymentRequest(id) {
-  const { data, isLoading, error, isValidating } = useSWR(`${URL}/${id}`, fetcher);
+  const { data, isLoading, error, isValidating } = useSWR(id ? `${URL}/${id}` : null, fetcher);
 
   const memoizedValue = useMemo(
     () => ({

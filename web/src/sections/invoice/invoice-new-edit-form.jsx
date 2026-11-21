@@ -23,24 +23,19 @@ import {
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { useAccountType } from 'src/hooks/use-account-type';
-
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
-import { accountTypeUsesBankAccounts } from 'src/utils/account-type';
 import { uploadAll, uploadGate, describeUploadFailure } from 'src/utils/upload-errors';
 import { contentTypeFor, RECEIPT_ACCEPT, assertReceiptFile } from 'src/utils/upload-content-type';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
-import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
   submitPaymentProof,
   updatePaymentRequest,
   createPaymentRequests,
   generatePresignedUrls,
-  reviewPaymentSubmission,
 } from 'src/actions/paymentRequest';
 
 import { Image } from 'src/components/image';
@@ -48,10 +43,10 @@ import { toast } from 'src/components/snackbar';
 import { Lightbox, useLightBox } from 'src/components/lightbox';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { useInvoiceReview } from './use-invoice-review';
 import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
 import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
-import { isLastInstallment, sumPendingAmounts, getRemainingBalance } from './installment-amounts';
 
 export function getNewInvoiceSchema(t) {
   return zod
@@ -110,12 +105,22 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
-  // Las cuentas bancarias son solo de clubes (la API responde 403 en cuentas de torneo): ahí ni se piden.
-  // Son las de TODO el club (finanzas del club): un abono se acredita a cualquiera de ellas.
-  const usesAccounts = accountTypeUsesBankAccounts(useAccountType());
-  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
-    usesAccounts && !!selectedWorkspace?.id
-  );
+  const {
+    usesAccounts,
+    bankAccounts,
+    accountsReady,
+    accountsError,
+    paidAmount,
+    remainingBalance,
+    installmentsEnabled,
+    isFullyPaid,
+    pendingSubmissions,
+    pendingSubmittedTotal,
+    hasPendingReview,
+    isLast,
+    reviewingId,
+    review: handleReviewSubmission,
+  } = useInvoiceReview(currentInvoice);
 
   const defaultValues = useMemo(
     () => ({
@@ -193,63 +198,13 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     router.push(paths.dashboard.admin.invoice.root);
   });
 
-  // El backend de payment_requests habla camelCase: paidAmount,
-  // allowInstallments, maxInstallments, y el detalle trae `submissions` con
-  // { id, amount, fileNames, images (URLs firmadas), status }. La lista no
-  // trae `submissions`, solo el GET por id.
-  const paidAmount = currentInvoice?.paidAmount || 0;
-  const remainingBalance = getRemainingBalance(currentInvoice?.totalAmount, paidAmount);
-  const installmentsEnabled = !!currentInvoice?.allowInstallments;
-  const isFullyPaid = currentInvoice?.status === 'paid' || remainingBalance <= 0;
-  const pendingSubmissions = (currentInvoice?.submissions || []).filter(
-    (submission) => submission.status === 'pending_review'
-  );
-  // Los abonos nuevos no traen monto (amount: null): el jugador solo sube el comprobante y el admin escribe
-  // el monto al revisar. Solo los abonos viejos traen un monto, que cuenta como "en revisión".
-  const pendingSubmittedTotal = sumPendingAmounts(pendingSubmissions);
-  const hasPendingReview = pendingSubmissions.length > 0;
-
-  // La última cuota (la que cierra maxInstallments) debe cubrir todo el saldo. Cuentan los abonos aprobados
-  // y los que esperan revisión (incluido el que se revisa); uno rechazado libera su cuota.
-  const isLast = isLastInstallment({
-    installmentsEnabled,
-    maxInstallments: currentInvoice?.maxInstallments,
-    submissions: currentInvoice?.submissions,
-  });
-
   // Solo hay un comprobante en revisión a la vez (la API responde 409 si ya hay uno). Con cuotas se puede
   // seguir subiendo comprobantes aunque ya haya imágenes de abonos anteriores, mientras quede saldo.
   const showUpload = installmentsEnabled
     ? !isFullyPaid && !hasPendingReview && remainingBalance > 0
     : !currentInvoice?.images?.length;
 
-  const [reviewingId, setReviewingId] = useState(null);
   const [uploading, setUploading] = useState(false);
-
-  // Aprobar lleva el monto que escribió el admin y la cuenta del club donde entra el dinero; rechazar no
-  // pide ni monto ni cuenta.
-  const handleReviewSubmission = useCallback(
-    async (submissionId, approve, amount, bankAccountId) => {
-      setReviewingId(submissionId);
-      try {
-        await reviewPaymentSubmission({
-          id: currentInvoice.id,
-          submissionId,
-          approve,
-          workspaceId: selectedWorkspace?.id,
-          orderId: currentInvoice.orderId,
-          amount,
-          accountId: bankAccountId,
-        });
-        toast.success(t(approve ? 'label_installment_approved' : 'label_installment_rejected'));
-      } catch (error) {
-        toast.error(error.message);
-      } finally {
-        setReviewingId(null);
-      }
-    },
-    [currentInvoice?.id, currentInvoice?.orderId, selectedWorkspace?.id, t]
-  );
 
   const uploadErrorMessage = useCallback(
     (error) => (
@@ -620,8 +575,8 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                         remainingBalance={remainingBalance}
                         usesAccounts={usesAccounts}
                         bankAccounts={bankAccounts}
-                        accountsReady={!usesAccounts || (!bankAccountsLoading && !bankAccountsError)}
-                        accountsError={usesAccounts && !!bankAccountsError}
+                        accountsReady={accountsReady}
+                        accountsError={accountsError}
                         lastAccountId={currentInvoice?.accountId}
                         loading={reviewingId === submission.id}
                         onApprove={(submissionId, amount, bankAccountId) =>

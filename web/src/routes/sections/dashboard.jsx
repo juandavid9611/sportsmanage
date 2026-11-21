@@ -116,8 +116,24 @@ export const dashboardRoutes = [
       {
         path: 'invoice',
         children: [
-          { element: <InvoiceListPage />, index: true },
-          { path: 'list', element: <InvoiceListPage /> },
+          // La lista de cobros del admin (editar, borrar, revisar comprobantes); el jugador usa 'user-list'.
+          // Solo el menú de admin enlaza aquí, así que se protege igual que el resto de pantallas de admin.
+          {
+            element: (
+              <AdminOnlyGuard>
+                <InvoiceListPage />
+              </AdminOnlyGuard>
+            ),
+            index: true,
+          },
+          {
+            path: 'list',
+            element: (
+              <AdminOnlyGuard>
+                <InvoiceListPage />
+              </AdminOnlyGuard>
+            ),
+          },
           { path: ':id/edit', element: <InvoiceEditPage /> },
           { path: 'new', element: <InvoiceCreatePage /> },
           { path: 'user-list', element: <UserInvoiceListPage /> },

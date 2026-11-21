@@ -1,5 +1,7 @@
+import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -50,8 +52,19 @@ import {
 
 import { InvoiceAnalytic } from '../invoice-analytic';
 import { InvoiceTableRow } from '../invoice-table-row';
+import { InvoiceReviewDrawer } from '../invoice-review-drawer';
 import { InvoiceTableToolbar } from '../invoice-table-toolbar';
 import { InvoiceTableFiltersResult } from '../invoice-table-filters-result';
+import {
+  clampPage,
+  mergeListParams,
+  parseListParams,
+  getUrlWriteDelay,
+  countPendingReview,
+  listParamsSignature,
+  getExternalListState,
+  getNextPendingReviewId,
+} from '../invoice-list-params';
 
 // ----------------------------------------------------------------------
 
@@ -67,6 +80,19 @@ function get_table_head(t) {
   ];
 }
 
+const DEFAULT_FILTERS = {
+  name: '',
+  service: [],
+  status: 'all',
+  startDate: null,
+  endDate: null,
+};
+
+// La URL guarda las fechas como YYYY-MM-DD; el filtro las usa como dayjs.
+const toDate = (text) => (text ? dayjs(text) : null);
+const toIsoDate = (date) =>
+  date && dayjs(date).isValid() ? dayjs(date).format('YYYY-MM-DD') : null;
+
 // ----------------------------------------------------------------------
 
 export function InvoiceListView() {
@@ -76,7 +102,20 @@ export function InvoiceListView() {
 
   const router = useRouter();
 
-  const table = useTable({ defaultOrderBy: 'createDate' });
+  // Filtros, orden, página y cobro abierto en el panel viven en la URL: se leen al cargar y se escriben
+  // (replace) al cambiar, así recargar o volver desde un cobro deja la lista igual. Si la URL cambia por
+  // otro lado (atrás/adelante, el menú "Cobros" sin query) el estado se vuelve a leer de ella (más abajo).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initial] = useState(() => parseListParams(searchParams));
+
+  const table = useTable({
+    defaultOrderBy: initial.orderBy,
+    defaultOrder: initial.order,
+    defaultRowsPerPage: initial.rowsPerPage,
+    defaultCurrentPage: initial.page,
+  });
+
+  const [reviewId, setReviewId] = useState(initial.reviewId);
 
   const confirm = useBoolean();
 
@@ -84,15 +123,18 @@ export function InvoiceListView() {
 
   const { selectedWorkspace } = useWorkspace();
 
-  const { paymentRequests } = useGetPaymentRequests(selectedWorkspace?.id);
+  const { paymentRequests, paymentRequestsLoading } = useGetPaymentRequests(selectedWorkspace?.id);
 
-  const filters = useSetState({
-    name: '',
-    service: [],
-    status: 'all',
-    startDate: null,
-    endDate: null,
-  });
+  const filters = useSetState(
+    {
+      name: initial.name,
+      service: initial.service,
+      status: initial.status,
+      startDate: toDate(initial.startDate),
+      endDate: toDate(initial.endDate),
+    },
+    DEFAULT_FILTERS
+  );
 
   const dateError = fIsAfter(filters.state.startDate, filters.state.endDate);
 
@@ -103,7 +145,11 @@ export function InvoiceListView() {
     dateError,
   });
 
-  const dataInPage = rowInPage(dataFiltered, table.page, table.rowsPerPage);
+  // La página de la URL puede quedar fuera de rango (lista que aún carga, menos filas): se muestra la
+  // última válida y, ya cargados los datos, se corrige el estado.
+  const page = clampPage(table.page, dataFiltered.length, table.rowsPerPage);
+
+  const dataInPage = rowInPage(dataFiltered, page, table.rowsPerPage);
 
   const canReset =
     !!filters.state.name ||
@@ -208,6 +254,78 @@ export function InvoiceListView() {
   useEffect(() => {
     setTableData(paymentRequests);
   }, [paymentRequests, selectedWorkspace?.id]);
+
+  const { setPage } = table;
+  useEffect(() => {
+    if (
+      !paymentRequestsLoading &&
+      tableData.length === paymentRequests.length &&
+      page !== table.page
+    )
+      setPage(page);
+  }, [paymentRequestsLoading, tableData.length, paymentRequests.length, page, table.page, setPage]);
+
+  // Estado de la lista <-> URL, en un solo efecto para que nunca se pisen:
+  //  1. Si la URL ya no es lo último que esta lista escribió o leyó, alguien navegó (atrás/adelante, menú
+  //     "Cobros"): se aplica el estado de la URL. `lastSignature` evita bucles: aplicar o escribir fija la huella,
+  //     y los cambios que la propia lista hace a la URL no se vuelven a leer. Son estados locales: no hay
+  //     peticiones nuevas (el filtrado es en pantalla).
+  //  2. Si no, se escribe el estado en la URL (replace: no llena el historial). Escribir en el buscador espera
+  //     un poco para no escribir en cada tecla; el resto se escribe al instante.
+  const lastSignature = useRef(listParamsSignature(initial));
+  const { setOrder, setOrderBy, setRowsPerPage } = table;
+  const { setState: setFilters } = filters;
+
+  const listState = {
+    name: filters.state.name,
+    status: filters.state.status,
+    service: filters.state.service,
+    startDate: toIsoDate(filters.state.startDate),
+    endDate: toIsoDate(filters.state.endDate),
+    page: table.page,
+    rowsPerPage: table.rowsPerPage,
+    orderBy: table.orderBy,
+    order: table.order,
+    reviewId,
+  };
+  const currentQuery = searchParams.toString();
+  const nextQuery = mergeListParams(searchParams, listState).toString();
+
+  useEffect(() => {
+    const external = getExternalListState(searchParams, lastSignature.current);
+    if (external) {
+      const next = external.state;
+      lastSignature.current = external.signature;
+      setFilters({
+        name: next.name,
+        service: next.service,
+        status: next.status,
+        startDate: toDate(next.startDate),
+        endDate: toDate(next.endDate),
+      });
+      setPage(next.page);
+      setRowsPerPage(next.rowsPerPage);
+      setOrderBy(next.orderBy);
+      setOrder(next.order);
+      setReviewId(next.reviewId);
+      return undefined;
+    }
+
+    if (nextQuery === currentQuery) return undefined;
+
+    const timer = setTimeout(() => {
+      lastSignature.current = listParamsSignature(parseListParams(new URLSearchParams(nextQuery)));
+      setSearchParams(new URLSearchParams(nextQuery), { replace: true });
+    }, getUrlWriteDelay(searchParams, listState));
+    return () => clearTimeout(timer);
+    // Solo reacciona a la URL y al estado de la lista (nextQuery lo resume): `listState` se recalcula en
+    // cada render y las funciones de estado son estables.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, nextQuery]);
+
+  // Revisión rápida: cobros con abono por revisar dentro de la lista actual (filtrada y ordenada).
+  const pendingReviewCount = useMemo(() => countPendingReview(dataFiltered), [dataFiltered]);
+  const nextReviewId = reviewId ? getNextPendingReviewId(dataFiltered, reviewId) : null;
 
   return (
     <>
@@ -406,10 +524,7 @@ export function InvoiceListView() {
 
                 <TableBody>
                   {dataFiltered
-                    .slice(
-                      table.page * table.rowsPerPage,
-                      table.page * table.rowsPerPage + table.rowsPerPage
-                    )
+                    .slice(page * table.rowsPerPage, page * table.rowsPerPage + table.rowsPerPage)
                     .map((row) => (
                       <InvoiceTableRow
                         key={row.id}
@@ -419,13 +534,15 @@ export function InvoiceListView() {
                         onViewRow={() => handleViewRow(row.id)}
                         onEditRow={() => handleEditRow(row.id)}
                         onDeleteRow={() => handleDeleteRow(row.id)}
+                        onReviewRow={() => setReviewId(row.id)}
+                        isActive={row.id === reviewId}
                         isAdminView
                       />
                     ))}
 
                   <TableEmptyRows
                     height={table.dense ? 56 : 56 + 20}
-                    emptyRows={emptyRows(table.page, table.rowsPerPage, dataFiltered.length)}
+                    emptyRows={emptyRows(page, table.rowsPerPage, dataFiltered.length)}
                   />
 
                   <TableNoData notFound={notFound} />
@@ -435,7 +552,7 @@ export function InvoiceListView() {
           </Box>
 
           <TablePaginationCustom
-            page={table.page}
+            page={page}
             dense={table.dense}
             count={dataFiltered.length}
             rowsPerPage={table.rowsPerPage}
@@ -445,6 +562,14 @@ export function InvoiceListView() {
           />
         </Card>
       </DashboardContent>
+
+      <InvoiceReviewDrawer
+        invoiceId={reviewId}
+        pendingCount={pendingReviewCount}
+        nextId={nextReviewId}
+        onOpenInvoice={setReviewId}
+        onClose={() => setReviewId(null)}
+      />
 
       <ConfirmDialog
         open={confirm.value}
