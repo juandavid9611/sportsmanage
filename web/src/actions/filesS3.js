@@ -38,6 +38,9 @@ async function readFileBytes(file) {
 // prefirmada es seguro: reemplaza el mismo objeto, no crea otro. Una respuesta
 // HTTP de S3 (403, 500...) NO se reintenta. `sleep` es inyectable para las pruebas.
 export async function uploadFileToS3(file, presignedUrl, { sleep = defaultSleep } = {}) {
+  // Antes de leer o enviar nada: una extensión desconocida se rechaza con un
+  // UploadError('type') claro (y no cae en el reintento de red de abajo).
+  const contentType = contentTypeFor(file);
   // Archivos grandes: el File va directo (sin la comprobación previa de lectura:
   // si el navegador no puede leerlo, fetch lo reportará como error de red).
   const body = file.size > MAX_BUFFERED_FILE_BYTES ? file : await readFileBytes(file);
@@ -50,7 +53,7 @@ export async function uploadFileToS3(file, presignedUrl, { sleep = defaultSleep 
       res = await fetch(presignedUrl, {
         method: 'PUT',
         body,
-        headers: { 'Content-Type': contentTypeFor(file) },
+        headers: { 'Content-Type': contentType },
       });
       break;
     } catch (error) {
