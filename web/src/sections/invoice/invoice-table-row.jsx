@@ -65,9 +65,14 @@ export function InvoiceTableRow({
         selected={selected}
         {...(clickable && {
           tabIndex: 0,
+          role: 'button',
           onClick: onReviewRow,
           onKeyDown: (event) => {
-            if (event.target === event.currentTarget && event.key === 'Enter') onReviewRow();
+            if (event.target !== event.currentTarget) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault(); // la barra espaciadora no debe desplazar la página
+              onReviewRow();
+            }
           },
         })}
         sx={{
