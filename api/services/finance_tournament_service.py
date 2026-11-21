@@ -26,6 +26,8 @@ from datetime import datetime
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
+from fastapi import HTTPException
+
 from api.schemas.finance_constants import EXPENSE_CATEGORIES
 from api.schemas.finance_tournaments import MAX_EXPECTED_PLAYERS
 from api.schemas.payments import BulkPutPaymentRequest
@@ -49,6 +51,7 @@ SKIP_ALREADY_CHARGED = "already_charged"  # has a non-canceled charge of this to
 SKIP_NOT_MEMBER = "not_member"  # not an active member of any category of this club
 SKIP_USER_NOT_FOUND = "user_not_found"  # the user no longer exists
 
+CHARGE_FAILED_MESSAGE = "The charge could not be created"
 CONFLICT_MESSAGE = "The tournament was changed by someone else meanwhile; reload it and try again"
 
 
@@ -498,7 +501,9 @@ class FinanceTournamentService:
                 outcome = self._create_one(bulk, account_id, tournament_id, uid, canceled.get(uid, 0))
             except Exception as exc:  # one bad row never blocks the rest
                 logger.exception("finance tournament charge failed for user %s", uid)
-                errors.append({**player, "error": getattr(exc, "detail", None) or str(exc)})
+                # Only our own rule messages (HTTPException) reach the client; anything else (boto3...) stays in the log.
+                detail = exc.detail if isinstance(exc, HTTPException) else CHARGE_FAILED_MESSAGE
+                errors.append({**player, "error": detail})
                 continue
             if outcome is None:
                 skipped.append({**player, "reason": SKIP_ALREADY_CHARGED})

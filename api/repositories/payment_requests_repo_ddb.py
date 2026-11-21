@@ -1,7 +1,7 @@
 import os
 from botocore.exceptions import ClientError
 from .ddb_session import payment_request_table
-from .ddb_transactions import tx_update
+from .ddb_transactions import query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
 
@@ -67,36 +67,22 @@ class PaymentRequestsRepo:
     def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
         """The payment requests linked to a finance tournament: the account GSI (fully paginated) filtered by the
         `tournament_id` attribute. No index of its own: a club has at most a few thousand requests."""
-        items: list[dict[str, Any]] = []
-        kwargs: dict[str, Any] = {
-            "IndexName": self._account_gsi,
-            "KeyConditionExpression": Key("account_id").eq(account_id),
-            "FilterExpression": Attr("tournament_id").eq(tournament_id),
-        }
-        while True:
-            resp = self._table.query(**kwargs)
-            items.extend(resp.get("Items", []))
-            last = resp.get("LastEvaluatedKey")
-            if not last:
-                return items
-            kwargs["ExclusiveStartKey"] = last
+        return query_all(
+            self._table,
+            IndexName=self._account_gsi,
+            KeyConditionExpression=Key("account_id").eq(account_id),
+            FilterExpression=Attr("tournament_id").eq(tournament_id),
+        )
 
     def list_with_tournament(self, account_id: str) -> list[dict[str, Any]]:
         """Every payment request of the account linked to SOME finance tournament (account GSI, fully paginated,
         `attribute_exists(tournament_id)`): one query for the totals of the whole tournaments list."""
-        items: list[dict[str, Any]] = []
-        kwargs: dict[str, Any] = {
-            "IndexName": self._account_gsi,
-            "KeyConditionExpression": Key("account_id").eq(account_id),
-            "FilterExpression": Attr("tournament_id").exists(),
-        }
-        while True:
-            resp = self._table.query(**kwargs)
-            items.extend(resp.get("Items", []))
-            last = resp.get("LastEvaluatedKey")
-            if not last:
-                return items
-            kwargs["ExclusiveStartKey"] = last
+        return query_all(
+            self._table,
+            IndexName=self._account_gsi,
+            KeyConditionExpression=Key("account_id").eq(account_id),
+            FilterExpression=Attr("tournament_id").exists(),
+        )
 
     def list_filtered(self, account_id: str, user_id: str | None = None, group: str | None = None) -> Iterable[dict[str, Any]]:
         """List payment requests with optional filters within the specified account"""

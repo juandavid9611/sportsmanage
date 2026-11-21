@@ -331,6 +331,25 @@ def test_a_charge_lost_to_a_concurrent_call_is_skipped_not_duplicated(svc, monke
     assert len(stored_charges()) == 1
 
 
+def test_unexpected_charge_errors_do_not_leak_internals_but_rule_errors_do(svc, monkeypatch):
+    """A row that fails for a non-HTTP reason (boto3...) answers a generic text; the rest of the rows go on."""
+    put_tournament()
+    payments = svc.payment_requests
+    real_bulk = payments.bulk_create
+
+    def flaky(bulk, account_id, *, item_id=None):
+        if bulk.paymentRequestTo[0]["id"] == "p0":
+            raise RuntimeError("arn:aws:dynamodb:us-west-2:123456789012:table/Secret-Table exploded")
+        return real_bulk(bulk, account_id, item_id=item_id)
+
+    monkeypatch.setattr(payments, "bulk_create", flaky)
+    result = charges(svc, ["p0", "p1"])
+    assert [c["user_id"] for c in result["created"]] == ["p1"]
+    assert result["errors"] == [{"user_id": "p0", "name": result["errors"][0]["name"],
+                                 "error": "The charge could not be created"}]
+    assert "arn:aws" not in str(result)
+
+
 def test_a_canceled_charge_can_be_charged_again_with_the_next_id(svc):
     put_tournament()
     put_pr(charge_id(ACC, TRN, "p0", 0), status="canceled", tournament_id=TRN, user_id="p0")
