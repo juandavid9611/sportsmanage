@@ -110,3 +110,41 @@ Real DynamoDB semantics through moto (conditions, transactions, GSIs, pagination
 
 ## 7. Out of scope (state in the PR)
 Private S3 prefix/bucket policy; account-wide admin role; reversal of paid requests; frontend changes (Daniel's repo); `feat/finanzas-*` branches; Excel import beyond the CSV migration script.
+
+## 8. Club tournament budget (Daniel, 2026-11-20)
+
+Budget a club tournament ("Torneos del Club") and compare it with what really happened. Example: registration
+5,000,000, 30 players x 200,000, coach 1,000,000, kits 50,000 per player => costs 7,500,000, expected profit
+-1,500,000, break-even price 250,000. **No new table or index; no infra change.**
+
+- **Storage:** map `budget` on the ClubTournament item: `{price_per_player: Decimal, currency, revision, updated_at,
+  updated_by, lines: [{id: "tbl_<hex>", name, category (EXPENSE_CATEGORIES), amount: Decimal, per_player, notes?}]}`.
+  Written with `SET budget` only (never a rewrite of the tournament), guarded by tenant + the revision read
+  (optimistic lock, 409). Tournaments without `budget` behave as before.
+- **Routes** (`api/club_tournament_budget.py`, snake_case like the rest of finance, `ClubFinanceAdminChecker`,
+  `workspace_id` ignored, other club => 404):
+  `GET|PUT /club-tournaments/{id}/budget` (PUT replaces price + lines; existing lines send their `id` back, new ones
+  omit it; unknown/repeated ids, blank names, amounts <= 0 or with > 2 decimals, > 50 lines => 422; price may be 0
+  = the club pays everything), `POST /club-tournaments/{id}/budget/charges`, `GET /club-tournaments/{id}/budget/summary`,
+  `GET /club-tournament-budgets` (every tournament of the club with its lines, for the expense form; its own path
+  because `/club-tournaments/<word>` is read as a tournament id).
+- **Links (optional attributes, no index):** payment requests `tournamentId` (camelCase; also accepts
+  `tournament_id`; PUT: absent = keep, "" = unlink), expenses `tournament_id` + `tournament_line_id` (line requires the
+  tournament; changing the tournament clears the line; a label: never sends an approved expense back to
+  "pendiente"). The tournament must exist in the account and the line in its budget (422); re-sending a stored link is
+  a no-op. Filters: `GET /payment_requests/club?tournament_id=`, `GET /expenses?tournament_id=` (account GSI +
+  FilterExpression, paginated).
+- **Charges:** one payment request per rostered player with a user, through `PaymentRequestService.bulk_create`
+  (same validation and notification): `userPrice = price_per_player`, concept `Torneo <name>`, category `Torneos`,
+  group = the tournament's workspace, due date = body `due_date` at 23:59:59, optional installments, `tournament_id`.
+  Idempotent: players with a non-canceled charge of the tournament are skipped, and the id is deterministic
+  (`charge_id` = uuid5 of account/tournament/user/attempt, attempt = number of canceled charges) with
+  `attribute_not_exists(id)`, so a retry or two admins never charge twice (lost put => consistent re-read). Guests =>
+  `skipped: no_user`; deleted users => `user_not_found`. Answer `{created, skipped, errors}`.
+- **Summary** (`compute_summary`, Decimal): expected = roster entries x price, line = amount (x players when
+  `per_player`), profit, break-even = costs / players rounded up to the unit. Real = non-canceled charges of the
+  tournament (collected = paid amount, legacy `paid` rows in full; pending; players paid in full), non-rejected
+  expenses of the tournament per line (total amount; expenses without a line or whose line was removed =
+  `unassigned_spent`), real profit = collected - spent.
+- **Monthly budget unchanged:** tournament charges count as income by their due date (category `Torneos`) and
+  tournament expenses by their date, as any other.
