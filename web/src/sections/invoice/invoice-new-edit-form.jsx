@@ -27,6 +27,7 @@ import { useAccountType } from 'src/hooks/use-account-type';
 
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
+import { accountTypeUsesBankAccounts } from 'src/utils/account-type';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
@@ -108,7 +109,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
   const workspaceGroup = selectedWorkspace?.id;
   const { users } = useGetUsers(selectedWorkspace);
   // Las cuentas bancarias son solo de clubes (la API responde 403 en cuentas de torneo): ahí ni se piden.
-  const usesAccounts = useAccountType() === 'club';
+  const usesAccounts = accountTypeUsesBankAccounts(useAccountType());
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts(
     usesAccounts ? selectedWorkspace?.id : undefined
   );
