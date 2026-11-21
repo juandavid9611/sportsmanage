@@ -2,8 +2,6 @@ import { Controller, useFormContext } from 'react-hook-form';
 
 import FormHelperText from '@mui/material/FormHelperText';
 
-import { IMAGE_ACCEPT } from 'src/utils/upload-content-type';
-
 import { Upload, UploadBox, UploadAvatar } from '../upload';
 
 // ----------------------------------------------------------------------
@@ -66,7 +64,7 @@ export function RHFUpload({ name, multiple, helperText, ...other }) {
       render={({ field, fieldState: { error } }) => {
         const uploadProps = {
           multiple,
-          accept: IMAGE_ACCEPT,
+          accept: { 'image/*': [] },
           error: !!error,
           helperText: error?.message ?? helperText,
         };
