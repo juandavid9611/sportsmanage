@@ -90,15 +90,17 @@ def put_bank(db, bank_id="bac_1", *, workspace_id=WS, active=True, account_id=AC
 
 def put_pr(item_id="pr1", *, status="pending", total="100000", paid=None, allow=None, max_installments=None,
            due="2999-01-01T00:00:00", overdue_price=None, original=None, user=PAYEE, group=WS, account=ACC,
-           order_id=None, images=None, status_before_review=None, created_time=1):
+           order_id=None, images=None, status_before_review=None, created_time=1, created="2026-01-01"):
     """A payment request exactly as stored: fields added by installments appear only when given."""
     item = {
-        "id": item_id, "account_id": account, "create_date": "2026-01-01", "due_date": due,
+        "id": item_id, "account_id": account, "create_date": created, "due_date": due,
         "concept": "Mensualidad", "description": "d", "category": "monthly", "user_id": user,
         "user_group": group, "user_price": Decimal(total), "payment_status": status,
         "created_time": created_time,
         "payment_request_to": {"id": user, "name": "Jugador", "email": "j@example.com"},
     }
+    if due is None:  # a row stored without due_date
+        del item["due_date"]
     if overdue_price is not None:
         item["overdue_price"] = Decimal(overdue_price)
     if paid is not None:

@@ -64,6 +64,20 @@ class SportsManageInfraStack(Stack):
             ),
         )
 
+        # Sparse: only rows that carry `tournament_id` (charges linked to a Finanzas > Torneos tournament) are indexed.
+        payment_request_table.add_global_secondary_index(
+            index_name="tournament_id_index",
+            partition_key=dynamodb.Attribute(
+                name="tournament_id",
+                type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(
+                name="id",
+                type=dynamodb.AttributeType.STRING
+            ),
+            projection_type=dynamodb.ProjectionType.ALL,
+        )
+
         user_table = dynamodb.Table(self, "User",
             partition_key=dynamodb.Attribute(
                 name="id",
@@ -300,7 +314,10 @@ class SportsManageInfraStack(Stack):
         bank_adjustment_table = club_table("BankAccountAdjustment", [
             ("bank_account_id_index", "bank_account_id", "id"),
         ])
-        expense_table = club_table("Expense")
+        # Sparse GSI: only expenses linked to a Finanzas > Torneos tournament (`tournament_id`) are indexed.
+        expense_table = club_table("Expense", [
+            ("tournament_id_index", "tournament_id", "id"),
+        ])
         expense_payment_table = club_table("ExpensePayment", [
             ("expense_id_index", "expense_id", "id"),
             ("bank_account_id_index", "bank_account_id", "id"),
@@ -313,7 +330,7 @@ class SportsManageInfraStack(Stack):
             ("payment_request_id_index", "payment_request_id", "id"),
         ])
         # Tournaments the club budgets in Finanzas (own entity, not "Torneos del Club"); charges and expenses
-        # point at them with a plain `tournament_id` attribute (no index).
+        # point at them with a plain `tournament_id` attribute (sparse `tournament_id_index` on both tables).
         finance_tournament_table = club_table("FinanceTournament")
 
         # ── Tournaments Feature ──────────────────────────────────────────

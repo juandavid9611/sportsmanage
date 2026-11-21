@@ -33,7 +33,12 @@ def test_review_reread_after_conflict_is_consistent_and_the_normal_path_is_not(f
     sub = submit(svc, amount="40000", bank="bac_1")
     log: list = []
     _spy_payment_tables(monkeypatch, svc, log)
-    interleave_before_commit(monkeypatch, payment_request_service, lambda: review(svc, sub["submissionId"]), log)
+
+    def rival():
+        log.append(("rival",))  # the winner's own (consistent) success-path reads are not the late review's
+        review(svc, sub["submissionId"])
+
+    interleave_before_commit(monkeypatch, payment_request_service, rival, log)
     log.clear()  # only what the late review does from here on
 
     assert review(svc, sub["submissionId"])["replayed"] is True
@@ -43,7 +48,7 @@ def test_review_reread_after_conflict_is_consistent_and_the_normal_path_is_not(f
     assert ("payment_request", "pr1", True) in after  # the replay answer shows the request as the winner left it
     assert after and all(consistent for _, _, consistent in after)
     # before the conflict nothing asked for a consistent read: no behaviour change on the normal path
-    before = log[: log.index(("conflict",))]
+    before = log[: log.index(("rival",))]
     assert before and not any(consistent for _, _, consistent in before)
 
 
@@ -51,11 +56,40 @@ def test_review_without_conflict_never_asks_for_consistent_reads(finance_db, mon
     put_pr(total="100000", allow=True, max_installments=3)
     svc = make_service()
     sub = submit(svc, amount="40000")
+    review(svc, sub["submissionId"])
     log: list = []
     _spy_payment_tables(monkeypatch, svc, log)
-    review(svc, sub["submissionId"])
     review(svc, sub["submissionId"])  # a plain replay (no transaction at all)
     assert log and not any(consistent for _, _, consistent in log)
+
+
+def test_review_success_path_reads_back_consistently_after_its_own_commit(finance_db, monkeypatch):
+    """After the review's own transaction commits, the reads that feed `decision`, the notifications and the order
+    event must be strongly consistent; the reads before the commit keep the default (cheaper) mode."""
+    put_pr(total="100000", allow=True, max_installments=3)
+    put_bank(finance_db)
+    svc = make_service()
+    sub = submit(svc, amount="40000", bank="bac_1")
+    log: list = []
+    _spy_payment_tables(monkeypatch, svc, log)
+    real = payment_request_service.transact_write
+
+    def transact_write(items):
+        result = real(items)
+        log.append(("commit",))
+        return result
+
+    monkeypatch.setattr(payment_request_service, "transact_write", transact_write)
+
+    result = review(svc, sub["submissionId"])
+
+    assert result["replayed"] is False and result["decision"] == "approved"
+    idx = log.index(("commit",))
+    before, after = log[:idx], log[idx + 1:]
+    assert before and not any(consistent for _, _, consistent in before)
+    assert ("submission", sub["submissionId"], True) in after
+    assert ("payment_request", "pr1", True) in after
+    assert after and all(consistent for _, _, consistent in after)
 
 
 def test_legacy_submission_reread_after_conflict_is_consistent(finance_db, monkeypatch):

@@ -19,8 +19,13 @@ const URL = endpoints.expenses;
 
 const revalidateAll = () => mutate((key) => typeof key === 'string' && key.startsWith(URL));
 
-export function useGetExpenses(enabled = true) {
-  const { data, isLoading, error, isValidating } = useSWR(enabled ? URL : null, fetcher);
+// month ('YYYY-MM', opcional): la API devuelve solo los egresos de ese mes (por `expense_date`) y la clave
+// de SWR lleva el mes. Sin mes devuelve todo el historial (lista de egresos).
+export function useGetExpenses(enabled = true, month = null) {
+  const { data, isLoading, error, isValidating } = useSWR(
+    enabled ? (month && `${URL}?month=${month}`) || URL : null,
+    fetcher
+  );
 
   return useMemo(
     () => ({

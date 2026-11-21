@@ -21,13 +21,17 @@ TABLES = {
         ("user_index", "user_id", "created_time", N),
         ("status_index", "payment_status", "created_time", N),
         ("account_id_index", "account_id", "id", S),
+        ("tournament_id_index", "tournament_id", "id", S),
     ]),
     "BankAccount": ("BANK_ACCOUNT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "BankAccountAdjustment": ("BANK_ADJUSTMENT_TABLE_NAME", [
         ("bank_account_id_index", "bank_account_id", "id", S),
         ("account_id_index", "account_id", "id", S),
     ]),
-    "Expense": ("EXPENSE_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "Expense": ("EXPENSE_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("tournament_id_index", "tournament_id", "id", S),
+    ]),
     "ExpensePayment": ("EXPENSE_PAYMENT_TABLE_NAME", [
         ("expense_id_index", "expense_id", "id", S),
         ("bank_account_id_index", "bank_account_id", "id", S),

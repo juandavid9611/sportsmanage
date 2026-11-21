@@ -7,19 +7,8 @@ import {
   countsAsIncome,
   summarizeIncome,
   computeMonthBalance,
-  paymentRequestMonth,
 } from './income-budget.js';
 /* eslint-enable import/extensions */
-
-test('the month of a payment request is its due date; the creation date only when there is none', () => {
-  assert.equal(paymentRequestMonth({ dueDate: '2026-12-05T00:00:00', createDate: '2026-11-20' }), '2026-12');
-  assert.equal(paymentRequestMonth({ dueDate: '2026-12-05', createDate: '2026-11-20' }), '2026-12');
-  assert.equal(paymentRequestMonth({ dueDate: '', createDate: '2026-11-20' }), '2026-11');
-  assert.equal(paymentRequestMonth({ dueDate: null, createDate: '2026-11-20T10:00:00' }), '2026-11');
-  assert.equal(paymentRequestMonth({ dueDate: 'mañana', createDate: '2026-11-20' }), '2026-11');
-  assert.equal(paymentRequestMonth({}), null);
-  assert.equal(paymentRequestMonth(undefined), null);
-});
 
 test('canceled (and rejected) requests are not income; every real status counts', () => {
   ['paid', 'partial', 'pending', 'overdue', 'approval_pending'].forEach((status) =>
@@ -31,7 +20,7 @@ test('canceled (and rejected) requests are not income; every real status counts'
 
 const request = (over) => ({ dueDate: '2026-11-30', status: 'pending', totalAmount: 100000, category: 'Entrenos', ...over });
 
-test('budgeted = total of the requests of the month, collected = what was really paid', () => {
+test('budgeted = total of the requests received (already of one month), collected = what was really paid', () => {
   const result = summarizeIncome(
     [
       request({ status: 'paid' }), // legacy paid row: no paidAmount, counts as fully paid
@@ -40,10 +29,7 @@ test('budgeted = total of the requests of the month, collected = what was really
       request({ status: 'overdue' }),
       request({ status: 'approval_pending', paidAmount: 0 }), // a waiting receipt is not money yet
       request({ status: 'canceled', totalAmount: 999999 }),
-      request({ dueDate: '2026-10-30', status: 'paid' }), // another month
-      request({ dueDate: '2026-12-01' }), // another month
-    ],
-    '2026-11'
+    ]
   );
   assert.equal(result.count, 5);
   assert.equal(result.paidCount, 1);
@@ -53,25 +39,15 @@ test('budgeted = total of the requests of the month, collected = what was really
   assert.ok(Math.abs(result.progress - 28) < 1e-9);
 });
 
-test('a request with no due date falls in the month it was created', () => {
-  const result = summarizeIncome(
-    [request({ dueDate: undefined, createDate: '2026-11-03' }), request({ dueDate: '', createDate: '2026-10-03' })],
-    '2026-11'
-  );
-  assert.equal(result.count, 1);
-  assert.equal(result.budgeted, 100000);
-});
-
 test('a request paid in full by installments counts as paid; one over-collected is not negative pending', () => {
   const result = summarizeIncome(
-    [request({ status: 'paid', paidAmount: 100000 }), request({ status: 'partial', paidAmount: 100000 })],
-    '2026-11'
+    [request({ status: 'paid', paidAmount: 100000 }), request({ status: 'partial', paidAmount: 100000 })]
   );
   assert.equal(result.paidCount, 2);
   assert.equal(result.pending, 0);
   assert.equal(result.progress, 100);
   // a zero-value request is never "paid" just because 0 >= 0
-  assert.equal(summarizeIncome([request({ totalAmount: 0 })], '2026-11').paidCount, 0);
+  assert.equal(summarizeIncome([request({ totalAmount: 0 })]).paidCount, 0);
 });
 
 test('groups by concept, biggest budget first, each with its own paid-of-total count', () => {
@@ -83,8 +59,7 @@ test('groups by concept, biggest budget first, each with its own paid-of-total c
       request({ category: 'Entrenos', status: 'paid', totalAmount: 10000 }),
       request({ category: '', status: 'pending', totalAmount: 5000 }),
       request({ category: undefined, status: 'pending', totalAmount: 1000 }),
-    ],
-    '2026-11'
+    ]
   );
   assert.deepEqual(
     result.groups.map((g) => [g.category, g.count, g.paidCount, g.budgeted, g.collected, g.pending]),
@@ -101,9 +76,9 @@ test('groups by concept, biggest budget first, each with its own paid-of-total c
   assert.equal(result.groups.reduce((s, g) => s + g.count, 0), result.count);
 });
 
-test('nothing in the month gives zeros and no groups', () => {
-  [[], undefined, [request({ dueDate: '2026-01-01' })]].forEach((input) =>
-    assert.deepEqual(summarizeIncome(input, '2026-11'), {
+test('an empty list gives zeros and no groups', () => {
+  [[], undefined].forEach((input) =>
+    assert.deepEqual(summarizeIncome(input), {
       count: 0,
       paidCount: 0,
       budgeted: 0,

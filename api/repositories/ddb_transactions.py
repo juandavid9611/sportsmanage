@@ -6,6 +6,8 @@ native Python types (Decimal, str, list), same as `Table.put_item`.
 """
 from typing import Any
 
+from botocore.exceptions import ClientError
+
 from . import ddb_session
 
 
@@ -68,3 +70,10 @@ def query_all(table, **kwargs) -> list[dict[str, Any]]:
         start_key = resp.get("LastEvaluatedKey")
         if not start_key:
             return items
+
+
+def is_missing_index(exc: ClientError) -> bool:
+    """A query on a GSI that does not exist (or is not ACTIVE yet): ValidationException on AWS ("The table does not
+    have the specified index"), ResourceNotFoundException ("Invalid index") on moto."""
+    err = exc.response.get("Error", {})
+    return err.get("Code") in ("ValidationException", "ResourceNotFoundException") and "index" in err.get("Message", "").lower()
