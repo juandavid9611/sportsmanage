@@ -1,4 +1,5 @@
 import { useDropzone } from 'react-dropzone';
+import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -29,6 +30,7 @@ export function Upload({
   multiple = false,
   ...other
 }) {
+  const { t } = useTranslation();
   const { getRootProps, getInputProps, isDragActive, isDragReject, fileRejections } = useDropzone({
     multiple,
     disabled,
@@ -51,7 +53,7 @@ export function Upload({
         <Stack direction="row" justifyContent="flex-end" spacing={1.5}>
           {onRemoveAll && (
             <Button color="inherit" variant="outlined" size="small" onClick={onRemoveAll}>
-              Remove all
+              {t('label_remove_all')}
             </Button>
           )}
 
@@ -63,7 +65,7 @@ export function Upload({
               onClick={onUpload}
               startIcon={<Iconify icon="eva:cloud-upload-fill" />}
             >
-              Upload
+              {t('label_upload')}
             </Button>
           )}
         </Stack>
@@ -111,7 +113,7 @@ export function Upload({
         </FormHelperText>
       )}
 
-      <RejectionFiles files={fileRejections} />
+      <RejectionFiles files={fileRejections} accept={other.accept} />
 
       {/* Multi files */}
       {renderMultiPreview}

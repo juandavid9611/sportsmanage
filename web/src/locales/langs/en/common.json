@@ -2098,7 +2098,11 @@
   "label_upload_error_server": "The file server did not respond properly. Try again in a few minutes.",
   "label_upload_error_unreadable": "The file could not be read on your phone. Choose it again or take a screenshot and upload that instead.",
   "label_upload_rejected_too_large": "The file exceeds the allowed size. Use a lighter photo or screenshot.",
-  "label_upload_rejected_type": "Unsupported format: upload an image (JPG or PNG).",
+  "label_upload_rejected_type": "Unsupported format: upload an image ({{formats}}). HEIC photos from iPhone are not accepted.",
   "label_upload_rejected_count": "You exceeded the maximum number of files allowed.",
+  "label_upload_rejected_type_any": "Unsupported format: upload an image.",
+  "label_upload_error_type": "The file type is not recognized. Upload a JPG, PNG, WEBP or GIF image.",
+  "label_upload_error_heic": "HEIC/HEIF photos cannot be used as a receipt. Pick the photo from the gallery so it is converted to JPG, or upload a screenshot.",
+  "label_upload_failed_files": "Could not upload: {{names}}.",
   "unnamed_user": "Unnamed"
 }

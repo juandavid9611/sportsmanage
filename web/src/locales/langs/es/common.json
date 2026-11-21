@@ -2098,7 +2098,11 @@
   "label_upload_error_server": "El servidor de archivos no respondió bien. Intenta de nuevo en unos minutos.",
   "label_upload_error_unreadable": "No se pudo leer el archivo en el teléfono. Vuelve a elegirlo o haz una captura de pantalla y súbela en su lugar.",
   "label_upload_rejected_too_large": "El archivo supera el tamaño permitido. Usa una captura o foto más liviana.",
-  "label_upload_rejected_type": "Formato no soportado: sube una imagen (JPG o PNG).",
+  "label_upload_rejected_type": "Formato no soportado: sube una imagen ({{formats}}). Las fotos HEIC del iPhone no se aceptan.",
   "label_upload_rejected_count": "Superaste el máximo de archivos permitidos.",
+  "label_upload_rejected_type_any": "Formato no soportado: sube una imagen.",
+  "label_upload_error_type": "No se reconoce el tipo del archivo. Sube una imagen JPG, PNG, WEBP o GIF.",
+  "label_upload_error_heic": "Las fotos HEIC/HEIF no se pueden usar como comprobante. Elige la foto desde la galería para que se convierta a JPG, o sube una captura de pantalla.",
+  "label_upload_failed_files": "No se pudo subir: {{names}}.",
   "unnamed_user": "Sin nombre"
 }
