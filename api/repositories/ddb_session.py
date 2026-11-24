@@ -123,6 +123,10 @@ def payment_submission_table():
     return dynamodb.Table(os.getenv("PAYMENT_SUBMISSION_TABLE_NAME"))
 
 
+def participation_table():
+    return dynamodb.Table(os.getenv("PARTICIPATION_TABLE_NAME"))
+
+
 def finance_tournament_table():
     endpoint = os.getenv("FINANCE_TOURNAMENT_DDB_ENDPOINT")
     resource = local_dynamodb(endpoint) if endpoint else dynamodb
