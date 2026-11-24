@@ -86,3 +86,12 @@ def test_delete_by_event_keeps_rows_of_other_sources(repo):
     repo.upsert({**item("tour_1", "u2"), "id": "lineup#m1#r2", "source": "lineup"})
     assert repo.delete_by_event("tour_1", "acc1") == 1
     assert [i["id"] for i in repo.list_by_event("tour_1", "acc1")] == ["lineup#m1#r2"]
+
+
+def test_list_by_match_returns_only_lineup_rows_of_that_match_and_account(repo):
+    repo.upsert(item("tour_1", "u1"))  # a booker row: no club_match_id, not indexed
+    lineup = {**item("tour_1", "u2"), "id": "lineup#m1#r2", "source": "lineup", "club_match_id": "m1"}
+    repo.upsert(lineup)
+    repo.upsert({**item("tour_9", "u3", account_id="other"), "id": "lineup#m1#r9", "source": "lineup",
+                 "club_match_id": "m1"})
+    assert [i["id"] for i in repo.list_by_match("m1", "acc1")] == ["lineup#m1#r2"]

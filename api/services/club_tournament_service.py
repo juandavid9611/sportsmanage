@@ -112,12 +112,14 @@ class ClubTournamentService:
         match_repo: ClubMatchRepo,
         calendar_repo: CalendarRepo,
         event_sync=None,
+        lineup_sync=None,
     ):
         self.tournament_repo = tournament_repo
         self.roster_repo = roster_repo
         self.match_repo = match_repo
         self.calendar_repo = calendar_repo
         self.event_sync = event_sync
+        self.lineup_sync = lineup_sync
 
     # ── Tournaments ──────────────────────────────────────────────────
 
@@ -240,18 +242,26 @@ class ClubTournamentService:
         if updates:
             updates["updated_at"] = _now()
             self.roster_repo.update(entry_id, account_id, updates)
+            if "guest_name" in updates:
+                self._sync_lineups_of_entry(tournament_id, entry_id, account_id)
         return self._map_roster(self.roster_repo.get(entry_id, account_id))
 
     def remove_roster_entry(self, tournament_id: str, entry_id: str, workspace_id: str, account_id: str) -> bool:
         if not self._roster_entry(tournament_id, entry_id, workspace_id, account_id):
             return False
         # Drop the player from saved lineups so stats don't count a ghost.
-        for match in self.match_repo.list_by_tournament(tournament_id, account_id):
-            lineup = match.get("lineup")
-            if lineup and any(e["roster_entry_id"] == entry_id for e in lineup["entries"]):
-                lineup = {**lineup, "entries": [e for e in lineup["entries"] if e["roster_entry_id"] != entry_id]}
-                self.match_repo.update(match["id"], account_id, {"lineup": lineup})
-        self.roster_repo.delete(entry_id, account_id)
+        changed = []
+        try:
+            for match in self.match_repo.list_by_tournament(tournament_id, account_id):
+                lineup = match.get("lineup")
+                if lineup and any(e["roster_entry_id"] == entry_id for e in lineup["entries"]):
+                    lineup = {**lineup, "entries": [e for e in lineup["entries"] if e["roster_entry_id"] != entry_id]}
+                    self.match_repo.update(match["id"], account_id, {"lineup": lineup})
+                    changed.append(match["id"])
+            self.roster_repo.delete(entry_id, account_id)
+        finally:
+            # Matches already stripped must be re-mirrored even if a later update failed.
+            self._sync_lineups(account_id, changed)
         return True
 
     # ── Matches and lineups ──────────────────────────────────────────
@@ -318,6 +328,7 @@ class ClubTournamentService:
         self.match_repo.update(
             match_id, account_id, {"lineup": {"entries": entries, "saved_at": now}, "updated_at": now}
         )
+        self._sync_lineups(account_id, [match_id])
         return self._map_match(self.match_repo.get(match_id, account_id))
 
     def patch_lineup_entry_stat(
@@ -340,6 +351,7 @@ class ClubTournamentService:
         field, value = parse_lineup_stat(body.name, body.value)
         if not self.match_repo.set_lineup_entry_field(match_id, account_id, index, roster_entry_id, field, value):
             raise ValueError("The lineup changed while saving, please retry")
+        self._sync_lineups(account_id, [match_id])
         return self._map_match(self.match_repo.get(match_id, account_id))
 
     # ── Internals ────────────────────────────────────────────────────
@@ -404,6 +416,30 @@ class ClubTournamentService:
             self.event_sync.refresh(account_id, match_ids=match_ids, calendar_ids=calendar_ids)
         except Exception:  # noqa: BLE001 - the mirror must never break the request
             logger.warning("event mirror failed", exc_info=True)
+
+    def _sync_lineups(self, account_id: str, match_ids) -> None:
+        """Mirror these matches' lineups into Participation. Best-effort: never reaches the request. Match creation,
+        edits and deletion reach the lineup mirror through the Event mirror (EventSync calls it)."""
+        if self.lineup_sync is None:
+            return
+        try:
+            self.lineup_sync.sync_matches(account_id, match_ids)
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("lineup mirror failed", exc_info=True)
+
+    def _sync_lineups_of_entry(self, tournament_id: str, entry_id: str, account_id: str) -> None:
+        """Re-mirror the saved lineups that contain this roster entry (e.g. after a guest rename). Best-effort."""
+        if self.lineup_sync is None:
+            return
+        try:
+            match_ids = [
+                m["id"] for m in self.match_repo.list_by_tournament(tournament_id, account_id)
+                if any(e.get("roster_entry_id") == entry_id for e in (m.get("lineup") or {}).get("entries", []))
+            ]
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("lineup mirror failed", exc_info=True)
+            return
+        self._sync_lineups(account_id, match_ids)
 
     def _unlink_calendar_event(self, match: dict[str, Any], account_id: str) -> None:
         """Clear the calendar event's pointer to this match so it doesn't dangle."""
