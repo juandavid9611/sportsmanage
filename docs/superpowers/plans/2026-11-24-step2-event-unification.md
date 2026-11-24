@@ -2617,6 +2617,7 @@ class EventReads:
 | Scripts that write sources directly (`create_missing_calendars_tours.py`, `delete_2025_*.py`) bypass the mirror | documented; run `reconcile_events.py --repair` after any of them | same |
 | `cal_`/`cm_` ids change on pairing | nothing may reference them until Event is canonical; Participation only uses tour ids | n/a |
 | Under `on`, a tour edited directly (`PUT /tours`) shows the calendar's date/workspace/type instead of the tour's | reconcile lists `divergent_*`; the shadow alert shows `start`/`group`/`kind` field names before the switch | `EVENT_READS=shadow` |
+| Two concurrent writes to the same event refresh it at the same time | each refresh rebuilds from fresh reads, so the last refresh wins; a stale result is possible only in a race window | `reconcile_events.py --repair` fixes it |
 | Wrong environment in the scripts | names printed, exit 2 on mixed environments, dry run by default | n/a (Event-only writes) |
 
 ## Deferred / open (and why)
