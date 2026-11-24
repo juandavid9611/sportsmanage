@@ -149,6 +149,68 @@ implement `InvitationKind`, register it in the `kinds` map in `api/di.py`, and
 call `InvitationService.issue(kind_name, account_id=..., email=..., target=...,
 existing=...)` from the new feature's service.
 
+### Participation (step 1: mirror of Tour.bookers)
+
+A Participation is one record per event and person, in the `Participation`
+table. Its id is `{tour_id}#{user_id}` (`participation_id` in
+`api/core/participation.py`), so every write is idempotent. It holds the
+mirrored fields `attended` (booker `approved`), `late`, `yellow_card`
+(`yellowCard`), `red_card` (`redCard`), `mvp`, `goals` and `assists`, plus
+`name`, `account_id`, `event_id` (the tour id), `calendar_event_id`, `user_id`
+and `created_at`/`updated_at`. Indexes: `event_index` (`event_id`),
+`user_index` (`user_id`) and `account_id_index`. The `user_index` is keyed by
+(`user_id`, `event_id`), not by date as "person plus date" in the spec suggests;
+a date index can be added later, additively.
+
+**In step 1 `Tour.bookers` stays the source of truth and every read still uses
+it.** Participation is only a mirror. In the API, every write to `bookers` goes
+through `TourService`, which calls `ParticipationSync` (`api/services/participation_sync.py`)
+after the write with the stored-form tour before and after. The mirror is
+best-effort: a failure is logged, alerted to Slack and never fails the request.
+`get_participation_sync` (`api/di.py`) returns None when `PARTICIPATION_TABLE_NAME`
+is unset, and the feature is then a no-op.
+
+**Kill switch:** the mirror is off when `PARTICIPATION_TABLE_NAME` is unset. To
+turn it off without a code deploy, remove that variable from the API Lambda
+environment (the next CDK deploy restores it; for a durable off, ship an infra
+release).
+
+**Known limits:** `Tour.bookers` is rewritten as a whole map by its writers, so
+concurrent edits can lose an update there (pre-existing). The mirror reproduces
+what each caller saw, so such races show up as reconcile drift: they are
+detectable and repairable (`reconcile_participation.py --repair`), and must be
+fixed (per-booker updates or a fresh-read mirror) before reads move to
+Participation. "No drift" can fail occasionally on live traffic.
+
+**Operator note:** run the prod scripts from the main checkout with BOTH table
+names exported in the shell (do not rely on a `.env` found by walking up from a
+worktree), read the two printed names, and for prod neither may contain `-dev-`.
+
+**Operator scripts** (`api/migrations/`), both print the Tour and Participation
+table names first and exit with code 2 when the two belong to different
+environments. Bookers that are not a dict (malformed) are skipped: the backfill
+lists them as skipped, the reconcile ignores them.
+- `backfill_participation.py`: dry run by default, `--execute` to write.
+  Create-only: an existing Participation is never overwritten.
+- `reconcile_participation.py`: read-only by default, it reports missing, extra
+  and different rows. `--repair` writes ONLY the Participation table: it
+  re-verifies each row against a fresh consistent read of its tour before
+  writing, reports per-item errors, and re-compares after the repair. Exit
+  code 0 when clean (or clean after a repair), 1 when drift is found and not
+  repaired, drift remains after a repair or any item failed, 2 for the
+  environment mismatch above.
+- Scripts that write or delete tours directly, bypassing `TourService`, bypass
+  the mirror. `create_missing_calendars_tours.py` (raw `put_item` of tours that
+  carry bookers) leaves Participations missing. `delete_2025_tours.py` (raw
+  `delete_item` of whole tours) leaves orphan Participations whose tour no
+  longer exists: the reconcile reports them as "extra" and only
+  `reconcile_participation.py --repair` removes them. Run the reconcile (with
+  `--repair` if it reports drift) after any such script.
+
+**Not in step 1:** ClubMatch lineups and guests, `Calendar.participants` and
+`User.user_metrics`. Reads move to Participation in a later plan, first as a
+shadow comparison.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
