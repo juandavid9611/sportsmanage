@@ -284,3 +284,10 @@ def test_coach_of_two_workspaces_measures_members_against_their_own_workspace_se
     by_id = {r["userId"]: r for r in cards["highest_attendance"]["rows"]}
     assert by_id["u1"]["total"] == 2 and by_id["u3"]["total"] == 1
     assert by_id["u4"]["total"] == 1 and by_id["u4"]["pct"] == 0   # active only in ws2, never showed up
+
+
+def test_rows_of_other_sources_never_count():
+    tours = [tour("m1", scores={"home": 1, "away": 0})]
+    rows = [row("m1", "me", goals=1), {**row("m1", "me", goals=5), "source": "lineup"}]
+    svc, parts, _u, _m = build([membership("user")], tours, rows, player=True)
+    assert svc.get("competitive", user_id="me", account_id="acc1")["cards"][0]["stats"]["goals"] == 1

@@ -4,6 +4,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
+from core.participation import is_booker_row
 from .ddb_session import participation_table
 from .ddb_transactions import query_all
 
@@ -75,8 +76,9 @@ class ParticipationRepo:
         )
 
     def delete_by_event(self, event_id: str, account_id: str) -> int:
-        """Delete every row of an event in this account; returns how many."""
-        rows = self.list_by_event(event_id, account_id)
+        """Delete every BOOKER row of an event in this account (rows of other sources are kept: their own mirror
+        owns them); returns how many."""
+        rows = [r for r in self.list_by_event(event_id, account_id) if is_booker_row(r)]
         for row in rows:
             self.delete(row["id"], account_id)
         return len(rows)
