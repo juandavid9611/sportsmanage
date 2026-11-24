@@ -46,6 +46,7 @@ from services.tournament_stats_service import TournamentStatsService
 from repositories.votation_repo_ddb import VotationRepo
 from repositories.budget_item_repo_ddb import BudgetItemRepo
 from repositories.budget_quantity_repo_ddb import BudgetQuantityRepo
+from services.budget_read_service import BudgetReadService
 from services.budget_service import BudgetService
 from services.votation_service import VotationService
 from services.invitation_kinds import AdminKind, TeamOwnerKind
@@ -368,6 +369,10 @@ def get_standings_service() -> StandingsService:
 
 def get_budget_service() -> BudgetService:
     return BudgetService(BudgetItemRepo(), BudgetQuantityRepo(), WorkspaceRepo())
+
+
+def get_budget_read_service() -> BudgetReadService:
+    return BudgetReadService(BudgetItemRepo(), BudgetQuantityRepo(), _Lazy(FinanceTournamentRepo))
 
 
 def get_votation_service() -> VotationService:
