@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from auth import PermissionChecker, get_account_id, get_current_user
 from di import get_account_service
-from services.account_service import AccountService
+from services.account_service import AccountService, ProductChangeError
 from api.schemas.accounts import CreateAccount, UpdateAccount
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -26,7 +26,10 @@ async def update_current_account(
     svc: AccountService = Depends(get_account_service)
 ):
     """Update current account (admin only)"""
-    account = svc.update(account_id, update_account)
+    try:
+        account = svc.update(account_id, update_account)
+    except ProductChangeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     return account
