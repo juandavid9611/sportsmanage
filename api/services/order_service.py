@@ -148,7 +148,7 @@ class OrderService:
             },
             "total_quantity": sum(quantities.values()),
             "shipping_address": payload.shipping_address.model_dump(),
-            "payment": payload.payment.model_dump(),
+            "payment": {"payment": payload.payment.payment},  # method label only; money lives in the charge
             "status": "pending",
             "payment_request_id": None,
             "provider_check": None,

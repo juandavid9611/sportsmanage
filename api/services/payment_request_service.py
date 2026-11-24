@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from api.schemas.files import FileSpec
 from core.account_type import is_club
 from core.charge_subject import SUBJECT_FIELDS, derive_subject, subject_attrs, subject_update, subject_writes_enabled
+from core.finance_debt import debt_by_user as _debt_by_user
 from core.finance_month import month_bounds, month_key_of
 from core.finance_money import MoneyError, new_id, parse_money, plain_number, valid_file_name
 from repositories.bank_adjustment_repo_ddb import payment_request_adjustment_id
@@ -189,6 +190,11 @@ class PaymentRequestService:
         """Stored rows of the payment requests linked to finance tournaments (for the tournaments list): those of
         `tournament_ids` (one index query each) or, without ids, of any tournament."""
         return list(self.repo.list_with_tournament(account_id, tournament_ids))
+
+    def debt_by_user(self, account_id: str, user_ids: list[str] | None = None) -> dict[str, Decimal]:
+        """Unpaid balance per user from the stored charges (open states only, minus what was paid)."""
+        debt = _debt_by_user(self.repo.list_all(account_id))
+        return debt if user_ids is None else {u: debt[u] for u in user_ids if u in debt}
 
     def _require_tournament(self, tournament_id: str, account_id: str) -> dict[str, Any]:
         """A finance tournament (Finanzas > Torneos) of this account (tenant checked by the repo), else 422."""
