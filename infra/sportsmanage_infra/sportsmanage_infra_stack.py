@@ -79,6 +79,21 @@ class SportsManageInfraStack(Stack):
             projection_type=dynamodb.ProjectionType.ALL,
         )
 
+        # Sparse: the generic subject of a charge, "{subject_type}#{subject_id}" (finance_tournament, tournament,
+        # order; manual charges carry no key). Step 4 supersedes tournament_id_index with it (one GSI per update).
+        payment_request_table.add_global_secondary_index(
+            index_name="subject_index",
+            partition_key=dynamodb.Attribute(
+                name="subject_key",
+                type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(
+                name="id",
+                type=dynamodb.AttributeType.STRING
+            ),
+            projection_type=dynamodb.ProjectionType.ALL,
+        )
+
         user_table = dynamodb.Table(self, "User",
             partition_key=dynamodb.Attribute(
                 name="id",

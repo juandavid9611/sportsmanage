@@ -59,7 +59,7 @@ The goal is a model that is simple to reason about and that makes **pillar insig
 
 - Stats are already materialized on write (`services/tournament_aggregator.py`, plan `tournament-stats-materialization`). The tournament pillar reads those stored aggregates.
 - Players are the organizer's own records, not users, and need no `user_id`.
-- `payments_enabled`, `yellow_card_fee` and `red_card_fee` are stored but unused. They are removed from the rules; fees and fines become `Charge`s (4.4).
+- `payments_enabled`, `yellow_card_fee` and `red_card_fee` are NOT dead (corrected 2026-11-24 after reading the code): `api/tournaments.py::_create_card_charges` and `api/payments.py` create one charge per card when a match finishes. They stay. Step 4 only changes what those charges point at (a `subject` instead of `tournament_id`).
 - Invitations move to the platform `Invitation` (4.1).
 
 ### 4.4 Finance (shared module, per account)
@@ -115,7 +115,7 @@ Every step: dual-write, backfill, compare counts, switch reads, remove the old p
 2. **Event unification:** merge `Calendar`, `Tour`, `ClubMatch` and `TrainingSession` into `Event`, including the roughly 15 tours with no event (import or archive, decided at that step).
 3. **Competition and RosterEntry:** move 4 competitions and 89 roster rows.
 4. **Finance:** `subject` on `Charge`, one `Budget` model, `Order` cleanup, drop `FinanceTournament`. The **Financial pillar can ship earlier**, reading the existing charges, and move to the new model later.
-5. **Tournament cleanup:** remove dead fee fields; decide on the `Donation` table.
+5. **Tournament cleanup:** the fee fields are live and stay (see 4.3). Only the `Donation` table decision remains (no code uses it; keep or drop, owner's call on the data).
 
 The navigation change to pillars can start after step 1.
 
