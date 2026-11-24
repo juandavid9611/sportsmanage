@@ -142,6 +142,7 @@ def make_fine_resolver(get_event, get_match, get_tournament) -> Callable[[dict[s
         if not tournament_id:
             return None
         tournament = get_tournament(tournament_id) or {}
-        return tournament_id if tournament.get("account_id") == row.get("account_id") else None
+        account_id = row.get("account_id")
+        return tournament_id if account_id and tournament.get("account_id") == account_id else None
 
     return resolve

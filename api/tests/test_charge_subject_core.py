@@ -155,3 +155,12 @@ def test_fine_resolver_follows_event_match_tournament_and_checks_the_account():
     assert resolve({"account_id": "acc1"}) is None
     resolve({"account_id": "acc1", "reference": "ev1"})
     assert calls.count("ev1") == 1  # cached
+
+
+def test_fine_resolver_needs_an_account_on_both_sides():
+    events = {"ev1": {"id": "ev1", "match_id": "m1"}}
+    matches = {"m1": {"id": "m1", "tournament_id": "t9"}}
+    resolve = make_fine_resolver(events.get, matches.get, {"t9": {"id": "t9"}}.get)  # tournament without account
+    assert resolve({"reference": "ev1"}) is None  # neither side has an account
+    resolve = make_fine_resolver(events.get, matches.get, {"t9": {"id": "t9", "account_id": "acc1"}}.get)
+    assert resolve({"reference": "ev1"}) is None  # the charge has no account

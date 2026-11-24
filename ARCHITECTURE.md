@@ -364,12 +364,17 @@ different environments):
 - `backfill_charge_subject.py`: dry run by default, `--execute` writes. Create-only
   (never overwrites a stored subject) and writes only the three subject attributes.
 - `reconcile_charge_subject.py`: read-only; exit 0 clean, 1 drift. `--repair`
-  rewrites only the subject of missing/different rows.
+  rewrites only the subject of missing/different rows, and each write is
+  conditional on `tournament_id`/`order_id` still being what it just re-read (a
+  concurrent relink is reported as "NOT WRITTEN", never overwritten). A missing
+  fine that cannot be resolved is written as `manual`, like the backfill.
 
 A card fine whose match event was deleted cannot be resolved: the backfill writes
 it as `manual` (listed as unresolved) and the reconcile reports it as
 "unverifiable", not as drift. Linking a fine to a finance tournament replaces its
-subject (the finance link wins), so link-then-unlink leaves it `manual`.
+subject (the finance link wins), so link-then-unlink leaves it `manual`. The
+reconcile then reports it as different and `--repair` heals it back to
+`tournament#<id>` from its `reference`.
 
 The subject fields are stored only: `_map_payment_request` removes them, so no
 API response or request schema changes.
