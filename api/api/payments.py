@@ -336,7 +336,7 @@ async def create_tournament_match_charges(
         raise HTTPException(status_code=400, detail="Match is not finished")
 
     # Charges must land in the account's real workspace (same convention as
-    # tournament_invitation_service._accept: "group" everywhere else means
+    # invitation_service.accept: "group" everywhere else means
     # workspace_id, and tournaments have no workspace_id of their own), so the
     # normal Pagos/Pagos Totales pages pick them up without a tournament-specific view.
     account = account_svc.get(account_id)

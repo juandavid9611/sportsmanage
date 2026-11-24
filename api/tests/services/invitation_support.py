@@ -2,7 +2,23 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from services.tournament_invitation_service import TournamentInvitationService
+from services.invitation_kinds import AdminKind, TeamOwnerKind
+from services.invitation_service import InvitationAuthenticationRequired, InvitationService  # noqa: F401
+from services.tournament_invitations import TeamInvitations
+
+
+class Combined:
+    """The tests exercise one surface; production splits it into InvitationService and TeamInvitations."""
+
+    def __init__(self, platform, teams):
+        self._platform = platform
+        self._teams = teams
+
+    def __getattr__(self, name):
+        for target in (self._teams, self._platform):
+            if hasattr(target, name):
+                return getattr(target, name)
+        raise AttributeError(name)
 
 
 class FakeInvitationRepo:
@@ -138,17 +154,16 @@ class Fx:
 
 def make_service(fx: Fx | None = None):
     fx = fx or Fx()
-    service = TournamentInvitationService(
-        invitation_repo=fx.invitations,
-        tournament_repo=fx.tournaments,
-        tournament_team_repo=fx.teams,
-        account_repo=fx.accounts,
-        membership_svc=fx.memberships,
-        cognito_wrapper=fx.cognito,
-        notifications=fx.notifications,
-        user_repo=fx.users,
+    kinds = {
+        "admin": AdminKind(fx.accounts, fx.notifications),
+        "team_owner": TeamOwnerKind(fx.tournaments, fx.teams, fx.notifications),
+    }
+    platform = InvitationService(
+        invitation_repo=fx.invitations, account_repo=fx.accounts, membership_svc=fx.memberships,
+        cognito_wrapper=fx.cognito, user_repo=fx.users, kinds=kinds,
     )
-    return service, fx
+    teams = TeamInvitations(platform, fx.invitations, fx.tournaments, fx.teams)
+    return Combined(platform, teams), fx
 
 
 def past(days=1):

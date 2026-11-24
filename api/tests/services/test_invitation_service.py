@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 
 from tests.services.invitation_support import Fx, FakeAccounts, make_service, past
-from services.tournament_invitation_service import InvitationAuthenticationRequired
+from services.invitation_service import InvitationAuthenticationRequired
 
 
 def team_invite(svc, email="owner@x.com"):
