@@ -666,7 +666,7 @@ def _create_card_charges(
             reference=ev["id"],
         )
         try:
-            pr_svc.bulk_create(bulk_item, account_id)
+            pr_svc.bulk_create(bulk_item, account_id, subject=("tournament", tournament_id))
         except Exception as exc:
             print(f"[tournament] failed to create charge for team {team_id} event {ev.get('id')}: {exc}")
 
