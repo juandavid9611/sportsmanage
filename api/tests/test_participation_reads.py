@@ -297,3 +297,84 @@ def test_a_check_error_clears_the_suspicion():
     clock.now += 121
     reads.read("t", "acc1", tours(5), total_goals)       # mismatch: first sighting again
     assert len(alerts) == 1 and alerts[0]["level"] == "error"
+
+
+# ---- final fix wave ----
+
+import logging
+
+from services.participation_reads import describe_difference
+
+
+def _items(goals_b=2):
+    return [{"id": "a", "goals": 1}, {"id": "b", "goals": goals_b}, {"id": "c", "goals": 3}]
+
+
+def test_matching_shadow_check_logs_once_and_throttle_stays_quiet(caplog):
+    caplog.set_level(logging.INFO)
+    reads, _ = make("shadow", Repo(rows(5)))
+    reads.read("t", "acc1", tours(5), total_goals)
+    reads.read("t", "acc1", tours(5), total_goals)
+    lines = [r.getMessage() for r in caplog.records if "participation read matches" in r.getMessage()]
+    assert lines == ["participation read matches label=t account=acc1"]
+
+
+def test_mismatch_does_not_log_matches(caplog):
+    caplog.set_level(logging.INFO)
+    reads, _ = make("shadow", Repo(rows(9)))
+    reads.read("t", "acc1", tours(5), total_goals)
+    assert "participation read matches" not in caplog.text
+
+
+def test_describe_difference_changed_field_in_one_of_three():
+    d = describe_difference(_items(2), _items(7))
+    assert d == {"differing_items": 2, "differing_fields": ["goals"]}
+
+
+def test_describe_difference_item_only_on_one_side():
+    d = describe_difference(_items(), _items()[:2])
+    assert d == {"differing_items": 1, "differing_fields": []}
+
+
+def test_describe_difference_workspace_shape_uses_user_id():
+    a = [{"user": {"id": "u1"}, "goals": 1}]
+    b = [{"user": {"id": "u1"}, "goals": 2}]
+    assert describe_difference(a, b) == {"differing_items": 2, "differing_fields": ["goals"]}
+
+
+def test_describe_difference_dicts():
+    d = describe_difference({"x": 1, "y": 2, "z": 3}, {"x": 1, "y": 9, "z": 4})
+    assert d == {"differing_items": 2, "differing_fields": ["y", "z"]}
+
+
+def test_describe_difference_other_and_never_raises():
+    assert describe_difference(1, 2) == {"differing_items": 1, "differing_fields": []}
+    for a, b in ((None, None), (None, [1]), ([1, "x", None], {"a": 1}), ([{"id": 1}], [object()])):
+        out = describe_difference(a, b)
+        assert set(out) == {"differing_items", "differing_fields"}
+
+
+def test_describe_difference_caps_field_names_at_ten():
+    a = {f"k{i:02d}": 1 for i in range(15)}
+    b = {f"k{i:02d}": 2 for i in range(15)}
+    d = describe_difference(a, b)
+    assert d["differing_items"] == 15 and len(d["differing_fields"]) == 10
+
+
+def test_mismatch_alert_has_counts_and_field_names_but_no_values(caplog):
+    caplog.set_level(logging.INFO)
+    clock = Clock()
+    reads, alerts = make("shadow", Repo(rows(9)), clock)
+    compute = lambda ts: [{"id": b["id"], "secret": "SECRET-" + str(b.get("goals")), "name": b.get("name")}
+                          for t in ts for b in t["bookers"].values()]
+    src = [{"id": "tour_1", "bookers": {"u1": {"id": "u1", "name": "SECRET NAME", "goals": 5}}}]
+    for _ in range(2):
+        reads.read("t", "acc1", src, compute)
+        clock.now += 121
+    detail = alerts[0]["detail_fields"]
+    assert detail["differing_items"] == 2
+    assert detail["differing_fields"] == "name,secret"
+    assert detail["bookers_size"] == 1 and detail["participation_size"] == 1
+    for text in (str(alerts), caplog.text):
+        assert "SECRET" not in text and "Ana" not in text
+    assert "name,secret" in caplog.text

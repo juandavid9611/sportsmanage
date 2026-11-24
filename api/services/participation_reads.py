@@ -81,6 +81,67 @@ def _size(value: Any) -> int:
     return len(value) if isinstance(value, (list, tuple, dict)) else 1
 
 
+_MAX_FIELD_NAMES = 10
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, default=str)
+
+
+def _item_id(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return None
+    if item.get("id") is not None:
+        return _dump(item["id"])
+    user = item.get("user")
+    if isinstance(user, dict) and user.get("id") is not None:
+        return _dump(user["id"])
+    return None
+
+
+def _differing_keys(a: dict, b: dict) -> set:
+    return {k for k in set(a) | set(b) if k not in a or k not in b or _dump(a[k]) != _dump(b[k])}
+
+
+def _describe(primary: Any, alternative: Any) -> dict:
+    a, b = canonical(primary), canonical(alternative)
+    if isinstance(a, list) and isinstance(b, list):
+        only_a, only_b = {}, {}
+        remaining = {}
+        for item in b:
+            remaining.setdefault(_dump(item), []).append(item)
+        for item in a:
+            bucket = remaining.get(_dump(item))
+            if bucket:
+                bucket.pop()
+            else:
+                only_a.setdefault(_item_id(item), []).append(item)
+        for bucket in remaining.values():
+            for item in bucket:
+                only_b.setdefault(_item_id(item), []).append(item)
+        count = sum(map(len, only_a.values())) + sum(map(len, only_b.values()))
+        fields: set = set()
+        for item_id, left in only_a.items():
+            if item_id is None:
+                continue
+            for x, y in zip(left, only_b.get(item_id, [])):
+                if isinstance(x, dict) and isinstance(y, dict):
+                    fields |= {str(k) for k in _differing_keys(x, y)}
+        return {"differing_items": count, "differing_fields": sorted(fields)[:_MAX_FIELD_NAMES]}
+    if isinstance(a, dict) and isinstance(b, dict):
+        keys = sorted(str(k) for k in _differing_keys(a, b))
+        return {"differing_items": len(keys), "differing_fields": keys[:_MAX_FIELD_NAMES]}
+    return {"differing_items": 1, "differing_fields": []}
+
+
+def describe_difference(primary: Any, alternative: Any) -> dict:
+    """How much and which FIELD NAMES differ between two results (never values). Never raises."""
+    try:
+        return _describe(primary, alternative)
+    except Exception:  # noqa: BLE001
+        return {"differing_items": -1, "differing_fields": []}
+
+
 class ParticipationReads:
     def __init__(self, repo, *, mode: Callable[[], str] = reads_mode, alert: Callable[..., Any] = alert_with_stack,
                  clock: Callable[[], float] = time.time, shadow_interval_sec: int = 120) -> None:
@@ -127,6 +188,7 @@ class ParticipationReads:
             return
         if same:
             self._suspect.pop(key, None)
+            logger.info("participation read matches label=%s account=%s", label, account_id)
             return
         first_seen = self._suspect.get(key)
         if first_seen is None or now - first_seen > _SUSPECT_TTL_FACTOR * self._interval:
@@ -134,13 +196,17 @@ class ParticipationReads:
             self._suspect[key] = now
             logger.info("participation read differs (first sighting) label=%s account=%s", label, account_id)
             return
-        logger.warning("participation read mismatch label=%s account=%s", label, account_id)
+        diff = describe_difference(primary, alternative)
+        fields = ",".join(diff["differing_fields"])
+        logger.warning("participation read mismatch label=%s account=%s differing_items=%s differing_fields=%s",
+                       label, account_id, diff["differing_items"], fields)
         self._safe_alert(
             "mismatch", label, account_id, _MISMATCH_SUPPRESS_SEC,
             title="Participation read mismatch",
             detail_fields={
                 "label": label, "account_id": account_id,
                 "bookers_size": sizes[0], "participation_size": sizes[1],
+                "differing_items": diff["differing_items"], "differing_fields": fields,
             },
             stack="", level="warning",
         )
