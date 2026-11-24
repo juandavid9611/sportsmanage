@@ -1,0 +1,173 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from core.insights import (
+    Scope, ScopeError, player_competitive, player_training, resolve_scope, team_competitive, team_training,
+    tour_kind, tour_start, window_tours,
+)
+
+NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
+
+
+def ms(days_ago):
+    return int((NOW - timedelta(days=days_ago)).timestamp() * 1000)
+
+
+def tour(tid, kind="match", days_ago=3, group="ws1", scores=None):
+    t = {"id": tid, "eventType": kind, "available": {"startDate": ms(days_ago)}, "group": group}
+    if scores is not None:
+        t["scores"] = scores
+    return t
+
+
+def row(event, user, **kw):
+    base = {"event_id": event, "user_id": user, "name": f"N-{user}", "attended": True, "late": False,
+            "yellow_card": False, "red_card": False, "mvp": False, "goals": 0, "assists": 0}
+    base.update(kw)
+    return base
+
+
+def membership(role="user", ws="ws1", status="active", account="acc1"):
+    return {"role": role, "workspace_id": ws, "status": status, "account_id": account}
+
+
+# ── event helpers ──
+def test_tour_kind_accepts_both_spellings_and_ignores_others():
+    assert tour_kind({"eventType": "match"}) == "match"
+    assert tour_kind({"event_type": "training"}) == "training"
+    assert tour_kind({"eventType": "money"}) is None and tour_kind({}) is None
+
+
+def test_tour_start_understands_epoch_seconds_ms_and_iso():
+    s = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
+    assert tour_start({"available": {"startDate": int(s.timestamp())}}) == s
+    assert tour_start({"available": {"startDate": int(s.timestamp() * 1000)}}) == s
+    assert tour_start({"available": {"startDate": "2026-11-01T10:00:00-05:00"}}) == s
+    assert tour_start({"available": {"startDate": "garbage"}}) is None
+    assert tour_start({"available": {}}) is None and tour_start({}) is None
+
+
+def test_window_keeps_past_events_inside_the_window_of_the_right_kind_and_workspace():
+    tours = [
+        tour("a", days_ago=3), tour("old", days_ago=200), tour("future", days_ago=-2),
+        tour("t", "training", 3), tour("other", group="ws2"),
+        {"id": "nodate", "eventType": "match", "group": "ws1"},
+    ]
+    got = window_tours(tours, now=NOW, days=90, kind="match", workspace_ids=frozenset({"ws1"}))
+    assert [t["id"] for t in got] == ["a"]
+    all_ws = window_tours(tours, now=NOW, days=90, kind="match", workspace_ids=None)
+    assert sorted(t["id"] for t in all_ws) == ["a", "other"]
+
+
+# ── scope ──
+def test_admin_sees_the_club_and_can_narrow_to_a_workspace():
+    ms_ = [membership("admin", "ws1"), membership("user", "ws2")]
+    assert resolve_scope(ms_, "acc1", None) == Scope("account", None)
+    assert resolve_scope(ms_, "acc1", "ws2") == Scope("account", frozenset({"ws2"}))
+
+
+def test_coach_sees_only_the_workspaces_where_they_coach():
+    ms_ = [membership("coach", "ws1"), membership("user", "ws2")]
+    assert resolve_scope(ms_, "acc1", None) == Scope("workspace", frozenset({"ws1"}))
+    assert resolve_scope(ms_, "acc1", "ws1") == Scope("workspace", frozenset({"ws1"}))
+    with pytest.raises(ScopeError):
+        resolve_scope(ms_, "acc1", "ws2")
+
+
+def test_a_player_sees_only_themselves():
+    scope = resolve_scope([membership("user", "ws1"), membership("user", "ws2")], "acc1", None)
+    assert scope == Scope("self", frozenset({"ws1", "ws2"}))
+    assert resolve_scope([membership("user", "ws1")], "acc1", "ws1") == Scope("self", frozenset({"ws1"}))
+    with pytest.raises(ScopeError):
+        resolve_scope([membership("user", "ws1")], "acc1", "ws9")
+
+
+def test_disabled_missing_and_foreign_memberships_grant_nothing():
+    with pytest.raises(ScopeError):
+        resolve_scope([membership("admin", status="disabled")], "acc1", None)
+    with pytest.raises(ScopeError):
+        resolve_scope([membership("admin", account="other")], "acc1", None)
+    with pytest.raises(ScopeError):
+        resolve_scope([membership("admin", ws=None)], "acc1", None)
+    with pytest.raises(ScopeError):
+        resolve_scope([], "acc1", None)
+
+
+def test_a_membership_without_status_counts_as_active():
+    m = {"role": "coach", "workspace_id": "ws1"}
+    assert resolve_scope([m], "acc1", None).kind == "workspace"
+
+
+def test_admin_requested_workspace_is_not_checked_against_memberships():
+    assert resolve_scope([membership("admin", "ws1")], "acc1", "wsX") == Scope("account", frozenset({"wsX"}))
+
+
+# ── player cards ──
+def test_player_competitive_counts_only_their_rows_and_matches_in_scope():
+    matches = [tour("m1"), tour("m2"), tour("m3")]
+    rows = [
+        row("m1", "u1", goals=2, assists=1, mvp=True, yellow_card=True),
+        row("m2", "u1", attended=False, goals=5),          # did not attend: contributes nothing
+        row("m3", "u2", goals=9),                           # someone else
+        row("zzz", "u1", goals=7),                          # event outside the matches given
+    ]
+    card = player_competitive("u1", matches, rows)
+    assert card == {"matchesTotal": 3, "matchesPlayed": 1, "goals": 2, "assists": 1, "mvp": 1,
+                    "yellowCards": 1, "redCards": 0, "goalsPerMatch": 2.0}
+
+
+def test_player_competitive_with_nothing_is_zeros_not_a_crash():
+    assert player_competitive("u1", [], []) == {"matchesTotal": 0, "matchesPlayed": 0, "goals": 0, "assists": 0,
+                                                "mvp": 0, "yellowCards": 0, "redCards": 0, "goalsPerMatch": 0.0}
+
+
+def test_player_training_attendance_and_lateness():
+    sessions = [tour("t1", "training"), tour("t2", "training"), tour("t3", "training"), tour("t4", "training")]
+    rows = [row("t1", "u1"), row("t2", "u1", late=True), row("t3", "u1", attended=False)]
+    assert player_training("u1", sessions, rows) == {"sessionsTotal": 4, "sessionsAttended": 2,
+                                                     "attendancePct": 50, "late": 1}
+    assert player_training("u1", [], []) == {"sessionsTotal": 0, "sessionsAttended": 0, "attendancePct": 0, "late": 0}
+
+
+# ── team cards ──
+def test_team_competitive_record_and_rankings():
+    matches = [tour("m1", scores={"home": 3, "away": 1}), tour("m2", scores={"home": 1, "away": 1}),
+               tour("m3", scores={"home": 0, "away": 2}), tour("m4")]
+    rows = [
+        row("m1", "u1", goals=2, assists=1, mvp=True), row("m2", "u1", goals=1),
+        row("m1", "u2", goals=1, assists=3, yellow_card=True), row("m3", "u3", red_card=True, yellow_card=True),
+        row("m1", "u4", attended=False, goals=9),
+    ]
+    cards = {c["id"]: c for c in team_competitive(matches, rows, top=2)}
+    assert cards["team_record"]["stats"] == {"played": 4, "wins": 1, "draws": 2, "losses": 1,
+                                             "goalsFor": 4, "goalsAgainst": 4}
+    assert [r["userId"] for r in cards["top_scorers"]["rows"]] == ["u1", "u2"]
+    assert cards["top_scorers"]["rows"][0] == {"userId": "u1", "name": "N-u1", "goals": 3, "assists": 1}
+    assert [r["userId"] for r in cards["top_assists"]["rows"]] == ["u2", "u1"]
+    assert cards["discipline"]["rows"][0] == {"userId": "u3", "name": "N-u3", "yellowCards": 1, "redCards": 1}
+    assert cards["mvp"]["rows"] == [{"userId": "u1", "name": "N-u1", "mvp": 1}]
+
+
+def test_team_competitive_with_no_data_is_empty_not_a_crash():
+    cards = {c["id"]: c for c in team_competitive([], [])}
+    assert cards["team_record"]["stats"]["played"] == 0
+    assert cards["top_scorers"]["rows"] == [] and cards["discipline"]["rows"] == []
+
+
+def test_team_training_measures_against_the_roster():
+    sessions = [tour("t1", "training"), tour("t2", "training")]
+    rows = [row("t1", "u1"), row("t2", "u1"), row("t1", "u2")]
+    members = {"u1": "Ana", "u2": "Beto", "u3": "Cris"}      # u3 never signed up
+    cards = {c["id"]: c for c in team_training(sessions, rows, members, top=2)}
+    assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 2, "membersTracked": 3,
+                                                    "averageAttendancePct": 50}
+    assert cards["lowest_attendance"]["rows"][0] == {"userId": "u3", "name": "Cris", "attended": 0, "total": 2, "pct": 0}
+    assert [r["userId"] for r in cards["highest_attendance"]["rows"]] == ["u1", "u2"]
+
+
+def test_team_training_without_sessions_or_members_does_not_divide_by_zero():
+    cards = {c["id"]: c for c in team_training([], [], {})}
+    assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 0, "membersTracked": 0, "averageAttendancePct": 0}
+    cards = {c["id"]: c for c in team_training([], [], {"u1": "Ana"})}
+    assert cards["lowest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 0, "total": 0, "pct": 0}]
