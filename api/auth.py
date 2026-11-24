@@ -33,6 +33,7 @@ from core.capabilities import FINANCE_MANAGE, capabilities_for
 from core.product import CLUB, PRODUCTS, account_product
 from services.account_service import AccountService
 from services.membership_service import MembershipService
+from utils.slack_alerts import alert_with_stack
 
 logger = logging.getLogger(__name__)
 
@@ -271,10 +272,55 @@ class WorkspacePermissionChecker:
         return True
 
 
+_PRODUCT_ALERT_SUPPRESS_SEC = 3600
+
+
+def _safe_alert(title: str, detail_fields: dict, suppress_sec: int = _PRODUCT_ALERT_SUPPRESS_SEC) -> None:
+    """Best-effort Slack notice. Never raises, so it can never change the outcome of a request."""
+    try:
+        alert_with_stack(
+            title=title, detail_fields=detail_fields, stack="", level="warning", suppress_sec=suppress_sec
+        )
+    except Exception:
+        logger.warning("product guard Slack alert failed", exc_info=True)
+
+
 def product_enforcement() -> str:
     """'warn' logs a request that reaches the other product's route and lets it through; 'enforce' answers 403.
-    Only the router-level guards (soft) honour this switch; ClubAccountChecker always enforces."""
-    return "enforce" if os.environ.get("PRODUCT_ENFORCEMENT", "warn").strip().lower() == "enforce" else "warn"
+    Only the router-level guards (soft) honour this switch; ClubAccountChecker always enforces.
+    Any other non-empty value is treated as 'warn' but is reported loudly (log + Slack)."""
+    raw = os.environ.get("PRODUCT_ENFORCEMENT", "").strip().lower()
+    if raw == "enforce":
+        return "enforce"
+    if raw and raw != "warn":
+        logger.warning("PRODUCT_ENFORCEMENT has an unknown value %r; running in warn mode", raw)
+        _safe_alert("PRODUCT_ENFORCEMENT has an unknown value", {"value": raw, "effective_mode": "warn"})
+    return "warn"
+
+
+def _alert_product(outcome: str, account_id: str, actual: str, expected: str, mode: str, request) -> None:
+    """Slack notice about a product mismatch. Uses the route template (e.g. /tours/{tour_id}) when known so
+    ids do not defeat the suppression window. Never raises."""
+    try:
+        if request is not None:
+            route_obj = request.scope.get("route")
+            route = getattr(route_obj, "path", None) or request.url.path
+            method = request.method
+        else:
+            route, method = "-", "-"
+    except Exception:
+        route, method = "-", "-"
+    _safe_alert(
+        f"Product guard: {outcome}",
+        {
+            "account_id": account_id,
+            "account_product": actual,
+            "route_needs": expected,
+            "method": method,
+            "route": route,
+            "mode": mode,
+        },
+    )
 
 
 class RequireProduct:
@@ -294,16 +340,21 @@ class RequireProduct:
         request: Request = None,
     ) -> bool:
         account = account_svc.get(account_id)
-        if account is not None:
+        if account is None:
+            _alert_product("blocked (account not found)", account_id, "missing", self.product, product_enforcement(), request)
+        else:
             actual = account_product(account)
             if actual == self.product:
                 return True
-            if self.soft and actual in PRODUCTS and product_enforcement() == "warn":
+            mode = product_enforcement()
+            if self.soft and actual in PRODUCTS and mode == "warn":
                 route = f"{request.method} {request.url.path}" if request is not None else "-"
                 logger.warning(
                     "product mismatch: account %s is %r, the route needs %r (%s)", account_id, actual, self.product, route
                 )
+                _alert_product("allowed (warn mode)", account_id, actual, self.product, mode, request)
                 return True
+            _alert_product("blocked", account_id, actual, self.product, mode, request)
         raise HTTPException(
             status_code=HTTP_403_FORBIDDEN,
             detail=f'This feature is only available for {self.product} accounts.',
