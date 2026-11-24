@@ -73,3 +73,21 @@ def test_enforcement_mode_defaults_to_warn(monkeypatch):
     assert product_enforcement() == "warn"
     monkeypatch.setenv("PRODUCT_ENFORCEMENT", "ENFORCE")
     assert product_enforcement() == "enforce"
+
+
+def test_unknown_product_is_refused_in_warn_mode_too(monkeypatch):
+    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    with pytest.raises(HTTPException) as exc:
+        call(RequireProduct(CLUB, soft=True), {"id": "a1", "settings": {"account_type": "federation"}})
+    assert exc.value.status_code == 403
+
+
+def test_soft_warning_names_the_route(monkeypatch, caplog):
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/tours/42"))
+    checker = RequireProduct(CLUB, soft=True)
+    with caplog.at_level(logging.WARNING):
+        assert checker(account_id="a1", account_svc=FakeAccountSvc({"id": "a1", "product": TOURNAMENT}), request=request) is True
+    assert "GET /tours/42" in caplog.text

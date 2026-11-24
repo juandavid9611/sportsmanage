@@ -3,7 +3,7 @@ import os
 
 import requests
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException, Header, Query
+from fastapi import Depends, HTTPException, Header, Query, Request
 from starlette.status import HTTP_403_FORBIDDEN, HTTP_401_UNAUTHORIZED
 from typing import Optional
 
@@ -30,7 +30,7 @@ async def get_current_user(
 
 from di import get_account_service, get_membership_service
 from core.account_type import is_club
-from core.product import CLUB, account_product
+from core.product import CLUB, PRODUCTS, account_product
 from services.account_service import AccountService
 from services.membership_service import MembershipService
 from services.finance_access import is_club_finance_admin
@@ -292,15 +292,17 @@ class RequireProduct:
         self,
         account_id: str = Depends(get_account_id),
         account_svc: AccountService = Depends(get_account_service),
+        request: Request = None,
     ) -> bool:
         account = account_svc.get(account_id)
         if account is not None:
             actual = account_product(account)
             if actual == self.product:
                 return True
-            if self.soft and product_enforcement() == "warn":
+            if self.soft and actual in PRODUCTS and product_enforcement() == "warn":
+                route = f"{request.method} {request.url.path}" if request is not None else "-"
                 logger.warning(
-                    "product mismatch: account %s is %r, the route needs %r", account_id, actual, self.product
+                    "product mismatch: account %s is %r, the route needs %r (%s)", account_id, actual, self.product, route
                 )
                 return True
         raise HTTPException(
