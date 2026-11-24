@@ -356,6 +356,8 @@ class SportsManageInfraStack(Stack):
         participation_table = club_table("Participation", [
             ("event_index", "event_id", "user_id"),
             ("user_index", "user_id", "event_id"),
+            # Step 3: lineup rows (source "lineup") carry club_match_id; booker rows do not, so this index is sparse.
+            ("match_index", "club_match_id", "id"),
         ])
 
         # Unified club event (training, match, other). Step 2 mirrors Calendar, Tour and ClubMatch into it; the id is the
