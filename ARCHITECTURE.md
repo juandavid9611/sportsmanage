@@ -158,7 +158,9 @@ mirrored fields `attended` (booker `approved`), `late`, `yellow_card`
 (`yellowCard`), `red_card` (`redCard`), `mvp`, `goals` and `assists`, plus
 `name`, `account_id`, `event_id` (the tour id), `calendar_event_id`, `user_id`
 and `created_at`/`updated_at`. Indexes: `event_index` (`event_id`),
-`user_index` (`user_id`) and `account_id_index`.
+`user_index` (`user_id`) and `account_id_index`. The `user_index` is keyed by
+(`user_id`, `event_id`), not by date as "person plus date" in the spec suggests;
+a date index can be added later, additively.
 
 **In step 1 `Tour.bookers` stays the source of truth and every read still uses
 it.** Participation is only a mirror. In the API, every write to `bookers` goes
@@ -167,6 +169,22 @@ after the write with the stored-form tour before and after. The mirror is
 best-effort: a failure is logged, alerted to Slack and never fails the request.
 `get_participation_sync` (`api/di.py`) returns None when `PARTICIPATION_TABLE_NAME`
 is unset, and the feature is then a no-op.
+
+**Kill switch:** the mirror is off when `PARTICIPATION_TABLE_NAME` is unset. To
+turn it off without a code deploy, remove that variable from the API Lambda
+environment (the next CDK deploy restores it; for a durable off, ship an infra
+release).
+
+**Known limits:** `Tour.bookers` is rewritten as a whole map by its writers, so
+concurrent edits can lose an update there (pre-existing). The mirror reproduces
+what each caller saw, so such races show up as reconcile drift: they are
+detectable and repairable (`reconcile_participation.py --repair`), and must be
+fixed (per-booker updates or a fresh-read mirror) before reads move to
+Participation. "No drift" can fail occasionally on live traffic.
+
+**Operator note:** run the prod scripts from the main checkout with BOTH table
+names exported in the shell (do not rely on a `.env` found by walking up from a
+worktree), read the two printed names, and for prod neither may contain `-dev-`.
 
 **Operator scripts** (`api/migrations/`), both print the Tour and Participation
 table names first and exit with code 2 when the two belong to different
