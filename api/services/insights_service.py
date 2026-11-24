@@ -1,7 +1,7 @@
 """Role-scoped pillar insights. Scope comes ONLY from the caller's memberships (read from DynamoDB).
 
 Notes: `clock` must return an aware datetime; team rankings include ex-members who still have rows in the matches."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -31,8 +31,11 @@ def _plain(value: Any) -> Any:
 
 class InsightsService:
     def __init__(self, tour_svc, participation_repo, user_svc, membership_svc,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), *,
+                 event_reads=None, event_repo=None) -> None:
         self._tours = tour_svc
+        self._event_reads = event_reads
+        self._event_repo = event_repo
         self._participations = participation_repo
         self._users = user_svc
         self._memberships = membership_svc
@@ -44,8 +47,7 @@ class InsightsService:
             raise UnknownPillar(pillar)
         scope = resolve_scope(self._memberships.get_user_account_memberships(user_id, account_id), account_id, workspace_id)
         now = self._clock()
-        tours = window_tours(self._tours.list_tours(account_id), now=now, days=days, kind=KIND[pillar],
-                             workspace_ids=scope.workspace_ids)
+        tours = self._window_tours(pillar, account_id, now, days, scope)
         if scope.kind == "self":
             rows = [r for r in self._participations.list_by_user(user_id, account_id) if is_booker_row(r)]
             cards = self._self_cards(pillar, user_id, tours, rows)
@@ -59,6 +61,22 @@ class InsightsService:
             "generatedAt": now.isoformat(),
             "cards": cards,
         })
+
+    def _window_tours(self, pillar: str, account_id: str, now: datetime, days: int, scope: Scope):
+        """The pillar's events in the window, from Tour or (EVENT_READS) from the Event mirror."""
+        def window(tours):
+            return window_tours(tours, now=now, days=days, kind=KIND[pillar], workspace_ids=scope.workspace_ids)
+
+        if self._event_reads is None or self._event_repo is None:
+            return window(self._tours.list_tours(account_id))
+        since = (now - timedelta(days=days)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        until = (now + timedelta(seconds=1)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        return self._event_reads.read(
+            f"insights_{pillar}", account_id,
+            load_tours=lambda: self._tours.list_tours(account_id),
+            load_events=lambda: self._event_repo.list_by_account_window(account_id, since, until),
+            compute=window,
+        )
 
     @staticmethod
     def _self_cards(pillar, user_id, tours, rows):
