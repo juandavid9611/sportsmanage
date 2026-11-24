@@ -29,8 +29,9 @@ class ClubMatchLinkError(ValueError):
 
 
 class CalendarService:
-    def __init__(self, repo: CalendarRepo, s3: S3Adapter, notifier: Notifications, tour_svc: TourService, user_svc: UserService, club_match_repo: ClubMatchRepo | None = None, account_svc: AccountService | None = None):
+    def __init__(self, repo: CalendarRepo, s3: S3Adapter, notifier: Notifications, tour_svc: TourService, user_svc: UserService, club_match_repo: ClubMatchRepo | None = None, account_svc: AccountService | None = None, event_sync=None):
         self.repo = repo
+        self.event_sync = event_sync
         self.club_match_repo = club_match_repo
         self.account_svc = account_svc
         self.notifier = notifier
@@ -60,17 +61,23 @@ class CalendarService:
         club_match = self._get_linkable_match(calendar_item.clubMatchId, calendar_item.group, account_id)
         new_calendar_event = self._get_new_calendar_event(calendar_item, account_id)
         self.repo.put(new_calendar_event)
-        if club_match:
-            self._link_match(club_match, new_calendar_event["id"], account_id)
-            self._sync_match_from_event(club_match, calendar_item, account_id)
+        previous_event_id = None
+        try:
+            if club_match:
+                previous_event_id = self._link_match(club_match, new_calendar_event["id"], account_id)
+                self._sync_match_from_event(club_match, calendar_item, account_id)
 
-        users = self.user_svc.list_users(account_id, group=calendar_item.group, include_disabled=False)
-        user_emails = [user["email"] for user in users]
-        self.notifier.calendar_event_created(user_emails=user_emails, calendar_event=calendar_item)
-        
-        put_tour.calendarEventId = new_calendar_event["id"]
-        self.tour_svc.create(put_tour, account_id)
-        
+            users = self.user_svc.list_users(account_id, group=calendar_item.group, include_disabled=False)
+            user_emails = [user["email"] for user in users]
+            self.notifier.calendar_event_created(user_emails=user_emails, calendar_event=calendar_item)
+
+            put_tour.calendarEventId = new_calendar_event["id"]
+            self.tour_svc.create(put_tour, account_id)
+        finally:
+            # Also when a step above failed: the Event then reflects what was really written.
+            self._refresh_event(account_id, calendar_ids=[new_calendar_event["id"], previous_event_id],
+                                tour_ids=[put_tour.id], match_ids=[(club_match or {}).get("id")])
+
         return self._map_calendar_event(new_calendar_event)
 
     def update(self, calendar_event_id: str, account_id: str, item: PutCalendarEvent) -> dict[str, Any] | None:
@@ -78,9 +85,10 @@ class CalendarService:
         if not existing:
             return None
         updates = self._get_needed_updates(item)
+        previous_event_id = None
         # clubMatchId: "" unlinks, an id links, None leaves the link as is.
         if item.clubMatchId is not None:
-            self._sync_club_link(existing, calendar_event_id, item, account_id, updates)
+            previous_event_id = self._sync_club_link(existing, calendar_event_id, item, account_id, updates)
         if not updates:
             return self._map_calendar_event(existing)
         self.repo.update(calendar_event_id, account_id, updates)
@@ -99,6 +107,9 @@ class CalendarService:
             if match:
                 self._sync_match_from_event(match, item, account_id)
 
+        self._refresh_event(account_id, calendar_ids=[calendar_event_id, previous_event_id],
+                            tour_ids=[new_item.get("tour_id")],
+                            match_ids=[existing.get("club_match_id"), linked_match_id])
         return self._map_calendar_event(new_item)
     
     def delete(self, calendar_event_id: str, account_id: str) -> None:
@@ -108,6 +119,9 @@ class CalendarService:
         if match and match.get("calendar_event_id") == calendar_event_id:
             self.club_match_repo.update(match["id"], account_id, {"calendar_event_id": None})
         self.repo.delete(calendar_event_id, account_id)
+        # The tour (and its results) stays, as before: its Event becomes a tour-only event.
+        self._refresh_event(account_id, calendar_ids=[calendar_event_id],
+                            tour_ids=[(existing or {}).get("tour_id")], match_ids=[match_id])
 
 
     def participate(self, calendar_event_id: str, account_id: str, user, participate_data: ParticipationRequest) -> dict[str, Any] | None:
@@ -241,10 +255,13 @@ class CalendarService:
             },
         )
 
-    def _link_match(self, match: dict[str, Any], event_id: str, account_id: str) -> None:
-        if match.get("calendar_event_id") and match["calendar_event_id"] != event_id:
-            self._clear_event_link(match["calendar_event_id"], match["id"], account_id)
+    def _link_match(self, match: dict[str, Any], event_id: str, account_id: str) -> str | None:
+        """Point the match at `event_id`; returns the event it was linked to before (now unlinked), if any."""
+        previous = match.get("calendar_event_id")
+        if previous and previous != event_id:
+            self._clear_event_link(previous, match["id"], account_id)
         self.club_match_repo.update(match["id"], account_id, {"calendar_event_id": event_id})
+        return previous if previous != event_id else None
 
     def _clear_event_link(self, event_id: str, match_id: str, account_id: str) -> None:
         """Unlink a (previous) event that still points at this match."""
@@ -254,12 +271,13 @@ class CalendarService:
 
     def _sync_club_link(
         self, existing: dict[str, Any], event_id: str, item: PutCalendarEvent, account_id: str, updates: dict[str, Any]
-    ) -> None:
-        """Apply an explicit clubMatchId on update ("" = unlink), adding the event-side change to `updates`."""
+    ) -> str | None:
+        """Apply an explicit clubMatchId on update ("" = unlink), adding the event-side change to `updates`.
+        Returns the other event the new match was linked to before, if any."""
         old_match_id = existing.get("club_match_id")
         new_match_id = item.clubMatchId or None
         if new_match_id == old_match_id:
-            return
+            return None
         # Validate the new match first so a bad id can't leave the old link half-cleared.
         new_match = self._get_linkable_match(new_match_id, existing.get("user_group") or item.group, account_id)
         if old_match_id:
@@ -268,8 +286,18 @@ class CalendarService:
                 self.club_match_repo.update(old_match_id, account_id, {"calendar_event_id": None})
         updates["club_match_id"] = new_match_id
         if new_match:
-            self._link_match(new_match, event_id, account_id)  # date/rival sync happens after the update
-    
+            return self._link_match(new_match, event_id, account_id)  # date/rival sync happens after the update
+        return None
+
+    def _refresh_event(self, account_id: str, *, calendar_ids=(), tour_ids=(), match_ids=()) -> None:
+        """Rebuild the Events of the touched sources. Best-effort: never reaches the request."""
+        if self.event_sync is None:
+            return
+        try:
+            self.event_sync.refresh(account_id, calendar_ids=calendar_ids, tour_ids=tour_ids, match_ids=match_ids)
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("event mirror failed", exc_info=True)
+
     def _map_attribute_key(self, key: str) -> str:
         if key in self._custom_mapping_keys:
             return self._custom_mapping_keys[key]

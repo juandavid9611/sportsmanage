@@ -14,11 +14,16 @@ from utils.datetime_utils import format_datetime_pretty_es, parse_timestamp_to_d
 
 logger = logging.getLogger(__name__)
 
+# Stored tour attributes that do not feed the Event read model: a write that touches only these refreshes nothing.
+_NOT_EVENT_FIELDS = {"bookers", "images"}
+
 
 class TourService:
-    def __init__(self, repo: TourRepo, s3: S3Adapter, notifier: Notifications, participation_sync=None):
+    def __init__(self, repo: TourRepo, s3: S3Adapter, notifier: Notifications, participation_sync=None,
+                 event_sync=None):
         self.repo = repo
         self._participation_sync = participation_sync
+        self._event_sync = event_sync
         self.notifier = notifier
         self.s3 = s3
         self._excluded_fields = ["id"]
@@ -43,6 +48,7 @@ class TourService:
         new_tour = self._get_new_tour(item, account_id)
         self.repo.put(new_tour)
         self._mirror(None, copy.deepcopy(new_tour))
+        self._refresh_event(account_id, new_tour)
         return self._map_tour(new_tour)
 
     def update(self, tour_id: str, account_id: str, item: PutTour) -> dict[str, Any] | None:
@@ -58,6 +64,8 @@ class TourService:
             raise ValueError(f"Tour {tour_id} not found after update.")
         # `updated` is the strongly consistent post-write state; the re-read may still be the pre-write item.
         self._mirror(existing, copy.deepcopy(updated or new_item))
+        if set(updates) - _NOT_EVENT_FIELDS:
+            self._refresh_event(account_id, existing, updated or new_item)
         return self._map_tour(new_item)
 
     def update_attributes(self, tour_id: str, account_id: str, **attrs) -> dict[str, Any] | None:
@@ -79,16 +87,19 @@ class TourService:
             raise ValueError(f"Tour {tour_id} not found after update.")
         # `updated` is the strongly consistent post-write state; the re-read may still be the pre-write item.
         self._mirror(existing, copy.deepcopy(updated or new_item))
+        if set(updates) - _NOT_EVENT_FIELDS:
+            self._refresh_event(account_id, existing, updated or new_item)
         return self._map_tour(new_item)
 
     def delete(self, tour_id: str, account_id: str) -> None:
-        if self._participation_sync is None:
+        if self._participation_sync is None and self._event_sync is None:
             self.repo.delete(tour_id, account_id)
             return
         existing = self.repo.get(tour_id, account_id)
         self.repo.delete(tour_id, account_id)
         if existing:
             self._mirror(existing, None)
+            self._refresh_event(account_id, existing)
 
     def generate_put_presigned_urls(self, tour_id: str, account_id: str, files: list[FileSpec]) -> dict[str, dict[str, str]]:
         # TODO failing with multiple files in different calls - check why
@@ -165,6 +176,18 @@ class TourService:
             self._participation_sync.sync(before, after)
         except Exception:  # noqa: BLE001 - the mirror must never break the request
             logger.warning("participation mirror failed", exc_info=True)
+
+    def _refresh_event(self, account_id: str, *tours: dict[str, Any] | None) -> None:
+        """Rebuild the Event of these STORED-form tours and of the calendar events they point at. Best-effort:
+        whatever happens here never reaches the request."""
+        if self._event_sync is None:
+            return
+        tours = [t for t in tours if t]
+        try:
+            self._event_sync.refresh(account_id, tour_ids=[t.get("id") for t in tours],
+                                     calendar_ids=[t.get("calendar_event_id") for t in tours])
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("event mirror failed", exc_info=True)
 
     def _get_new_tour(self, item: PutTour, account_id: str) -> dict[str, Any]:
         return {

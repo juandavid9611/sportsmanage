@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -15,6 +16,8 @@ from repositories.calendar_repo_ddb import CalendarRepo
 from repositories.club_match_repo_ddb import ClubMatchRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
+
+logger = logging.getLogger(__name__)
 
 LINEUP_STATUSES = ("titular", "suplente", "")
 
@@ -108,11 +111,13 @@ class ClubTournamentService:
         roster_repo: ClubRosterRepo,
         match_repo: ClubMatchRepo,
         calendar_repo: CalendarRepo,
+        event_sync=None,
     ):
         self.tournament_repo = tournament_repo
         self.roster_repo = roster_repo
         self.match_repo = match_repo
         self.calendar_repo = calendar_repo
+        self.event_sync = event_sync
 
     # ── Tournaments ──────────────────────────────────────────────────
 
@@ -155,9 +160,14 @@ class ClubTournamentService:
         """Cascade: matches (clearing calendar links) and roster first, the tournament last so a retry still works."""
         if not self._tournament(tournament_id, workspace_id, account_id):
             return False
-        for match in self.match_repo.list_by_tournament(tournament_id, account_id):
-            self._unlink_calendar_event(match, account_id)
-            self.match_repo.delete(match["id"], account_id)
+        matches = self.match_repo.list_by_tournament(tournament_id, account_id)
+        try:
+            for match in matches:
+                self._unlink_calendar_event(match, account_id)
+                self.match_repo.delete(match["id"], account_id)
+        finally:
+            self._refresh_event(account_id, match_ids=[m["id"] for m in matches],
+                                calendar_ids=[m.get("calendar_event_id") for m in matches])
         for entry in self.roster_repo.list_by_tournament(tournament_id, account_id):
             self.roster_repo.delete(entry["id"], account_id)
         self.tournament_repo.delete(tournament_id, account_id)
@@ -270,6 +280,7 @@ class ClubTournamentService:
             "updated_at": now,
         }
         self.match_repo.put(item)
+        self._refresh_event(account_id, match_ids=[item["id"]])
         return self._map_match(item)
 
     def update_match(
@@ -282,6 +293,7 @@ class ClubTournamentService:
             account_id,
             {"date": validate_match_date(body.date), "rival": body.rival.strip(), "updated_at": _now()},
         )
+        self._refresh_event(account_id, match_ids=[match_id])
         return self._map_match(self.match_repo.get(match_id, account_id))
 
     def delete_match(self, tournament_id: str, match_id: str, workspace_id: str, account_id: str) -> bool:
@@ -290,6 +302,7 @@ class ClubTournamentService:
             return False
         self._unlink_calendar_event(match, account_id)
         self.match_repo.delete(match_id, account_id)
+        self._refresh_event(account_id, match_ids=[match_id], calendar_ids=[match.get("calendar_event_id")])
         return True
 
     def save_lineup(
@@ -382,6 +395,15 @@ class ClubTournamentService:
         if user_id:
             taken_user_ids.add(user_id)
         return self._map_roster(item)
+
+    def _refresh_event(self, account_id: str, *, match_ids=(), calendar_ids=()) -> None:
+        """Rebuild the Events of the touched matches and calendar events. Best-effort: never reaches the request."""
+        if self.event_sync is None:
+            return
+        try:
+            self.event_sync.refresh(account_id, match_ids=match_ids, calendar_ids=calendar_ids)
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("event mirror failed", exc_info=True)
 
     def _unlink_calendar_event(self, match: dict[str, Any], account_id: str) -> None:
         """Clear the calendar event's pointer to this match so it doesn't dangle."""
