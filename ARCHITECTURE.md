@@ -161,8 +161,8 @@ and `created_at`/`updated_at`. Indexes: `event_index` (`event_id`),
 `user_index` (`user_id`) and `account_id_index`.
 
 **In step 1 `Tour.bookers` stays the source of truth and every read still uses
-it.** Participation is only a mirror. Every write to `bookers` goes through
-`TourService`, which calls `ParticipationSync` (`api/services/participation_sync.py`)
+it.** Participation is only a mirror. In the API, every write to `bookers` goes
+through `TourService`, which calls `ParticipationSync` (`api/services/participation_sync.py`)
 after the write with the stored-form tour before and after. The mirror is
 best-effort: a failure is logged, alerted to Slack and never fails the request.
 `get_participation_sync` (`api/di.py`) returns None when `PARTICIPATION_TABLE_NAME`
@@ -170,19 +170,27 @@ is unset, and the feature is then a no-op.
 
 **Operator scripts** (`api/migrations/`), both print the Tour and Participation
 table names first and exit with code 2 when the two belong to different
-environments:
+environments. Bookers that are not a dict (malformed) are skipped: the backfill
+lists them as skipped, the reconcile ignores them.
 - `backfill_participation.py`: dry run by default, `--execute` to write.
   Create-only: an existing Participation is never overwritten.
 - `reconcile_participation.py`: read-only by default, it reports missing, extra
   and different rows. `--repair` writes ONLY the Participation table: it
   re-verifies each row against a fresh consistent read of its tour before
-  writing, reports per-item errors, and re-compares after the repair.
-- Scripts that write `Tour.bookers` directly, such as
-  `create_missing_calendars_tours.py` and `delete_2025_tours.py`, bypass the
-  mirror: run the reconcile afterwards.
+  writing, reports per-item errors, and re-compares after the repair. Exit
+  code 0 when clean (or clean after a repair), 1 when drift is found and not
+  repaired, drift remains after a repair or any item failed, 2 for the
+  environment mismatch above.
+- Scripts that write or delete tours directly, bypassing `TourService`, bypass
+  the mirror. `create_missing_calendars_tours.py` (raw `put_item` of tours that
+  carry bookers) leaves Participations missing. `delete_2025_tours.py` (raw
+  `delete_item` of whole tours) leaves orphan Participations whose tour no
+  longer exists: the reconcile reports them as "extra" and only
+  `reconcile_participation.py --repair` removes them. Run the reconcile (with
+  `--repair` if it reports drift) after any such script.
 
 **Not in step 1:** ClubMatch lineups and guests, `Calendar.participants` and
-`User.user_metrics`. Reads move to Participation in the next plan, first as a
+`User.user_metrics`. Reads move to Participation in a later plan, first as a
 shadow comparison.
 
 ### How the frontend selects the account
