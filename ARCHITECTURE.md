@@ -379,6 +379,30 @@ reconcile then reports it as different and `--repair` heals it back to
 The subject fields are stored only: `_map_payment_request` removes them, so no
 API response or request schema changes.
 
+### Debt from charges
+
+A person's debt is computed, not stored: `api/core/finance_debt.py` sums, per
+`user_id`, `user_price - paid_amount` (never below zero) over the charges in an
+open state (`pending`, `overdue`, `partial`, `approval_pending`); paid and
+canceled charges count 0. `PaymentRequestService.debt_by_user(account_id,
+user_ids=None)` reads the account's charges once (tenant scoped) and optionally
+keeps only the given users. No route exposes it yet, and the hand-typed
+`user_metrics.deuda_acumulada` is untouched.
+
+### Budget read model
+
+`GET /budgets` serves ONE `Budget` shape over the two budget models that exist
+today, read-only and without moving data (guard: `ClubFinanceAdminChecker`, like
+`/budget-items`). Exactly one selector is required, otherwise 422:
+`?period=YYYY-MM` returns the monthly budget (one line per `BudgetItem` that has a
+`BudgetQuantity` row for that month; `amount = unit_cost * quantity`), and
+`?subject_type=finance_tournament&subject_id=ftn_*` returns the budget of a
+`FinanceTournament` (one line per cost line, `quantity = expected_players` when
+`per_player`; `expected_income = expected_players * price_per_player`; another
+club's tournament is 404). The mapping is pure (`api/core/budget_model.py`) and
+the read service is `api/services/budget_read_service.py`. Writes stay on
+`/budget-items`, `/budget-quantities` and `/finance-tournaments`.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
