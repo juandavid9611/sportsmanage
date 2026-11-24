@@ -172,10 +172,19 @@ def get_calendar_service() -> CalendarService:
         account_svc=get_account_service(),
     )
 
+def get_participation_sync():
+    """The Participation mirror, or None when the table is not configured (the API then behaves as before)."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    from repositories.participation_repo_ddb import ParticipationRepo
+    from services.participation_sync import ParticipationSync
+    return ParticipationSync(ParticipationRepo())
+
+
 def get_tour_service() -> TourService:
     repo = TourRepo()
     s3 = S3Adapter()
-    return TourService(repo, s3, get_notification_orchestator())
+    return TourService(repo, s3, get_notification_orchestator(), participation_sync=get_participation_sync())
 
 def get_user_service() -> UserService:
     repo = UserRepo()

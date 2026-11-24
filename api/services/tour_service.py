@@ -1,3 +1,4 @@
+import copy
 import re
 from uuid import uuid4
 from typing import Any
@@ -12,8 +13,9 @@ from utils.datetime_utils import format_datetime_pretty_es, parse_timestamp_to_d
 
 
 class TourService:
-    def __init__(self, repo: TourRepo, s3: S3Adapter, notifier: Notifications):
+    def __init__(self, repo: TourRepo, s3: S3Adapter, notifier: Notifications, participation_sync=None):
         self.repo = repo
+        self._participation_sync = participation_sync
         self.notifier = notifier
         self.s3 = s3
         self._excluded_fields = ["id"]
@@ -37,6 +39,7 @@ class TourService:
     def create(self, item: PutTour, account_id: str) -> dict[str, Any]:
         new_tour = self._get_new_tour(item, account_id)
         self.repo.put(new_tour)
+        self._mirror(None, copy.deepcopy(new_tour))
         return self._map_tour(new_tour)
 
     def update(self, tour_id: str, account_id: str, item: PutTour) -> dict[str, Any] | None:
@@ -50,6 +53,7 @@ class TourService:
         new_item = self.repo.get(tour_id, account_id)
         if not new_item:
             raise ValueError(f"Tour {tour_id} not found after update.")
+        self._mirror(existing, copy.deepcopy(new_item))
         return self._map_tour(new_item)
 
     def update_attributes(self, tour_id: str, account_id: str, **attrs) -> dict[str, Any] | None:
@@ -69,10 +73,14 @@ class TourService:
         new_item = self.repo.get(tour_id, account_id)
         if not new_item:
             raise ValueError(f"Tour {tour_id} not found after update.")
+        self._mirror(existing, copy.deepcopy(new_item))
         return self._map_tour(new_item)
 
     def delete(self, tour_id: str, account_id: str) -> None:
+        existing = self.repo.get(tour_id, account_id)
         self.repo.delete(tour_id, account_id)
+        if existing:
+            self._mirror(existing, None)
 
     def generate_put_presigned_urls(self, tour_id: str, account_id: str, files: list[FileSpec]) -> dict[str, dict[str, str]]:
         # TODO failing with multiple files in different calls - check why
@@ -120,6 +128,7 @@ class TourService:
         existing = self.repo.get(tour_id, account_id)
         if not existing:
             return None
+        before = copy.deepcopy(existing)
         bookers = existing.get("bookers", {})
         if booker_id not in bookers:
             raise ValueError(f"Booker {booker_id} not found in Tour {tour_id}")
@@ -136,7 +145,14 @@ class TourService:
             raise ValueError(f"Property {patch_property.name} not found")
         bookers[booker_id] = booker
         self.repo.update(tour_id, account_id, {"bookers": bookers})
+        self._mirror(before, {**existing, "bookers": bookers})
         return bookers
+
+    def _mirror(self, before: dict[str, Any] | None, after: dict[str, Any] | None) -> None:
+        """Mirror a bookers change into Participation. Takes tours in STORED form (call it before `_map_tour`,
+        which renames keys in place). Best-effort: ParticipationSync never raises."""
+        if self._participation_sync is not None:
+            self._participation_sync.sync(before, after)
 
     def _get_new_tour(self, item: PutTour, account_id: str) -> dict[str, Any]:
         return {
