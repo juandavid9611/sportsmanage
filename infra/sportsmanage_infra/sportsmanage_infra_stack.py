@@ -358,6 +358,14 @@ class SportsManageInfraStack(Stack):
             ("user_index", "user_id", "event_id"),
         ])
 
+        # Unified club event (training, match, other). Step 2 mirrors Calendar, Tour and ClubMatch into it; the id is the
+        # tour id when a tour backs the event, else "cal_<calendar id>" or "cm_<match id>" (api/core/events.py).
+        event_table = club_table("Event", [
+            ("account_start_index", "account_id", "start_at"),
+            ("workspace_start_index", "workspace_id", "start_at"),
+            ("competition_index", "competition_id", "start_at"),
+        ])
+
         # ── Tournaments Feature ──────────────────────────────────────────
 
         tournament_table = dynamodb.Table(
@@ -629,6 +637,7 @@ class SportsManageInfraStack(Stack):
                 "PAYMENT_SUBMISSION_TABLE_NAME": payment_submission_table.table_name,
                 "FINANCE_TOURNAMENT_TABLE_NAME": finance_tournament_table.table_name,
                 "PARTICIPATION_TABLE_NAME": participation_table.table_name,
+                "EVENT_TABLE_NAME": event_table.table_name,
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
@@ -825,6 +834,7 @@ class SportsManageInfraStack(Stack):
         payment_submission_table.grant_read_write_data(api);
         finance_tournament_table.grant_read_write_data(api);
         participation_table.grant_read_write_data(api)
+        event_table.grant_read_write_data(api)
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")
         pool.grant(api, "cognito-idp:AdminGetUser")
