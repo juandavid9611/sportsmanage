@@ -79,3 +79,10 @@ def test_delete_by_event_removes_only_that_event_in_that_account(repo):
     assert repo.delete_by_event("tour_1", "other") == 0
     assert repo.delete_by_event("tour_1", "acc1") == 2
     assert [i["id"] for i in repo.list_by_account("acc1")] == ["tour_2#u1"]
+
+
+def test_delete_by_event_keeps_rows_of_other_sources(repo):
+    repo.upsert(item("tour_1", "u1"))
+    repo.upsert({**item("tour_1", "u2"), "id": "lineup#m1#r2", "source": "lineup"})
+    assert repo.delete_by_event("tour_1", "acc1") == 1
+    assert [i["id"] for i in repo.list_by_event("tour_1", "acc1")] == ["lineup#m1#r2"]

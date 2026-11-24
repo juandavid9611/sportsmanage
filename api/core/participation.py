@@ -12,6 +12,14 @@ _FLAGS = (("attended", "approved"), ("late", "late"), ("yellow_card", "yellowCar
 _COUNTERS = (("goals", "goals"), ("assists", "assists"))
 CORE_FIELDS = tuple(name for name, _ in _FLAGS + _COUNTERS)
 
+# Rows mirrored from Tour.bookers carry no `source` (step 1). Other sources (the lineup mirror, step 3) set one and
+# are never read, compared, repaired or deleted as bookers.
+BOOKER_SOURCE = "booker"
+
+
+def is_booker_row(item: dict[str, Any]) -> bool:
+    return (item.get("source") or BOOKER_SOURCE) == BOOKER_SOURCE
+
 
 def participation_id(event_id: str, user_id: str) -> str:
     return f"{event_id}#{user_id}"
@@ -111,7 +119,7 @@ def compare(tours: Iterable[dict[str, Any]], participations: Iterable[dict[str, 
         for user_id, booker in _bookers(tour).items():
             if isinstance(booker, dict):
                 expected[participation_id(tour["id"], user_id)] = booker_core(booker)
-    actual = {p["id"]: participation_core(p) for p in participations}
+    actual = {p["id"]: participation_core(p) for p in participations if is_booker_row(p)}
     different = []
     for pid in sorted(expected.keys() & actual.keys()):
         diff = {f: (expected[pid][f], actual[pid][f]) for f in CORE_FIELDS if expected[pid][f] != actual[pid][f]}
@@ -184,7 +192,7 @@ def bookers_by_event(participations: Iterable[dict[str, Any]]) -> dict[str, dict
     ordered = sorted(participations, key=lambda p: (str(p.get("event_id") or ""), str(p.get("user_id") or "")))
     for item in ordered:
         event_id, user_id = item.get("event_id"), item.get("user_id")
-        if not event_id or not user_id:
+        if not event_id or not user_id or not is_booker_row(item):
             continue
         grouped.setdefault(event_id, {})[user_id] = booker_from_participation(item)
     return grouped
