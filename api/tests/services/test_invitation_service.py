@@ -219,3 +219,31 @@ def test_team_invite_with_different_email_casing_creates_a_second_row_current_be
     assert second["id"] != first["id"]
     assert len(fx.invitations.rows) == 2
     assert len(fx.notifications.team_owner_invited_calls) == 2
+
+
+def legacy_team_invite(svc, fx, stored):
+    """A pending team invitation whose row predates invitation_type (key missing) or stores None."""
+    inv = team_invite(svc)
+    if stored == "missing":
+        del fx.invitations.rows[inv["id"]]["invitation_type"]
+    else:
+        fx.invitations.rows[inv["id"]]["invitation_type"] = None
+    return inv
+
+
+@pytest.mark.parametrize("stored", ["missing", "none"])
+def test_legacy_row_without_invitation_type_summarises_as_team_owner(stored):
+    svc, fx = make_service()
+    inv = legacy_team_invite(svc, fx, stored)
+    summary = svc.get_public_summary(token=inv["token"])
+    assert summary["tournament_name"] == "Copa" and summary["team_name"] == "Los Tigres"
+
+
+@pytest.mark.parametrize("stored", ["missing", "none"])
+def test_legacy_row_without_invitation_type_accepts_as_team_owner(stored):
+    svc, fx = make_service()
+    inv = legacy_team_invite(svc, fx, stored)
+    svc.accept(token=inv["token"], password="Pw123456!", authenticated_user_id=None, authenticated_email=None)
+    assert fx.memberships.created == [
+        {"user_id": "sub-owner@x.com", "account_id": "acc1", "workspace_id": "ws_main", "role": "team_owner"}]
+    assert fx.teams.rows["team1"]["owner_user_id"] == "sub-owner@x.com"

@@ -34,7 +34,7 @@ class InvitationService:
         self._kinds = kinds
 
     def _kind_of(self, inv: dict) -> InvitationKind:
-        return self._kinds[inv.get("invitation_type", DEFAULT_KIND)]
+        return self._kinds[inv.get("invitation_type") or DEFAULT_KIND]
 
     def issue(self, kind_name: str, *, account_id: str, email: str, target: dict, existing: list[dict]) -> dict:
         """Idempotent: a pending or accepted row in `existing` is returned without resending. Expired and
