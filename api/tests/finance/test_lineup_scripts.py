@@ -48,3 +48,26 @@ def test_reconcile_repairs_drift(sources):
     assert reconcile.run(do_repair=False) == 1
     assert reconcile.run(do_repair=True) == 0
     assert sorted(lineup_rows()) == ["lineup#m1#r1"] and lineup_rows()["lineup#m1#r1"]["minutes"] == 90
+
+
+def test_dry_run_reports_how_many_rows_would_be_created_and_deleted(sources, capsys):
+    participation_table().put_item(Item={"id": "lineup#m1#gone", "account_id": "acc1", "source": "lineup",
+                                         "club_match_id": "m1"})
+    assert backfill.run(execute=False) == 0
+    out = capsys.readouterr().out
+    assert "would create 1 lineup rows, update 0, delete 1" in out
+    assert sorted(lineup_rows()) == ["lineup#m1#gone"]
+
+
+def test_rows_without_an_account_are_skipped_and_reported_not_raised(sources, capsys):
+    club_match_table().put_item(Item={"id": "m_bad", "tournament_id": "ct1", "lineup": {"entries": [
+        {"roster_entry_id": "r1", "called_up": True}]}})
+    participation_table().put_item(Item={"id": "lineup#m1#orphan", "source": "lineup", "club_match_id": "m1"})
+    assert backfill.run(execute=False) == 0
+    assert "m_bad" in capsys.readouterr().out
+    assert backfill.run(execute=True) == 0
+    assert reconcile.run(do_repair=False) == 1  # the account-less lineup row is reported as extra
+    out = capsys.readouterr().out
+    assert "m_bad" in out and "lineup#m1#orphan" in out
+    assert reconcile.run(do_repair=True) == 1  # skipped (reported), never raised: it stays
+    assert "lineup#m1#orphan" in lineup_rows()

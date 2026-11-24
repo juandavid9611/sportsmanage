@@ -18,36 +18,27 @@ Usage:
 import argparse
 import os
 import sys
-from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
 load_dotenv()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.events import event_id_for, group_all, same_environment  # noqa: E402
-from core.lineups import LINEUP_SOURCE, lineup_drift, plan_lineup_rows, stat_conflicts  # noqa: E402
+from core.events import same_environment  # noqa: E402
+from core.lineups import stat_conflicts  # noqa: E402
 from repositories.club_roster_repo_ddb import ClubRosterRepo  # noqa: E402
 from repositories.event_repo_ddb import EventSources  # noqa: E402
 from repositories.participation_repo_ddb import ParticipationRepo  # noqa: E402
 from services.lineup_sync import LineupSync  # noqa: E402
-from migrations.backfill_lineups import scan_all, tables  # noqa: E402
+from migrations.backfill_lineups import load_plan, tables  # noqa: E402
 
 SHOWN = 20
 
 
 def load(named):
-    now = datetime.now(timezone.utc).isoformat()
-    calendars = scan_all(named["Calendar"], ConsistentRead=True)
-    tours = scan_all(named["Tour"], ConsistentRead=True)
-    matches = scan_all(named["ClubMatch"], ConsistentRead=True)
-    roster = {r["id"]: r for r in scan_all(named["ClubRosterEntry"], ConsistentRead=True)}
-    rows = scan_all(named["Participation"], ConsistentRead=True)
-    event_of_match = {g.match["id"]: event_id_for(g) for g in group_all(calendars, tours, matches) if g.match}
-    planned = [row for m in matches for row in plan_lineup_rows(m, roster, event_of_match[m["id"]], now)]
-    stored = [r for r in rows if r.get("source") == LINEUP_SOURCE]
+    planned, stored, rows, drift, matches = load_plan(named)
     print(f"{len(matches)} club matches, {len(planned)} expected lineup rows, {len(stored)} stored lineup rows")
-    return planned, stored, rows, lineup_drift(planned, stored)
+    return planned, stored, rows, drift
 
 
 def print_drift(drift: dict) -> None:
@@ -90,6 +81,9 @@ def run(do_repair: bool) -> int:
     per_account: dict[str, set[str]] = {}
     for rid in drifted:
         row = by_id[rid]
+        if not row.get("account_id"):
+            print(f"  SKIPPED {rid}: no account_id")
+            continue
         per_account.setdefault(row["account_id"], set()).add(row.get("club_match_id") or rid.split("#")[1])
     for account_id, match_ids in sorted(per_account.items()):
         sync.sync_matches(account_id, match_ids)
