@@ -48,11 +48,18 @@ def run(repair: bool) -> int:
     failed = 0
     for item_id in drift["missing"] + [d[0] for d in drift["different"]]:
         fresh = table.get_item(Key={"id": item_id}, ConsistentRead=True).get("Item")
-        expected = expected_subject(fresh, resolve) if fresh else None
-        if expected is None:
+        if not fresh:
             continue
+        expected = expected_subject(fresh, resolve)
+        if expected is None:
+            if fresh.get("subject_type"):
+                continue  # unverifiable (event deleted): keep what is stored
+            expected = ("manual", None)  # same as the backfill: an unresolvable missing fine becomes manual
+        guard = {"tournament_id": fresh.get("tournament_id"), "order_id": fresh.get("order_id")}
         try:
-            write_subject(table, item_id, subject_attrs(*expected), create_only=False)
+            if not write_subject(table, item_id, subject_attrs(*expected), create_only=False, guard=guard):
+                failed += 1
+                print(f"  NOT WRITTEN {item_id}: the row changed since it was read, re-run the reconcile")
         except Exception as exc:  # noqa: BLE001
             failed += 1
             print(f"  ERROR {item_id}: {type(exc).__name__}")

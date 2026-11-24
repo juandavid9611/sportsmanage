@@ -58,3 +58,39 @@ def test_repair_fixes_only_the_subject(scripts):
     assert reconcile.run(repair=True) == 0
     row = get_pr("b")
     assert row["subject_key"] == "finance_tournament#ftn_2" and row["tournament_id"] == "ftn_2"
+
+
+def test_repair_does_not_overwrite_a_concurrent_relink(scripts, monkeypatch, capsys):
+    _, reconcile = scripts
+    _with("r", tournament_id="ftn_2", **subject_attrs("finance_tournament", "ftn_1"))
+    table = payment_request_table()
+    original = reconcile.payment_request_table
+
+    class Racy:
+        """Delegates to the real table; after the consistent re-read a relink lands before the write."""
+
+        def __getattr__(self, name):
+            return getattr(table, name)
+
+        def get_item(self, **kw):
+            resp = table.get_item(**kw)
+            if kw.get("ConsistentRead"):
+                table.update_item(Key={"id": "r"}, UpdateExpression="SET tournament_id = :t, subject_id = :t, "
+                                  "subject_key = :k", ExpressionAttributeValues={
+                                      ":t": "ftn_3", ":k": "finance_tournament#ftn_3"})
+            return resp
+
+    monkeypatch.setattr(reconcile, "payment_request_table", lambda: Racy())
+    assert reconcile.run(repair=True) == 1  # reported, not clean
+    assert "NOT WRITTEN" in capsys.readouterr().out
+    row = get_pr("r")
+    assert row["tournament_id"] == "ftn_3"
+    assert row["subject_key"] == "finance_tournament#ftn_3"  # the concurrent relink survived
+    monkeypatch.setattr(reconcile, "payment_request_table", original)
+
+
+def test_repair_writes_manual_for_an_unresolvable_missing_fine(scripts):
+    _, reconcile = scripts
+    _with("g", category="tournament_fine", reference="ev_gone")
+    assert reconcile.run(repair=True) == 0
+    assert get_pr("g")["subject_type"] == "manual"

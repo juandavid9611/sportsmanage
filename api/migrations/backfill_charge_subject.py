@@ -50,8 +50,11 @@ def table_names() -> list[str]:
                              tournament_table())]
 
 
-def write_subject(table, item_id: str, attrs: dict, *, create_only: bool) -> bool:
-    """SET only the subject attributes (REMOVE subject_id/subject_key for manual). False if the condition failed."""
+def write_subject(table, item_id: str, attrs: dict, *, create_only: bool, guard: dict | None = None) -> bool:
+    """SET only the subject attributes (REMOVE subject_id/subject_key for manual). False if the condition failed.
+
+    `guard` {field: value}: the write only happens if each field still equals the value just read (or is still
+    absent when the value is None), so a concurrent relink is never overwritten."""
     names = {f"#{k}": k for k in attrs}
     sets = ", ".join(f"#{k} = :{k}" for k in attrs)
     removes = [f for f in ("subject_id", "subject_key") if f not in attrs]
@@ -59,10 +62,17 @@ def write_subject(table, item_id: str, attrs: dict, *, create_only: bool) -> boo
         names[f"#{f}"] = f
     expr = f"SET {sets}" + (f" REMOVE {', '.join('#' + f for f in removes)}" if removes else "")
     condition = "attribute_exists(id)" + (" AND attribute_not_exists(subject_type)" if create_only else "")
+    values = {f":{k}": v for k, v in attrs.items()}
+    for field, value in (guard or {}).items():
+        names[f"#g_{field}"] = field
+        if value is None:
+            condition += f" AND attribute_not_exists(#g_{field})"
+        else:
+            condition += f" AND #g_{field} = :g_{field}"
+            values[f":g_{field}"] = value
     try:
         table.update_item(Key={"id": item_id}, UpdateExpression=expr, ConditionExpression=condition,
-                          ExpressionAttributeNames=names,
-                          ExpressionAttributeValues={f":{k}": v for k, v in attrs.items()})
+                          ExpressionAttributeNames=names, ExpressionAttributeValues=values)
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
             return False
