@@ -62,6 +62,19 @@ TABLES = {
         ("tournament_index", "tournament_id", "id", S),
         ("user_id_index", "user_id", "id", S),
     ]),
+    # The three event sources (step 2 reads them fresh to derive Event) and the Event read model itself.
+    "Calendar": ("CALENDAR_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "Tour": ("TOUR_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "ClubMatch": ("CLUB_MATCH_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("tournament_index", "tournament_id", "date", S),
+    ]),
+    "Event": ("EVENT_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("account_start_index", "account_id", "start_at", S),
+        ("workspace_start_index", "workspace_id", "start_at", S),
+        ("competition_index", "competition_id", "start_at", S),
+    ]),
 }
 
 
