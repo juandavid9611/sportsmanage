@@ -1,0 +1,54 @@
+from decimal import Decimal
+
+from core.participation import (
+    booker_from_participation, bookers_by_event, from_booker, with_participation_bookers,
+)
+
+NOW = "2026-11-24T10:00:00"
+TOUR = {"id": "tour_1", "account_id": "acc1"}
+
+
+def row(user_id="u1", tour=TOUR, **booker):
+    base = {"name": "Ana", "approved": True}
+    base.update(booker)
+    return from_booker(tour, user_id, base, NOW)
+
+
+def test_booker_shape_matches_what_the_readers_use():
+    item = row(goals=2, assists=1, mvp=True, late=True, yellowCard=True)
+    assert booker_from_participation(item) == {
+        "id": "u1", "name": "Ana", "avatarUrl": None, "approved": True, "late": True,
+        "yellowCard": True, "redCard": False, "mvp": True, "goals": 2, "assists": 1,
+    }
+
+
+def test_missing_fields_and_decimals_do_not_crash():
+    item = {"id": "tour_1#u9", "event_id": "tour_1", "user_id": "u9", "goals": Decimal("3")}
+    assert booker_from_participation(item) == {
+        "id": "u9", "name": None, "avatarUrl": None, "approved": False, "late": False,
+        "yellowCard": False, "redCard": False, "mvp": False, "goals": 3, "assists": 0,
+    }
+
+
+def test_bookers_are_grouped_by_event_and_ordered_by_user_id():
+    rows = [row("u2"), row("u1"), row("u1", tour={"id": "tour_2", "account_id": "acc1"})]
+    grouped = bookers_by_event(rows)
+    assert list(grouped["tour_1"]) == ["u1", "u2"]
+    assert list(grouped["tour_2"]) == ["u1"]
+
+
+def test_rows_without_event_or_user_are_ignored():
+    assert bookers_by_event([{"id": "x"}, {"id": "y", "event_id": "t"}, {"id": "z", "user_id": "u"}]) == {}
+
+
+def test_tours_get_participation_bookers_and_inputs_are_not_mutated():
+    tours = [{"id": "tour_1", "bookers": {"old": {"id": "old"}}, "x": 1}, {"id": "tour_2", "bookers": {"a": {}}}]
+    result = with_participation_bookers(tours, [row("u1")])
+    assert list(result[0]["bookers"]) == ["u1"] and result[0]["x"] == 1
+    assert result[1]["bookers"] == {}          # a tour with no Participation rows
+    assert tours[0]["bookers"] == {"old": {"id": "old"}}   # the input is untouched
+    assert result[0] is not tours[0]
+
+
+def test_a_tour_without_an_id_gets_empty_bookers():
+    assert with_participation_bookers([{"name": "x"}], [row("u1")]) == [{"name": "x", "bookers": {}}]
