@@ -264,6 +264,75 @@ and run the reconcile.
 **Before flipping the default to `on`:** the reconcile shows no drift and the
 shadow has been quiet with real traffic.
 
+### Pillar insights (v1)
+
+`GET /insights/{pillar}` (`api/api/insights.py`, `InsightsService` in
+`services/insights_service.py`, pure card functions in `core/insights.py`) returns
+role-shaped cards for one pillar. It is read-only. Pillars available: `competitive`
+and `training`. `financial` is not available yet: any unknown pillar, `financial`
+included, answers 404.
+
+**Parameters:** `workspace_id` (optional) and `days` (default 90, 7 to 365). The
+route gate accepts `admin`, `coach` and `user`; any other account role (for
+example `team_owner`) is rejected at the gate with 401. The real scope is
+decided inside the service from the caller's ACTIVE memberships in the account
+(read from DynamoDB, never from the request).
+
+**Scope rules (`resolve_scope`):**
+
+| Caller | Scope kind | Sees |
+| --- | --- | --- |
+| admin in any active membership | `account` | the whole club (every workspace) |
+| coach (and not admin) | `workspace` | the workspaces they coach (team cards, even if they are also a player) |
+| player (everyone else) | `self` | their own numbers, in their workspaces |
+
+`workspace_id` can only narrow the scope: for an admin it picks one workspace;
+for a coach or player a workspace outside their own is a 403, as is a caller with
+no active membership. The response carries `pillar`, `scope` (`kind`,
+`workspaceIds`, null meaning every workspace), `windowDays`, `generatedAt` and
+`cards`. Each card has an `id`, a `kind` (`stats` or `ranking`) and either
+`stats` or `rows`.
+
+**Cards per pillar and role:**
+
+| Pillar | Role | Card ids and fields |
+| --- | --- | --- |
+| `competitive` | player | `player` (stats): `matchesTotal`, `matchesPlayed`, `goals`, `assists`, `mvp`, `yellowCards`, `redCards`, `goalsPerMatch` |
+| `competitive` | coach, admin | `team_record` (stats): `played`, `wins`, `draws`, `losses`, `goalsFor`, `goalsAgainst`; rankings (top 5, rows carry `userId`, `name`): `top_scorers` (`goals`, `assists`), `top_assists` (`assists`, `goals`), `discipline` (`yellowCards`, `redCards`), `mvp` (`mvp`) |
+| `training` | player | `attendance` (stats): `sessionsTotal`, `sessionsAttended`, `attendancePct`, `late` |
+| `training` | coach, admin | `attendance_summary` (stats): `sessionsTotal`, `membersTracked`, `averageAttendancePct`; rankings (top 5) `lowest_attendance` and `highest_attendance`, rows with `userId`, `name`, `attended`, `total`, `pct` |
+
+**Data sources:** events (`match` and `training`) come from Tour; per-player
+numbers come from Participation (`list_by_user` for a player, `list_by_account`
+for coach and admin). Only rows with `attended` true count. The training roster
+comes from one `list_users` call (active members whose active memberships fall in
+scope), and each member is measured against the training sessions of their own
+workspaces only; attendance at sessions outside those workspaces, or at sessions
+with no workspace, does not count. Members with no sessions in their workspaces
+in the window are not tracked: they are left out of `membersTracked`,
+`averageAttendancePct` and the rankings. Each member is measured against all
+in-window sessions of their own workspaces, even those before they joined. `get_insights_service`
+(`api/di.py`) returns None when `PARTICIPATION_TABLE_NAME` is unset or the
+service cannot be built, and the route then answers 503.
+
+**Window rule:** only past events of the pillar's kind (`match` for competitive,
+`training` for training) whose start falls in the last `days` days, in the
+workspaces of the scope. Naive ISO dates are read as `America/Bogota`.
+
+**Win/draw/loss:** `scores.home` is the club. Home above away is a win, below is a
+loss, equal is a draw; a past match left at the default 0-0 therefore counts as a
+draw, as in the existing dashboards.
+
+**Known limits:** compute-on-read reads the full account Participation history
+plus all tours and filters in memory, and `list_users` does a Cognito scan, so
+cost grows with club history (mitigation later: time-bounded queries, caching).
+Rankings include ex-members who still have rows in the matches, and the service
+`clock` must return an aware datetime.
+
+**Consistency:** the numbers come from the Participation mirror, not from
+`Tour.bookers`. If the mirror drifts (see `reconcile_participation.py`), the
+insights will differ from the tour screens until the reconcile is run.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
