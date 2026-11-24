@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -6,7 +8,8 @@ class AccountSettings(BaseModel):
     timezone: str | None = "America/Bogota"
     language: str | None = "es"
     currency: str | None = "COP"
-    account_type: str | None = "club"  # "club" (full feature set) or "tournament" (torneos-only nav)
+    # The product of the account ("club" full feature set, "tournament" organizer). Mirrors Account.product.
+    account_type: Literal["club", "tournament"] | None = "club"
     # Opt-in for the unauthenticated GET /public/clubs/{id}/overview (3D club world). Off unless true.
     public_world_enabled: bool | None = None
 

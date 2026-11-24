@@ -47,7 +47,9 @@ from repositories.budget_item_repo_ddb import BudgetItemRepo
 from repositories.budget_quantity_repo_ddb import BudgetQuantityRepo
 from services.budget_service import BudgetService
 from services.votation_service import VotationService
-from services.tournament_invitation_service import TournamentInvitationService
+from services.invitation_kinds import AdminKind, TeamOwnerKind
+from services.invitation_service import InvitationService
+from services.tournament_invitations import TeamInvitations
 from repositories.tournament_invitation_repo_ddb import TournamentInvitationRepo
 from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
@@ -130,19 +132,30 @@ def get_payment_request_service() -> PaymentRequestService:
         tournaments=_Lazy(FinanceTournamentRepo),  # lazy: the overdue scheduler has no finance tournament table
     )
 
-def get_tournament_invitation_service() -> TournamentInvitationService | None:
+def get_invitation_service() -> InvitationService | None:
     if not os.environ.get("TOURNAMENT_INVITATION_TABLE_NAME"):
         return None
-    return TournamentInvitationService(
+    notifications = get_notification_orchestator()
+    account_repo = AccountRepo()
+    kinds = {
+        "admin": AdminKind(account_repo, notifications),
+        "team_owner": TeamOwnerKind(TournamentRepo(), TournamentTeamRepo(), notifications),
+    }
+    return InvitationService(
         invitation_repo=TournamentInvitationRepo(),
-        tournament_repo=TournamentRepo(),
-        tournament_team_repo=TournamentTeamRepo(),
-        account_repo=AccountRepo(),
+        account_repo=account_repo,
         membership_svc=get_membership_service(),
         cognito_wrapper=get_cognito_wrapper(),
-        notifications=get_notification_orchestator(),
         user_repo=UserRepo(),
+        kinds=kinds,
     )
+
+
+def get_team_invitations() -> TeamInvitations | None:
+    platform = get_invitation_service()
+    if platform is None:
+        return None
+    return TeamInvitations(platform, TournamentInvitationRepo(), TournamentRepo(), TournamentTeamRepo())
 
 def get_calendar_service() -> CalendarService:
     repo = CalendarRepo()
@@ -250,7 +263,7 @@ def get_tournament_team_service() -> TournamentTeamService:
         tournament_repo=tournament_repo,
         s3=S3Adapter(),
         notifications=get_notification_orchestator(),
-        invitation_svc=get_tournament_invitation_service(),
+        invitation_svc=get_team_invitations(),
     )
 
 def get_tournament_player_service() -> TournamentPlayerService:
