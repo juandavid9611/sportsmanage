@@ -99,6 +99,51 @@ with `account_id` — this is the bug-prone seam, so always:
 - S3 keys are prefixed with `{env}/accounts/{account_id}/...` (see
   `repositories/s3_keys.py`).
 
+### Product, guards, capabilities and invitations
+
+**Product.** Every account runs one product, `club` or `tournament`
+(`Account.product`, constants in `api/core/product.py`). It is fixed at
+creation: `AccountService.create` writes it, and `AccountService.update`
+refuses a change (`ProductChangeError`, returned as HTTP 400 by
+`PUT /accounts/me`). `account_product(account)` is the single resolver: the
+top-level `product` wins; accounts created before it existed fall back to the
+legacy `settings.account_type` (still written for compatibility), and a missing
+value counts as `club`. `api/migrations/backfill_account_product.py` fills the
+top-level field on old rows (dry run by default, `--execute` to write).
+
+**Guards** (`api/auth.py`).
+- `RequireProduct(product, soft=False)` answers 403 when the current account
+  runs the other product. `api/app.py` attaches soft guards per router
+  (`CLUB_ONLY`, `TOURNAMENT_ONLY`). A soft guard honours
+  `PRODUCT_ENFORCEMENT`: in `warn` (the default) it logs `product mismatch`
+  and lets the request through; in `enforce` it answers 403.
+  `ClubAccountChecker` is a hard guard and always enforces.
+- `api/tests/test_product_routes.py` fails when a router prefix is not
+  listed in one of its sets (club, tournament, hard-guarded club, platform,
+  public), so a new route cannot ship unclassified by accident. Add the prefix
+  there and, if it is product-specific, a guard in `app.py`.
+
+**Capabilities** (`api/core/capabilities.py`). New code checks a capability,
+not a role. `capabilities_for(product, memberships, account_id)` maps
+memberships (never JWT claims) to a set. Today there is one,
+`finance:manage`: club-wide, held by any active workspace admin of a club
+account. `RequireCapability(capability, product, missing_detail)` is the
+guard; `ClubFinanceAdminChecker` is its finance instance.
+
+**Invitations.** `InvitationService` (`api/services/invitation_service.py`)
+is the platform service: it issues, rotates, revokes, summarises and accepts
+invitations, and delegates what differs to an `InvitationKind`
+(`api/services/invitation_kinds.py`): `membership_role`, `cognito_role`,
+`promotes_existing`, `summary`, `on_accepted`, `send_email`. Kinds today are
+`AdminKind` (`admin`) and `TeamOwnerKind` (`team_owner`, also the default for
+rows written before `invitation_type` existed). `TeamInvitations`
+(`api/services/tournament_invitations.py`) is the tournament-side facade
+(create, resend, revoke, list per team). Rows are still stored in the
+`TournamentInvitation` table with unchanged attributes. To add a kind:
+implement `InvitationKind`, register it in the `kinds` map in `api/di.py`, and
+call `InvitationService.issue(kind_name, account_id=..., email=..., target=...,
+existing=...)` from the new feature's service.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
