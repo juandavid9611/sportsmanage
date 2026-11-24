@@ -211,6 +211,44 @@ lists them as skipped, the reconcile ignores them.
 `User.user_metrics`. Reads move to Participation in a later plan, first as a
 shadow comparison.
 
+**Reads (step 1c):** five readers can take their `bookers` from Participation
+instead of `Tour.bookers`: `get_assists_stats`, `get_workspace_assists_stats` and
+`get_top_goals_and_assists` (`api/services/user_service.py`), `preview_candidates`
+(`api/services/votation_service.py`) and `_build` (`api/services/public_club_service.py`,
+the public overview). Their computation is unchanged; only the source of
+`bookers` differs (`with_participation_bookers` in `api/core/participation.py`).
+The env var `PARTICIPATION_READS` (`api/services/participation_reads.py`) is
+`off`, `shadow` or `on`, case-insensitive; unset or any other value means
+`shadow`.
+- `off`: reads `Tour.bookers` only; Participation is not touched.
+- `shadow` (the default): computes from both, serves `Tour.bookers` and compares
+  the two results order-insensitively. At most one comparison per label and
+  account per 120 s per warm container. A mismatch alerts Slack only when the
+  same label and account mismatches again on a later check (the account index is
+  eventually consistent, so one mismatch right after an edit is expected), and
+  alerts are gated to once per hour per label and account. Alerts carry no
+  player names, only the label, the account id and the result sizes. A failing
+  Participation path alerts too (once per 15 min per label and account), with the
+  exception type only, and never breaks the request.
+- `on`: serves Participation, and falls back to `Tour.bookers` (with the same
+  error alert) if that path fails.
+
+The alert state lives in the warm Lambda container, so an account whose analytics
+are requested less often than every ~20 minutes will not confirm a mismatch:
+verify those with `reconcile_participation.py`. `get_participation_reads`
+(`api/di.py`) is a process-wide singleton and returns None when
+`PARTICIPATION_TABLE_NAME` is unset; the readers then behave exactly as before.
+
+**Way back:** set `PARTICIPATION_READS=off` (or `shadow`) on the API Lambda
+environment, with no code deploy; the next CDK deploy restores the code default.
+
+**Known differences under `on`:** ties in sorted outputs are ordered by user id
+instead of sign-up order; a booker with no name appears with an empty name; keys
+missing from a stored booker read as false/0 instead of raising.
+
+**Before flipping the default to `on`:** the reconcile shows no drift and the
+shadow has been quiet with real traffic.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
