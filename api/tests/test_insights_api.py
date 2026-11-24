@@ -31,7 +31,7 @@ class FakeAccountSvc:
         return self.account
 
 
-def build(svc, account=None, guarded=False):
+def build(svc, account=None, guarded=False, role="user", authenticated=True, overrides=True):
     with mock.patch("requests.get") as fake_get:
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
@@ -40,10 +40,12 @@ def build(svc, account=None, guarded=False):
     app = FastAPI()
     deps = [Depends(auth.RequireProduct(CLUB, soft=True))] if guarded else []
     app.include_router(insights.router, dependencies=deps)
-    app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "u1"}
-    app.dependency_overrides[auth.get_account_id] = lambda: ACC
-    app.dependency_overrides[auth.get_account_role] = lambda: "user"
     app.dependency_overrides[di.get_insights_service] = lambda: svc
+    if overrides:
+        if authenticated:
+            app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "u1"}
+        app.dependency_overrides[auth.get_account_id] = lambda: ACC
+        app.dependency_overrides[auth.get_account_role] = lambda: role
     if account is not None:
         app.dependency_overrides[di.get_account_service] = lambda: FakeAccountSvc(account)
     return TestClient(app)
@@ -60,6 +62,31 @@ def test_defaults_are_no_workspace_and_90_days():
     svc = FakeInsights()
     assert build(svc).get("/insights/competitive").status_code == 200
     assert svc.calls[0][1]["workspace_id"] is None and svc.calls[0][1]["days"] == 90
+
+
+def test_client_cannot_spoof_identity_or_account():
+    svc = FakeInsights()
+    res = build(svc).get("/insights/competitive", params={"user_id": "evil", "sub": "evil", "account_id": "evil"})
+    assert res.status_code == 200
+    assert svc.calls[0][1]["user_id"] == "u1" and svc.calls[0][1]["account_id"] == ACC
+
+
+@pytest.mark.parametrize("role", ["guest", "", "viewer"])
+def test_role_outside_admin_coach_user_is_refused(role):
+    svc = FakeInsights()
+    assert build(svc, role=role).get("/insights/competitive").status_code in (401, 403) and svc.calls == []
+
+
+def test_route_requires_an_authenticated_user():
+    svc = FakeInsights()
+    res = build(svc, authenticated=False).get("/insights/competitive")
+    assert res.status_code in (401, 403) and svc.calls == []
+
+
+def test_no_credentials_at_all_is_refused():
+    svc = FakeInsights()
+    res = build(svc, overrides=False).get("/insights/competitive")
+    assert res.status_code in (401, 403) and svc.calls == []
 
 
 @pytest.mark.parametrize("days", [3, 6, 366, 400])
