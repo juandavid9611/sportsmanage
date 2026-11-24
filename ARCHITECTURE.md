@@ -265,6 +265,96 @@ and run the reconcile.
 **Before flipping the default to `on`:** the reconcile shows no drift and the
 shadow has been quiet with real traffic.
 
+### Event (step 2: mirror of Calendar, Tour and ClubMatch)
+
+An Event is one record per club event (training, match or other) in the `Event`
+table, derived from up to three sources. **The sources stay canonical**: Calendar
+for scheduling (title, start, end, workspace, location, type), Tour for results
+(`scores`), ClubMatch for the opponent and the competition. Nothing the web calls
+(`/calendar`, `/tours`, `/club-tournaments`) changes. The pure logic is in
+`api/core/events.py`.
+
+**Identity:** an event backed by a tour has the tour id (the same value as
+`Participation.event_id`, so those never change). A calendar event with no paired
+tour is `cal_<calendar id>`, and a club match with no paired calendar event is
+`cm_<match id>`. Only the tour-backed ids are stable: a `cal_`/`cm_` id changes
+when its source is later paired, so nothing may store a reference to one.
+
+**Pairing rule:** two sources pair only when BOTH pointers agree
+(`Calendar.tour_id` and `Tour.calendar_event_id`; `Calendar.club_match_id` and
+`ClubMatch.calendar_event_id`), and sources of different accounts never pair. A
+one-sided pointer does not pair: each source then gets its own event and the
+reconcile lists the anomaly.
+
+**Fields and precedence:** scheduling comes from Calendar, falling back to Tour
+and then ClubMatch; `scores` only from Tour; `opponent` and `competition_id`
+(`ClubMatch.tournament_id`) only from ClubMatch. `type` is `training`, `match` or
+`other` (the raw calendar category is kept in `category`). `start_at`/`end_at` are
+ISO-8601 UTC; a match-only event is all-day at midnight America/Bogota. Absent
+values are omitted, never null, because they key the sparse indexes. Indexes:
+`account_id_index` and `account_start_index` (`account_id`, `start_at`), plus the
+other GSIs defined in the infra stack. **Not mirrored:** `Calendar.participants`,
+tour presentation fields (`images`, `services`, `content`, `tags`, `publish`,
+`tour_guides`), calendar `color`/`description`/`create_tour`, ClubMatch `lineup`,
+and any status.
+
+**The mirror:** `TourService`, `CalendarService` and `ClubTournamentService` call
+`EventSync.refresh` (`api/services/event_sync.py`) with the calendar, tour and
+match ids a write touched (before and after it). The refresh re-reads those
+sources with strongly consistent reads, regroups them with the pairing rule,
+rebuilds each event from scratch, upserts it and deletes the ids that no longer
+exist, so it is idempotent and independent of what the caller saw. It never
+raises: a failure is logged and alerted to Slack as `Event sync failed` (once per
+15 min), and the reconcile repairs it. `get_event_sync` (`api/di.py`) returns None
+when `EVENT_TABLE_NAME` is unset, and every service then behaves as before.
+
+**Kill switch:** remove `EVENT_TABLE_NAME` from the API Lambda environment (the
+mirror, `get_event_reads` and the insights event path are all then inactive). Do
+NOT use `aws lambda update-function-configuration --environment Variables={...}`
+with only one variable: it REPLACES the whole variable map. Use the console, or
+read, merge and write back every variable. The CDK value returns on the next
+infra deploy.
+
+**Operator scripts** (`api/migrations/`), both print the Calendar, Tour,
+ClubMatch and Event table names first and exit with code 2 when they belong to
+different environments:
+- `backfill_events.py`: dry run by default, `--execute` to write. Create-only: an
+  existing Event is never overwritten. Prints the counts by origin.
+- `reconcile_events.py`: read-only by default. It derives every event from fresh
+  consistent scans, reports missing, extra and different rows, and lists the link
+  anomalies (tours with no calendar event, dangling and one-sided pointers, paired
+  sources that disagree). `--repair` writes ONLY the Event table, rebuilding each
+  drifted event through `EventSync.refresh` (fresh reads), then re-scans. The
+  source tables are never modified. Exit code 0 clean (or clean after a repair), 1
+  drift found and not repaired, drift remains or an item failed, 2 environment
+  mismatch.
+- Scripts that write or delete Calendar, Tour or ClubMatch items directly bypass
+  the mirror (for example `delete_2025_calendar_events.py`): run the reconcile
+  (with `--repair` if it reports drift) after any of them.
+
+**Reads (`EVENT_READS`):** only the pillar insights use the Event list
+(`InsightsService`, through `EventReads` in `api/services/event_reads.py`).
+`EVENT_READS` is `off`, `shadow` or `on`, case-insensitive; unset or any other
+value means `shadow`.
+- `off`: lists tours only; the Event table is not touched.
+- `shadow` (the default): computes from both, serves the tours and compares the
+  fields the insights use (id, kind, group, start, home and away score). At most
+  one check per label and account per 120 s per warm container; a mismatch alerts
+  Slack (`Event read mismatch`) only when it is seen again on a later check, at
+  most once per hour per label and account. Alerts carry no names or values. A
+  failing Event path alerts as `Event read failed` and never breaks the request.
+- `on`: serves the events (falling back to the tours, with the same alert, if that
+  path fails) and never loads the tours otherwise.
+
+The way back is the same as for Participation: set `EVENT_READS=shadow` or `off`
+in the console, with no code deploy.
+
+**Known differences under `on`:** scheduling comes from the calendar event, so a
+tour edited directly (`PUT /tours/{id}`) can differ; the window is a date-bounded,
+paginated query on `account_start_index` instead of an unpaginated tour list; only
+tour-backed events are served, so match-only and calendar-only events are not
+included and the event set stays the same as today.
+
 ### Pillar insights (v1)
 
 `GET /insights/{pillar}` (`api/api/insights.py`, `InsightsService` in
@@ -303,7 +393,8 @@ no active membership. The response carries `pillar`, `scope` (`kind`,
 | `training` | player | `attendance` (stats): `sessionsTotal`, `sessionsAttended`, `attendancePct`, `late` |
 | `training` | coach, admin | `attendance_summary` (stats): `sessionsTotal`, `membersTracked`, `averageAttendancePct`; rankings (top 5) `lowest_attendance` and `highest_attendance`, rows with `userId`, `name`, `attended`, `total`, `pct` |
 
-**Data sources:** events (`match` and `training`) come from Tour; per-player
+**Data sources:** events (`match` and `training`) come from Tour, or from Event
+under `EVENT_READS=on` (see "Event (step 2...)" above); per-player
 numbers come from Participation (`list_by_user` for a player, `list_by_account`
 for coach and admin). Only rows with `attended` true count. The training roster
 comes from one `list_users` call (active members whose active memberships fall in
