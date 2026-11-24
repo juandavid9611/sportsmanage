@@ -99,3 +99,12 @@ def test_checker_refuses_an_unknown_account():
     with pytest.raises(HTTPException) as exc:
         call(None, [m()])
     assert exc.value.status_code == 403
+
+
+def test_membership_row_without_status_counts_as_active():
+    assert "finance:manage" in capabilities_for(CLUB, [{"role": "admin", "workspace_id": "ws1"}], "a1")
+
+
+def test_membership_row_with_disabled_status_grants_nothing():
+    rows = [{"role": "admin", "workspace_id": "ws1", "status": "disabled"}]
+    assert "finance:manage" not in capabilities_for(CLUB, rows, "a1")
