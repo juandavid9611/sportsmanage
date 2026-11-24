@@ -97,3 +97,13 @@ def test_a_malformed_booker_is_skipped_not_fatal():
     sync.sync(None, tour({"u1": "garbage", "u2": b("u2")}))
     assert [c[1] for c in repo.calls] == ["tour_1#u2"]
     assert alerts == []
+
+
+def test_a_malformed_booker_is_skipped_with_a_warning(caplog):
+    sync, repo, alerts = make()
+    with caplog.at_level("WARNING"):
+        sync.sync(None, tour({"u1": b("u1"), "u2": "garbage"}))
+    assert [c[:2] for c in repo.calls] == [("upsert", "tour_1#u1")]
+    assert alerts == []
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("tour_1" in m and "u2" in m for m in messages)

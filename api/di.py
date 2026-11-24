@@ -1,3 +1,4 @@
+import logging
 import os
 import boto3
 from fastapi import HTTPException
@@ -176,9 +177,13 @@ def get_participation_sync():
     """The Participation mirror, or None when the table is not configured (the API then behaves as before)."""
     if not os.environ.get("PARTICIPATION_TABLE_NAME"):
         return None
-    from repositories.participation_repo_ddb import ParticipationRepo
-    from services.participation_sync import ParticipationSync
-    return ParticipationSync(ParticipationRepo())
+    try:
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.participation_sync import ParticipationSync
+        return ParticipationSync(ParticipationRepo())
+    except Exception:  # noqa: BLE001 - the mirror must never break a request
+        logging.getLogger(__name__).warning("participation mirror disabled: could not be built", exc_info=True)
+        return None
 
 
 def get_tour_service() -> TourService:

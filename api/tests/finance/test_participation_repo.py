@@ -1,4 +1,5 @@
 import pytest
+from botocore.exceptions import ClientError
 
 from core.participation import from_booker
 from repositories.participation_repo_ddb import ParticipationRepo
@@ -45,8 +46,9 @@ def test_get_is_tenant_scoped(repo):
 def test_upsert_cannot_take_over_another_accounts_row(repo):
     repo.upsert(item(account_id="acc1"))
     hijack = item(account_id="other", goals=9)
-    with pytest.raises(Exception):
+    with pytest.raises(ClientError) as exc:
         repo.upsert(hijack)
+    assert exc.value.response["Error"]["Code"] == "ConditionalCheckFailedException"
     assert repo.get("tour_1#u1", "acc1")["goals"] == 0
 
 

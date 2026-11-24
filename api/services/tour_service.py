@@ -1,4 +1,5 @@
 import copy
+import logging
 import re
 from uuid import uuid4
 from typing import Any
@@ -10,6 +11,8 @@ from api.schemas.calendar import PutCalendarEvent
 from api.schemas.tours import PatchProperty, PutTour
 from services.notification_orchestator import Notifications
 from utils.datetime_utils import format_datetime_pretty_es, parse_timestamp_to_datetime
+
+logger = logging.getLogger(__name__)
 
 
 class TourService:
@@ -49,11 +52,12 @@ class TourService:
         updates = self._get_needed_updates(item)
         if not updates:
             return self._map_tour(existing)
-        self.repo.update(tour_id, account_id, updates)
+        updated = self.repo.update(tour_id, account_id, updates)
         new_item = self.repo.get(tour_id, account_id)
         if not new_item:
             raise ValueError(f"Tour {tour_id} not found after update.")
-        self._mirror(existing, copy.deepcopy(new_item))
+        # `updated` is the strongly consistent post-write state; the re-read may still be the pre-write item.
+        self._mirror(existing, copy.deepcopy(updated or new_item))
         return self._map_tour(new_item)
 
     def update_attributes(self, tour_id: str, account_id: str, **attrs) -> dict[str, Any] | None:
@@ -69,14 +73,18 @@ class TourService:
         if not updates:
             return self._map_tour(existing)
 
-        self.repo.update(tour_id, account_id, updates)
+        updated = self.repo.update(tour_id, account_id, updates)
         new_item = self.repo.get(tour_id, account_id)
         if not new_item:
             raise ValueError(f"Tour {tour_id} not found after update.")
-        self._mirror(existing, copy.deepcopy(new_item))
+        # `updated` is the strongly consistent post-write state; the re-read may still be the pre-write item.
+        self._mirror(existing, copy.deepcopy(updated or new_item))
         return self._map_tour(new_item)
 
     def delete(self, tour_id: str, account_id: str) -> None:
+        if self._participation_sync is None:
+            self.repo.delete(tour_id, account_id)
+            return
         existing = self.repo.get(tour_id, account_id)
         self.repo.delete(tour_id, account_id)
         if existing:
@@ -150,9 +158,13 @@ class TourService:
 
     def _mirror(self, before: dict[str, Any] | None, after: dict[str, Any] | None) -> None:
         """Mirror a bookers change into Participation. Takes tours in STORED form (call it before `_map_tour`,
-        which renames keys in place). Best-effort: ParticipationSync never raises."""
-        if self._participation_sync is not None:
+        which renames keys in place). Best-effort: whatever happens here never reaches the request."""
+        if self._participation_sync is None:
+            return
+        try:
             self._participation_sync.sync(before, after)
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("participation mirror failed", exc_info=True)
 
     def _get_new_tour(self, item: PutTour, account_id: str) -> dict[str, Any]:
         return {

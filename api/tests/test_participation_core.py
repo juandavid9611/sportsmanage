@@ -127,3 +127,26 @@ def test_compare_is_clean_when_equal():
 def test_compare_skips_malformed_bookers():
     tours = [{**TOUR, "bookers": {"u1": "garbage"}}]
     assert compare(tours, []) == {"missing": [], "extra": [], "different": []}
+
+
+def test_counters_default_to_zero_when_not_numeric():
+    for bad in ("abc", [], {}, None, "", "1.5", object()):
+        assert booker_core({"goals": bad, "assists": bad})["goals"] == 0
+        assert booker_core({"goals": bad, "assists": bad})["assists"] == 0
+        assert participation_core({"goals": bad, "assists": bad})["goals"] == 0
+
+
+def test_counters_keep_numeric_values():
+    assert booker_core({"goals": "3"})["goals"] == 3
+    assert booker_core({"goals": Decimal("3")})["goals"] == 3
+    assert booker_core({"goals": Decimal("0")})["goals"] == 0
+    assert booker_core({"goals": Decimal("1.5")})["goals"] == 1  # truncates, as before
+    assert booker_core({"goals": True})["goals"] == 1  # bool is an int: pinned
+    assert participation_core({"goals": "3", "assists": Decimal("2")})["assists"] == 2
+
+
+def test_backfill_and_compare_survive_a_non_numeric_counter():
+    tour = {**TOUR, "bookers": {"u1": booker(goals="abc")}}
+    items, skipped = plan_backfill([tour], NOW)
+    assert items[0]["goals"] == 0 and skipped == []
+    assert compare([tour], items) == {"missing": [], "extra": [], "different": []}

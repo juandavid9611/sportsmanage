@@ -17,6 +17,15 @@ def participation_id(event_id: str, user_id: str) -> str:
     return f"{event_id}#{user_id}"
 
 
+def _to_int(value: Any) -> int:
+    """Counter coercion: falsy -> 0, numeric (int, Decimal, "3") -> int (Decimal("1.5") truncates to 1, True is 1),
+    anything that is not a whole number ("abc", "1.5", [], {}) -> 0 instead of raising."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def booker_core(booker: dict[str, Any] | None) -> dict[str, Any]:
     """The mirrored fields of a booker, with the defaults every reader has always assumed (False / 0).
     DynamoDB hands numbers back as Decimal, so values are coerced."""
@@ -25,7 +34,7 @@ def booker_core(booker: dict[str, Any] | None) -> dict[str, Any]:
     for name, key in _FLAGS:
         core[name] = bool(booker.get(key))
     for name, key in _COUNTERS:
-        core[name] = int(booker.get(key) or 0)
+        core[name] = _to_int(booker.get(key))
     return core
 
 
@@ -35,7 +44,7 @@ def participation_core(item: dict[str, Any]) -> dict[str, Any]:
     for name, _ in _FLAGS:
         core[name] = bool(item.get(name))
     for name, _ in _COUNTERS:
-        core[name] = int(item.get(name) or 0)
+        core[name] = _to_int(item.get(name))
     return core
 
 

@@ -44,6 +44,10 @@ class ParticipationSync:
             self._repo.delete_by_event(before["id"], before["account_id"])
             return
         upserts, deletes = booker_changes(before, after)
+        bookers = after.get("bookers")
+        for user_id, booker in (bookers.items() if isinstance(bookers, dict) else ()):
+            if not isinstance(booker, dict):
+                logger.warning("participation sync skipped a malformed booker: tour %s user %s", after["id"], user_id)
         now = self._clock()
         for user_id in upserts:
             self._repo.upsert(from_booker(after, user_id, after["bookers"][user_id], now))
