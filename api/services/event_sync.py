@@ -24,9 +24,10 @@ def _utc_now() -> str:
 
 class EventSync:
     def __init__(self, repo, sources, *, alert: Callable[..., Any] = alert_with_stack,
-                 clock: Callable[[], str] = _utc_now) -> None:
+                 clock: Callable[[], str] = _utc_now, lineup_sync=None) -> None:
         self._repo = repo
         self._sources = sources
+        self._lineup_sync = lineup_sync
         self._alert = alert
         self._clock = clock
 
@@ -69,6 +70,11 @@ class EventSync:
                 write(*args)
             except Exception as exc:  # noqa: BLE001
                 first_error = first_error or exc
+        if self._lineup_sync is not None:
+            # A match's lineup rows carry its event id, which changes when the match is linked or unlinked.
+            # Runs before the first error is raised so a failed Event write does not skip the lineup mirror.
+            matches = set(match_ids) | {s.match["id"] for s in groups.values() if s.match}
+            self._lineup_sync.sync_matches(account_id, matches)
         if first_error:
             raise first_error
 
