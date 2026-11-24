@@ -44,8 +44,13 @@ class EventSync:
             self._safe_alert(account_id, calendar_ids, tour_ids, match_ids, exc)
 
     def _apply(self, account_id: str, calendar_ids: list[str], tour_ids: list[str], match_ids: list[str]) -> None:
+        cache: dict[tuple[str, str], Any] = {}
+
         def get(kind: str, item_id: str):
-            return self._sources.get(kind, item_id, account_id)
+            # One consistent read per source item per refresh, however many groups reach it.
+            if (kind, item_id) not in cache:
+                cache[(kind, item_id)] = self._sources.get(kind, item_id, account_id)
+            return cache[(kind, item_id)]
 
         groups = {}
         for key, ids in (("calendar_id", calendar_ids), ("tour_id", tour_ids), ("match_id", match_ids)):
@@ -55,11 +60,17 @@ class EventSync:
                 if event_id:
                     groups[event_id] = sources
         now = self._clock()
-        for sources in groups.values():
-            self._repo.upsert(build_event(sources, now))
         stale = candidate_ids(calendar_ids=calendar_ids, tour_ids=tour_ids, match_ids=match_ids) - groups.keys()
-        for event_id in sorted(stale):
-            self._repo.delete(event_id, account_id)
+        writes = [(self._repo.upsert, (build_event(sources, now),)) for sources in groups.values()]
+        writes += [(self._repo.delete, (event_id, account_id)) for event_id in sorted(stale)]
+        first_error: Exception | None = None
+        for write, args in writes:
+            try:  # one failed write must not skip the others; the first error is raised (and alerted) once
+                write(*args)
+            except Exception as exc:  # noqa: BLE001
+                first_error = first_error or exc
+        if first_error:
+            raise first_error
 
     def _safe_alert(self, account_id, calendar_ids, tour_ids, match_ids, exc: Exception) -> None:
         try:
@@ -73,6 +84,7 @@ class EventSync:
                     "error": f"{type(exc).__name__}: {exc}",
                 },
                 stack=traceback.format_exc(),
+                dedupe_key=f"Event sync failed:{type(exc).__name__}",
                 level="error",
                 suppress_sec=_ALERT_SUPPRESS_SEC,
             )

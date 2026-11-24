@@ -124,3 +124,34 @@ def test_a_failing_alert_never_raises_either():
         raise RuntimeError("slack is down")
     EventSync(RecordingRepo(fail=True), FakeSources([cal()], [tour()]), alert=broken,
               clock=lambda: NOW).refresh("acc1", calendar_ids=["c1"])
+
+
+def test_each_source_is_read_at_most_once_per_refresh():
+    sources = FakeSources([cal(club_match_id="m1")], [tour()], [match(calendar_event_id="c1")])
+    sync, repo, _ = make(sources)
+    sync.refresh("acc1", calendar_ids=["c1"], tour_ids=["t1"], match_ids=["m1"])
+    assert len(sources.reads) == len(set(sources.reads))
+    assert [e["id"] for e in repo.upserts] == ["t1"]
+
+
+def test_the_alert_key_depends_only_on_title_and_exception_type():
+    sync, _, alerts = make(FakeSources([cal(), cal(id="c9", account_id="acc2", tour_id=None)], [tour()]),
+                           RecordingRepo(fail=True))
+    sync.refresh("acc1", calendar_ids=["c1"])
+    sync.refresh("acc2", calendar_ids=["c9"])
+    assert len(alerts) == 2
+    assert alerts[0]["dedupe_key"] == alerts[1]["dedupe_key"] == "Event sync failed:RuntimeError"
+
+
+def test_one_failing_write_does_not_skip_the_rest_and_alerts_once():
+    class FlakyRepo(RecordingRepo):
+        def upsert(self, item):
+            if not self.upserts and not getattr(self, "tried", False):
+                self.tried = True
+                raise RuntimeError("conditional check failed")
+            super().upsert(item)
+
+    sync, repo, alerts = make(FakeSources([cal(club_match_id=None)], [tour()], [match()]), FlakyRepo())
+    sync.refresh("acc1", calendar_ids=["c1"], match_ids=["m1"], tour_ids=["gone"])
+    assert len(repo.upserts) == 1 and ("gone", "acc1") in repo.deletes
+    assert len(alerts) == 1

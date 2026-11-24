@@ -61,10 +61,11 @@ class CalendarService:
         club_match = self._get_linkable_match(calendar_item.clubMatchId, calendar_item.group, account_id)
         new_calendar_event = self._get_new_calendar_event(calendar_item, account_id)
         self.repo.put(new_calendar_event)
-        previous_event_id = None
+        # Known up front so a failure half way through the link still refreshes the event it was linked to.
+        previous_event_id = (club_match or {}).get("calendar_event_id")
         try:
             if club_match:
-                previous_event_id = self._link_match(club_match, new_calendar_event["id"], account_id)
+                self._link_match(club_match, new_calendar_event["id"], account_id)
                 self._sync_match_from_event(club_match, calendar_item, account_id)
 
             users = self.user_svc.list_users(account_id, group=calendar_item.group, include_disabled=False)

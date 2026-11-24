@@ -186,6 +186,14 @@ def get_event_sync():
         return EventSync(EventRepo(), EventSources())
     except Exception:  # noqa: BLE001 - the mirror must never break a request
         logging.getLogger(__name__).warning("event mirror disabled: could not be built", exc_info=True)
+        try:
+            import traceback
+            from utils.slack_alerts import alert_with_stack
+            alert_with_stack(title="Event mirror disabled", detail_fields={"reason": "could not be built"},
+                             stack=traceback.format_exc(), level="error", suppress_sec=900,
+                             dedupe_key="Event mirror disabled")
+        except Exception:  # noqa: BLE001
+            pass
         return None
 
 

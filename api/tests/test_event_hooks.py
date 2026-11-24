@@ -3,6 +3,8 @@ and a failing or missing mirror never changes what the request does."""
 import copy
 from unittest.mock import MagicMock
 
+import pytest
+
 from api.schemas.calendar import ParticipationRequest, PutCalendarEvent
 from api.schemas.club_tournaments import MatchIn
 from api.schemas.tours import PatchProperty, PutTour
@@ -131,10 +133,8 @@ def test_calendar_create_refreshes_even_when_a_later_step_fails():
     svc, sync = calendar_service()
     svc.notifier = MagicMock()
     svc.notifier.calendar_event_created.side_effect = RuntimeError("courier down")
-    try:
+    with pytest.raises(RuntimeError):
         svc.create(put_event(), ACC)
-    except RuntimeError:
-        pass
     assert len(sync.calls) == 1 and len(sync.calls[0]["calendar_ids"]) == 1
 
 
@@ -203,3 +203,65 @@ def test_a_failing_event_mirror_never_blocks_match_writes():
     svc, _, repo = club_service(sync=RecordingEventSync(fail=True))
     created = svc.create_match("ct1", "ws1", ACC, MatchIn(date="2026-01-10", rival="Azules"))
     assert created["id"] in repo.items
+
+
+# ── no mirror / failing mirror / DI ──────────────────────────────────
+
+def plain_calendar_service(events=(), matches=()):
+    tour_svc = TourService(FakeTourRepo([]), S3Stub(), notifier=None)
+    return CalendarService(FakeCalendarRepo(events), None, Notifier(), tour_svc, Users(),
+                           club_match_repo=FakeMatchRepo(matches), event_sync=None)
+
+
+def test_calendar_service_without_a_mirror_behaves_as_before():
+    event = {"id": "c1", "account_id": ACC, "user_group": "ws1", "tour_id": "t1", "title": "A",
+             "event_start": 1, "event_end": 2, "category": "match"}
+    svc = plain_calendar_service(events=[event])
+    created = svc.create(put_event(), ACC)
+    assert created["title"] == "vs Rojos" and created["tourId"]
+    assert svc.update("c1", ACC, put_event(id="c1", title="B"))["title"] == "B"
+    assert svc.delete("c1", ACC) is None and svc.repo.get("c1", ACC) is None
+
+
+def test_club_service_without_a_mirror_behaves_as_before():
+    svc = ClubTournamentService(MagicMock(get=MagicMock(return_value={"id": "ct1", "account_id": ACC,
+                                                                        "workspace_id": "ws1"})),
+                                MagicMock(), FakeMatchRepo(), FakeCalendarRepo())
+    assert svc.create_match("ct1", "ws1", ACC, MatchIn(date="2026-01-10", rival="Azules"))["rival"] == "Azules"
+
+
+def test_a_failing_mirror_never_changes_calendar_results():
+    event = {"id": "c1", "account_id": ACC, "user_group": "ws1", "tour_id": "t1", "title": "A",
+             "event_start": 1, "event_end": 2, "category": "match"}
+    svc, sync = calendar_service(events=[event], sync=RecordingEventSync(fail=True))
+    assert svc.create(put_event(), ACC)["title"] == "vs Rojos"
+    assert svc.update("c1", ACC, put_event(id="c1", title="B"))["title"] == "B"
+    assert svc.delete("c1", ACC) is None
+    assert len(sync.calls) >= 3
+
+
+def test_a_link_failure_still_refreshes_the_previously_linked_event():
+    match = {"id": "m1", "account_id": ACC, "workspace_id": "ws1", "tournament_id": "ct1", "calendar_event_id": "old"}
+    svc, sync = calendar_service(matches=[match])
+    svc.club_match_repo.update = MagicMock(side_effect=RuntimeError("ddb down"))
+    with pytest.raises(RuntimeError):
+        svc.create(put_event(clubMatchId="m1"), ACC)
+    assert "old" in sync.calls[-1]["calendar_ids"]
+
+
+def test_get_event_sync_is_none_without_the_table(monkeypatch):
+    import di
+    monkeypatch.delenv("EVENT_TABLE_NAME", raising=False)
+    assert di.get_event_sync() is None
+
+
+def test_get_event_sync_alerts_when_it_cannot_be_built(monkeypatch):
+    import di
+    import repositories.event_repo_ddb as repo_module
+    import utils.slack_alerts as slack
+    alerts = []
+    monkeypatch.setenv("EVENT_TABLE_NAME", "x-Event")
+    monkeypatch.setattr(repo_module, "EventRepo", MagicMock(side_effect=RuntimeError("no table")))
+    monkeypatch.setattr(slack, "alert_with_stack", lambda **kw: alerts.append(kw))
+    assert di.get_event_sync() is None
+    assert len(alerts) == 1 and alerts[0]["title"] == "Event mirror disabled"
