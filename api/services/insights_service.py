@@ -1,4 +1,6 @@
-"""Role-scoped pillar insights. Scope comes ONLY from the caller's memberships (read from DynamoDB)."""
+"""Role-scoped pillar insights. Scope comes ONLY from the caller's memberships (read from DynamoDB).
+
+Notes: `clock` must return an aware datetime; team rankings include ex-members who still have rows in the matches."""
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable
@@ -72,20 +74,16 @@ class InsightsService:
     def _roster(self, account_id: str, scope: Scope) -> tuple[dict[str, str], dict[str, frozenset[str]]]:
         """Active members in scope and the workspaces (within scope) each belongs to.
 
-        `list_users(group=ws)` also returns users whose membership in `ws` is disabled, so a user counts for `ws`
-        only if their ACTIVE `memberships` include it; account-wide, any active membership will do."""
-        groups = [None] if scope.workspace_ids is None else sorted(scope.workspace_ids)
+        One `list_users` call for the whole account; a user counts only through their ACTIVE `memberships` whose
+        workspace is in scope (account-wide: any active membership), and is dropped when none is."""
         roster: dict[str, str] = {}
         member_workspaces: dict[str, frozenset[str]] = {}
-        for group in groups:
-            for user in self._users.list_users(account_id, group=group, include_disabled=False):
-                active = {m.get("workspace_id") for m in user.get("memberships") or [] if m.get("workspace_id")}
-                if scope.workspace_ids is not None:
-                    active &= scope.workspace_ids
-                if group is not None and group not in active:
-                    continue
-                if not active:
-                    continue
-                roster[user["id"]] = user.get("name") or ""
-                member_workspaces[user["id"]] = frozenset(active)
+        for user in self._users.list_users(account_id, group=None, include_disabled=False):
+            active = {m.get("workspace_id") for m in user.get("memberships") or [] if m.get("workspace_id")}
+            if scope.workspace_ids is not None:
+                active &= scope.workspace_ids
+            if not active:
+                continue
+            roster[user["id"]] = user.get("name") or ""
+            member_workspaces[user["id"]] = frozenset(active)
         return roster, member_workspaces

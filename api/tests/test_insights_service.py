@@ -151,7 +151,7 @@ def test_coach_gets_team_cards_and_roster_from_workspace():
     trows = [row("t1", "u1")]
     svc, _, users, _m = build([membership("coach", "ws1")], ttours, trows)
     out = svc.get("training", user_id="c", account_id="acc1")
-    assert users.calls == [{"account_id": "acc1", "group": "ws1", "include_disabled": False}]
+    assert users.calls == [{"account_id": "acc1", "group": None, "include_disabled": False}]
     cards = {c["id"]: c for c in out["cards"]}
     assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 1, "membersTracked": 2, "averageAttendancePct": 50}
     assert [r["userId"] for r in cards["lowest_attendance"]["rows"]] == ["u2", "u1"]
@@ -168,7 +168,7 @@ def test_admin_account_scope_and_narrowing():
     svc, _, users, _m = build([membership("admin", "ws1")], tours, [])
     out = svc.get("training", user_id="a", account_id="acc1", workspace_id="ws2")
     assert out["scope"] == {"kind": "account", "workspaceIds": ["ws2"]}
-    assert users.calls == [{"account_id": "acc1", "group": "ws2", "include_disabled": False}]
+    assert users.calls == [{"account_id": "acc1", "group": None, "include_disabled": False}]
     assert {c["id"]: c for c in out["cards"]}["attendance_summary"]["stats"]["membersTracked"] == 2
 
 
@@ -260,6 +260,16 @@ def test_account_roster_keeps_only_users_with_an_active_membership():
                           clock=lambda: NOW)
     out = svc.get("training", user_id="a", account_id="acc1")
     assert "Ghost" not in json.dumps(out)
+    # u3 and u4 only belong to ws2, which has no session in the window: not tracked
+    assert {c["id"]: c for c in out["cards"]}["attendance_summary"]["stats"]["membersTracked"] == 2
+
+
+def test_coach_of_three_workspaces_reads_the_roster_with_one_list_users_call():
+    tours = [tour("a1", "training", group="ws1"), tour("b1", "training", group="ws2")]
+    memberships = [membership("coach", "ws1"), membership("coach", "ws2"), membership("coach", "ws3")]
+    svc, _, users, _m = build(memberships, tours, [row("a1", "u1")])
+    out = svc.get("training", user_id="c", account_id="acc1")
+    assert users.calls == [{"account_id": "acc1", "group": None, "include_disabled": False}]
     assert {c["id"]: c for c in out["cards"]}["attendance_summary"]["stats"]["membersTracked"] == 4
 
 

@@ -170,7 +170,7 @@ def test_team_training_without_sessions_or_members_does_not_divide_by_zero():
     cards = {c["id"]: c for c in team_training([], [], {})}
     assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 0, "membersTracked": 0, "averageAttendancePct": 0}
     cards = {c["id"]: c for c in team_training([], [], {"u1": "Ana"})}
-    assert cards["lowest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 0, "total": 0, "pct": 0}]
+    assert cards["attendance_summary"]["stats"]["membersTracked"] == 0 and cards["lowest_attendance"]["rows"] == []
 
 
 # ── fix round 1 ──
@@ -181,12 +181,13 @@ def test_team_training_measures_each_member_against_their_own_workspaces():
     members = {"u1": "Ana", "u2": "Beto", "u3": "Cris"}
     mw = {"u1": frozenset({"wsA"}), "u2": frozenset({"wsB"})}      # u3 has no entry: 0 sessions
     cards = {c["id"]: c for c in team_training(sessions, rows, members, member_workspaces=mw)}
-    assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 3, "membersTracked": 3,
-                                                    "averageAttendancePct": 67}
+    # u3 has no sessions in their workspaces: not tracked, not in the average or the rankings
+    assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 3, "membersTracked": 2,
+                                                    "averageAttendancePct": 100}
     by_id = {r["userId"]: r for r in cards["highest_attendance"]["rows"]}
     assert by_id["u1"] == {"userId": "u1", "name": "Ana", "attended": 2, "total": 2, "pct": 100}
     assert by_id["u2"] == {"userId": "u2", "name": "Beto", "attended": 1, "total": 1, "pct": 100}
-    assert by_id["u3"] == {"userId": "u3", "name": "Cris", "attended": 0, "total": 0, "pct": 0}
+    assert "u3" not in by_id and "u3" not in [r["userId"] for r in cards["lowest_attendance"]["rows"]]
 
 
 def test_team_training_two_perfect_members_in_two_workspaces_average_100():
@@ -228,3 +229,40 @@ def test_row_without_event_id_never_matches_a_tour_without_id():
     idless = {"eventType": "training", "group": "ws1", "available": {"startDate": ms(2)}}
     stray = {"user_id": "u1", "attended": True}
     assert player_training("u1", [idless], [stray])["sessionsAttended"] == 0
+
+
+# ── final fix wave ──
+def _team(sessions, rows, members, mw):
+    return {c["id"]: c for c in team_training(sessions, rows, members, member_workspaces=mw)}
+
+
+def test_team_training_member_who_moved_workspace_never_exceeds_100():
+    sessions = [tour("a1", "training", group="ws1"), tour("a2", "training", group="ws1"),
+                tour("b1", "training", group="ws2")]
+    rows = [row("a1", "u1"), row("a2", "u1"), row("b1", "u1")]        # old rows in ws1, now active only in ws2
+    cards = _team(sessions, rows, {"u1": "Ana"}, {"u1": frozenset({"ws2"})})
+    assert cards["highest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 1, "total": 1, "pct": 100}]
+
+
+def test_team_training_session_without_group_counts_for_nobody():
+    sessions = [tour("a1", "training", group="ws1"), tour("g1", "training", group=None)]
+    rows = [row("a1", "u1"), row("g1", "u1")]
+    cards = _team(sessions, rows, {"u1": "Ana"}, {"u1": frozenset({"ws1"})})
+    assert cards["highest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 1, "total": 1, "pct": 100}]
+
+
+def test_team_training_guest_at_another_squads_session_is_not_counted():
+    sessions = [tour("a1", "training", group="ws1"), tour("b1", "training", group="ws2")]
+    rows = [row("a1", "u1"), row("b1", "u1")]                          # u1 guested at ws2's session
+    cards = _team(sessions, rows, {"u1": "Ana"}, {"u1": frozenset({"ws1"})})
+    assert cards["highest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 1, "total": 1, "pct": 100}]
+
+
+def test_team_training_members_without_sessions_are_left_out_of_average_and_rankings():
+    sessions = [tour("a1", "training", group="ws1")]
+    rows = [row("a1", "u1", attended=False)]
+    mw = {"u1": frozenset({"ws1"}), "u2": frozenset({"ws9"})}
+    cards = _team(sessions, rows, {"u1": "Ana", "u2": "Beto"}, mw)
+    assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 1, "membersTracked": 1, "averageAttendancePct": 0}
+    assert [r["userId"] for r in cards["lowest_attendance"]["rows"]] == ["u1"]
+    assert [r["userId"] for r in cards["highest_attendance"]["rows"]] == ["u1"]

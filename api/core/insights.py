@@ -176,11 +176,16 @@ def team_competitive(match_tours: list[dict[str, Any]], rows: Iterable[dict[str,
 def team_training(training_tours: list[dict[str, Any]], rows: Iterable[dict[str, Any]], members: dict[str, str],
                   top: int = 5, member_workspaces: dict[str, frozenset[str]] | None = None) -> list[dict[str, Any]]:
     """Attendance per member. With `member_workspaces`, each member is measured against the sessions of their own
-    workspaces only (no entry = 0 sessions); without it, against every session."""
+    workspaces only (no entry = 0 sessions), and only attendance at those sessions counts; without it, against
+    every session. Members with no sessions to measure are not tracked (left out of the average and rankings)."""
     total = len(training_tours)
+    group_of = {t["id"]: t.get("group") for t in training_tours if t.get("id")}
     attended: dict[str, int] = {}
     for r in _rows_for(training_tours, rows):
-        attended[r.get("user_id")] = attended.get(r.get("user_id"), 0) + 1
+        uid = r.get("user_id")
+        if member_workspaces is not None and group_of.get(r.get("event_id")) not in (member_workspaces.get(uid) or ()):
+            continue
+        attended[uid] = attended.get(uid, 0) + 1
 
     def own_total(uid: str) -> int:
         if member_workspaces is None:
@@ -190,6 +195,7 @@ def team_training(training_tours: list[dict[str, Any]], rows: Iterable[dict[str,
 
     table = [{"userId": uid, "name": name, "attended": attended.get(uid, 0), "total": own_total(uid),
               "pct": _pct(attended.get(uid, 0), own_total(uid))} for uid, name in members.items()]
+    table = [r for r in table if r["total"] > 0]
     avg = round(sum(r["pct"] for r in table) / len(table)) if table else 0
     lowest = sorted(table, key=lambda r: (r["pct"], r["userId"]))[:top]
     highest = sorted(table, key=lambda r: (-r["pct"], r["userId"]))[:top]
