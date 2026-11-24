@@ -93,3 +93,22 @@ def test_kill_switch(svc, monkeypatch):
     assert not set(SUBJECT_FIELDS) & set(row)
     svc.update(out["id"], ACC, bulk(tournamentId="ftn_b"), updated_by="admin")
     assert not set(SUBJECT_FIELDS) & set(get_pr(out["id"]))
+
+
+def test_unknown_subject_type_on_create_still_creates_the_charge(svc):
+    out, row = created(svc, subject=("bogus", "x1"))
+    assert out["id"] == row["id"]
+    assert not set(SUBJECT_FIELDS) & set(row)
+
+
+def test_stored_unknown_subject_type_on_unlink_still_updates(svc):
+    from repositories.ddb_session import payment_request_table
+
+    out, _ = created(svc, tournamentId="ftn_a")
+    payment_request_table().update_item(
+        Key={"id": out["id"]}, UpdateExpression="SET subject_type = :t, subject_id = :i",
+        ExpressionAttributeValues={":t": "bogus", ":i": "x1"})
+    svc.update(out["id"], ACC, bulk(tournamentId=""), updated_by="admin")
+    row = get_pr(out["id"])
+    assert "tournament_id" not in row
+    assert row["subject_type"] == "bogus"  # untouched: the subject was skipped, the reconcile reports it
