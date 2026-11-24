@@ -6,29 +6,22 @@ account, whatever category they are standing in. Memberships are read from Dynam
 
 Each finance row still stores the `workspace_id` where it was created; it is only a label / optional filter now.
 """
-from typing import Any
-
 from fastapi import HTTPException
 from starlette.status import HTTP_403_FORBIDDEN
 
+from core.capabilities import FINANCE_MANAGE, capabilities_for, is_active_workspace_admin
+from core.product import CLUB
 
-def _active_admin(m: dict[str, Any], account_id: str) -> bool:
-    return (
-        m.get("role") == "admin"
-        and m.get("status", "active") == "active"
-        and bool(m.get("workspace_id"))
-        # the membership queries are already scoped by account; old rows may lack the ACCOUNT_ID attribute
-        and m.get("account_id") in (None, account_id)
-    )
+
+_active_admin = is_active_workspace_admin  # kept for club_admin_ids below
 
 
 def is_club_finance_admin(membership_service, user_id: str, account_id: str) -> bool:
     """True when the user is an active admin of at least one workspace of the account."""
     if not user_id:
         return False
-    return any(
-        _active_admin(m, account_id) for m in membership_service.get_user_account_memberships(user_id, account_id)
-    )
+    memberships = membership_service.get_user_account_memberships(user_id, account_id)
+    return FINANCE_MANAGE in capabilities_for(CLUB, memberships, account_id)
 
 
 def require_club_finance_admin(membership_service, user_id: str, account_id: str) -> None:

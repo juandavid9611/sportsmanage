@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import PermissionChecker, get_account_id
-from di import get_tournament_invitation_service
-from services.tournament_invitation_service import TournamentInvitationService
+from di import get_team_invitations
+from services.tournament_invitations import TeamInvitations
 
 
 router = APIRouter(prefix="/tournaments", tags=["invitations"])
@@ -13,7 +13,7 @@ ADMIN = PermissionChecker(required_permissions=["admin"])
 def list_invitations(
     tournament_id: str,
     account_id: str = Depends(get_account_id),
-    svc: TournamentInvitationService = Depends(get_tournament_invitation_service),
+    svc: TeamInvitations = Depends(get_team_invitations),
 ):
     return svc.list_for_tournament(account_id=account_id, tournament_id=tournament_id)
 
@@ -23,7 +23,7 @@ def resend_invitation(
     tournament_id: str,
     team_id: str,
     account_id: str = Depends(get_account_id),
-    svc: TournamentInvitationService = Depends(get_tournament_invitation_service),
+    svc: TeamInvitations = Depends(get_team_invitations),
 ):
     try:
         return svc.resend(account_id=account_id, tournament_team_id=team_id)
@@ -36,7 +36,7 @@ def revoke_invitation(
     tournament_id: str,
     team_id: str,
     account_id: str = Depends(get_account_id),
-    svc: TournamentInvitationService = Depends(get_tournament_invitation_service),
+    svc: TeamInvitations = Depends(get_team_invitations),
 ):
     try:
         svc.revoke(account_id=account_id, tournament_team_id=team_id)

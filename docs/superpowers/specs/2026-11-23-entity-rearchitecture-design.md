@@ -84,12 +84,13 @@ The goal is a model that is simple to reason about and that makes **pillar insig
 
 | Role | Product | Pillars |
 |---|---|---|
-| Club account admin | club | Financial, Training, Competitive (all workspaces) |
-| Workspace admin | club | Financial for their workspace |
+| Club admin (active admin of at least one workspace) | club | Financial (club-wide), Training, Competitive |
 | Coach | club | Training and Competitive for their workspace, no money |
 | Player | club | Own attendance, stats and debts |
 | Tournament organizer | tournament | Competitive and Financial |
 | Team owner | tournament | Their team's competitive and payment status |
+
+Finance is club-wide (owner, 2026-11-24, confirming Daniel's 2026-11-18 rule): any active workspace admin sees the club's finance. There is no separate account-level admin in the data, so the table has one admin row.
 
 Example metrics: **player** matches, minutes, goals, assists, cards, competitions played, attendance %, debt; **coach** team record, attendance by player, minutes spread, discipline; **admin** collected vs owed, expenses vs budget, training load, standings. The exact metric catalogue is defined per pillar in its own implementation plan.
 

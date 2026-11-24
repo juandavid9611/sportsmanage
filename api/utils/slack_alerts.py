@@ -26,10 +26,11 @@ def _digest(*parts: str) -> str:
         h.update((p or "").encode("utf-8", "ignore"))
     return h.hexdigest()
 
-def _should_suppress(d: str) -> bool:
+def _should_suppress(d: str, suppress_sec: int | None = None) -> bool:
+    window = _SUPPRESS_SEC if suppress_sec is None else suppress_sec
     now = time.time()
     last = _LAST_SENT.get(d, 0.0)
-    if now - last < _SUPPRESS_SEC:
+    if now - last < window:
         return True
     _LAST_SENT[d] = now
     return False
@@ -141,9 +142,10 @@ def send_slack_alert(title: str, detail_md: str = "", stack: str = "", level: st
     except error.URLError as e:
         print("[slack_alerts] Failed sending to Slack:", e)
 
-def alert_with_stack(title: str, detail_fields: dict[str, str | None], stack: str, level="critical"):
+def alert_with_stack(title: str, detail_fields: dict[str, str | None], stack: str, level="critical", suppress_sec: int | None = None):
     """
     Construye un bloque de detalles en Markdown, aplica deduplicación y envía.
+    suppress_sec: ventana de deduplicación para esta llamada (None = valor por defecto del módulo).
     """
     # MD con campos clave
     lines = []
@@ -157,7 +159,7 @@ def alert_with_stack(title: str, detail_fields: dict[str, str | None], stack: st
     detail_md = "\n".join(lines)
 
     d = _digest(title, detail_md, stack or "")
-    if _should_suppress(d):
+    if _should_suppress(d, suppress_sec):
         return
 
     send_slack_alert(title=title, detail_md=detail_md, stack=stack, level=level)

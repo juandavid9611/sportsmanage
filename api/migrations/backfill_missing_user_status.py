@@ -3,7 +3,7 @@
 Migration: Backfill missing user_status on existing User records
 
 Team-owner accounts created via the tournament invitation-accept flow
-(services/tournament_invitation_service.py) were written with only
+(services/invitation_service.py) were written with only
 {id, email, name} — no user_status. Every other place that lists users
 filters by user_status == "active" unless include_disabled is explicitly
 passed, so these otherwise-legitimate, confirmed users were silently

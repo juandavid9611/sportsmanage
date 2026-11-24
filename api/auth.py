@@ -1,8 +1,9 @@
+import logging
 import os
 
 import requests
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException, Header, Query
+from fastapi import Depends, HTTPException, Header, Query, Request
 from starlette.status import HTTP_403_FORBIDDEN, HTTP_401_UNAUTHORIZED
 from typing import Optional
 
@@ -28,10 +29,13 @@ async def get_current_user(
         raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Username missing")
 
 from di import get_account_service, get_membership_service
-from core.account_type import is_club
+from core.capabilities import FINANCE_MANAGE, capabilities_for
+from core.product import CLUB, PRODUCTS, account_product
 from services.account_service import AccountService
 from services.membership_service import MembershipService
-from services.finance_access import is_club_finance_admin
+from utils.slack_alerts import alert_with_stack
+
+logger = logging.getLogger(__name__)
 
 async def get_user_accounts(
     credentials: JWTAuthorizationCredentials = Depends(auth),
@@ -268,30 +272,110 @@ class WorkspacePermissionChecker:
         return True
 
 
-class ClubAccountChecker:
-    """Allow the request only when the current account is a club (not a tournament account)."""
+_PRODUCT_ALERT_SUPPRESS_SEC = 3600
+
+
+def _safe_alert(title: str, detail_fields: dict, suppress_sec: int = _PRODUCT_ALERT_SUPPRESS_SEC) -> None:
+    """Best-effort Slack notice. Never raises, so it can never change the outcome of a request."""
+    try:
+        alert_with_stack(
+            title=title, detail_fields=detail_fields, stack="", level="warning", suppress_sec=suppress_sec
+        )
+    except Exception:
+        logger.warning("product guard Slack alert failed", exc_info=True)
+
+
+def product_enforcement() -> str:
+    """'warn' logs a request that reaches the other product's route and lets it through; 'enforce' answers 403.
+    Only the router-level guards (soft) honour this switch; ClubAccountChecker always enforces.
+    Any other non-empty value is treated as 'warn' but is reported loudly (log + Slack)."""
+    raw = os.environ.get("PRODUCT_ENFORCEMENT", "").strip().lower()
+    if raw == "enforce":
+        return "enforce"
+    if raw and raw != "warn":
+        logger.warning("PRODUCT_ENFORCEMENT has an unknown value %r; running in warn mode", raw)
+        _safe_alert("PRODUCT_ENFORCEMENT has an unknown value", {"value": raw, "effective_mode": "warn"})
+    return "warn"
+
+
+def _alert_product(outcome: str, account_id: str, actual: str, expected: str, mode: str, request) -> None:
+    """Slack notice about a product mismatch. Uses the route template (e.g. /tours/{tour_id}) when known so
+    ids do not defeat the suppression window. Never raises."""
+    try:
+        if request is not None:
+            route_obj = request.scope.get("route")
+            route = getattr(route_obj, "path", None) or request.url.path
+            method = request.method
+        else:
+            route, method = "-", "-"
+    except Exception:
+        route, method = "-", "-"
+    _safe_alert(
+        f"Product guard: {outcome}",
+        {
+            "account_id": account_id,
+            "account_product": actual,
+            "route_needs": expected,
+            "method": method,
+            "route": route,
+            "mode": mode,
+        },
+    )
+
+
+class RequireProduct:
+    """Allow the request only when the current account runs `product` (club or tournament).
+
+    `soft=True` is for the router-level guards added in app.py: a mismatch is logged and let through until
+    PRODUCT_ENFORCEMENT=enforce. A missing account is always 403."""
+
+    def __init__(self, product: str, *, soft: bool = False) -> None:
+        self.product = product
+        self.soft = soft
 
     def __call__(
         self,
         account_id: str = Depends(get_account_id),
         account_svc: AccountService = Depends(get_account_service),
+        request: Request = None,
     ) -> bool:
         account = account_svc.get(account_id)
-        if not account or not is_club(account):
-            raise HTTPException(
-                status_code=HTTP_403_FORBIDDEN,
-                detail='This feature is only available for club accounts.'
-            )
-        return True
+        if account is None:
+            _alert_product("blocked (account not found)", account_id, "missing", self.product, product_enforcement(), request)
+        else:
+            actual = account_product(account)
+            if actual == self.product:
+                return True
+            mode = product_enforcement()
+            if self.soft and actual in PRODUCTS and mode == "warn":
+                route = f"{request.method} {request.url.path}" if request is not None else "-"
+                logger.warning(
+                    "product mismatch: account %s is %r, the route needs %r (%s)", account_id, actual, self.product, route
+                )
+                _alert_product("allowed (warn mode)", account_id, actual, self.product, mode, request)
+                return True
+            _alert_product("blocked", account_id, actual, self.product, mode, request)
+        raise HTTPException(
+            status_code=HTTP_403_FORBIDDEN,
+            detail=f'This feature is only available for {self.product} accounts.',
+        )
 
 
-class ClubFinanceAdminChecker:
-    """Finance is club-wide (Daniel, 2026-11-18): the account must be a club AND the caller must be an active admin
-    of at least one workspace (category) of that account, read from the memberships table (not the JWT).
+class ClubAccountChecker(RequireProduct):
+    """Allow the request only when the current account is a club (not a tournament account)."""
 
-    403 otherwise. There is no account-admin bypass, as with `WorkspacePermissionChecker`. The `workspace_id` query
-    parameter (if any) is NOT used for access: on the finance routes it is only a filter / the target category.
-    """
+    def __init__(self) -> None:
+        super().__init__(CLUB)
+
+
+class RequireCapability:
+    """403 unless the account runs `product` and the caller holds `capability` on it (memberships read from
+    DynamoDB, never from the JWT). There is no account-admin bypass."""
+
+    def __init__(self, capability: str, product: str, missing_detail: str) -> None:
+        self.capability = capability
+        self.product = product
+        self.missing_detail = missing_detail
 
     def __call__(
         self,
@@ -301,14 +385,25 @@ class ClubFinanceAdminChecker:
         membership_service: MembershipService = Depends(get_membership_service),
     ) -> bool:
         account = account_svc.get(account_id)
-        if not account or not is_club(account):
+        if account is None or account_product(account) != self.product:
             raise HTTPException(
                 status_code=HTTP_403_FORBIDDEN,
-                detail='This feature is only available for club accounts.'
+                detail=f'This feature is only available for {self.product} accounts.',
             )
-        if not is_club_finance_admin(membership_service, user.get("sub"), account_id):
-            raise HTTPException(
-                status_code=HTTP_403_FORBIDDEN,
-                detail='Finance is only available to admins of at least one category of the club.'
-            )
+        user_id = user.get("sub")
+        memberships = membership_service.get_user_account_memberships(user_id, account_id) if user_id else []
+        if self.capability not in capabilities_for(self.product, memberships, account_id):
+            raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail=self.missing_detail)
         return True
+
+
+class ClubFinanceAdminChecker(RequireCapability):
+    """Finance is club-wide (Daniel, 2026-11-18): the account must be a club AND the caller an active admin of at
+    least one workspace (category) of it. The `workspace_id` query parameter is not used for access."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            FINANCE_MANAGE,
+            CLUB,
+            "Finance is only available to admins of at least one category of the club.",
+        )

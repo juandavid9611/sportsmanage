@@ -7,11 +7,8 @@ from jose import JWTError, jwt
 from starlette.status import HTTP_401_UNAUTHORIZED
 
 from JWTBearer import JWTAuthorizationCredentials
-from di import get_tournament_invitation_service
-from services.tournament_invitation_service import (
-    InvitationAuthenticationRequired,
-    TournamentInvitationService,
-)
+from di import get_invitation_service
+from services.invitation_service import InvitationAuthenticationRequired, InvitationService
 from api.schemas.invitations import (
     AcceptInvitationRequest,
     AcceptInvitationResponse,
@@ -67,7 +64,7 @@ def _verify_bearer(authorization: str) -> tuple[str, str]:
 @router.get("/{token}", response_model=InvitationSummary)
 def get_invite(
     token: str,
-    svc: TournamentInvitationService = Depends(get_tournament_invitation_service),
+    svc: InvitationService = Depends(get_invitation_service),
 ):
     """Return a public summary of the invitation — no auth required."""
     summary = svc.get_public_summary(token=token)
@@ -80,7 +77,7 @@ def get_invite(
 def accept_invite(
     token: str,
     body: AcceptInvitationRequest,
-    svc: TournamentInvitationService = Depends(get_tournament_invitation_service),
+    svc: InvitationService = Depends(get_invitation_service),
     authorization: Optional[str] = Header(None),
 ):
     """Accept a team-owner invitation.
