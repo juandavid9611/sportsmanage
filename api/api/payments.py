@@ -438,7 +438,7 @@ async def create_tournament_match_charges(
             reference=ev["id"],
         )
         try:
-            pr_svc.bulk_create(bulk_item, account_id)
+            pr_svc.bulk_create(bulk_item, account_id, subject=("tournament", body.tournamentId))
             created += 1
         except Exception as exc:
             print(f"[payments] failed to create charge for team {team_id} event {ev.get('id')}: {exc}")

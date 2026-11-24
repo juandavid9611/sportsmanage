@@ -333,6 +333,52 @@ Rankings include ex-members who still have rows in the matches, and the service
 `Tour.bookers`. If the mirror drifts (see `reconcile_participation.py`), the
 insights will differ from the tour screens until the reconcile is run.
 
+### Charge subject (step 4)
+
+Every charge (a `PaymentRequest` row) records what the money is for. The logic is
+pure, in `api/core/charge_subject.py`.
+
+| `subject_type` | `subject_id` | Written by |
+|---|---|---|
+| `finance_tournament` | `ftn_*` | `bulk_create` / `update` when `tournament_id` is set |
+| `tournament` | organizer `Tournament.id` | both card-fine paths (explicit subject) |
+| `order` | `Order.id` | `bulk_create` when `order_id` is set |
+| `manual` | none | everything else |
+
+`competition`, `event` and `team_fee` are reserved and have no writer yet.
+Precedence (one subject per charge): `tournament_id`, then the caller's explicit
+subject, then `order_id`, then `manual`.
+
+Three attributes are stored: `subject_type`, `subject_id` and `subject_key`
+(`"{type}#{id}"`, absent for `manual`). The sparse GSI `subject_index` is keyed on
+`subject_key`; `PaymentRequestsRepo.list_by_subject` reads it (tenant checked per
+row). `tournament_id` and `tournament_id_index` are still written and still the
+ones read by the finance tournament screens. `update()` moves `subject_key` in the
+same write as a relink or unlink.
+
+`CHARGE_SUBJECT_WRITES=off` stops writing the subject (unset or any other value
+means on); afterwards run `reconcile_charge_subject.py --repair`.
+
+Scripts (`api/migrations/`, both abort with exit 2 when the tables belong to
+different environments):
+- `backfill_charge_subject.py`: dry run by default, `--execute` writes. Create-only
+  (never overwrites a stored subject) and writes only the three subject attributes.
+- `reconcile_charge_subject.py`: read-only; exit 0 clean, 1 drift. `--repair`
+  rewrites only the subject of missing/different rows, and each write is
+  conditional on `tournament_id`/`order_id` still being what it just re-read (a
+  concurrent relink is reported as "NOT WRITTEN", never overwritten). A missing
+  fine that cannot be resolved is written as `manual`, like the backfill.
+
+A card fine whose match event was deleted cannot be resolved: the backfill writes
+it as `manual` (listed as unresolved) and the reconcile reports it as
+"unverifiable", not as drift. Linking a fine to a finance tournament replaces its
+subject (the finance link wins), so link-then-unlink leaves it `manual`. The
+reconcile then reports it as different and `--repair` heals it back to
+`tournament#<id>` from its `reference`.
+
+The subject fields are stored only: `_map_payment_request` removes them, so no
+API response or request schema changes.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
