@@ -171,3 +171,60 @@ def test_team_training_without_sessions_or_members_does_not_divide_by_zero():
     assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 0, "membersTracked": 0, "averageAttendancePct": 0}
     cards = {c["id"]: c for c in team_training([], [], {"u1": "Ana"})}
     assert cards["lowest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 0, "total": 0, "pct": 0}]
+
+
+# ── fix round 1 ──
+def test_team_training_measures_each_member_against_their_own_workspaces():
+    sessions = [tour("a1", "training", group="wsA"), tour("a2", "training", group="wsA"),
+                tour("b1", "training", group="wsB")]
+    rows = [row("a1", "u1"), row("a2", "u1"), row("b1", "u2")]
+    members = {"u1": "Ana", "u2": "Beto", "u3": "Cris"}
+    mw = {"u1": frozenset({"wsA"}), "u2": frozenset({"wsB"})}      # u3 has no entry: 0 sessions
+    cards = {c["id"]: c for c in team_training(sessions, rows, members, member_workspaces=mw)}
+    assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 3, "membersTracked": 3,
+                                                    "averageAttendancePct": 67}
+    by_id = {r["userId"]: r for r in cards["highest_attendance"]["rows"]}
+    assert by_id["u1"] == {"userId": "u1", "name": "Ana", "attended": 2, "total": 2, "pct": 100}
+    assert by_id["u2"] == {"userId": "u2", "name": "Beto", "attended": 1, "total": 1, "pct": 100}
+    assert by_id["u3"] == {"userId": "u3", "name": "Cris", "attended": 0, "total": 0, "pct": 0}
+
+
+def test_team_training_two_perfect_members_in_two_workspaces_average_100():
+    sessions = [tour("a1", "training", group="wsA"), tour("b1", "training", group="wsB")]
+    rows = [row("a1", "u1"), row("b1", "u2")]
+    mw = {"u1": frozenset({"wsA"}), "u2": frozenset({"wsB"})}
+    cards = {c["id"]: c for c in team_training(sessions, rows, {"u1": "Ana", "u2": "Beto"}, member_workspaces=mw)}
+    assert cards["attendance_summary"]["stats"]["averageAttendancePct"] == 100
+    assert [r["pct"] for r in cards["lowest_attendance"]["rows"]] == [100, 100]
+
+
+def test_window_boundaries_are_inclusive_at_now_and_days_ago_only():
+    one = timedelta(seconds=1)
+
+    def at(tid, when):
+        return {"id": tid, "eventType": "match", "group": "ws1", "available": {"startDate": int(when.timestamp())}}
+
+    tours = [at("now", NOW), at("edge", NOW - timedelta(days=30)), at("too_old", NOW - timedelta(days=30) - one),
+             at("future", NOW + one)]
+    got = window_tours(tours, now=NOW, days=30, kind="match", workspace_ids=None)
+    assert [t["id"] for t in got] == ["now", "edge"]
+
+
+def test_naive_iso_date_is_bogota_time():
+    assert tour_start({"available": {"startDate": "2026-11-24T10:00:00"}}) == datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
+
+
+def test_disabled_admin_plus_active_user_membership_is_self():
+    scope = resolve_scope([membership("admin", "ws1", status="disabled"), membership("user", "ws2")], "acc1", None)
+    assert scope == Scope("self", frozenset({"ws2"}))
+
+
+def test_pending_membership_grants_no_access():
+    with pytest.raises(ScopeError):
+        resolve_scope([membership("admin", status="pending")], "acc1", None)
+
+
+def test_row_without_event_id_never_matches_a_tour_without_id():
+    idless = {"eventType": "training", "group": "ws1", "available": {"startDate": ms(2)}}
+    stray = {"user_id": "u1", "attended": True}
+    assert player_training("u1", [idless], [stray])["sessionsAttended"] == 0

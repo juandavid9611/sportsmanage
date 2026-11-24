@@ -66,12 +66,26 @@ class InsightsService:
     def _team_cards(self, pillar, tours, rows, account_id, scope: Scope):
         if pillar == "competitive":
             return team_competitive(tours, rows)
-        return team_training(tours, rows, self._roster(account_id, scope))
+        roster, member_workspaces = self._roster(account_id, scope)
+        return team_training(tours, rows, roster, member_workspaces=member_workspaces)
 
-    def _roster(self, account_id: str, scope: Scope) -> dict[str, str]:
+    def _roster(self, account_id: str, scope: Scope) -> tuple[dict[str, str], dict[str, frozenset[str]]]:
+        """Active members in scope and the workspaces (within scope) each belongs to.
+
+        `list_users(group=ws)` also returns users whose membership in `ws` is disabled, so a user counts for `ws`
+        only if their ACTIVE `memberships` include it; account-wide, any active membership will do."""
         groups = [None] if scope.workspace_ids is None else sorted(scope.workspace_ids)
         roster: dict[str, str] = {}
+        member_workspaces: dict[str, frozenset[str]] = {}
         for group in groups:
             for user in self._users.list_users(account_id, group=group, include_disabled=False):
+                active = {m.get("workspace_id") for m in user.get("memberships") or [] if m.get("workspace_id")}
+                if scope.workspace_ids is not None:
+                    active &= scope.workspace_ids
+                if group is not None and group not in active:
+                    continue
+                if not active:
+                    continue
                 roster[user["id"]] = user.get("name") or ""
-        return roster
+                member_workspaces[user["id"]] = frozenset(active)
+        return roster, member_workspaces
