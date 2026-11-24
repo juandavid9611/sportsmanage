@@ -29,11 +29,10 @@ async def get_current_user(
         raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Username missing")
 
 from di import get_account_service, get_membership_service
-from core.account_type import is_club
+from core.capabilities import FINANCE_MANAGE, capabilities_for
 from core.product import CLUB, PRODUCTS, account_product
 from services.account_service import AccountService
 from services.membership_service import MembershipService
-from services.finance_access import is_club_finance_admin
 
 logger = logging.getLogger(__name__)
 
@@ -318,13 +317,14 @@ class ClubAccountChecker(RequireProduct):
         super().__init__(CLUB)
 
 
-class ClubFinanceAdminChecker:
-    """Finance is club-wide (Daniel, 2026-11-18): the account must be a club AND the caller must be an active admin
-    of at least one workspace (category) of that account, read from the memberships table (not the JWT).
+class RequireCapability:
+    """403 unless the account runs `product` and the caller holds `capability` on it (memberships read from
+    DynamoDB, never from the JWT). There is no account-admin bypass."""
 
-    403 otherwise. There is no account-admin bypass, as with `WorkspacePermissionChecker`. The `workspace_id` query
-    parameter (if any) is NOT used for access: on the finance routes it is only a filter / the target category.
-    """
+    def __init__(self, capability: str, product: str, missing_detail: str) -> None:
+        self.capability = capability
+        self.product = product
+        self.missing_detail = missing_detail
 
     def __call__(
         self,
@@ -334,14 +334,25 @@ class ClubFinanceAdminChecker:
         membership_service: MembershipService = Depends(get_membership_service),
     ) -> bool:
         account = account_svc.get(account_id)
-        if not account or not is_club(account):
+        if account is None or account_product(account) != self.product:
             raise HTTPException(
                 status_code=HTTP_403_FORBIDDEN,
-                detail='This feature is only available for club accounts.'
+                detail=f'This feature is only available for {self.product} accounts.',
             )
-        if not is_club_finance_admin(membership_service, user.get("sub"), account_id):
-            raise HTTPException(
-                status_code=HTTP_403_FORBIDDEN,
-                detail='Finance is only available to admins of at least one category of the club.'
-            )
+        user_id = user.get("sub")
+        memberships = membership_service.get_user_account_memberships(user_id, account_id) if user_id else []
+        if self.capability not in capabilities_for(self.product, memberships, account_id):
+            raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail=self.missing_detail)
         return True
+
+
+class ClubFinanceAdminChecker(RequireCapability):
+    """Finance is club-wide (Daniel, 2026-11-18): the account must be a club AND the caller an active admin of at
+    least one workspace (category) of it. The `workspace_id` query parameter is not used for access."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            FINANCE_MANAGE,
+            CLUB,
+            "Finance is only available to admins of at least one category of the club.",
+        )
