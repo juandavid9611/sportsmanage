@@ -211,6 +211,19 @@ def _reset_participation_reads_for_tests() -> None:
     _participation_reads = None
 
 
+def get_insights_service():
+    """Pillar insights over Participation, or None when the table is not configured or cannot be built."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    try:
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.insights_service import InsightsService
+        return InsightsService(get_tour_service(), ParticipationRepo(), get_user_service(), get_membership_service())
+    except Exception:  # noqa: BLE001 - insights must never break a request
+        logging.getLogger(__name__).warning("insights disabled: could not be built", exc_info=True)
+        return None
+
+
 def get_tour_service() -> TourService:
     repo = TourRepo()
     s3 = S3Adapter()

@@ -23,6 +23,7 @@ from api.notifications import router as notifications_router
 from api.public_tournaments import router as public_tournaments_router
 from api.public_clubs import router as public_clubs_router
 from api.votations import router as votations_router
+from api.insights import router as insights_router
 from api.budget import router as budget_router
 from api.bank_accounts import router as bank_accounts_router
 from api.expenses import router as expenses_router
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     app.include_router(public_tournaments_router)
     app.include_router(public_clubs_router)
     app.include_router(votations_router, dependencies=CLUB_ONLY)
+    app.include_router(insights_router, dependencies=CLUB_ONLY)
     app.include_router(budget_router)
     app.include_router(invitations_router, dependencies=TOURNAMENT_ONLY)
     app.include_router(public_invitations_router)
