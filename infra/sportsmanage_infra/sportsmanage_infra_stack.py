@@ -26,6 +26,7 @@ class SportsManageInfraStack(Stack):
                 type=dynamodb.AttributeType.STRING
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            point_in_time_recovery=True,
         )
 
         payment_request_table.add_global_secondary_index(
@@ -84,6 +85,7 @@ class SportsManageInfraStack(Stack):
                 type=dynamodb.AttributeType.STRING
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            point_in_time_recovery=True,
         )
 
         calendar_table = dynamodb.Table(self, "Calendar",
@@ -92,6 +94,7 @@ class SportsManageInfraStack(Stack):
                 type=dynamodb.AttributeType.STRING
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            point_in_time_recovery=True,
         )
 
         calendar_table.add_global_secondary_index(
@@ -112,6 +115,7 @@ class SportsManageInfraStack(Stack):
                 type=dynamodb.AttributeType.STRING
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            point_in_time_recovery=True,
         )
 
         tour_table.add_global_secondary_index(
