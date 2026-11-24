@@ -197,6 +197,14 @@ class TestCreateOrder(unittest.TestCase):
         self.assertEqual(repo.created[0][1], {"p1": 2})
         self.assertEqual(pr.created[0].userPrice, Decimal("170.50"))
 
+    def test_order_stores_only_the_payment_method_label(self):
+        svc, repo, _, _ = make()
+        order = svc.create_order(
+            body(payment={"payment": "transfer", "cardType": "visa", "cardNumber": "4111"}), "acc", "sub-1"
+        )
+        self.assertEqual(order.payment.payment, "transfer")
+        self.assertEqual(repo.get_by_id(order.id, "acc")["payment"], {"payment": "transfer"})
+
     def test_token_email_wins(self):
         svc, *_ = make()
         order = svc.create_order(body(), "acc", "sub-1", token_email="real@x.test")
