@@ -142,10 +142,11 @@ def send_slack_alert(title: str, detail_md: str = "", stack: str = "", level: st
     except error.URLError as e:
         print("[slack_alerts] Failed sending to Slack:", e)
 
-def alert_with_stack(title: str, detail_fields: dict[str, str | None], stack: str, level="critical", suppress_sec: int | None = None):
+def alert_with_stack(title: str, detail_fields: dict[str, str | None], stack: str, level="critical", suppress_sec: int | None = None, dedupe_key: str | None = None):
     """
     Construye un bloque de detalles en Markdown, aplica deduplicación y envía.
     suppress_sec: ventana de deduplicación para esta llamada (None = valor por defecto del módulo).
+    dedupe_key: si se da, es la única clave de deduplicación (en vez de título + detalle + stack).
     """
     # MD con campos clave
     lines = []
@@ -158,7 +159,7 @@ def alert_with_stack(title: str, detail_fields: dict[str, str | None], stack: st
                 lines.append(f"*{k}:* `{v}`")
     detail_md = "\n".join(lines)
 
-    d = _digest(title, detail_md, stack or "")
+    d = _digest(dedupe_key) if dedupe_key else _digest(title, detail_md, stack or "")
     if _should_suppress(d, suppress_sec):
         return
 

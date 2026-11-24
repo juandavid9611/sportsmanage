@@ -172,7 +172,30 @@ def get_calendar_service() -> CalendarService:
         user_svc=user_svc,
         club_match_repo=ClubMatchRepo() if os.environ.get("CLUB_MATCH_TABLE_NAME") else None,
         account_svc=get_account_service(),
+        event_sync=get_event_sync(),
     )
+
+
+def get_event_sync():
+    """The Event mirror, or None when the table is not configured (the API then behaves as before)."""
+    if not os.environ.get("EVENT_TABLE_NAME"):
+        return None
+    try:
+        from repositories.event_repo_ddb import EventRepo, EventSources
+        from services.event_sync import EventSync
+        return EventSync(EventRepo(), EventSources())
+    except Exception:  # noqa: BLE001 - the mirror must never break a request
+        logging.getLogger(__name__).warning("event mirror disabled: could not be built", exc_info=True)
+        try:
+            import traceback
+            from utils.slack_alerts import alert_with_stack
+            alert_with_stack(title="Event mirror disabled", detail_fields={"reason": "could not be built"},
+                             stack=traceback.format_exc(), level="error", suppress_sec=900,
+                             dedupe_key="Event mirror disabled")
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
 
 def get_participation_sync():
     """The Participation mirror, or None when the table is not configured (the API then behaves as before)."""
@@ -228,7 +251,8 @@ def get_insights_service():
 def get_tour_service() -> TourService:
     repo = TourRepo()
     s3 = S3Adapter()
-    return TourService(repo, s3, get_notification_orchestator(), participation_sync=get_participation_sync())
+    return TourService(repo, s3, get_notification_orchestator(), participation_sync=get_participation_sync(),
+                       event_sync=get_event_sync())
 
 def get_user_service() -> UserService:
     repo = UserRepo()
@@ -400,6 +424,7 @@ def get_club_tournament_service() -> ClubTournamentService:
         ClubRosterRepo(),
         ClubMatchRepo(),
         calendar_repo=CalendarRepo(),
+        event_sync=get_event_sync(),
     )
 
 
