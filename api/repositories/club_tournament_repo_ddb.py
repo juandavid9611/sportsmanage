@@ -41,6 +41,14 @@ class ClubTournamentRepo:
             FilterExpression=Attr("workspace_id").eq(workspace_id),
         )
 
+    def list_by_account(self, account_id: str) -> list[dict[str, Any]]:
+        """Every club tournament (competition) of the account, any workspace."""
+        return _query_all(
+            self._table,
+            IndexName=self._account_gsi,
+            KeyConditionExpression=Key("account_id").eq(account_id),
+        )
+
     def put(self, item: dict[str, Any]) -> None:
         if "account_id" not in item:
             raise ValueError("account_id is required")

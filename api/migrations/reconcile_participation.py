@@ -28,6 +28,7 @@ from core.participation import (  # noqa: E402
     compare,
     delete_still_valid,
     fresh_upsert,
+    is_booker_row,
     plan_repair,
     same_environment,
 )
@@ -53,7 +54,8 @@ def load_drift(tours_table, participations_table):
     """Fresh, strongly consistent scans of both tables and the drift between them."""
     tours = scan_all(tours_table, ConsistentRead=True)
     participations = scan_all(participations_table, ConsistentRead=True)
-    print(f"{len(tours)} tours, {len(participations)} participations")
+    bookers = sum(1 for p in participations if is_booker_row(p))
+    print(f"{len(tours)} tours, {len(participations)} participations ({bookers} booker rows)")
     return tours, participations, compare(tours, participations)
 
 

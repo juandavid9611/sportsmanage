@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable
 
+from core.participation import is_booker_row
 from core.insights import (
     ScopeError, Scope, player_competitive, player_training, resolve_scope, team_competitive, team_training, window_tours,
 )
@@ -46,10 +47,10 @@ class InsightsService:
         tours = window_tours(self._tours.list_tours(account_id), now=now, days=days, kind=KIND[pillar],
                              workspace_ids=scope.workspace_ids)
         if scope.kind == "self":
-            rows = self._participations.list_by_user(user_id, account_id)
+            rows = [r for r in self._participations.list_by_user(user_id, account_id) if is_booker_row(r)]
             cards = self._self_cards(pillar, user_id, tours, rows)
         else:
-            rows = self._participations.list_by_account(account_id)
+            rows = [r for r in self._participations.list_by_account(account_id) if is_booker_row(r)]
             cards = self._team_cards(pillar, tours, rows, account_id, scope)
         return _plain({
             "pillar": pillar,

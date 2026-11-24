@@ -55,6 +55,13 @@ TABLES = {
         ("event_index", "event_id", "user_id", S),
         ("user_index", "user_id", "event_id", S),
     ]),
+    # Competition (stored as ClubTournament) and RosterEntry (stored as ClubRosterEntry), step 3.
+    "ClubTournament": ("CLUB_TOURNAMENT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "ClubRosterEntry": ("CLUB_ROSTER_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("tournament_index", "tournament_id", "id", S),
+        ("user_id_index", "user_id", "id", S),
+    ]),
 }
 
 

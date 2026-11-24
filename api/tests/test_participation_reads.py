@@ -378,3 +378,17 @@ def test_mismatch_alert_has_counts_and_field_names_but_no_values(caplog):
     for text in (str(alerts), caplog.text):
         assert "SECRET" not in text and "Ana" not in text
     assert "name,secret" in caplog.text
+
+
+def test_shadow_ignores_lineup_rows_and_counts_explicit_booker_rows():
+    booker = {**rows(5)[0], "source": "booker"}
+    lineup = {**from_booker({"id": "tour_1", "account_id": "acc1"}, "u2", {"name": "Beto", "goals": 50}, NOW),
+              "id": "lineup#m1#r1", "source": "lineup"}
+    clock = Clock()
+    reads, alerts = make("shadow", Repo([booker, lineup]), clock)
+    assert reads.read("t", "acc1", tours(5), total_goals) == 5
+    clock.now += 121
+    assert reads.read("t", "acc1", tours(5), total_goals) == 5
+    assert alerts == []
+    on, _ = make("on", Repo([booker, lineup]))
+    assert on.read("t", "acc1", tours(5), total_goals) == 5
