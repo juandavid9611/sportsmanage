@@ -27,8 +27,8 @@ class ClubRosterRepo:
         self._tournament_gsi = "tournament_index"
         self._user_gsi = "user_id_index"
 
-    def get(self, entry_id: str, account_id: str) -> dict[str, Any] | None:
-        resp = self._table.get_item(Key={"id": entry_id})
+    def get(self, entry_id: str, account_id: str, consistent: bool = False) -> dict[str, Any] | None:
+        resp = self._table.get_item(Key={"id": entry_id}, ConsistentRead=consistent)
         item = resp.get("Item")
         if item and item.get("account_id") != account_id:
             return None

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 
 from core.events import event_id_for, resolve
-from core.lineups import plan_lineup_rows
+from core.lineups import LINEUP_SOURCE, lineup_drift, plan_lineup_rows
 from utils.slack_alerts import alert_with_stack
 
 logger = logging.getLogger(__name__)
@@ -45,24 +45,45 @@ class LineupSync:
                 self._safe_alert(account_id, match_id, exc)
 
     def _sync(self, account_id: str, match_id: str) -> None:
-        def get(kind: str, item_id: str):
-            return self._sources.get(kind, item_id, account_id)
+        cache: dict[tuple[str, str], Any] = {}
 
-        stored = self._repo.list_by_match(match_id, account_id)
+        def get(kind: str, item_id: str):
+            # One consistent read per source item per sync, however many times `resolve` reaches it.
+            if (kind, item_id) not in cache:
+                cache[(kind, item_id)] = self._sources.get(kind, item_id, account_id)
+            return cache[(kind, item_id)]
+
+        # Only lineup rows are ever compared, written over or deleted, whatever the index returns.
+        stored = [r for r in self._repo.list_by_match(match_id, account_id) if r.get("source") == LINEUP_SOURCE]
         match = get("match", match_id)
         planned = []
         if match:
             event_id = event_id_for(resolve(get, match_id=match_id))
             tournament_id = match.get("tournament_id")
-            roster_rows = self._roster.list_by_tournament(tournament_id, account_id) if tournament_id else []
-            roster = {r["id"]: r for r in roster_rows}
+            roster = self._roster_of(match, tournament_id, account_id)
             planned = plan_lineup_rows(match, roster, event_id, self._clock())
+        drift = lineup_drift(planned, stored)
+        write = set(drift["missing"]) | {row_id for row_id, _ in drift["different"]}
         for row in planned:
-            self._repo.upsert(row)
+            if row["id"] in write:  # an unchanged row is not rewritten
+                self._repo.upsert(row)
         keep = {row["id"] for row in planned}
         for row in stored:
             if row["id"] not in keep:
                 self._repo.delete(row["id"], account_id)
+
+    def _roster_of(self, match: dict[str, Any], tournament_id: str | None, account_id: str) -> dict[str, dict]:
+        """The roster entries of the match's lineup, by id. Strongly consistent gets, not the (eventually
+        consistent) tournament query, so an entry added just before the save is mirrored."""
+        if not tournament_id:
+            return {}
+        roster = {}
+        for entry in (match.get("lineup") or {}).get("entries") or []:
+            entry_id = entry.get("roster_entry_id") if isinstance(entry, dict) else None
+            row = self._roster.get(entry_id, account_id, consistent=True) if entry_id else None
+            if row and row.get("tournament_id") == tournament_id:
+                roster[entry_id] = row
+        return roster
 
     def _safe_alert(self, account_id: str, match_id: str, exc: Exception) -> None:
         try:
