@@ -130,3 +130,23 @@ def plan_repair(
     stored = {p["id"]: p.get("account_id", "") for p in participations}
     deletes = [(pid, stored[pid]) for pid in drift["extra"]]
     return upserts, deletes
+
+
+def fresh_upsert(fresh_tour: dict[str, Any] | None, user_id: str, now: str) -> dict[str, Any] | None:
+    """The item to upsert for one user from a FRESH read of the tour, or None (skip) when the tour is gone or
+    the user's booker is gone or not a dict."""
+    booker = _bookers(fresh_tour).get(user_id)
+    if not isinstance(booker, dict):
+        return None
+    return from_booker(fresh_tour, user_id, booker, now)
+
+
+def delete_still_valid(fresh_tour: dict[str, Any] | None, user_id: str) -> bool:
+    """True when a FRESH read of the tour still has this user as a dict booker: the Participation is valid and
+    must not be deleted."""
+    return isinstance(_bookers(fresh_tour).get(user_id), dict)
+
+
+def same_environment(tour_table_name: str | None, participation_table_name: str | None) -> bool:
+    """Both tables belong to the same stack: either both are dev (`-dev-` in the name) or neither is."""
+    return ("-dev-" in (tour_table_name or "")) == ("-dev-" in (participation_table_name or ""))
