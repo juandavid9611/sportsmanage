@@ -1,6 +1,7 @@
 import logging
 import os
 from botocore.exceptions import ClientError
+from core.charge_subject import subject_key
 from .ddb_session import payment_request_table
 from .ddb_transactions import is_missing_index, query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
@@ -30,6 +31,7 @@ class PaymentRequestsRepo:
         self._status_gsi = os.getenv("PAYMENT_REQUEST_STATUS_GSI", "status_index")
         self._account_gsi = os.getenv("PAYMENT_REQUEST_ACCOUNT_GSI", "account_id_index")
         self._tournament_gsi = os.getenv("PAYMENT_REQUEST_TOURNAMENT_GSI", "tournament_id_index")
+        self._subject_gsi = os.getenv("PAYMENT_REQUEST_SUBJECT_GSI", "subject_index")
 
     def get(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
         """Get payment request by ID, validating it belongs to the account.
@@ -108,6 +110,20 @@ class PaymentRequestsRepo:
             KeyConditionExpression=Key("account_id").eq(account_id),
             FilterExpression=Attr("tournament_id").exists(),
         )
+
+    def list_by_subject(self, account_id: str, subject_type: str, subject_id: str) -> list[dict[str, Any]]:
+        """Charges of one subject, from the sparse `subject_index` (tenant filtered server-side and re-checked).
+        Raises ClientError while the index does not exist; callers that must not fail go through ChargeSubjectReads."""
+        key = subject_key(subject_type, subject_id)
+        if key is None:
+            raise ValueError("a subject without id (manual) is not indexed")
+        items = query_all(
+            self._table,
+            IndexName=self._subject_gsi,
+            KeyConditionExpression=Key("subject_key").eq(key),
+            FilterExpression=Attr("account_id").eq(account_id),
+        )
+        return [i for i in items if i.get("account_id") == account_id]
 
     def list_filtered(self, account_id: str, user_id: str | None = None, group: str | None = None) -> Iterable[dict[str, Any]]:
         """List payment requests with optional filters within the specified account"""
