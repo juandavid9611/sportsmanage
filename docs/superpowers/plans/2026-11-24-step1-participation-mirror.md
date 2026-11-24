@@ -57,7 +57,7 @@
 | `api/migrations/backfill_participation.py` (create) | dry-run-by-default create-only backfill |
 | `api/migrations/reconcile_participation.py` (create) | compare bookers vs Participation; `--repair` writes only Participation |
 | `ARCHITECTURE.md` (modify) | document Participation and the mirror |
-| `api/tests/test_participation_core.py`, `api/tests/test_participation_repo.py`, `api/tests/test_participation_sync.py`, `api/tests/test_tour_participation_hooks.py` (create) | tests |
+| `api/tests/test_participation_core.py`, `api/tests/finance/test_participation_repo.py`, `api/tests/test_participation_sync.py`, `api/tests/test_tour_participation_hooks.py` (create) | tests |
 
 ---
 
@@ -403,7 +403,7 @@ git commit -m "feat(api): pure Participation core (id, booker mapping, diff, bac
 
 **Files:**
 - Create: `api/repositories/participation_repo_ddb.py`
-- Test: `api/tests/test_participation_repo.py`
+- Test: `api/tests/finance/test_participation_repo.py`
 
 **Interfaces:**
 - Consumes: `ddb_session.participation_table()` (Task 1), `repositories.ddb_transactions.query_all`, the `finance_db` fixture (Task 1 added the table).
@@ -412,13 +412,11 @@ git commit -m "feat(api): pure Participation core (id, booker mapping, diff, bac
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-# api/tests/test_participation_repo.py
+# api/tests/finance/test_participation_repo.py
 import pytest
 
 from core.participation import from_booker
 from repositories.participation_repo_ddb import ParticipationRepo
-
-pytest_plugins = ["tests.finance.conftest"]  # the moto `finance_db` fixture (it now includes Participation)
 
 NOW = "2026-11-24T10:00:00"
 LATER = "2026-11-24T11:00:00"
@@ -498,7 +496,7 @@ def test_delete_by_event_removes_only_that_event_in_that_account(repo):
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `/Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python -m pytest tests/test_participation_repo.py -q`
+Run: `/Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python -m pytest tests/finance/test_participation_repo.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'repositories.participation_repo_ddb'`.
 
 - [ ] **Step 3: Implement**
@@ -591,13 +589,13 @@ class ParticipationRepo:
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `/Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python -m pytest tests/test_participation_repo.py -q`
+Run: `/Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python -m pytest tests/finance/test_participation_repo.py -q`
 Expected: PASS (7 tests).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add api/repositories/participation_repo_ddb.py api/tests/test_participation_repo.py
+git add api/repositories/participation_repo_ddb.py api/tests/finance/test_participation_repo.py
 git commit -m "feat(api): ParticipationRepo (upsert, create-if-absent, tenant-scoped delete and lists)"
 ```
 
