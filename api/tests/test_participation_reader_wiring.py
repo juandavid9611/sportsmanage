@@ -111,8 +111,10 @@ def test_user_reader_off_never_touches_the_repo(name):
 @pytest.mark.parametrize("name", USER_READERS)
 def test_user_reader_on_falls_back_when_the_repo_fails(name):
     read = USER_READERS[name]
-    svc = user_svc(USER_TOURS, reads("on", Repo(fail=True)))
+    repo = Repo(fail=True)
+    svc = user_svc(USER_TOURS, reads("on", repo))
     assert read(svc) == read(user_svc(USER_TOURS))
+    assert repo.calls >= 1
 
 
 def test_assists_stats_on_serves_participation():
@@ -201,7 +203,9 @@ def test_votation_on_serves_participation():
 
 
 def test_votation_on_falls_back_when_the_repo_fails():
-    assert preview(votation(VOTE_TOURS, reads("on", Repo(fail=True)))) == preview(votation(VOTE_TOURS))
+    repo = Repo(fail=True)
+    assert preview(votation(VOTE_TOURS, reads("on", repo))) == preview(votation(VOTE_TOURS))
+    assert repo.calls >= 1
 
 
 # ── PublicClubService ────────────────────────────────────────────────────────
@@ -257,4 +261,69 @@ def test_public_on_serves_participation_without_leaking():
 
 
 def test_public_on_falls_back_when_the_repo_fails():
-    assert overview(public(PUBLIC_TOURS, reads("on", Repo(fail=True)))) == overview(public(PUBLIC_TOURS))
+    repo = Repo(fail=True)
+    assert overview(public(PUBLIC_TOURS, reads("on", repo))) == overview(public(PUBLIC_TOURS))
+    assert repo.calls >= 1
+
+
+# ── hardening ────────────────────────────────────────────────────────────────
+
+def test_votation_matches_in_window_but_no_trainings_returns_empty_in_every_mode():
+    only_matches = [t for t in VOTE_TOURS if t["event_type"] == "match"]
+    assert preview(votation(only_matches)) == []
+    for mode in MODES:
+        assert preview(votation(only_matches, reads(mode, Repo(rows_for(only_matches))))) == []
+
+
+def test_shadow_parity_raises_no_alert():
+    alerts = []
+    shadow = ParticipationReads(Repo(rows_for(USER_TOURS)), mode=lambda: "shadow", alert=lambda **kw: alerts.append(kw))
+    svc = user_svc(USER_TOURS, shadow)
+    for _ in range(3):
+        USER_READERS["top_goals_and_assists"](svc)
+    assert alerts == []
+
+
+def test_on_mode_empty_name_is_empty_string_not_none():
+    tours = [{"id": "t1", "account_id": ACC, "eventType": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
+    got = USER_READERS["top_goals_and_assists"](user_svc(tours, reads("on", Repo(rows_for(tours)))))
+    assert got[0]["name"] == ""
+
+
+# ── DI: one process-wide ParticipationReads ──────────────────────────────────
+
+@pytest.fixture
+def di_mod(monkeypatch):
+    import di
+    di._reset_participation_reads_for_tests()
+    yield di
+    di._reset_participation_reads_for_tests()
+
+
+def test_di_reads_is_a_process_wide_instance(di_mod, monkeypatch):
+    monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "participation-test")
+    first = di_mod.get_participation_reads()
+    assert first is not None and di_mod.get_participation_reads() is first
+    for name in ("UserRepo", "S3Adapter", "VotationRepo", "TourRepo"):
+        monkeypatch.setattr(di_mod, name, lambda: None)
+    for name in ("get_cognito_wrapper", "get_tour_service", "get_membership_service", "get_notification_orchestator"):
+        monkeypatch.setattr(di_mod, name, lambda: None)
+    assert di_mod.get_user_service()._participation_reads is first
+    assert di_mod.get_votation_service()._participation_reads is first
+
+
+def test_di_reads_none_without_env_and_not_cached_as_none(di_mod, monkeypatch):
+    monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "")
+    assert di_mod.get_participation_reads() is None
+    monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "participation-test")
+    assert di_mod.get_participation_reads() is not None
+
+
+def test_di_reads_none_when_construction_fails(di_mod, monkeypatch):
+    monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "participation-test")
+    import services.participation_reads as pr
+
+    def boom(*a, **k):
+        raise RuntimeError("no table")
+    monkeypatch.setattr(pr, "ParticipationReads", boom)
+    assert di_mod.get_participation_reads() is None

@@ -166,7 +166,7 @@ def booker_from_participation(item: dict[str, Any]) -> dict[str, Any]:
     core = participation_core(item)
     return {
         "id": item.get("user_id"),
-        "name": item.get("name"),
+        "name": item.get("name") or "",
         "avatarUrl": None,
         "approved": core["attended"],
         "late": core["late"],

@@ -24,7 +24,6 @@ DEFAULT_MODE = "shadow"
 _MISMATCH_SUPPRESS_SEC = 3600
 _ERROR_SUPPRESS_SEC = 900
 _SUSPECT_TTL_FACTOR = 10
-_MAX_ERROR_CHARS = 200
 
 
 def reads_mode() -> str:
@@ -153,7 +152,7 @@ class ParticipationReads:
             title="Participation read failed",
             detail_fields={
                 "label": label, "account_id": account_id,
-                "error_type": type(exc).__name__, "error": str(exc)[:_MAX_ERROR_CHARS],
+                "error_type": type(exc).__name__,
             },
             stack="", level="error",
         )

@@ -186,17 +186,29 @@ def get_participation_sync():
         return None
 
 
+_participation_reads = None
+
+
 def get_participation_reads():
-    """Reads of attendance/stats through Participation (shadow by default), or None when the table is not configured."""
+    """Process-wide reads of attendance/stats through Participation (shadow by default), or None when the table is
+    not configured. One shared instance so the throttle and mismatch state survive across requests."""
+    global _participation_reads
     if not os.environ.get("PARTICIPATION_TABLE_NAME"):
         return None
-    try:
-        from repositories.participation_repo_ddb import ParticipationRepo
-        from services.participation_reads import ParticipationReads
-        return ParticipationReads(ParticipationRepo())
-    except Exception:  # noqa: BLE001 - the reads must never break a request
-        logging.getLogger(__name__).warning("participation reads disabled: could not be built", exc_info=True)
-        return None
+    if _participation_reads is None:
+        try:
+            from repositories.participation_repo_ddb import ParticipationRepo
+            from services.participation_reads import ParticipationReads
+            _participation_reads = ParticipationReads(ParticipationRepo())
+        except Exception:  # noqa: BLE001 - the reads must never break a request
+            logging.getLogger(__name__).warning("participation reads disabled: could not be built", exc_info=True)
+            return None
+    return _participation_reads
+
+
+def _reset_participation_reads_for_tests() -> None:
+    global _participation_reads
+    _participation_reads = None
 
 
 def get_tour_service() -> TourService:

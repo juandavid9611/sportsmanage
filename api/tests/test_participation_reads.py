@@ -259,7 +259,7 @@ def test_error_alerts_are_gated_for_fifteen_minutes():
     assert len(alerts) == 2
 
 
-def test_error_alert_carries_only_type_and_truncated_message_and_no_stack():
+def test_error_alert_carries_only_the_exception_type_and_no_stack():
     class LeakyRepo(Repo):
         def list_by_account(self, account_id):
             raise ValueError("SECRET NAME " + "x" * 500)
@@ -268,8 +268,9 @@ def test_error_alert_carries_only_type_and_truncated_message_and_no_stack():
     a = alerts[0]
     assert a["stack"] == ""
     fields = a["detail_fields"]
-    assert set(fields) == {"label", "account_id", "error_type", "error"}
-    assert fields["error_type"] == "ValueError" and len(fields["error"]) <= 200
+    assert set(fields) == {"label", "account_id", "error_type"}
+    assert fields["error_type"] == "ValueError"
+    assert "SECRET" not in str(a)
 
 
 def test_a_stale_suspicion_expires():

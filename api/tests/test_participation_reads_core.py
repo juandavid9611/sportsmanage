@@ -25,7 +25,7 @@ def test_booker_shape_matches_what_the_readers_use():
 def test_missing_fields_and_decimals_do_not_crash():
     item = {"id": "tour_1#u9", "event_id": "tour_1", "user_id": "u9", "goals": Decimal("3")}
     assert booker_from_participation(item) == {
-        "id": "u9", "name": None, "avatarUrl": None, "approved": False, "late": False,
+        "id": "u9", "name": "", "avatarUrl": None, "approved": False, "late": False,
         "yellowCard": False, "redCard": False, "mvp": False, "goals": 3, "assists": 0,
     }
 
