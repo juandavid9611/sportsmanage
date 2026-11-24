@@ -186,6 +186,19 @@ def get_participation_sync():
         return None
 
 
+def get_participation_reads():
+    """Reads of attendance/stats through Participation (shadow by default), or None when the table is not configured."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    try:
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.participation_reads import ParticipationReads
+        return ParticipationReads(ParticipationRepo())
+    except Exception:  # noqa: BLE001 - the reads must never break a request
+        logging.getLogger(__name__).warning("participation reads disabled: could not be built", exc_info=True)
+        return None
+
+
 def get_tour_service() -> TourService:
     repo = TourRepo()
     s3 = S3Adapter()
@@ -205,7 +218,8 @@ def get_user_service() -> UserService:
         cog_wrapper, 
         tour_svc=tour_svc, 
         membership_svc=membership_svc, 
-        get_account_svc=get_account_service
+        get_account_svc=get_account_service,
+        participation_reads=get_participation_reads(),
     )
 
 def get_workspace_service() -> WorkspaceService:
@@ -334,7 +348,8 @@ def get_budget_service() -> BudgetService:
 def get_votation_service() -> VotationService:
     repo = VotationRepo()
     tour_repo = TourRepo()
-    return VotationService(repo, tour_repo, get_user_service(), get_notification_orchestator())
+    return VotationService(repo, tour_repo, get_user_service(), get_notification_orchestator(),
+                           participation_reads=get_participation_reads())
 
 
 def get_tournament_stats_service() -> TournamentStatsService:
@@ -373,6 +388,7 @@ def get_public_club_service() -> PublicClubService:
             tournament_repo=TournamentRepo(),
             tournament_service=get_tournament_service(),
             s3=S3Adapter(),
+            participation_reads=get_participation_reads(),
         )
     return _public_club_service
 

@@ -20,7 +20,7 @@ class UserService:
     def __init__(
             self, repo: UserRepo, s3: S3Adapter, notifier: Notifications,
             cog_wrapper: CognitoIdentityProviderWrapper, tour_svc: TourService, 
-            membership_svc: MembershipService, get_account_svc
+            membership_svc: MembershipService, get_account_svc, participation_reads=None
             ):
         self.repo = repo
         self.notifier = notifier
@@ -29,6 +29,7 @@ class UserService:
         self.tour_svc = tour_svc
         self.membership_svc = membership_svc
         self._get_account_svc = get_account_svc  # Lazy getter to avoid circular dependency
+        self._participation_reads = participation_reads
         self._excluded_fields = ["id", "email"]
         self._custom_mapping_keys = {"name": "user_name", "status": "user_status"}
 
@@ -294,10 +295,22 @@ class UserService:
         for user in users:
             self.notifier.send_christmas_greeting(email=user["email"], name=user["name"])
 
+    def _read_tours(self, label: str, account_id: str, tours: list[dict[str, Any]], compute):
+        """Run a reader's computation on the tours' bookers, from Tour.bookers or Participation (see ParticipationReads)."""
+        if self._participation_reads is None:
+            return compute(tours)
+        return self._participation_reads.read(label, account_id, tours, compute)
+
     def get_assists_stats(self, user_id: str, account_id: str, workspace_id: str) -> list[dict[str, Any]]:
         user = self.get(user_id, account_id)
         if not user:
             raise ValueError(f"User {user_id} not found.")
+        items = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
+        return self._read_tours(
+            "assists_stats", account_id, items, lambda tours: self._assists_stats_from(user_id, tours)
+        )
+
+    def _assists_stats_from(self, user_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         stats = {
             "match_assists": 0,
             "total_matches": 0,
@@ -306,7 +319,6 @@ class UserService:
             "total_trainings": 0,
             "training_late_arrives": 0,
         }
-        items = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
         for item in items:
             if item.get("eventType") == "match":
                 stats["total_matches"] += 1
@@ -346,7 +358,12 @@ class UserService:
 
         # 2. Get all tours for the workspace
         tours = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
+        return self._read_tours(
+            "workspace_assists_stats", account_id, tours,
+            lambda tours_: self._workspace_assists_stats_from(users, tours_),
+        )
 
+    def _workspace_assists_stats_from(self, users: list[dict[str, Any]], tours: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # 3. Calculate global totals (total matches, total trainings)
         total_matches = 0
         total_trainings = 0
@@ -415,6 +432,11 @@ class UserService:
         # calendar_service.py), so look up each booker's live avatarUrl from their user record.
         users_by_id = {u["id"]: u for u in self.list_users(account_id, group=workspace_id, include_disabled=False)}
         items = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
+        return self._read_tours(
+            "top_goals_and_assists", account_id, items, lambda tours: self._top_goals_from(users_by_id, tours)
+        )
+
+    def _top_goals_from(self, users_by_id: dict[str, dict[str, Any]], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         top_goals_and_assists = {}
         for item in items:
             bookers = item.get("bookers", {})
