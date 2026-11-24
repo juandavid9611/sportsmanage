@@ -27,8 +27,9 @@ class FakeInvitationRepo:
         return [dict(r) for r in self.rows.values() if r.get("tournament_id") == tournament_id]
 
     def list_by_team_email(self, team_id, email):
+        # Exact-match, case-sensitive, like the DynamoDB filter in the real repo.
         return [dict(r) for r in self.rows.values()
-                if r.get("tournament_team_id") == team_id and r["email"].lower() == email.lower()]
+                if r.get("tournament_team_id") == team_id and r["email"] == email]
 
     def list_pending_for_team_email(self, team_id, email):
         return [r for r in self.list_by_team_email(team_id, email) if r["status"] == "pending"]

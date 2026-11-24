@@ -1,5 +1,5 @@
 # api/tests/services/test_invitation_service.py
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 
@@ -170,3 +170,52 @@ def test_list_for_tournament_is_scoped_to_the_account():
                                       "token": "tk", "email": "z@z.com", "status": "pending"}
     listed = svc.list_for_tournament(account_id="acc1", tournament_id="t1")
     assert len(listed) == 1 and listed[0]["account_id"] == "acc1"
+
+
+def test_team_owner_reinvite_after_acceptance_returns_the_accepted_row_and_does_not_resend():
+    svc, fx = make_service()
+    inv = team_invite(svc)
+    svc.accept(token=inv["token"], password="Pw123456!", authenticated_user_id=None, authenticated_email=None)
+    again = team_invite(svc)
+    assert again["id"] == inv["id"]
+    assert again["status"] == "accepted"
+    assert len(fx.notifications.team_owner_invited_calls) == 1
+
+
+def test_admin_reinvite_after_acceptance_returns_the_accepted_row_and_does_not_resend():
+    svc, fx = make_service()
+    inv = svc.create_admin_invitation(account_id="acc1", email="boss@club.com")
+    svc.accept(token=inv["token"], password=None, authenticated_user_id="u9", authenticated_email="boss@club.com")
+    again = svc.create_admin_invitation(account_id="acc1", email="boss@club.com")
+    assert again["id"] == inv["id"]
+    assert again["status"] == "accepted"
+    assert len(fx.notifications.admin_invited_calls) == 1
+
+
+def test_pending_but_past_expiry_is_expired_by_accept_itself():
+    svc, fx = make_service()
+    inv = team_invite(svc)
+    fx.invitations.rows[inv["id"]]["expires_at"] = past()
+    with pytest.raises(ValueError, match=r"^Invitation expired$"):
+        svc.accept(token=inv["token"], password="Pw123456!", authenticated_user_id=None, authenticated_email=None)
+    assert fx.invitations.rows[inv["id"]]["status"] == "expired"
+    assert fx.cognito.created == [] and fx.memberships.created == []
+
+
+def test_accepted_token_cannot_be_reused():
+    svc, fx = make_service()
+    inv = team_invite(svc)
+    svc.accept(token=inv["token"], password="Pw123456!", authenticated_user_id=None, authenticated_email=None)
+    with pytest.raises(ValueError, match="is accepted"):
+        svc.accept(token=inv["token"], password="Pw123456!", authenticated_user_id=None, authenticated_email=None)
+
+
+def test_team_invite_with_different_email_casing_creates_a_second_row_current_behavior():
+    # CURRENT behavior, not endorsed: the team path does not normalize email case, and the
+    # real repo lookup is case-sensitive, so a re-invite with different casing is a new row.
+    svc, fx = make_service()
+    first = team_invite(svc, email="owner@x.com")
+    second = team_invite(svc, email="Owner@X.com")
+    assert second["id"] != first["id"]
+    assert len(fx.invitations.rows) == 2
+    assert len(fx.notifications.team_owner_invited_calls) == 2
