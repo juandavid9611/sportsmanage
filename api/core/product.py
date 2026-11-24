@@ -42,3 +42,29 @@ def product_backfill_updates(
         else:
             skipped.append((account["id"], product))
     return updates, skipped
+
+
+def product_backfill_plan(
+    accounts: list[dict[str, Any]],
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[tuple[str, str]]]:
+    """`(explicit, defaulted, skipped)` for the backfill of the top-level `product`.
+
+    Only accounts without a `product` appear. `explicit` have a known `settings.account_type`. `defaulted`
+    have none and would be guessed as club, so a human should review them. `skipped` have an unknown value.
+    All entries are `(account_id, product)`, in input order.
+    """
+    explicit: list[tuple[str, str]] = []
+    defaulted: list[tuple[str, str]] = []
+    skipped: list[tuple[str, str]] = []
+    for account in accounts:
+        if account.get("product"):
+            continue
+        legacy = (account.get("settings") or {}).get("account_type")
+        product = account_product(account)
+        if not legacy:
+            defaulted.append((account["id"], product))
+        elif product in PRODUCTS:
+            explicit.append((account["id"], product))
+        else:
+            skipped.append((account["id"], product))
+    return explicit, defaulted, skipped
