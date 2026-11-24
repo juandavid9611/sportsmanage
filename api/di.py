@@ -403,6 +403,12 @@ def get_club_tournament_service() -> ClubTournamentService:
     )
 
 
+def get_competition_service():
+    """Account-wide competition reads (stored in ClubTournament), for finance and other modules."""
+    from services.competition_service import CompetitionService
+    return CompetitionService(ClubTournamentRepo())
+
+
 _public_club_service: PublicClubService | None = None
 
 
