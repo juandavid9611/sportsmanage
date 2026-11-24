@@ -52,11 +52,13 @@ class VotationService:
         tour_repo: TourRepo,
         user_svc,
         notifier: Notifications,
+        participation_reads=None,
     ):
         self.repo = repo
         self.tour_repo = tour_repo
         self.user_svc = user_svc
         self.notifier = notifier
+        self._participation_reads = participation_reads
 
     # ── Candidate preview ────────────────────────────────────────────────
 
@@ -86,6 +88,20 @@ class VotationService:
         match_tours = list(
             self.tour_repo.list_filtered(account_id, group=workspace_id, tour_type="match")
         )
+
+        tours = training_tours + match_tours
+        if self._participation_reads is None:
+            return self._candidates_from(tours, window_start, window_end, min_pct)
+        return self._participation_reads.read(
+            "votation_preview", account_id, tours,
+            lambda t: self._candidates_from(t, window_start, window_end, min_pct),
+        )
+
+    def _candidates_from(
+        self, tours: list[dict[str, Any]], window_start: date, window_end: date, min_pct: int
+    ) -> list[dict[str, Any]]:
+        training_tours = [t for t in tours if t.get("event_type") == "training"]
+        match_tours = [t for t in tours if t.get("event_type") == "match"]
 
         window_tours = [
             t for t in training_tours
