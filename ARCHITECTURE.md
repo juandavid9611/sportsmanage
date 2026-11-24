@@ -41,6 +41,7 @@ Major sub-domains (one folder per domain on both api and web):
 | **Tour**        | Trips / outings / activities the club organizes                      |
 | **Calendar**    | Calendar events (training, matches, etc.) — can spawn a Tour         |
 | **Tournament**  | Tournaments → Groups → Teams → Players → Matches → Match events      |
+| **Competition / RosterEntry** | The club's record of a tournament it plays in and its players. Stored in `ClubTournament` and `ClubRosterEntry` (names kept on purpose, ids unchanged); served to the web by `/club-tournaments`; `CompetitionService` (`services/competition_service.py`) is the account-wide reader for other modules; `core/competition.py` defines the subject key `competition#<id>` that finance uses from step 4. |
 | **PaymentRequest** | Invoicing — fees, dues, late penalties; processed nightly        |
 | **Order / Product** | E-commerce shop (club store)                                    |
 | **Votation**    | Monthly player-of-the-month voting                                   |
