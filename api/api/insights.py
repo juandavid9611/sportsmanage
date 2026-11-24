@@ -7,7 +7,7 @@ from di import get_insights_service
 from services.insights_service import InsightsService, UnknownPillar
 
 router = APIRouter(prefix="/insights", tags=["insights"])
-# Any active role passes the gate; the real scope is decided by memberships inside the service.
+# Admin, coach and user pass the gate (team_owner gets 401); the real scope is decided by memberships inside the service.
 ALL_ROLES = PermissionChecker(required_permissions=["admin", "coach", "user"])
 
 
