@@ -291,3 +291,11 @@ def test_rows_of_other_sources_never_count():
     rows = [row("m1", "me", goals=1), {**row("m1", "me", goals=5), "source": "lineup"}]
     svc, parts, _u, _m = build([membership("user")], tours, rows, player=True)
     assert svc.get("competitive", user_id="me", account_id="acc1")["cards"][0]["stats"]["goals"] == 1
+
+
+def test_team_scope_ignores_rows_of_other_sources():
+    tours = [tour("m1", scores={"home": 3, "away": 1})]
+    rows = [row("m1", "u1", goals=3), {**row("m1", "u2", goals=7), "source": "lineup"}]
+    svc, _, _, _m = build([membership("coach", "ws1")], tours, rows)
+    cards = {c["id"]: c for c in svc.get("competitive", user_id="c", account_id="acc1")["cards"]}
+    assert [r["userId"] for r in cards["top_scorers"]["rows"]] == ["u1"]
