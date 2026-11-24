@@ -113,3 +113,20 @@ def compare(tours: Iterable[dict[str, Any]], participations: Iterable[dict[str, 
         "extra": sorted(actual.keys() - expected.keys()),
         "different": different,
     }
+
+
+def plan_repair(
+    tours: list[dict[str, Any]], participations: list[dict[str, Any]], now: str
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """`(upserts, deletes)` that make the Participations match `Tour.bookers`: the items to upsert (missing and
+    different rows) and the `(id, account_id)` of the extra rows to delete (account taken from the stored row)."""
+    drift = compare(tours, participations)
+    to_upsert = set(drift["missing"]) | {pid for pid, _ in drift["different"]}
+    upserts = []
+    for tour in tours:
+        for user_id, booker in _bookers(tour).items():
+            if isinstance(booker, dict) and participation_id(tour["id"], user_id) in to_upsert:
+                upserts.append(from_booker(tour, user_id, booker, now))
+    stored = {p["id"]: p.get("account_id", "") for p in participations}
+    deletes = [(pid, stored[pid]) for pid in drift["extra"]]
+    return upserts, deletes
