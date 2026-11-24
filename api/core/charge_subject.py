@@ -122,3 +122,26 @@ def compare_subjects(rows: Iterable[dict[str, Any]], resolve_fine) -> dict[str, 
 def same_environment(*table_names: str | None) -> bool:
     """All tables belong to the same stack: all dev (`-dev-` in the name) or none."""
     return len({"-dev-" in (name or "") for name in table_names}) <= 1
+
+
+def make_fine_resolver(get_event, get_match, get_tournament) -> Callable[[dict[str, Any]], str | None]:
+    """`resolve(row) -> tournament id | None` for a card fine: reference (match event id) -> match -> tournament,
+    accepted only when the tournament belongs to the charge's account. Lookups are cached (scripts resolve many)."""
+    cache: dict[str, str | None] = {}
+
+    def tournament_of_event(event_id: str) -> str | None:
+        if event_id not in cache:
+            event = get_event(event_id) or {}
+            match = get_match(event["match_id"]) if event.get("match_id") else None
+            cache[event_id] = (match or {}).get("tournament_id")
+        return cache[event_id]
+
+    def resolve(row: dict[str, Any]) -> str | None:
+        reference = row.get("reference")
+        tournament_id = tournament_of_event(reference) if reference else None
+        if not tournament_id:
+            return None
+        tournament = get_tournament(tournament_id) or {}
+        return tournament_id if tournament.get("account_id") == row.get("account_id") else None
+
+    return resolve

@@ -137,3 +137,21 @@ def test_writes_switch(monkeypatch):
     assert not subject_writes_enabled()
     monkeypatch.setenv("CHARGE_SUBJECT_WRITES", "anything")
     assert subject_writes_enabled()
+
+
+from core.charge_subject import make_fine_resolver  # noqa: E402
+
+
+def test_fine_resolver_follows_event_match_tournament_and_checks_the_account():
+    events = {"ev1": {"id": "ev1", "match_id": "m1"}, "ev2": {"id": "ev2", "match_id": "m_gone"}}
+    matches = {"m1": {"id": "m1", "tournament_id": "t9"}}
+    tournaments = {"t9": {"id": "t9", "account_id": "acc1"}}
+    calls = []
+    resolve = make_fine_resolver(lambda i: calls.append(i) or events.get(i), matches.get, tournaments.get)
+    assert resolve({"account_id": "acc1", "reference": "ev1"}) == "t9"
+    assert resolve({"account_id": "acc2", "reference": "ev1"}) is None  # another club's tournament
+    assert resolve({"account_id": "acc1", "reference": "ev2"}) is None
+    assert resolve({"account_id": "acc1", "reference": "nope"}) is None
+    assert resolve({"account_id": "acc1"}) is None
+    resolve({"account_id": "acc1", "reference": "ev1"})
+    assert calls.count("ev1") == 1  # cached
