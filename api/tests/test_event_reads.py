@@ -150,3 +150,27 @@ def test_insights_without_event_reads_behave_as_before():
     svc = InsightsService(FakeTours([a_tour()]), FakeParticipations([]), FakeUsers(USERS),
                           FakeMemberships([membership("admin")]), clock=lambda: NOW)
     assert team_record(svc.get("competitive", user_id="admin", account_id="acc1"))["played"] == 1
+
+
+def insights_for(role, events, ws="ws1"):
+    svc = InsightsService(FakeTours([]), FakeParticipations([row("t1", "u1", goals=2)]), FakeUsers(USERS),
+                          FakeMemberships([membership(role, ws)]), clock=lambda: NOW,
+                          event_reads=reads("on")[0], event_repo=FakeEventRepo(events))
+    return svc
+
+
+@pytest.mark.parametrize("role", ["coach", "user"])
+def test_insights_on_scope_excludes_events_of_other_workspaces(role):
+    events = [an_event("t1", group="ws1"), an_event("t2", group="ws2", scores={"home": 9, "away": 0})]
+    out = insights_for(role, events).get("competitive", user_id="u1", account_id="acc1")
+    if role == "coach":
+        assert team_record(out)["played"] == 1 and team_record(out)["goalsFor"] == 1
+    else:
+        assert out["cards"][0]["stats"]["matchesTotal"] == 1
+
+
+def test_insights_on_drops_events_outside_the_window():
+    events = [an_event("t1"), an_event("t2", start="2026-12-01T15:00:00+00:00"),
+              an_event("t3", start="2026-08-01T15:00:00+00:00")]
+    out = insights_for("admin", events).get("competitive", user_id="admin", account_id="acc1")
+    assert team_record(out)["played"] == 1

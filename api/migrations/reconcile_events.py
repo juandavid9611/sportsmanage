@@ -116,7 +116,11 @@ def run(do_repair: bool) -> int:
     by_id.update({e["id"]: e for e in expected})  # prefer the derived ids, keep the stored ones for extras
     ids = set(drift["missing"]) | set(drift["extra"]) | {eid for eid, _ in drift["different"]}
     drifted = {eid: by_id[eid] for eid in sorted(ids)}
-    failed = repair({eid: item["account_id"] for eid, item in drifted.items()}, drifted)
+    unowned = [eid for eid, item in drifted.items() if not item.get("account_id")]
+    for eid in unowned:
+        print(f"  SKIPPED {eid}: no account_id, cannot be refreshed; fix or delete it by hand")
+    drifted = {eid: item for eid, item in drifted.items() if eid not in unowned}
+    failed = repair({eid: item["account_id"] for eid, item in drifted.items()}, drifted) + len(unowned)
     print("Re-checking with fresh scans:")
     *_, remaining = load(tables)
     print_drift(remaining)

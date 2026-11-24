@@ -35,8 +35,15 @@ def test_dry_run_writes_nothing(sources):
     assert stored_ids() == []
 
 
+def snapshot():
+    return {t: table().scan()["Items"] for t, table in (("cal", calendar_table), ("tour", tour_table),
+                                                         ("match", club_match_table))}
+
+
 def test_backfill_then_reconcile_is_clean(sources):
+    before = snapshot()
     assert backfill.run(execute=True) == 0
+    assert snapshot() == before
     assert stored_ids() == ["cm_m2", "t1", "t2"]
     assert reconcile.run(do_repair=False) == 0
 
@@ -68,3 +75,28 @@ def test_scripts_refuse_mixed_environments(sources, monkeypatch):
     monkeypatch.setenv("EVENT_TABLE_NAME", "jmanage-dev-Event")
     assert backfill.run(execute=True) == 2
     assert reconcile.run(do_repair=True) == 2
+
+
+@pytest.mark.parametrize("script", [backfill, reconcile])
+def test_scan_all_follows_last_evaluated_key(sources, script):
+    pages = []
+
+    class OneItemPages:
+        def scan(self, **kwargs):
+            pages.append(1)
+            return event_table().scan(**{**kwargs, "Limit": 1})
+
+    items = script.scan_all(OneItemPages(), ConsistentRead=True)
+    assert len(items) == len(event_table().scan()["Items"])
+    backfill.run(execute=True)
+    pages.clear()
+    assert len(script.scan_all(OneItemPages(), ConsistentRead=True)) == 3
+    assert len(pages) >= 3
+
+
+def test_reconcile_reports_an_event_row_without_account_id_instead_of_crashing(sources, capsys):
+    backfill.run(execute=True)
+    event_table().put_item(Item={"id": "cal_ghost", "type": "other"})
+    assert reconcile.run(do_repair=True) == 1
+    assert "cal_ghost" in capsys.readouterr().out
+    assert "cal_ghost" in stored_ids()

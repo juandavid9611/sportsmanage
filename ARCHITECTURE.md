@@ -347,7 +347,9 @@ value means `shadow`.
   path fails) and never loads the tours otherwise.
 
 The way back is the same as for Participation: set `EVENT_READS=shadow` or `off`
-in the console, with no code deploy.
+in the console, with no code deploy. Do not set `EVENT_READS=on` before the
+backfill has run and the reconcile is clean: an empty but healthy Event table
+serves an empty list, with no fallback to the tours.
 
 **Known differences under `on`:** scheduling comes from the calendar event, so a
 tour edited directly (`PUT /tours/{id}`) can differ; the window is a date-bounded,
