@@ -159,3 +159,40 @@ def delete_still_valid(fresh_tour: dict[str, Any] | None, user_id: str) -> bool:
 def same_environment(tour_table_name: str | None, participation_table_name: str | None) -> bool:
     """Both tables belong to the same stack: either both are dev (`-dev-` in the name) or neither is."""
     return ("-dev-" in (tour_table_name or "")) == ("-dev-" in (participation_table_name or ""))
+
+
+def booker_from_participation(item: dict[str, Any]) -> dict[str, Any]:
+    """A booker-shaped dict (the keys the readers use) rebuilt from a stored Participation."""
+    core = participation_core(item)
+    return {
+        "id": item.get("user_id"),
+        "name": item.get("name") or "",
+        "avatarUrl": None,
+        "approved": core["attended"],
+        "late": core["late"],
+        "yellowCard": core["yellow_card"],
+        "redCard": core["red_card"],
+        "mvp": core["mvp"],
+        "goals": core["goals"],
+        "assists": core["assists"],
+    }
+
+
+def bookers_by_event(participations: Iterable[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
+    """`{event_id: {user_id: booker}}`, each event's bookers ordered by user id so results are deterministic."""
+    grouped: dict[str, dict[str, dict[str, Any]]] = {}
+    ordered = sorted(participations, key=lambda p: (str(p.get("event_id") or ""), str(p.get("user_id") or "")))
+    for item in ordered:
+        event_id, user_id = item.get("event_id"), item.get("user_id")
+        if not event_id or not user_id:
+            continue
+        grouped.setdefault(event_id, {})[user_id] = booker_from_participation(item)
+    return grouped
+
+
+def with_participation_bookers(tours: Iterable[dict[str, Any]],
+                               participations: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Copies of the tours whose `bookers` come from Participation (a tour with no rows gets `{}`).
+    The input tours are never mutated."""
+    by_event = bookers_by_event(participations)
+    return [{**tour, "bookers": by_event.get(tour.get("id"), {})} for tour in tours]

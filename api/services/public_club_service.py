@@ -86,6 +86,7 @@ class PublicClubService:
         tournament_service=None,
         s3=None,
         clock: Callable[[], float] = time.time,
+        participation_reads=None,
     ):
         self.account_repo = account_repo
         self.membership_repo = membership_repo
@@ -95,6 +96,7 @@ class PublicClubService:
         self.tournament_service = tournament_service
         self.s3 = s3
         self._clock = clock
+        self._participation_reads = participation_reads
         self._cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
         self._lock = threading.Lock()
 
@@ -125,7 +127,13 @@ class PublicClubService:
 
         now = datetime.fromtimestamp(now_ts, tz=timezone.utc)
         tours = self.tour_repo.list_for_public_overview(account_id, MAX_TOURS_SCANNED)
-        match_stats = self._tour_stats(tours, now)
+        if self._participation_reads is None:
+            match_stats = self._tour_stats(tours, now)
+        else:
+            # Counters only: the Participation rows stay in memory, nothing person-level leaves this module.
+            match_stats = self._participation_reads.read(
+                "public_tour_stats", account_id, tours, lambda t: self._tour_stats(t, now)
+            )
         active_players, categories = self._players_and_categories(account_id)
 
         return {
