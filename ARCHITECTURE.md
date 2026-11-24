@@ -104,8 +104,8 @@ with `account_id` — this is the bug-prone seam, so always:
 **Product.** Every account runs one product, `club` or `tournament`
 (`Account.product`, constants in `api/core/product.py`). It is fixed at
 creation: `AccountService.create` writes it, and `AccountService.update`
-refuses a change (`ProductChangeError`, returned as HTTP 400 by
-`PUT /accounts/me`). `account_product(account)` is the single resolver: the
+refuses a `settings.account_type` that differs from the account's current
+product (`ProductChangeError`, returned as HTTP 400 by `PUT /accounts/me`). `account_product(account)` is the single resolver: the
 top-level `product` wins; accounts created before it existed fall back to the
 legacy `settings.account_type` (still written for compatibility), and a missing
 value counts as `club`. `api/migrations/backfill_account_product.py` fills the
@@ -116,7 +116,12 @@ top-level field on old rows (dry run by default, `--execute` to write).
   runs the other product. `api/app.py` attaches soft guards per router
   (`CLUB_ONLY`, `TOURNAMENT_ONLY`). A soft guard honours
   `PRODUCT_ENFORCEMENT`: in `warn` (the default) it logs `product mismatch`
-  and lets the request through; in `enforce` it answers 403.
+  and lets the request through; in `enforce` it answers 403. Warn mode lets
+  through only a known product that differs from the route's: a missing
+  account, an unknown product value, and the hard guard are always 403 (an
+  account with no product at all resolves to `club`, see above).
+  `account_product(None)` is `club`, so a caller must check that the account
+  exists itself.
   `ClubAccountChecker` is a hard guard and always enforces.
 - `api/tests/test_product_routes.py` fails when a router prefix is not
   listed in one of its sets (club, tournament, hard-guarded club, platform,
