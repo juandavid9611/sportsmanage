@@ -1,3 +1,4 @@
+import logging
 import os
 
 import requests
@@ -29,9 +30,12 @@ async def get_current_user(
 
 from di import get_account_service, get_membership_service
 from core.account_type import is_club
+from core.product import CLUB, account_product
 from services.account_service import AccountService
 from services.membership_service import MembershipService
 from services.finance_access import is_club_finance_admin
+
+logger = logging.getLogger(__name__)
 
 async def get_user_accounts(
     credentials: JWTAuthorizationCredentials = Depends(auth),
@@ -268,8 +272,21 @@ class WorkspacePermissionChecker:
         return True
 
 
-class ClubAccountChecker:
-    """Allow the request only when the current account is a club (not a tournament account)."""
+def product_enforcement() -> str:
+    """'warn' logs a request that reaches the other product's route and lets it through; 'enforce' answers 403.
+    Only the router-level guards (soft) honour this switch; ClubAccountChecker always enforces."""
+    return "enforce" if os.environ.get("PRODUCT_ENFORCEMENT", "warn").strip().lower() == "enforce" else "warn"
+
+
+class RequireProduct:
+    """Allow the request only when the current account runs `product` (club or tournament).
+
+    `soft=True` is for the router-level guards added in app.py: a mismatch is logged and let through until
+    PRODUCT_ENFORCEMENT=enforce. A missing account is always 403."""
+
+    def __init__(self, product: str, *, soft: bool = False) -> None:
+        self.product = product
+        self.soft = soft
 
     def __call__(
         self,
@@ -277,12 +294,26 @@ class ClubAccountChecker:
         account_svc: AccountService = Depends(get_account_service),
     ) -> bool:
         account = account_svc.get(account_id)
-        if not account or not is_club(account):
-            raise HTTPException(
-                status_code=HTTP_403_FORBIDDEN,
-                detail='This feature is only available for club accounts.'
-            )
-        return True
+        if account is not None:
+            actual = account_product(account)
+            if actual == self.product:
+                return True
+            if self.soft and product_enforcement() == "warn":
+                logger.warning(
+                    "product mismatch: account %s is %r, the route needs %r", account_id, actual, self.product
+                )
+                return True
+        raise HTTPException(
+            status_code=HTTP_403_FORBIDDEN,
+            detail=f'This feature is only available for {self.product} accounts.',
+        )
+
+
+class ClubAccountChecker(RequireProduct):
+    """Allow the request only when the current account is a club (not a tournament account)."""
+
+    def __init__(self) -> None:
+        super().__init__(CLUB)
 
 
 class ClubFinanceAdminChecker:

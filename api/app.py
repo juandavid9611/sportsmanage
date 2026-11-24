@@ -1,6 +1,6 @@
 import locale
 from mangum import Mangum
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from dotenv import load_dotenv, find_dotenv
 load_dotenv(find_dotenv(".env", usecwd=True), override=True)
 from api.tours import router as tours_router
@@ -31,10 +31,16 @@ from api.admin_invitations import router as admin_invitations_router
 from api.training_sessions import router as training_sessions_router
 from api.club_tournaments import router as club_tournaments_router
 from api.finance_tournaments import router as finance_tournaments_router
+from auth import RequireProduct
+from core.product import CLUB, TOURNAMENT
 from core.error_handlers import install_error_handlers
 from core.logging_config import configure_logging
 from core.request_context import RequestContextMiddleware
 from utils.env_utils import _use_mangum
+
+CLUB_ONLY = [Depends(RequireProduct(CLUB, soft=True))]
+TOURNAMENT_ONLY = [Depends(RequireProduct(TOURNAMENT, soft=True))]
+
 
 def create_app() -> FastAPI:
     configure_logging()
@@ -61,25 +67,25 @@ def create_app() -> FastAPI:
     install_error_handlers(app)
     
     app.include_router(payments_router)
-    app.include_router(calendar_router)
-    app.include_router(tours_router)
+    app.include_router(calendar_router, dependencies=CLUB_ONLY)
+    app.include_router(tours_router, dependencies=CLUB_ONLY)
     app.include_router(users_router)
     app.include_router(workspaces_router)
     app.include_router(friendly_scripts_router)
     app.include_router(scheduled_router)
-    app.include_router(products_router)
-    app.include_router(search_product_router)
-    app.include_router(orders_router)
+    app.include_router(products_router, dependencies=CLUB_ONLY)
+    app.include_router(search_product_router, dependencies=CLUB_ONLY)
+    app.include_router(orders_router, dependencies=CLUB_ONLY)
     app.include_router(memberships_router)
     app.include_router(accounts_router)
     app.include_router(files_router)
-    app.include_router(tournaments_router)
+    app.include_router(tournaments_router, dependencies=TOURNAMENT_ONLY)
     app.include_router(notifications_router)
     app.include_router(public_tournaments_router)
     app.include_router(public_clubs_router)
-    app.include_router(votations_router)
+    app.include_router(votations_router, dependencies=CLUB_ONLY)
     app.include_router(budget_router)
-    app.include_router(invitations_router)
+    app.include_router(invitations_router, dependencies=TOURNAMENT_ONLY)
     app.include_router(public_invitations_router)
     app.include_router(admin_invitations_router)
     app.include_router(training_sessions_router)
