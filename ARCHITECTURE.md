@@ -149,6 +149,42 @@ implement `InvitationKind`, register it in the `kinds` map in `api/di.py`, and
 call `InvitationService.issue(kind_name, account_id=..., email=..., target=...,
 existing=...)` from the new feature's service.
 
+### Participation (step 1: mirror of Tour.bookers)
+
+A Participation is one record per event and person, in the `Participation`
+table. Its id is `{tour_id}#{user_id}` (`participation_id` in
+`api/core/participation.py`), so every write is idempotent. It holds the
+mirrored fields `attended` (booker `approved`), `late`, `yellow_card`
+(`yellowCard`), `red_card` (`redCard`), `mvp`, `goals` and `assists`, plus
+`name`, `account_id`, `event_id` (the tour id), `calendar_event_id`, `user_id`
+and `created_at`/`updated_at`. Indexes: `event_index` (`event_id`),
+`user_index` (`user_id`) and `account_id_index`.
+
+**In step 1 `Tour.bookers` stays the source of truth and every read still uses
+it.** Participation is only a mirror. Every write to `bookers` goes through
+`TourService`, which calls `ParticipationSync` (`api/services/participation_sync.py`)
+after the write with the stored-form tour before and after. The mirror is
+best-effort: a failure is logged, alerted to Slack and never fails the request.
+`get_participation_sync` (`api/di.py`) returns None when `PARTICIPATION_TABLE_NAME`
+is unset, and the feature is then a no-op.
+
+**Operator scripts** (`api/migrations/`), both print the Tour and Participation
+table names first and exit with code 2 when the two belong to different
+environments:
+- `backfill_participation.py`: dry run by default, `--execute` to write.
+  Create-only: an existing Participation is never overwritten.
+- `reconcile_participation.py`: read-only by default, it reports missing, extra
+  and different rows. `--repair` writes ONLY the Participation table: it
+  re-verifies each row against a fresh consistent read of its tour before
+  writing, reports per-item errors, and re-compares after the repair.
+- Scripts that write `Tour.bookers` directly, such as
+  `create_missing_calendars_tours.py` and `delete_2025_tours.py`, bypass the
+  mirror: run the reconcile afterwards.
+
+**Not in step 1:** ClubMatch lineups and guests, `Calendar.participants` and
+`User.user_metrics`. Reads move to Participation in the next plan, first as a
+shadow comparison.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
