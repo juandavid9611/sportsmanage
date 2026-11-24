@@ -52,3 +52,26 @@ def test_event_sync_forwards_touched_and_resolved_matches_to_the_lineup_mirror()
     EventSync(RecordingRepo(), sources, alert=lambda **kw: None, clock=lambda: "now",
               lineup_sync=lineups).refresh("acc1", calendar_ids=["c1"], match_ids=["m9"])
     assert lineups.calls == [("acc1", ["m1", "m9"])]
+
+
+def test_already_stripped_matches_are_still_resynced_when_a_later_update_fails():
+    lineups = RecordingLineups()
+    svc = service(lineups)
+    first = {"id": "m1", "lineup": {"entries": [{"roster_entry_id": "r1"}]}}
+    second = {"id": "m2", "lineup": {"entries": [{"roster_entry_id": "r1"}]}}
+    svc.match_repo.list_by_tournament.return_value = [first, second]
+    svc.match_repo.update.side_effect = [None, RuntimeError("ddb down")]
+    try:
+        svc.remove_roster_entry("t1", "r1", "w1", "a1")
+    except RuntimeError:
+        pass
+    assert lineups.calls == [("a1", ["m1"])]
+
+
+def test_the_lineup_hook_still_runs_when_an_event_write_fails():
+    lineups = RecordingLineups()
+    sources = FakeSources([cal(club_match_id="m1")], [tour()], [match(calendar_event_id="c1")])
+    alerts = []
+    EventSync(RecordingRepo(fail=True), sources, alert=lambda **kw: alerts.append(kw), clock=lambda: "now",
+              lineup_sync=lineups).refresh("acc1", calendar_ids=["c1"])
+    assert lineups.calls == [("acc1", ["m1"])] and len(alerts) == 1

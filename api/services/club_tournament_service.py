@@ -251,14 +251,17 @@ class ClubTournamentService:
             return False
         # Drop the player from saved lineups so stats don't count a ghost.
         changed = []
-        for match in self.match_repo.list_by_tournament(tournament_id, account_id):
-            lineup = match.get("lineup")
-            if lineup and any(e["roster_entry_id"] == entry_id for e in lineup["entries"]):
-                lineup = {**lineup, "entries": [e for e in lineup["entries"] if e["roster_entry_id"] != entry_id]}
-                self.match_repo.update(match["id"], account_id, {"lineup": lineup})
-                changed.append(match["id"])
-        self.roster_repo.delete(entry_id, account_id)
-        self._sync_lineups(account_id, changed)
+        try:
+            for match in self.match_repo.list_by_tournament(tournament_id, account_id):
+                lineup = match.get("lineup")
+                if lineup and any(e["roster_entry_id"] == entry_id for e in lineup["entries"]):
+                    lineup = {**lineup, "entries": [e for e in lineup["entries"] if e["roster_entry_id"] != entry_id]}
+                    self.match_repo.update(match["id"], account_id, {"lineup": lineup})
+                    changed.append(match["id"])
+            self.roster_repo.delete(entry_id, account_id)
+        finally:
+            # Matches already stripped must be re-mirrored even if a later update failed.
+            self._sync_lineups(account_id, changed)
         return True
 
     # ── Matches and lineups ──────────────────────────────────────────

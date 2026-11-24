@@ -73,6 +73,7 @@ class EventSync:
         if self._lineup_sync is not None:
             # A match's lineup rows carry its event id, which changes when the match is linked or unlinked.
             # Runs before the first error is raised so a failed Event write does not skip the lineup mirror.
+            # (An exception from `resolve` above skips it: the refresh alerts and the lineup reconcile repairs.)
             matches = set(match_ids) | {s.match["id"] for s in groups.values() if s.match}
             self._lineup_sync.sync_matches(account_id, matches)
         if first_error:
