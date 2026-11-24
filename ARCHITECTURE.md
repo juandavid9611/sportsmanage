@@ -210,8 +210,8 @@ lists them as skipped, the reconcile ignores them.
 
 **Not in step 1:** ClubMatch lineups and guests, `Calendar.participants` and
 `User.user_metrics`. Reads moved to Participation in step 1c (see "Reads (step
-1c)" below); `lineup`/guests, `Calendar.participants` and `user_metrics` are
-still not covered.
+1c)" below); `Calendar.participants` and `user_metrics` are still not covered.
+Lineups are mirrored separately in step 3 (see "Lineup rows (step 3)").
 
 **Reads (step 1c):** five readers can take their `bookers` from Participation
 instead of `Tour.bookers`: `get_assists_stats`, `get_workspace_assists_stats` and
@@ -264,6 +264,57 @@ and run the reconcile.
 
 **Before flipping the default to `on`:** the reconcile shows no drift and the
 shadow has been quiet with real traffic.
+
+#### Lineup rows (step 3)
+
+The call-up of a club match (called up, starter or sub, minutes) and the stats
+recorded on it are mirrored into `Participation`, one row per lineup entry, with
+`source = "lineup"` (`api/core/lineups.py`). The id is
+`lineup#<match id>#<roster entry id>`, keyed by the MATCH so it never changes.
+Fields: `event_id` (re-derived on every sync with the Event rule: the tour id
+when the match is linked to a calendar event that has a tour, else `cm_<match
+id>`; it follows the match when it is linked or unlinked), `club_match_id`,
+`roster_entry_id`, `competition_id`, `user_id` (or `guest#<roster entry id>` for
+a guest, so the row stays in the event and user indexes), `guest`, `name` (guests
+only), `called_up`, `lineup_status` (`starter`, `sub` or empty), `minutes` and
+the six stats `goals`, `assists`, `mvp`, `late`, `yellow_card`, `red_card`.
+
+**`ClubMatch.lineup` stays the source of truth.** The rows are a mirror that
+nothing reads yet. Booker readers, the step 1 reconcile and the tour-delete
+cascade ignore them (`is_booker_row`); the lineup mirror never writes, updates
+or deletes a row without `source = "lineup"`. A called-up user of a linked match
+has two rows (their booker row and a lineup row) because the two stat copies can
+disagree today; `reconcile_lineups.py` reports those `stat conflicts` and never
+"fixes" them.
+
+`LineupSync` (`api/services/lineup_sync.py`) re-reads a match fresh, rebuilds its
+rows and deletes the rows of entries or matches that are gone. It is best-effort
+(never raises, one Slack alert per failing match, suppressed 15 min). It runs
+after `save_lineup`, `patch_lineup_entry_stat`, a guest rename and
+`remove_roster_entry` in `ClubTournamentService`, and `EventSync` calls it for
+every match it rebuilt (match create, edit, delete, link, unlink, calendar and
+tour deletes).
+
+**Kill switch:** `LINEUP_MIRROR=on` turns the mirror on; unset or any other value
+is off (the default), and every service then behaves as before. It also needs
+`PARTICIPATION_TABLE_NAME` and `EVENT_TABLE_NAME` (`get_lineup_sync` in
+`api/di.py` returns None otherwise). Turning it off freezes the rows, which is
+harmless because nothing reads them; turning it back on needs a
+`backfill_lineups.py --execute` to catch up.
+
+**Index:** `match_index` on `Participation` (`club_match_id`, `id`), sparse: only
+lineup rows carry `club_match_id`. `ParticipationRepo.list_by_match` queries it.
+
+**Operator scripts** (`api/migrations/`), both print the five table names first
+and exit with code 2 when they belong to different environments:
+- `backfill_lineups.py`: dry run by default (counts only), `--execute` to write.
+  Runs `LineupSync` for every club match; writes only lineup rows. Run it after
+  `backfill_events.py`.
+- `reconcile_lineups.py`: read-only by default, reports missing, extra and
+  different lineup rows and the stat conflicts. `--repair` re-syncs the drifted
+  matches through fresh reads, writes only lineup rows and re-checks. Exit code
+  0 clean (or clean after a repair), 1 drift found and not repaired, drift
+  remains or a match failed, 2 for the environment mismatch.
 
 ### Event (step 2: mirror of Calendar, Tour and ClubMatch)
 

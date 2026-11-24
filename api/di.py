@@ -176,6 +176,22 @@ def get_calendar_service() -> CalendarService:
     )
 
 
+def get_lineup_sync():
+    """The lineup mirror (ClubMatch.lineup -> Participation), or None unless LINEUP_MIRROR=on and both the
+    Participation and Event tables are configured."""
+    from services.lineup_sync import lineup_mirror_on
+    if not (lineup_mirror_on() and os.environ.get("PARTICIPATION_TABLE_NAME") and os.environ.get("EVENT_TABLE_NAME")):
+        return None
+    try:
+        from repositories.event_repo_ddb import EventSources
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.lineup_sync import LineupSync
+        return LineupSync(ParticipationRepo(), EventSources(), ClubRosterRepo())
+    except Exception:  # noqa: BLE001 - the mirror must never break a request
+        logging.getLogger(__name__).warning("lineup mirror disabled: could not be built", exc_info=True)
+        return None
+
+
 def get_event_sync():
     """The Event mirror, or None when the table is not configured (the API then behaves as before)."""
     if not os.environ.get("EVENT_TABLE_NAME"):
@@ -183,7 +199,7 @@ def get_event_sync():
     try:
         from repositories.event_repo_ddb import EventRepo, EventSources
         from services.event_sync import EventSync
-        return EventSync(EventRepo(), EventSources())
+        return EventSync(EventRepo(), EventSources(), lineup_sync=get_lineup_sync())
     except Exception:  # noqa: BLE001 - the mirror must never break a request
         logging.getLogger(__name__).warning("event mirror disabled: could not be built", exc_info=True)
         try:
@@ -461,6 +477,7 @@ def get_club_tournament_service() -> ClubTournamentService:
         ClubMatchRepo(),
         calendar_repo=CalendarRepo(),
         event_sync=get_event_sync(),
+        lineup_sync=get_lineup_sync(),
     )
 
 

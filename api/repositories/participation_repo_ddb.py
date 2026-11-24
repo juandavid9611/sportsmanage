@@ -70,6 +70,13 @@ class ParticipationRepo:
             KeyConditionExpression=Key("user_id").eq(user_id), FilterExpression=Attr("account_id").eq(account_id),
         )
 
+    def list_by_match(self, match_id: str, account_id: str) -> list[dict[str, Any]]:
+        """Lineup rows of a club match (sparse `match_index`: only lineup rows carry `club_match_id`)."""
+        return query_all(
+            self._table, IndexName="match_index",
+            KeyConditionExpression=Key("club_match_id").eq(match_id), FilterExpression=Attr("account_id").eq(account_id),
+        )
+
     def list_by_account(self, account_id: str) -> list[dict[str, Any]]:
         return query_all(
             self._table, IndexName="account_id_index", KeyConditionExpression=Key("account_id").eq(account_id),
