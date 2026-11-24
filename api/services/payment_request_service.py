@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from api.schemas.files import FileSpec
 from core.account_type import is_club
+from core.charge_subject import SUBJECT_FIELDS, derive_subject, subject_attrs, subject_update, subject_writes_enabled
 from core.finance_month import month_bounds, month_key_of
 from core.finance_money import MoneyError, new_id, parse_money, plain_number, valid_file_name
 from repositories.bank_adjustment_repo_ddb import payment_request_adjustment_id
@@ -197,13 +198,17 @@ class PaymentRequestService:
         return tournament
 
     def bulk_create(
-        self, bulk_item: BulkPutPaymentRequest, account_id: str, *, item_id: str | None = None
+        self, bulk_item: BulkPutPaymentRequest, account_id: str, *, item_id: str | None = None,
+        subject: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """One payment request per user of `paymentRequestTo` (validation, storage and notification).
 
         `item_id` (one user only) makes the creation idempotent: the request gets that deterministic id and is
         written with `attribute_not_exists(id)`; when it already exists nothing is written or notified and the
-        result is `[]` (used by the finance tournament charges, so a retry or two admins never charge twice)."""
+        result is `[]` (used by the finance tournament charges, so a retry or two admins never charge twice).
+
+        `subject`: the caller's explicit subject (card fines: `("tournament", id)`); see core/charge_subject.py for
+        precedence."""
         if bulk_item is None or not hasattr(bulk_item, "paymentRequestTo") or not bulk_item.paymentRequestTo:
             raise ValueError("No users provided for payment request creation.")
         if item_id is not None and len(bulk_item.paymentRequestTo) != 1:
@@ -232,6 +237,8 @@ class PaymentRequestService:
             })
             if tournament_id:
                 new_payment_request["tournament_id"] = tournament_id
+            if subject_writes_enabled():
+                new_payment_request.update(subject_attrs(*derive_subject(new_payment_request, subject)))
             if item_id is None:
                 self.repo.put(new_payment_request)
             else:
@@ -328,13 +335,17 @@ class PaymentRequestService:
         remove: list[str] = []
         extra_items: list[dict[str, Any]] = []
         if item.tournamentId is not None:  # finance tournament link: absent/null = keep, "" = unlink
-            wanted = item.tournamentId.strip()
-            if not wanted:
-                if raw.get("tournament_id"):
+            wanted = item.tournamentId.strip() or None
+            if wanted != raw.get("tournament_id"):
+                if wanted is None:
                     remove.append("tournament_id")
-            elif wanted != raw.get("tournament_id"):
-                self._require_tournament(wanted, account_id)
-                updates["tournament_id"] = wanted
+                else:
+                    self._require_tournament(wanted, account_id)
+                    updates["tournament_id"] = wanted
+                if subject_writes_enabled():  # the subject moves in the same transaction as the link
+                    subject_sets, subject_removes = subject_update(raw, wanted)
+                    updates.update(subject_sets)
+                    remove.extend(subject_removes)
         if new_status is not None:
             if new_status in ("partial", "approval_pending"):
                 raise _http(422, f"status '{new_status}' cannot be set by hand.")
@@ -1074,6 +1085,8 @@ class PaymentRequestService:
         original = item.pop("original_amount", None)
         item["originalAmount"] = plain_number(total if original is None else original)
         item.pop("status_before_review", None)
+        for field in SUBJECT_FIELDS:
+            item.pop(field, None)  # step 4: stored, not on the wire yet
         if get_presigned_url:
             item["images"] = [self.s3.presign_get_from_explicit_key(key=image, content_type='image/png') for image in item.get("images", [])]
         return item
