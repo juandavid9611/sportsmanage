@@ -8,9 +8,9 @@ The computation is always the reader's own, unchanged; only the source of `booke
 """
 import json
 import logging
+import math
 import os
 import time
-import traceback
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -23,6 +23,8 @@ MODES = ("off", "shadow", "on")
 DEFAULT_MODE = "shadow"
 _MISMATCH_SUPPRESS_SEC = 3600
 _ERROR_SUPPRESS_SEC = 900
+_SUSPECT_TTL_FACTOR = 10
+_MAX_ERROR_CHARS = 200
 
 
 def reads_mode() -> str:
@@ -31,14 +33,48 @@ def reads_mode() -> str:
 
 
 def canonical(value: Any) -> Any:
-    """A form in which equal results compare equal: dict key order, list order and Decimal-vs-int do not matter."""
+    """A form in which equal results compare equal: dict key order, list order and Decimal-vs-int do not matter.
+
+    Total: never raises (non-finite numbers become fixed strings, unknown types fall back to repr).
+    bool stays distinct from int and tuple from list.
+    """
+    try:
+        return _canonical(value)
+    except Exception:  # noqa: BLE001
+        return repr(value)
+
+
+def _canonical_key(key: Any) -> str:
+    return key if isinstance(key, str) else f"{type(key).__name__}:{key}"
+
+
+def _canonical_list(items) -> list:
+    canon = [_canonical(v) for v in items]
+    return sorted(canon, key=lambda v: json.dumps(v, sort_keys=True, default=str))
+
+
+def _canonical(value: Any) -> Any:
+    if isinstance(value, bool):
+        return f"bool:{value}"
     if isinstance(value, dict):
-        return {str(k): canonical(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
-    if isinstance(value, (list, tuple)):
-        items = [canonical(v) for v in value]
-        return sorted(items, key=lambda v: json.dumps(v, sort_keys=True, default=str))
+        return {k: v for k, v in sorted(((_canonical_key(k), _canonical(v)) for k, v in value.items()),
+                                        key=lambda kv: kv[0])}
+    if isinstance(value, list):
+        return _canonical_list(value)
+    if isinstance(value, tuple):
+        return {"__tuple__": _canonical_list(value)}
     if isinstance(value, Decimal):
+        if value.is_nan():
+            return "nan"
+        if value.is_infinite():
+            return "inf" if value > 0 else "-inf"
         return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "nan"
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        return int(value) if value.is_integer() else value
     return value
 
 
@@ -56,6 +92,7 @@ class ParticipationReads:
         self._interval = shadow_interval_sec
         self._last_check: dict[tuple[str, str], float] = {}
         self._suspect: dict[tuple[str, str], float] = {}
+        self._last_alert: dict[tuple[str, str, str], float] = {}
 
     def read(self, label: str, account_id: str, tours: list[dict[str, Any]],
              compute: Callable[[list[dict[str, Any]]], Any]) -> Any:
@@ -83,37 +120,52 @@ class ParticipationReads:
         self._last_check[key] = now
         try:
             alternative = compute(self._participation_tours(account_id, tours))
-        except Exception as exc:  # noqa: BLE001
+            same = canonical(alternative) == canonical(primary)
+            sizes = (_size(primary), _size(alternative))
+        except Exception as exc:  # noqa: BLE001 - the shadow path must never break the request
+            self._suspect.pop(key, None)
             self._report_error(label, account_id, exc)
             return
-        if canonical(alternative) == canonical(primary):
+        if same:
             self._suspect.pop(key, None)
             return
-        if key not in self._suspect:
+        first_seen = self._suspect.get(key)
+        if first_seen is None or now - first_seen > _SUSPECT_TTL_FACTOR * self._interval:
             # The account index is eventually consistent: one mismatch right after an edit is expected.
             self._suspect[key] = now
             logger.info("participation read differs (first sighting) label=%s account=%s", label, account_id)
             return
         logger.warning("participation read mismatch label=%s account=%s", label, account_id)
         self._safe_alert(
+            "mismatch", label, account_id, _MISMATCH_SUPPRESS_SEC,
             title="Participation read mismatch",
             detail_fields={
                 "label": label, "account_id": account_id,
-                "bookers_size": _size(primary), "participation_size": _size(alternative),
+                "bookers_size": sizes[0], "participation_size": sizes[1],
             },
-            stack="", level="warning", suppress_sec=_MISMATCH_SUPPRESS_SEC,
+            stack="", level="warning",
         )
 
     def _report_error(self, label: str, account_id: str, exc: Exception) -> None:
         logger.warning("participation read failed label=%s account=%s", label, account_id, exc_info=True)
         self._safe_alert(
+            "error", label, account_id, _ERROR_SUPPRESS_SEC,
             title="Participation read failed",
-            detail_fields={"label": label, "account_id": account_id, "error": f"{type(exc).__name__}: {exc}"},
-            stack=traceback.format_exc(), level="error", suppress_sec=_ERROR_SUPPRESS_SEC,
+            detail_fields={
+                "label": label, "account_id": account_id,
+                "error_type": type(exc).__name__, "error": str(exc)[:_MAX_ERROR_CHARS],
+            },
+            stack="", level="error",
         )
 
-    def _safe_alert(self, **kwargs: Any) -> None:
+    def _safe_alert(self, kind: str, label: str, account_id: str, window: int, **kwargs: Any) -> None:
+        """Send at most one alert of `kind` per (label, account) per `window` seconds, and never raise."""
         try:
-            self._alert(**kwargs)
+            now = self._clock()
+            gate = (kind, label, account_id)
+            if now - self._last_alert.get(gate, float("-inf")) < window:
+                return
+            self._last_alert[gate] = now
+            self._alert(suppress_sec=window, **kwargs)
         except Exception:  # noqa: BLE001
             logger.warning("participation reads Slack alert failed", exc_info=True)

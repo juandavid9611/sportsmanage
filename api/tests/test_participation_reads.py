@@ -149,3 +149,150 @@ def test_alert_details_carry_no_player_names():
                    lambda ts: [{"name": b.get("name"), "g": b.get("goals")} for t in ts for b in t["bookers"].values()])
         clock.now += 121
     assert alerts and "SECRET NAME" not in str(alerts) and "Ana" not in str(alerts)
+
+
+# ---- fix round 1 ----
+
+def rows_n(n, goals=5):
+    return [from_booker({"id": "tour_1", "account_id": "acc1"}, f"u{i}", {"name": "Ana", "goals": goals}, NOW)
+            for i in range(n)]
+
+
+def count_bookers(tours):
+    return [uid for t in tours for uid in t["bookers"]]
+
+
+def test_canonical_is_total_and_distinguishes_types():
+    assert canonical(Decimal("NaN")) == canonical(float("nan"))
+    assert canonical([Decimal("NaN")]) == canonical([float("nan")])
+    canonical(Decimal("Infinity"))
+    canonical(Decimal("sNaN"))
+    assert canonical(Decimal("Infinity")) != canonical(Decimal("-Infinity"))
+    assert canonical(float("inf")) == canonical(Decimal("Infinity"))
+    assert canonical(True) != canonical(1)
+    assert canonical([True]) != canonical([1])
+    assert canonical([1, 2]) != canonical((1, 2))
+    assert canonical({1: "a"}) != canonical({"1": "a"})
+    assert canonical(2.0) == canonical(Decimal("2")) == canonical(2)
+
+
+def test_canonical_falls_back_to_repr_on_unexpected_types():
+    class Weird:
+        def __repr__(self):
+            return "weird!"
+    canonical({"k": [Weird(), {1, 2}]})  # must not raise
+
+
+def test_primary_compute_failure_propagates_in_every_mode():
+    def boom(tours):
+        raise ValueError("bad")
+    for mode in ("off", "shadow", "on"):
+        reads, _ = make(mode, Repo(rows(5)))
+        with pytest.raises(ValueError):
+            reads.read("t", "acc1", tours(5), boom)
+
+
+def test_shadow_returns_primary_when_canonical_raises(monkeypatch):
+    import services.participation_reads as mod
+
+    def explode(value):
+        raise RuntimeError("cannot canonicalize")
+    monkeypatch.setattr(mod, "canonical", explode)
+    reads, alerts = make("shadow", Repo(rows(9)))
+    assert reads.read("t", "acc1", tours(5), total_goals) == 5
+    assert len(alerts) == 1 and alerts[0]["level"] == "error"
+
+
+def test_shadow_with_non_finite_values_never_raises_and_nan_agrees():
+    reads, alerts = make("shadow", Repo(rows(5)))
+    served = [Decimal("Infinity"), Decimal("sNaN")]
+    assert reads.read("t", "acc1", tours(5), lambda ts: served) is served
+    assert alerts == []
+    clock = Clock()
+    reads, alerts = make("shadow", Repo(rows(5)), clock)
+    for _ in range(3):
+        reads.read("t", "acc1", tours(5), lambda ts: float("nan"))
+        clock.now += 121
+    assert alerts == []
+
+
+def test_mismatch_alerts_are_gated_per_label_and_account_for_an_hour():
+    clock = Clock()
+    repo = Repo(rows_n(2))
+    reads, alerts = make("shadow", repo, clock)
+    reads.read("t", "acc1", tours(5), count_bookers)      # 1 vs 2: suspect
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), count_bookers)
+    assert len(alerts) == 1
+    repo.rows = rows_n(3)                                  # sizes changed: a different digest
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), count_bookers)
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), count_bookers)
+    assert len(alerts) == 1
+    clock.now += 3600
+    reads.read("t", "acc1", tours(5), count_bookers)      # suspicion expired: first sighting again
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), count_bookers)
+    assert len(alerts) == 2
+
+
+def test_many_accounts_each_alert_once():
+    clock = Clock()
+    reads, alerts = make("shadow", Repo(rows_n(2)), clock)
+    for _ in range(2):
+        for acc in ("a1", "a2", "a3"):
+            reads.read("t", acc, tours(5), count_bookers)
+        clock.now += 121
+    assert sorted(a["detail_fields"]["account_id"] for a in alerts) == ["a1", "a2", "a3"]
+
+
+def test_error_alerts_are_gated_for_fifteen_minutes():
+    clock = Clock()
+    reads, alerts = make("on", Repo(fail=True), clock)
+    for _ in range(3):
+        reads.read("t", "acc1", tours(5), total_goals)
+        clock.now += 100
+    assert len(alerts) == 1
+    clock.now += 900
+    reads.read("t", "acc1", tours(5), total_goals)
+    assert len(alerts) == 2
+
+
+def test_error_alert_carries_only_type_and_truncated_message_and_no_stack():
+    class LeakyRepo(Repo):
+        def list_by_account(self, account_id):
+            raise ValueError("SECRET NAME " + "x" * 500)
+    reads, alerts = make("on", LeakyRepo())
+    reads.read("t", "acc1", tours(5), total_goals)
+    a = alerts[0]
+    assert a["stack"] == ""
+    fields = a["detail_fields"]
+    assert set(fields) == {"label", "account_id", "error_type", "error"}
+    assert fields["error_type"] == "ValueError" and len(fields["error"]) <= 200
+
+
+def test_a_stale_suspicion_expires():
+    clock = Clock()
+    reads, alerts = make("shadow", Repo(rows(9)), clock)
+    reads.read("t", "acc1", tours(5), total_goals)       # suspect
+    clock.now += 10 * 120 + 1
+    reads.read("t", "acc1", tours(5), total_goals)       # too old: first sighting again
+    assert alerts == []
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), total_goals)
+    assert len(alerts) == 1
+
+
+def test_a_check_error_clears_the_suspicion():
+    clock = Clock()
+    repo = Repo(rows(9))
+    reads, alerts = make("shadow", repo, clock)
+    reads.read("t", "acc1", tours(5), total_goals)       # suspect
+    repo.fail = True
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), total_goals)       # error alert
+    repo.fail = False
+    clock.now += 121
+    reads.read("t", "acc1", tours(5), total_goals)       # mismatch: first sighting again
+    assert len(alerts) == 1 and alerts[0]["level"] == "error"
