@@ -71,6 +71,23 @@ class PaymentRequestsRepo:
                 FilterExpression=Attr("account_id").eq(account_id)
             )
 
+    def list_by_user(self, account_id: str, user_id: str) -> list[dict[str, Any]]:
+        """One person's charges in this account, from `user_index` (paginated, tenant filtered server-side and
+        re-checked on every row). When the index is missing it falls back to the account rows filtered by user."""
+        try:
+            items = query_all(
+                self._table,
+                IndexName=self._user_gsi,
+                KeyConditionExpression=Key("user_id").eq(user_id),
+                FilterExpression=Attr("account_id").eq(account_id),
+            )
+        except ClientError as exc:
+            if not is_missing_index(exc):
+                raise
+            logger.warning("%s not available, falling back to %s", self._user_gsi, self._account_gsi)
+            items = self.list_all(account_id)
+        return [i for i in items if i.get("account_id") == account_id and i.get("user_id") == user_id]
+
     def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
         """Charges linked to a finance tournament, from the sparse `subject_index` (finance_tournament#<id>: only
         that tournament's rows, tenant checked on every row). When the index is missing it falls back to the account
