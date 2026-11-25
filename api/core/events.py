@@ -59,7 +59,7 @@ def to_utc_iso(raw: Any) -> str | None:
         return None
 
 
-# The categories of a club event (owner decision, 2026-11-26). Stored as these English codes; the web labels them
+# The categories of a club event (owner decision). Stored as these English codes; the web labels them
 # Partido, Entrenamiento, Amistoso, Otro. A friendly is a match (opponent, score, optional competition and lineup)
 # and every match reader counts it: readers filter by `type`, never by category.
 CATEGORIES = ("match", "training", "friendly", "other")
@@ -211,12 +211,18 @@ def _dedup(values: Iterable[str | None]) -> list[str]:
     return out
 
 
+def _service_category(category: Any) -> Any:
+    """The category the old builder put in `services`: a friendly is a match there."""
+    return "match" if category == "friendly" else category
+
+
 def details_defaults(event: dict[str, Any]) -> dict[str, Any]:
     """The fields the old builder gave every new details record, for the ones `event` lacks (an event that gets
     details later, such as a competition match put on the calendar, gets what the old code created then)."""
     defaults = {
         "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "content": "", "tags": [], "publish": "draft",
-        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")), event.get("category")]),
+        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")),
+                                         _service_category(event.get("category"))]),
     }
     return {k: v for k, v in defaults.items() if event.get(k) is None}
 
@@ -226,8 +232,7 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
     event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
     fields = _validate_fields(body, allow_bookers=allow_bookers)
-    fields.setdefault("category", "other")
-    fields["type"] = event_type(fields["category"])
+    fields["type"] = event_type(fields.get("category"))  # no category: type other, no category stored (as before)
     if fields["type"] == "training":
         fields["title"] = training_title(fields.get("start_at"))  # a typed title is ignored
     for required in ("workspace_id", "title", "start_at"):
@@ -246,7 +251,7 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
         "bookers": {},
         "scores": {"home": 0, "away": 0},
         "images": [],
-        "services": _dedup([SERVICE_BY_GROUP.get(fields["workspace_id"]), category]),
+        "services": _dedup([SERVICE_BY_GROUP.get(fields["workspace_id"]), _service_category(category)]),
         "content": "",
         "tags": [],
         "publish": "draft",
@@ -278,13 +283,16 @@ def update_fields(body: dict[str, Any], existing: dict[str, Any], *, allow_booke
     start = fields.get("start_at", existing.get("start_at"))
     end = fields["end_at"] if "end_at" in fields else existing.get("end_at")
     _check_window(start, end)
-    if event_type(fields.get("category", existing.get("category"))) == "training":
-        # The title of a training is generated: a typed one is ignored; it follows the start, and an event that
-        # becomes a training gets it.
+    stored_category = existing.get("category")
+    if "category" not in fields and stored_category is not None and stored_category not in CATEGORIES:
+        fields["category"] = "other"  # a legacy value (money, unknown) is normalized by any write
+        fields["type"] = "other"
+    if event_type(fields.get("category", stored_category)) == "training":
+        # The title of a training is generated: a typed one is ignored, and every write sets the generated one
+        # when the stored title differs (it follows the start; an event that becomes a training gets it).
         fields.pop("title", None)
         generated = training_title(start)
-        if generated != existing.get("title") and ("start_at" in fields or "category" in fields
-                                                   or existing.get("type") != "training"):
+        if generated != existing.get("title"):
             fields["title"] = generated
     return fields
 

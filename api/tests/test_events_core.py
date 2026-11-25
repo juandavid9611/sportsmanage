@@ -73,9 +73,13 @@ def test_the_categories_are_exactly_match_training_friendly_other():
         update_fields({"category": "money"}, EXISTING)
 
 
-def test_an_event_without_a_category_is_other():
+def test_an_event_without_a_category_is_of_type_other_and_stores_no_category():
     item = new_event(body(category=None), event_id="e", account_id="a", now=NOW)
-    assert item["category"] == "other" and item["type"] == "other"
+    assert item["type"] == "other" and "category" not in item and item["services"] == []
+
+
+def test_a_friendly_gets_the_match_service_default():
+    assert new_event(body(category="friendly"), event_id="e", account_id="a", now=NOW)["services"] == ["match"]
 
 
 TRAINING_TITLE = "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"  # the old details name, byte for byte
@@ -106,6 +110,31 @@ def test_a_training_title_follows_its_start_and_a_new_training_gets_one():
     match = {**training, "type": "match", "category": "match", "title": "vs Rojos"}
     assert update_fields({"category": "training"}, match)["title"] == TRAINING_TITLE
     assert update_fields({"category": "match", "title": "vs Azules"}, training)["title"] == "vs Azules"
+
+
+def test_the_generated_title_at_noon_midnight_and_for_an_all_day_date():
+    assert training_title("2025-11-26T17:00:00+00:00") == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 12:00 PM"
+    assert training_title("2025-11-27T05:00:00+00:00") == "Entrenamiento Jueves 27 de Noviembre de 2025 - 12:00 AM"
+    assert training_title("2025-11-27") == "Entrenamiento Jueves 27 de Noviembre de 2025 - 12:00 AM"
+
+
+def test_every_write_of_a_training_normalizes_a_typed_title_and_a_legacy_category():
+    typed = {"id": "e1", "workspace_id": "ws1", "type": "training", "category": "training", "title": "Entreno",
+             "start_at": "2025-11-26T16:00:00+00:00"}
+    assert update_fields({}, typed) == {"title": TRAINING_TITLE}  # an empty edit normalizes it
+    assert update_fields({"location": "Sede"}, typed) == {"location": "Sede", "title": TRAINING_TITLE}
+    money = {"id": "e2", "workspace_id": "ws1", "type": "other", "category": "money", "title": "Cuota"}
+    assert update_fields({}, money) == {"category": "other", "type": "other"}
+    unknown = {**money, "category": "fiesta"}
+    assert update_fields({"location": "x"}, unknown) == {"location": "x", "category": "other", "type": "other"}
+
+
+def test_an_empty_edit_leaves_a_match_title_and_a_training_turned_match_keeps_its_title():
+    match = {"id": "e1", "workspace_id": "ws1", "type": "match", "category": "match", "title": "vs Rojos",
+             "start_at": "2025-11-26T16:00:00+00:00"}
+    assert update_fields({}, match) == {}
+    training = {**match, "type": "training", "category": "training", "title": TRAINING_TITLE}
+    assert update_fields({"category": "match"}, training) == {"category": "match", "type": "match"}
 
 
 def test_matches_friendlies_and_others_need_their_typed_title():
@@ -149,7 +178,7 @@ def test_a_new_event_gets_the_old_defaults_and_the_write_markers():
 def test_services_default_from_the_group_and_the_category_like_the_old_builder():
     assert new_event(body(workspace_id="male"), event_id="e", account_id="a", now=NOW)["services"] == [
         "Vittoria Masculino", "match"]
-    assert new_event(body(category=None), event_id="e", account_id="a", now=NOW)["services"] == ["other"]
+    assert new_event(body(category=None), event_id="e", account_id="a", now=NOW)["services"] == []
 
 
 def test_create_needs_a_workspace_a_title_and_a_start():
