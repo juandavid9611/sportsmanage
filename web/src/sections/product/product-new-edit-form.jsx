@@ -72,7 +72,7 @@ export function getNewProductSchema(t) {
         message: { required_error: t('description_required') },
       }),
       // One image is enough (the shared helper asks for 2 by default).
-      // At least one image, except for a combo: without its own it shows those of its products.
+      // Optional (a combo without its own images shows those of its products).
       images: zod.array(zod.custom()),
       code: zod.string().min(1, { message: t('label_product_code_required') }),
       quantity: zod
@@ -105,13 +105,6 @@ export function getNewProductSchema(t) {
       isPublished: zod.boolean(),
     })
     .superRefine((data, ctx) => {
-      if (!data.isCombo && !data.images.length) {
-        ctx.addIssue({
-          code: zod.ZodIssueCode.custom,
-          path: ['images'],
-          message: t('label_images_required'),
-        });
-      }
       if (data.priceSale > 0 && data.priceSale >= data.price) {
         ctx.addIssue({
           code: zod.ZodIssueCode.custom,
