@@ -98,14 +98,24 @@ class EventReads:
         self._shadow(label, account_id, primary, lambda: compute(tour_views(load_events())))
         return primary
 
-    def _shadow(self, label, account_id, primary, alternative_fn) -> None:
+    def compare(self, label: str, account_id: str, primary: list[dict[str, Any]],
+                alternative_fn: Callable[[], list[dict[str, Any]]], *,
+                project: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> None:
+        """Shadow-compare an already served result with an alternative, through the same gate, confirmation and
+        alerts as the insights shadow. Never raises."""
+        try:
+            self._shadow(label, account_id, primary, alternative_fn, project)
+        except Exception:  # noqa: BLE001 - the shadow path must never break the request
+            logger.warning("event shadow failed label=%s account=%s", label, account_id, exc_info=True)
+
+    def _shadow(self, label, account_id, primary, alternative_fn, project=projection) -> None:
         key = (label, account_id)
         now = self._clock()
         if now - self._last_check.get(key, float("-inf")) < self._interval:
             return
         self._last_check[key] = now
         try:
-            left, right = projection(primary), projection(alternative_fn())
+            left, right = project(primary), project(alternative_fn())
             same = canonical(left) == canonical(right)
         except Exception as exc:  # noqa: BLE001 - the shadow path must never break the request
             self._suspect.pop(key, None)

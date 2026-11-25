@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.schemas.calendar import ParticipationRequest, PutCalendarEvent
 from auth import PermissionChecker, WorkspacePermissionChecker, get_current_user, get_account_id
-from di import get_calendar_service
+from di import get_calendar_events_shadow, get_calendar_service
 from services.calendar_service import CalendarService, ClubMatchLinkError
 from services.tour_service import TourService
 
@@ -11,11 +11,14 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 
 @router.get("", dependencies=[Depends(PermissionChecker(required_permissions=['admin', 'user']))])
 async def get_calendar(
-    workspace_id: str = Query(None), 
+    workspace_id: str = Query(None),
     account_id: str = Depends(get_account_id),
-    svc: CalendarService = Depends(get_calendar_service)
+    svc: CalendarService = Depends(get_calendar_service),
+    shadow=Depends(get_calendar_events_shadow),
 ):
     items = svc.list_calendar_events(account_id, group=workspace_id)
+    if shadow is not None:
+        shadow.check(account_id, workspace_id, items)  # compare only; never raises, never changes `items`
     return items
 
 @router.post(
