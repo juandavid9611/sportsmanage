@@ -223,3 +223,16 @@ def test_without_the_table_the_routes_answer_503(world):
     c = client([member("admin")])
     c.app.dependency_overrides[di.get_event_service] = lambda: None
     assert c.get("/events/ev1").status_code == 503
+
+
+def test_events_validates_the_four_categories_and_generates_training_titles(world):
+    client, repo = world
+    c = client([member("admin")])
+    assert c.post("/events", params=W, json={"title": "x", "start_at": START, "category": "money"}).status_code == 400
+    friendly = c.post("/events", params=W, json={"title": "Amistoso", "start_at": START, "category": "friendly"})
+    assert friendly.status_code == 200 and friendly.json()["type"] == "match"
+    training = c.post("/events", params=W, json={"title": "Entreno", "start_at": START, "category": "training"})
+    assert training.json()["title"] == "Entrenamiento Martes 1 de Diciembre de 2026 - 10:00 AM"
+    moved = c.put(f"/events/{training.json()['id']}", params=W,
+                  json={"start_at": "2026-12-02T15:00:00+00:00", "title": "typed"})
+    assert moved.json()["title"] == "Entrenamiento Miércoles 2 de Diciembre de 2026 - 10:00 AM"

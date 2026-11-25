@@ -17,6 +17,10 @@ start (no_start) and the unmapped attribute names. Ids and field names only, nev
                          first, the stale copies deleted after). Anything else is a conflict (exit 1).
   --execute (create-only) never creates an event whose legacy ids a stored copy holds: it is listed as
                          needs_refresh, for step 7.
+The digest includes legacy_model.BUILD_VERSION: copies made by an older build (version 1, the R2 release) read as
+changed, so --execute --refresh (frozen) rewrites those without an app write; the app-written ones are conflicts.
+The dry run also counts the owner decisions D14 and D15 (friendly_reclassified, amistoso_in_training,
+description_from_title, title_not_preserved, category_mapped).
 Exit codes: 0 ok, 1 conflicts, 2 environment mismatch, 3 PITR not enabled, 4 not frozen.
 
 Usage:
@@ -37,13 +41,18 @@ from botocore.exceptions import ClientError  # noqa: E402
 
 from migrations.event_migration import common  # noqa: E402
 from migrations.event_migration.legacy_model import (  # noqa: E402
-    build_event, group_all, link_anomalies, origin, unknown_attributes,
+    build_event_with_notes, group_all, link_anomalies, origin, unknown_attributes,
 )
 
 
 _TYPES = {"calendar": {"participants": dict}, "tour": {"bookers": dict, "scores": dict, "images": list,
                                                        "services": list, "tags": list, "tour_guides": list},
           "match": {"lineup": dict}}
+
+
+# What the build decides that the owner sees (legacy_model.classify): every count is printed, also when 0.
+DECISION_NOTES = ("friendly_reclassified", "amistoso_in_training", "description_from_title", "title_not_preserved",
+                  "category_mapped")
 
 
 def malformed(group) -> list[str]:
@@ -65,20 +74,24 @@ def load(names: dict[str, str], now: str):
     anomalies = link_anomalies(calendars, tours, matches)
     anomalies.update({"no_account": [], "duplicate_id": [], "malformed": []})
     built, by_id = {}, {}
+    decisions: dict[str, list[str]] = {key: [] for key in DECISION_NOTES}
     for group in group_all(calendars, tours, matches):
         source = group.calendar or group.tour or group.match
         if not source.get("account_id"):
             anomalies["no_account"].append(source.get("id"))
             continue
-        event = build_event(group, now)
+        event, notes = build_event_with_notes(group, now)
         if event["id"] in built:
             anomalies["duplicate_id"].append(event["id"])
             continue
         built[event["id"]] = event
         by_id[event["id"]] = group
         anomalies["malformed"] += [f"{event['id']} {field}" for field in malformed(group)]
+        for note in notes:
+            decisions[note].append(event["id"])
     live = {"calendar": {c["id"] for c in calendars if c.get("id")}, "tour": {t["id"] for t in tours if t.get("id")},
             "match": {m["id"] for m in matches if m.get("id")}}
+    anomalies.update({f"decision:{k}": v for k, v in decisions.items()})
     return built, by_id, {k: sorted(v) for k, v in anomalies.items()}, live
 
 
@@ -89,9 +102,12 @@ def report(built: dict, groups: dict, anomalies: dict, now: str | None = None) -
     future = [i for i, g in groups.items() if origin(g) == "match_only" and now
               and (built[i].get("start_at") or "") > now]
     print(f"  match_only with a future start (no details until put on the calendar): {len(future)}")
+    print("Owner decisions D14 and D15 (ids):")
+    for key in DECISION_NOTES:
+        common.show(key, anomalies.get(f"decision:{key}", []))
     print("Anomalies (ids):")
     for key, ids in anomalies.items():
-        if ids:
+        if ids and not key.startswith("decision:"):
             common.show(key, ids)
     common.show("no_start", sorted(e["id"] for e in built.values() if "start_at" not in e))
     unknown = Counter()

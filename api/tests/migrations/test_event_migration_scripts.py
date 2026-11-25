@@ -288,7 +288,7 @@ def test_reconcile_is_clean_after_the_copy_and_ignores_app_writes(db, capsys):
     capsys.readouterr()
     assert reconcile_event_migration.run("prod") == 1
     out = capsys.readouterr().out
-    assert "t2 fields=['title']" in out and "cm_m2" in out and "valor-secreto" not in out
+    assert "t2 fields=" in out and "'title'" in out and "cm_m2" in out and "valor-secreto" not in out
 
 
 # ── export ──
@@ -358,7 +358,9 @@ def test_merge_of_a_tour_only_and_a_calendar_only_pair_keeps_every_useful_field(
     assert "Participation create t5#u2" in out and "Participation delete cal_c5#u2" in out
     assert merge_events.run("prod", "t5", "cal_c5", owner_ok=True, execute=True, now=LATER) == 0
     merged = club_events(db)["t5"]
-    assert merged["calendar_event_id"] == "c5" and merged["title"] == "Entreno"  # D12: the calendar's scheduling
+    # D12: the calendar's scheduling; a training's title is generated from that start (owner decision 1)
+    assert merged["calendar_event_id"] == "c5"
+    assert merged["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 6:33 PM"
     assert merged["start_at"] == "2025-11-26T23:33:20+00:00" and merged["description"] == "Traer peto"
     assert merged["color"] == "#00AB55" and merged["all_day"] is False and merged["category"] == "training"
     assert merged["has_details"] is True and merged["scores"] == {"home": 1, "away": 0}
@@ -544,3 +546,51 @@ def test_merge_refuses_a_match_whose_workspace_would_change_in_either_direction(
     # keep = calendar-only A (ws9), absorb = match B (ws1): the merged item would be a ws9 competition match.
     assert merge_events.run("prod", "cal_x", "cm_m2", owner_ok=True, execute=True) == 2
     assert {"cal_x", "cm_m2"} <= set(club_events(db))
+
+
+def copy_with_version_1(db):
+    """Store every built event as the R2 release copied it: the version-1 digest (sources only)."""
+    import hashlib
+    from migrations.event_migration.legacy_model import _canonical
+    migrate_events.run("prod", execute=True, now=NOW)
+    built, groups, _, _ = migrate_events.load(
+        {**migrate_events.common.table_names(migrate_events.common.SOURCE_TABLES),
+         **migrate_events.common.table_names(migrate_events.common.CLUB_EVENT)}, NOW)
+    table = db.Table("test-ClubEvent")
+    for event_id, group in groups.items():
+        payload = json.dumps(_canonical(group.items()), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        table.update_item(Key={"id": event_id}, UpdateExpression="SET migration_digest = :d, title = :t",
+                          ExpressionAttributeValues={":d": hashlib.sha256(payload.encode()).hexdigest(),
+                                                     ":t": "titulo v1"})
+
+
+def test_rows_copied_with_build_version_1_are_rewritten_by_the_refresh(db, capsys):
+    copy_with_version_1(db)
+    db.Table("test-ClubEvent").update_item(Key={"id": "t2"}, UpdateExpression="SET app_written_at = :w",
+                                           ExpressionAttributeValues={":w": LATER})
+    capsys.readouterr()
+    assert migrate_events.run("prod", execute=True, now=LATER) == 0  # create-only never touches them
+    assert club_events(db)["t1"]["title"] == "titulo v1"
+    assert migrate_events.run("prod", refresh=True, now=LATER) == 1  # preview: the app-written t2 is a conflict
+    out = capsys.readouterr().out
+    assert "overwrite: 3" in out and "conflict: 1" in out
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
+    stored = club_events(db)
+    assert stored["t1"]["title"] == "vs Rojos" and stored["t1"]["migrated_at"] == LATER
+    assert stored["t2"]["title"] == "titulo v1"  # app-written: stays, listed as a conflict
+
+
+def test_the_dry_run_counts_every_owner_decision(db, capsys):
+    t = db.Table
+    t("test-Calendar").put_item(Item={"id": "c4", "account_id": "acc1", "title": "Entreno de porteros",
+                                      "category": "training", "event_start": 1764172800000, "user_group": "ws1"})
+    t("test-Calendar").put_item(Item={"id": "c5", "account_id": "acc1", "title": "Amistoso interno",
+                                      "category": "training", "event_start": 1764172800000, "user_group": "ws1",
+                                      "description": "ya escrita"})
+    t("test-Tour").update_item(Key={"id": "t2"}, UpdateExpression="SET tour_name = :n",
+                               ExpressionAttributeValues={":n": "Amistoso vs Azules"})
+    assert migrate_events.run("prod", now=NOW) == 0
+    out = capsys.readouterr().out
+    for line in ("friendly_reclassified: 1", "amistoso_in_training: 1", "title_not_preserved: 1",
+                 "description_from_title: 1", "category_mapped: 1"):
+        assert line in out, line

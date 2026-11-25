@@ -337,3 +337,18 @@ def test_list_by_competition_and_the_wire_view(env):
     items = svc.list_events(ACC, "ws1", competition_id="ct1")["items"]
     assert [i["id"] for i in items] == ["ev1"]
     assert not {"account_id", "app_written_at", "migrated_at", "migration_digest"} & items[0].keys()
+
+
+def test_map_and_lineup_writes_leave_a_training_title_alone_and_an_empty_edit_normalizes_it(env):
+    svc, _, _ = env
+    svc.repo.create({"id": "tr1", "account_id": ACC, "workspace_id": "ws1", "type": "training",
+                     "category": "training", "title": "Entreno", "start_at": "2025-11-26T16:00:00+00:00",
+                     "participants": {}, "bookers": {}, "has_details": True})
+    svc.participate("tr1", ACC, ANA, True)
+    svc.patch_booker("tr1", ACC, "u1", "goals", "1")
+    assert svc.repo.get("tr1", ACC)["title"] == "Entreno"
+    assert svc.update("tr1", ACC, {})["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
+    svc.create(body(competition_id="ct1"), ACC)
+    svc.repo.update("ev1", ACC, {"title": "Entreno", "category": "training", "type": "training"}, now=NOW)
+    svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r1", "called_up": True}])
+    assert svc.repo.get("ev1", ACC)["title"] == "Entreno"

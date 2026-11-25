@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from core.events import (
+    CATEGORIES, training_title,
     EVENT_ATTRIBUTES, INTERNAL_ATTRIBUTES, WIRE_FIELDS, EventValidationError, apply_map_ops, apply_rsvp, booker_field,
     event_type, has_details, lineup_entry_index, new_booker, new_event, parse_lineup_stat, public_view, to_utc_iso,
     update_fields, validate_lineup, validate_match_date,
@@ -56,9 +57,90 @@ def test_to_utc_iso_is_none_for_absent_garbage_or_unrepresentable():
         assert to_utc_iso(raw) is None
 
 
-def test_event_type_keeps_training_and_match_only():
-    assert [event_type(c) for c in ("training", "match", "money", "other", None)] == [
-        "training", "match", "other", "other", "other"]
+def test_event_type_keeps_training_and_match_and_a_friendly_is_a_match():
+    assert [event_type(c) for c in ("training", "match", "friendly", "money", "other", None)] == [
+        "training", "match", "match", "other", "other", "other"]
+
+
+def test_the_categories_are_exactly_match_training_friendly_other():
+    assert CATEGORIES == ("match", "training", "friendly", "other")
+    for category in CATEGORIES:
+        assert new_event(body(category=category), event_id="e", account_id="a", now=NOW)["category"] == category
+    for bad in ("money", "Partido", "amistoso", ""):
+        with pytest.raises(EventValidationError, match="category"):
+            new_event(body(category=bad), event_id="e", account_id="a", now=NOW)
+    with pytest.raises(EventValidationError, match="category"):
+        update_fields({"category": "money"}, EXISTING)
+
+
+def test_an_event_without_a_category_is_of_type_other_and_stores_no_category():
+    item = new_event(body(category=None), event_id="e", account_id="a", now=NOW)
+    assert item["type"] == "other" and "category" not in item and item["services"] == []
+
+
+def test_a_friendly_gets_the_match_service_default():
+    assert new_event(body(category="friendly"), event_id="e", account_id="a", now=NOW)["services"] == ["match"]
+
+
+TRAINING_TITLE = "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"  # the old details name, byte for byte
+
+
+def test_the_training_title_is_the_old_generated_name():
+    assert training_title("2025-11-26T16:00:00+00:00") == TRAINING_TITLE
+    assert training_title(1764172800000) == TRAINING_TITLE
+    assert training_title("2025-11-26T23:30:00+00:00") == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 6:30 PM"
+    assert training_title(None) == "Entrenamiento"
+
+
+def test_a_training_title_is_always_generated_and_a_typed_one_is_ignored():
+    item = new_event(body(category="training", title="Entreno", start_at=1764172800000, end_at=None),
+                     event_id="e", account_id="a", now=NOW)
+    assert item["title"] == TRAINING_TITLE
+    item = new_event(body(category="training", title=None, start_at=1764172800000, end_at=None),
+                     event_id="e", account_id="a", now=NOW)
+    assert item["title"] == TRAINING_TITLE  # no title needed for a training
+
+
+def test_a_training_title_follows_its_start_and_a_new_training_gets_one():
+    training = {"id": "e1", "workspace_id": "ws1", "type": "training", "category": "training",
+                "title": TRAINING_TITLE, "start_at": "2025-11-26T16:00:00+00:00"}
+    moved = update_fields({"start_at": "2025-11-26T23:30:00+00:00", "title": "Entreno"}, training)
+    assert moved["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 6:30 PM"
+    assert update_fields({"title": "Entreno"}, training) == {}  # a typed title for a training is ignored
+    match = {**training, "type": "match", "category": "match", "title": "vs Rojos"}
+    assert update_fields({"category": "training"}, match)["title"] == TRAINING_TITLE
+    assert update_fields({"category": "match", "title": "vs Azules"}, training)["title"] == "vs Azules"
+
+
+def test_the_generated_title_at_noon_midnight_and_for_an_all_day_date():
+    assert training_title("2025-11-26T17:00:00+00:00") == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 12:00 PM"
+    assert training_title("2025-11-27T05:00:00+00:00") == "Entrenamiento Jueves 27 de Noviembre de 2025 - 12:00 AM"
+    assert training_title("2025-11-27") == "Entrenamiento Jueves 27 de Noviembre de 2025 - 12:00 AM"
+
+
+def test_every_write_of_a_training_normalizes_a_typed_title_and_a_legacy_category():
+    typed = {"id": "e1", "workspace_id": "ws1", "type": "training", "category": "training", "title": "Entreno",
+             "start_at": "2025-11-26T16:00:00+00:00"}
+    assert update_fields({}, typed) == {"title": TRAINING_TITLE}  # an empty edit normalizes it
+    assert update_fields({"location": "Sede"}, typed) == {"location": "Sede", "title": TRAINING_TITLE}
+    money = {"id": "e2", "workspace_id": "ws1", "type": "other", "category": "money", "title": "Cuota"}
+    assert update_fields({}, money) == {"category": "other", "type": "other"}
+    unknown = {**money, "category": "fiesta"}
+    assert update_fields({"location": "x"}, unknown) == {"location": "x", "category": "other", "type": "other"}
+
+
+def test_an_empty_edit_leaves_a_match_title_and_a_training_turned_match_keeps_its_title():
+    match = {"id": "e1", "workspace_id": "ws1", "type": "match", "category": "match", "title": "vs Rojos",
+             "start_at": "2025-11-26T16:00:00+00:00"}
+    assert update_fields({}, match) == {}
+    training = {**match, "type": "training", "category": "training", "title": TRAINING_TITLE}
+    assert update_fields({"category": "match"}, training) == {"category": "match", "type": "match"}
+
+
+def test_matches_friendlies_and_others_need_their_typed_title():
+    for category in ("match", "friendly", "other"):
+        with pytest.raises(EventValidationError, match="title"):
+            new_event(body(category=category, title=None), event_id="e", account_id="a", now=NOW)
 
 
 def test_details_come_from_the_stored_marker_never_from_the_id():
@@ -112,7 +194,8 @@ def test_create_rejects_unknown_fields_so_a_body_never_writes_ids_or_maps_it_doe
 
 
 def test_type_is_derived_from_the_category_and_a_given_type_must_agree():
-    assert new_event(body(category="money"), event_id="e", account_id="a", now=NOW)["type"] == "other"
+    assert new_event(body(category="other"), event_id="e", account_id="a", now=NOW)["type"] == "other"
+    assert new_event(body(category="friendly"), event_id="e", account_id="a", now=NOW)["type"] == "match"
     item = new_event(body(category=None, type="training"), event_id="e", account_id="a", now=NOW)
     assert item["type"] == "training" and item["category"] == "training"
     with pytest.raises(EventValidationError):
@@ -187,7 +270,8 @@ def test_update_checks_the_window_against_the_stored_dates_and_refuses_an_empty_
         update_fields({"start_at": ""}, EXISTING)
     with pytest.raises(EventValidationError):
         update_fields({"title": "  "}, EXISTING)
-    assert update_fields({"category": "training"}, EXISTING) == {"category": "training", "type": "training"}
+    assert update_fields({"category": "training"}, EXISTING) == {
+        "category": "training", "type": "training", "title": "Entrenamiento Lunes 24 de Noviembre de 2025 - 11:00 AM"}
 
 
 # ── RSVP (ported from services/test_calendar_participate and the old participation hook tests) ──

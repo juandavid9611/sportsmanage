@@ -16,7 +16,7 @@ from api.schemas.files import FileSpec
 from auth import ClubAccountChecker, PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
 from core.events import details_defaults, validate_match_date
 from core.legacy_wire import (
-    D8_LINK_DETAIL, ParticipationRequest, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
+    D8_LINK_DETAIL, ParticipationRequest, keep_friendly, legacy_category, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
     to_calendar_item, to_match_item, to_tour_item, tour_body,
 )
 from di import get_event_service
@@ -134,7 +134,7 @@ async def update_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
     event = _calendar_event(svc, put.id, account_id, workspace_id)
     if put.clubMatchId is not None and (put.clubMatchId or None) != event.get("club_match_id"):
         raise HTTPException(status_code=409, detail=D8_LINK_DETAIL)  # D8: a match is an event, no linking
-    body = calendar_body(put, only_set=True)
+    body = keep_friendly(calendar_body(put, only_set=True), event)
     # The old update stored the body's group as the event's workspace (it could move the event): kept, explicitly.
     move_to = body.pop("workspace_id", None)
     if move_to and move_to != event.get("workspace_id"):
@@ -190,7 +190,7 @@ async def list_tours(workspace_id: str | None = None, tour_type: str | None = No
     events = (svc.repo.list_all_of_workspace(workspace_id, account_id) if workspace_id
               else svc.repo.list_by_account(account_id))
     return [to_tour_item(e, _images(svc)) for e in events
-            if has_tour(e) and (not tour_type or e.get("category") == tour_type)]
+            if has_tour(e) and (not tour_type or legacy_category(e) == tour_type)]
 
 
 @tours_router.post("", dependencies=[Depends(EDITORS)])
@@ -220,7 +220,8 @@ async def update_tour(tour_id: str, put_tour: PutTour, workspace_id: str = Query
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     with event_errors():
-        svc.update(event["id"], account_id, tour_body(put_tour, only_set=True), allow_bookers=True)
+        svc.update(event["id"], account_id, keep_friendly(tour_body(put_tour, only_set=True), event),
+                   allow_bookers=True)
     return {"updated_tour_id": tour_id}
 
 

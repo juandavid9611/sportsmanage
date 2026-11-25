@@ -163,8 +163,12 @@ The pure rules are in `api/core/events.py`, storage in `api/repositories/event_r
 read and write in `api/services/event_service.py` (`EventService`). History of the term change: `docs/NAMING.md`.
 
 **The item** (absent values are omitted, never stored as None; index keys are never empty strings):
-`id`, `account_id`, `workspace_id`, `type` (`training`, `match`, `other`, derived from `category`), `category`,
-`title`, `start_at`/`end_at` (ISO-8601 UTC, whole seconds; a match-only event is all day at midnight
+`id`, `account_id`, `workspace_id`, `type` (`training`, `match`, `other`, derived from `category`), `category`
+(exactly `match`, `training`, `friendly`, `other`; the web labels them Partido, Entrenamiento, Amistoso, Otro; a
+`friendly` is of type `match` and counts wherever a match counts, because readers filter by `type`; any other value
+is a 400), `title` (typed for a match, friendly or other; for a training ALWAYS generated from its start,
+"Entrenamiento <Weekday> <d> de <Month> de <yyyy> - <h:mm AM/PM>" in America/Bogota, and a typed one is ignored),
+`start_at`/`end_at` (ISO-8601 UTC, whole seconds; a match-only event is all day at midnight
 America/Bogota), `all_day`, `location`, `description`, `color`, `participants` (RSVP: user id -> name),
 `bookers` (user id -> booker with `approved`, `late`, `yellowCard`, `redCard`, `mvp`, `goals`, `assists`),
 `scores`, `images`, `services`, `content`, `tags`, `publish`, `staff`, `opponent`, `competition_id`, `lineup`,
@@ -206,6 +210,9 @@ after (booker rows `{event_id}#{user_id}`) and `EventLineupSync` for match event
 `lineup#<club_match_id>#<roster entry>`, `event_id` = the event id). Both are best-effort (log + Slack, never fail
 the request). Deleting a competition takes its matches out of it (an event on the calendar stays; the others are
 deleted); removing a roster entry strips it from the lineups.
+
+**Legacy categories.** The legacy routes map the old `money` to `other` on the way in, and render a `friendly`
+as `match` on the way out (the old web bundle has no friendly), including the `tour_type` filter.
 
 **Legacy routes (until R4).** `api/api/legacy_routes.py` and `api/core/legacy_wire.py` serve the old `/calendar`,
 the old details routes and `/club-tournaments/{id}/matches*` from the same Events, with the old paths, bodies,

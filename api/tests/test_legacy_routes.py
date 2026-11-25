@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from core.events import to_utc_iso
+from core.events import to_utc_iso, training_title
 from tests.finance.conftest import finance_db  # noqa: F401  (the moto tables)
 from tests.finance.legacy_wire_capture import (
     ACC, ADMIN, FIXED_UTC, WS, _Accounts, _Notifier, _Users, _normalize, _plain, _scan,
@@ -32,7 +32,8 @@ ID_KEYS = ("id", "tourId", "clubMatchId", "calendarEventId")
 ALLOWED_DIFFERENCES = {
     "D11 dates": "start/end and available.startDate/endDate are rendered from start_at/end_at (UTC, whole seconds) "
                  "as epoch ms: compared as instants (sub-second ms and raw ISO source strings are not kept)",
-    "D12 training title": "a training's tour `name` is the calendar title, not the old 'Entrenamiento <fecha>'",
+    "generated training titles": "a training's calendar `title` is the generated title its details name always had "
+                                 "(owner decision 1), not the typed one",
     "D13 image keys": "new uploads are stored under .../events/<id>/ instead of .../tours/<id>/",
     "createdAt": "a tour's createdAt is the event's created_at (UTC ISO from the service clock), not the old "
                  "naive datetime.now()",
@@ -155,9 +156,8 @@ def _allowed(value: Any, *, training_titles: set[str]) -> Any:
     if "createdAt" in out and "eventType" in out:                           # createdAt
         assert out["createdAt"], "a tour always has a createdAt"
         out["createdAt"] = "<created>"
-    if out.get("eventType") == "training" and "name" in out:                # D12
-        assert out["name"] in training_titles or out["name"].startswith("Entrenamiento "), out["name"]
-        out["name"] = "<training title>"
+    if out.get("createTour") is True and out.get("category") == "training" and "title" in out:  # decision 1
+        out["title"] = training_title(out.get("start"))
     return out
 
 
@@ -221,7 +221,7 @@ def test_participation_rows_are_the_old_rows(replay):
 
 
 def test_the_allowed_differences_are_the_documented_ones_only():
-    assert set(ALLOWED_DIFFERENCES) == {"D11 dates", "D12 training title", "D13 image keys", "createdAt",
+    assert set(ALLOWED_DIFFERENCES) == {"D11 dates", "generated training titles", "D13 image keys", "createdAt",
                                         "deleted calendar pointer"}
 
 
@@ -531,3 +531,53 @@ def test_putting_a_match_on_the_calendar_uses_the_group_service_and_keeps_existi
     assert stored["scores"] == {"home": 2, "away": 1} and stored["services"] == ["Liga"]
     assert stored["publish"] == "published" and stored["images"] == ["k/1.jpg"] and stored["staff"] == ["u9"]
     assert stored["bookers"] == {"u1": {"id": "u1", "goals": 1}}
+
+
+def test_a_friendly_is_a_match_on_the_old_routes_and_in_the_old_match_list(legacy):
+    client, svc, _ = legacy
+    svc.create({"workspace_id": WS, "title": "Amistoso vs Azules", "category": "friendly",
+                "start_at": "2025-11-20T15:00:00+00:00"}, ACC, notify=False)
+    tours = client.get("/tours", params={**W, "tour_type": "match"}).json()
+    assert [t["eventType"] for t in tours] == ["match"]
+    assert {c["category"] for c in client.get("/calendar", params=W).json()} == {"match"}
+
+
+def test_old_routes_ignore_a_typed_title_for_a_training(legacy):
+    client, svc, _ = legacy
+    created = client.post("/calendar", params=W, json={"id": "x", "title": "Entreno", "category": "training",
+                                                       "start": 1764172800000, "end": 1764178200000,
+                                                       "description": None, "group": WS}).json()
+    assert created["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
+    client.put(f"/tours/{created['id']}", params=W, json={"name": "Otro nombre"})
+    assert svc.repo.get(created["id"], ACC)["title"] == created["title"]
+
+
+def test_the_old_routes_never_undo_a_friendly(legacy):
+    client, svc, _ = legacy
+    friendly = svc.create({"workspace_id": WS, "title": "Amistoso vs Azules", "category": "friendly",
+                           "start_at": "2025-11-20T15:00:00+00:00", "end_at": "2025-11-20T17:00:00+00:00"},
+                          ACC, notify=False)
+    item = next(c for c in client.get("/calendar", params=W).json() if c["id"] == friendly["id"])
+    assert item["category"] == "match"
+    put = {k: item[k] for k in ("id", "title", "category", "start", "end", "description", "group")}
+    assert client.put("/calendar", params=W, json={**put, "title": "Amistoso 2"}).status_code == 200
+    stored = svc.repo.get(friendly["id"], ACC)
+    assert stored["category"] == "friendly" and stored["title"] == "Amistoso 2"
+    tour = client.get(f"/tours/{friendly['id']}").json()
+    assert client.put(f"/tours/{friendly['id']}", params=W, json={"eventType": tour["eventType"]}).status_code == 200
+    assert svc.repo.get(friendly["id"], ACC)["category"] == "friendly"
+    assert client.put("/calendar", params=W, json={**put, "category": "training"}).status_code == 200
+    assert svc.repo.get(friendly["id"], ACC)["category"] == "training"
+
+
+def test_a_match_stays_a_match_on_the_old_routes_and_no_category_stays_absent(legacy):
+    client, svc, _ = legacy
+    created = client.post("/calendar", params=W, json={"id": "x", "title": "vs Rojos", "category": "match",
+                                                       "start": 1764000000000, "end": 1764007200000,
+                                                       "description": None, "group": WS}).json()
+    client.put("/calendar", params=W, json={"id": created["id"], "title": "vs Rojos 2", "category": "match",
+                                            "start": 1764000000000, "end": 1764007200000, "description": None,
+                                            "group": WS})
+    assert svc.repo.get(created["id"], ACC)["category"] == "match"
+    detail = client.post("/tours", params=W, json={"name": "Sin tipo", "available": {"startDate": 1764000000000}})
+    assert detail.json()["eventType"] is None and detail.json()["services"] == []

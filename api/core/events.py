@@ -59,9 +59,29 @@ def to_utc_iso(raw: Any) -> str | None:
         return None
 
 
+# The categories of a club event (owner decision). Stored as these English codes; the web labels them
+# Partido, Entrenamiento, Amistoso, Otro. A friendly is a match (opponent, score, optional competition and lineup)
+# and every match reader counts it: readers filter by `type`, never by category.
+CATEGORIES = ("match", "training", "friendly", "other")
+TRAINING_TITLE_PREFIX = "Entrenamiento"
+
+
 def event_type(category: Any) -> str:
-    """`training` and `match` are kept; everything else (money, other, missing) is `other`."""
-    return category if category in ("training", "match") else "other"
+    """`training` is training, `match` and `friendly` are matches; everything else (missing, legacy values) is
+    `other`."""
+    if category == "training":
+        return "training"
+    return "match" if category in ("match", "friendly") else "other"
+
+
+def training_title(start: Any) -> str:
+    """The title of a training: always generated, never typed. Exactly the old details name:
+    "Entrenamiento <Weekday> <d> de <Month> de <yyyy> - <h:mm AM/PM>" in America/Bogota."""
+    instant = to_utc_iso(start)
+    if instant is None:
+        return TRAINING_TITLE_PREFIX
+    from utils.datetime_utils import format_datetime_pretty_es
+    return f"{TRAINING_TITLE_PREFIX} {format_datetime_pretty_es(datetime.fromisoformat(instant).astimezone(BOGOTA))}"
 
 
 def has_details(item: dict[str, Any]) -> bool:
@@ -164,6 +184,8 @@ def _validate_fields(body: dict[str, Any], *, allow_bookers: bool = False) -> di
             if value not in EVENT_TYPES:
                 raise EventValidationError(f"type must be one of {', '.join(EVENT_TYPES)}.")
             out[key] = value
+    if "category" in out and out["category"] not in CATEGORIES:
+        raise EventValidationError(f"category must be one of {', '.join(CATEGORIES)}.")
     category = out.get("category")
     if "type" in out:
         if "category" not in out:
@@ -189,12 +211,18 @@ def _dedup(values: Iterable[str | None]) -> list[str]:
     return out
 
 
+def _service_category(category: Any) -> Any:
+    """The category the old builder put in `services`: a friendly is a match there."""
+    return "match" if category == "friendly" else category
+
+
 def details_defaults(event: dict[str, Any]) -> dict[str, Any]:
     """The fields the old builder gave every new details record, for the ones `event` lacks (an event that gets
     details later, such as a competition match put on the calendar, gets what the old code created then)."""
     defaults = {
         "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "content": "", "tags": [], "publish": "draft",
-        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")), event.get("category")]),
+        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")),
+                                         _service_category(event.get("category"))]),
     }
     return {k: v for k, v in defaults.items() if event.get(k) is None}
 
@@ -204,6 +232,9 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
     event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
     fields = _validate_fields(body, allow_bookers=allow_bookers)
+    fields["type"] = event_type(fields.get("category"))  # no category: type other, no category stored (as before)
+    if fields["type"] == "training":
+        fields["title"] = training_title(fields.get("start_at"))  # a typed title is ignored
     for required in ("workspace_id", "title", "start_at"):
         if not fields.get(required):
             raise EventValidationError(f"{required} is required.")
@@ -220,7 +251,7 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
         "bookers": {},
         "scores": {"home": 0, "away": 0},
         "images": [],
-        "services": _dedup([SERVICE_BY_GROUP.get(fields["workspace_id"]), category]),
+        "services": _dedup([SERVICE_BY_GROUP.get(fields["workspace_id"]), _service_category(category)]),
         "content": "",
         "tags": [],
         "publish": "draft",
@@ -252,6 +283,17 @@ def update_fields(body: dict[str, Any], existing: dict[str, Any], *, allow_booke
     start = fields.get("start_at", existing.get("start_at"))
     end = fields["end_at"] if "end_at" in fields else existing.get("end_at")
     _check_window(start, end)
+    stored_category = existing.get("category")
+    if "category" not in fields and stored_category is not None and stored_category not in CATEGORIES:
+        fields["category"] = "other"  # a legacy value (money, unknown) is normalized by any write
+        fields["type"] = "other"
+    if event_type(fields.get("category", stored_category)) == "training":
+        # The title of a training is generated: a typed one is ignored, and every write sets the generated one
+        # when the stored title differs (it follows the start; an event that becomes a training gets it).
+        fields.pop("title", None)
+        generated = training_title(start)
+        if generated != existing.get("title"):
+            fields["title"] = generated
     return fields
 
 
