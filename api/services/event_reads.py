@@ -24,6 +24,7 @@ DEFAULT_MODE = "on"
 _MISMATCH_SUPPRESS_SEC = 3600
 _ERROR_SUPPRESS_SEC = 900
 _SUSPECT_TTL_FACTOR = 10
+_MAX_TRACKED = 1000
 
 
 def event_reads_mode() -> str:
@@ -104,6 +105,11 @@ class EventReads:
         """Shadow-compare an already served result with an alternative, through the same gate, confirmation and
         alerts as the insights shadow. Never raises."""
         try:
+            if len(self._last_check) > _MAX_TRACKED:
+                # Labels can embed a client-chosen workspace id: forget the gates rather than grow without bound.
+                self._last_check.clear()
+                self._suspect.clear()
+                self._last_alert.clear()
             self._shadow(label, account_id, primary, alternative_fn, project)
         except Exception:  # noqa: BLE001 - the shadow path must never break the request
             logger.warning("event shadow failed label=%s account=%s", label, account_id, exc_info=True)

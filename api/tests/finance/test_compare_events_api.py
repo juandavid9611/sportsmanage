@@ -46,3 +46,9 @@ def test_other_accounts_are_skipped_when_filtered(finance_db):
 def test_mixed_environments_exit_2(finance_db, monkeypatch):
     monkeypatch.setenv("EVENT_TABLE_NAME", "sportsmanage-dev-Event")
     assert compare_script.run(None) == 2
+
+
+def test_orphan_event_in_a_workspace_without_calendar_items_is_reported(finance_db, capsys):
+    put_event(id="cal_gone", calendar_event_id="gone", workspace_id="wsX")
+    assert compare_script.run(None) == 1
+    assert "EXTRA in Event gone" in capsys.readouterr().out

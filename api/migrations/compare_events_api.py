@@ -53,6 +53,11 @@ def run(account_ids: list[str] | None) -> int:
     for raw in scan_all(cal_t, ConsistentRead=True):
         if raw.get("account_id") and raw.get("user_group") and (not account_ids or raw["account_id"] in account_ids):
             groups[(raw["account_id"], raw["user_group"])].append(as_calendar_item(raw))
+    # Workspaces that only have Event rows (orphans after a calendar delete) must be reported too.
+    for raw in scan_all(event_t, ConsistentRead=True):
+        if (raw.get("account_id") and raw.get("workspace_id") and raw.get("calendar_event_id")
+                and (not account_ids or raw["account_id"] in account_ids)):
+            groups.setdefault((raw["account_id"], raw["workspace_id"]), [])
     repo, failed = EventRepo(), 0
     for (account_id, workspace_id), items in sorted(groups.items()):
         events = [calendar_view(e) for e in repo.list_by_workspace(workspace_id, account_id)

@@ -117,3 +117,11 @@ def test_get_calendar_feeds_the_shadow_and_serves_the_same_items():
 
 def test_get_calendar_without_a_shadow_is_unchanged():
     assert client(None).get("/calendar", params={"workspace_id": "ws1"}).json()[0]["id"] == "c1"
+
+
+def test_shadow_state_is_bounded_when_workspace_ids_vary():
+    sh, repo, clock, _ = shadow([an_event()])
+    for i in range(1105):
+        sh.check(ACC, f"ws-{i}", [cal_item()])
+    reads = sh._reads
+    assert len(reads._last_check) <= 1001 and len(reads._suspect) <= 1001 and len(reads._last_alert) <= 1001
