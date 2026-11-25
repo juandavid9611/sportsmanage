@@ -143,6 +143,13 @@ def test_analytics_never_crash_on_missing_scores_or_stats():
     assert user_svc(events).get_top_goals_and_assists(ACC, "ws") == []
 
 
+def test_a_friendly_counts_like_a_match_in_every_match_reader():
+    events = [{"id": "f1", "has_details": True, "type": "match", "category": "friendly", "title": "Amistoso",
+               "scores": {"home": 2, "away": 0}, "bookers": {"u1": bk("u1", goals=1)}}]
+    assert user_svc(events).get_wins_draws_loses(ACC, "ws")["wins"] == 1
+    assert user_svc(events).get_assists_stats("u1", ACC, "ws")[0]["total"] == 1
+
+
 def test_assists_stats_on_serves_participation():
     rows = rows_for(USER_EVENTS, {("t1", "u1"): {"approved": False}})
     out = {m: USER_READERS["assists_stats"](user_svc(USER_EVENTS, reads(m, Repo(rows)))) for m in MODES}
