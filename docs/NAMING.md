@@ -33,3 +33,37 @@ Plan it as its own project. Never rename a stack id or `function_name` in a norm
 
 `python tools/synth_diff.py --base <checkout before the rename> --head .` synthesizes both stacks (dev and
 prod) of each tree offline and compares the CloudFormation templates. The result must be identical.
+
+## Retired term: tour
+
+The club's events used to be three records: a calendar event (`Calendar`), its "tour" (`Tour`: bookers, results,
+images, details) and, for a competition match, a club match (`ClubMatch`), plus a derived `Event` read model.
+They are now ONE canonical **Event** (table `ClubEvent`, API `/events`), and the word "tour" is retired. It never
+meant a trip: it was the template's name for an event's detail page. Plan: `docs/superpowers/plans/2026-11-25-remove-tour-term.md`.
+
+### Decision log (short)
+
+| # | Decision |
+|---|---|
+| D1 | The term is **Event**: `Event*` in the API, `clubEvent` / `ClubEvent` / `club-event` in the web (JS already uses `event` for DOM and calendar events). |
+| D2 | A new table `ClubEvent` (not the old derived `Event` table; never a logical-id rename). |
+| D3, D4 | Ids are frozen at the migration (old tour id, else `cal_<calendar id>`, else `cm_<match id>`); the legacy calendar and match ids keep resolving through `calendar_index` / `match_index`. |
+| D5 | No dual-write: exports, backups, PITR, a short write freeze (`EVENT_WRITES=frozen`), a create-only copy with a digest-guarded refresh, reconcile and HTTP verification. |
+| D6, D8 | `/events` is the only API after R4; the old `/calendar`, `/tours` and club match routes are legacy adapters until then; linking a calendar event to a match is gone (409). |
+| D7 | `/events` speaks snake_case; `tourGuides` became `staff`. |
+| D9 | The guided-tour onboarding (walktour: `tour_preferences`, `markTourSeen`, `tour_invoice_*` ...) is a different meaning and is NOT renamed. |
+| D10 | Historical docs keep the old term. |
+| D11, D12, D13 | Dates are ISO UTC (legacy routes render epoch ms); when the old records disagreed, the calendar wins for scheduling (training titles change on screen); new image uploads go under `events/`, old keys stay. |
+
+### What may still say it, and until when
+
+| Until | Paths |
+|---|---|
+| R3 (web release) | the whole web: `web/src/sections/tour/**`, `actions/tours.js`, routes and locale keys (renamed in R3) |
+| R4 (legacy routes removed) | `api/api/legacy_routes.py`, `api/core/legacy_wire.py`, `api/tests/test_legacy_routes.py`, `api/tests/test_legacy_wire.py`, `api/tests/finance/legacy_wire_capture.py`, `api/tests/fixtures/legacy_wire/**`; web `routes/legacy-paths.js`, `ic-tour.svg` |
+| R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
+| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py` |
+
+`api/tests/test_no_tour_term.py` enforces this for the API on every test run: it greps every tracked API file with
+`(?i)(?<!walk)(?<!pho)tour(?!nament)` (so `tournament`, `walktour` and `photoUrl` do not count), skips the
+guided-tour stoplist and fails on any other hit outside the allowlist above. Shrink the allowlist at each release.

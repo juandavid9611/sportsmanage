@@ -7,9 +7,9 @@ import subprocess
 
 API = pathlib.Path(__file__).resolve().parent.parent
 DETECT = re.compile(r"(?i)(?<!walk)(?<!pho)tour(?!nament)")
-# The guided-tour onboarding feature (walktour, D9): lines matching this are not the term.
+# The guided-tour onboarding feature (walktour, D9) and references to this guard by its file name are not the term.
 STOP = re.compile(r"[Tt]our_?[Pp]references|tour-preferences|tourPrefs|[Ss]een(Invoice)?Tour|mark_tour_seen|tour_key"
-                  r"|tourKey|tour_invoice_|tour-seen|[Tt]ourHelpers|handleTourCallback")
+                  r"|tourKey|tour_invoice_|tour-seen|[Tt]ourHelpers|handleTourCallback|test_no_tour_term\.py")
 # path prefix -> until when it may still say the term
 ALLOWED = {
     "api/legacy_routes.py": "R4 (the legacy /tours routes)",
