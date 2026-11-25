@@ -5,10 +5,12 @@ Merges event B into event A (same account; never two calendar events, never two 
 useful of B (B's calendar side when A has none (D12), B's match when A has none, any field A lacks, the union of
 bookers and participants with A's entry winning, the details marker), B's Participation rows are repointed to A
 (booker rows get the id "A#<user>"; lineup rows keep their id and take event_id A), then B is deleted. PITR must be
-ENABLED on ClubEvent and Participation (exit 3); the dry run prints every write (ids and field names). A is written
-only if neither event changed since it was read (one transaction), the rows are repointed next, B is deleted last
-only if it did not change meanwhile: a conflict exits 1 and a rerun finishes the merge (every step is idempotent).
-A competition match is never moved to another workspace by a merge (exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
+ENABLED on ClubEvent and Participation (exit 3); the dry run prints every write (ids and field names). Run it while
+writes are frozen. A is written only if neither event changed since it was read (one transaction), the rows are
+repointed next, B is deleted last only if it did not change meanwhile: a conflict exits 1 and a rerun completes
+the merge (every step is idempotent). A rerun keeps A's entries where both have one: a change made to B in between
+is not carried over for those keys. A competition match never ends in another workspace than the side that held it
+(exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
 
 Usage:
     python -m migrations.event_migration.merge_events --env prod --keep A --absorb B --i-have-owner-ok [--execute]
@@ -92,7 +94,8 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     rows = repo.list_by_event(absorb_id, account_id)
     now = now or datetime.now(timezone.utc).isoformat()
     item = merged(keep, absorb, now)
-    if keep.get("competition_id") and item.get("workspace_id") != keep.get("workspace_id"):
+    match_side = keep if keep.get("club_match_id") else absorb
+    if item.get("competition_id") and item.get("workspace_id") != match_side.get("workspace_id"):
         print("ABORT: the merge would move a competition match to another workspace; fix the workspace first.")
         return common.EXIT_ENV
     changed = sorted(f for f in item if item.get(f) != keep.get(f))
@@ -142,7 +145,8 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
             raise
-        print(f"STOPPED: {absorb_id} changed during the merge; {keep_id} and the rows are merged so far. Rerun.")
+        print(f"STOPPED: {absorb_id} changed during the merge; {keep_id} and the rows are merged so far. Rerun to "
+              f"finish (A's entries win where both have one).")
         return common.EXIT_DRIFT
     print(f"merged: {absorb_id} deleted, {len(rows)} rows repointed")
     return common.EXIT_OK

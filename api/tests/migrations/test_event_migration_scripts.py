@@ -471,3 +471,76 @@ def test_merge_refuses_to_move_a_competition_match_to_another_workspace(db):
                                               "calendar_event_id": "x", "title": "otro", "migration_digest": "d"})
     assert merge_events.run("prod", "cm_m2", "cal_x", owner_ok=True, execute=True) == 2
     assert "cal_x" in club_events(db)
+
+
+def link_c3_to_new_tour_and_match(db):
+    """Old code: calendar-only c3 gets tour t7 and match m2 (both pointers both ways)."""
+    t = db.Table
+    t("test-Calendar").update_item(Key={"id": "c3"}, UpdateExpression="SET tour_id = :t, club_match_id = :m",
+                                   ExpressionAttributeValues={":t": "t7", ":m": "m2"})
+    t("test-Tour").put_item(Item={"id": "t7", "account_id": "acc1", "tour_name": "Sin fecha", "event_type": "match",
+                                  "calendar_event_id": "c3", "user_group": "ws1"})
+    t("test-ClubMatch").update_item(Key={"id": "m2"}, UpdateExpression="SET calendar_event_id = :c",
+                                    ExpressionAttributeValues={":c": "c3"})
+
+
+def test_a_stale_copy_is_never_deleted_when_its_claimer_is_a_conflict(db, capsys):
+    """Built t7 claims c3 and m2; stored cal_c3 has no app write, stored cm_m2 was written by the app: t7 is a
+    conflict, so cal_c3 must stay and nothing is written for the group."""
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-ClubEvent").update_item(Key={"id": "cm_m2"}, UpdateExpression="SET app_written_at = :w",
+                                           ExpressionAttributeValues={":w": LATER})
+    link_c3_to_new_tour_and_match(db)
+    before = club_events(db)
+    plan = migrate_events.plan_refresh(*migrate_events.load(
+        {**migrate_events.common.table_names(migrate_events.common.SOURCE_TABLES),
+         **migrate_events.common.table_names(migrate_events.common.CLUB_EVENT)}, LATER)[0:1],
+        before, migrate_events.load(
+            {**migrate_events.common.table_names(migrate_events.common.SOURCE_TABLES),
+             **migrate_events.common.table_names(migrate_events.common.CLUB_EVENT)}, LATER)[3])
+    assert "t7" in plan["conflict"] and "cal_c3" in plan["conflict"] and plan["delete_stale"] == []
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
+    after = club_events(db)
+    assert "t7" not in after and after["cal_c3"] == before["cal_c3"] and after["cm_m2"] == before["cm_m2"]
+
+
+def test_a_stale_copy_survives_when_its_claimers_write_fails(db, monkeypatch):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Calendar").update_item(Key={"id": "c3"}, UpdateExpression="SET tour_id = :t",
+                                          ExpressionAttributeValues={":t": "t7"})
+    db.Table("test-Tour").put_item(Item={"id": "t7", "account_id": "acc1", "tour_name": "Sin fecha",
+                                         "event_type": "money", "calendar_event_id": "c3", "user_group": "ws1"})
+    real = migrate_events.plan_refresh
+
+    def someone_writes_t7_meanwhile(*args, **kwargs):
+        plan = real(*args, **kwargs)
+        db.Table("test-ClubEvent").put_item(Item={"id": "t7", "account_id": "acc1", "title": "app"})
+        return plan
+
+    monkeypatch.setattr(migrate_events, "plan_refresh", someone_writes_t7_meanwhile)
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
+    stored = club_events(db)
+    assert "cal_c3" in stored and stored["t7"]["title"] == "app"
+
+
+def test_create_only_never_writes_an_event_next_to_the_copy_it_replaces(db, capsys):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Calendar").update_item(Key={"id": "c3"}, UpdateExpression="SET tour_id = :t",
+                                          ExpressionAttributeValues={":t": "t7"})
+    db.Table("test-Tour").put_item(Item={"id": "t7", "account_id": "acc1", "tour_name": "Sin fecha",
+                                         "event_type": "money", "calendar_event_id": "c3", "user_group": "ws1"})
+    capsys.readouterr()
+    assert migrate_events.run("prod", execute=True, now=LATER) == 0
+    out = capsys.readouterr().out
+    assert "created 0" in out and "needs_refresh: 1" in out and "t7" in out
+    assert "t7" not in club_events(db)
+
+
+def test_merge_refuses_a_match_whose_workspace_would_change_in_either_direction(db):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-ClubEvent").put_item(Item={"id": "cal_x", "account_id": "acc1", "workspace_id": "ws9",
+                                              "calendar_event_id": "x", "title": "otro", "migration_digest": "d",
+                                              "updated_at": NOW})
+    # keep = calendar-only A (ws9), absorb = match B (ws1): the merged item would be a ws9 competition match.
+    assert merge_events.run("prod", "cal_x", "cm_m2", owner_ok=True, execute=True) == 2
+    assert {"cal_x", "cm_m2"} <= set(club_events(db))
