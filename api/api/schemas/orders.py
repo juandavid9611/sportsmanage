@@ -116,7 +116,7 @@ class OrderLineIn(CamelModel):
     quantity: int = Field(ge=1, le=1000)
     color: Optional[str] = None
     size: Optional[str] = None
-    # Combos only: {item_key: {productId?, size?, name?, number?}} (which product when the item offers several,
+    # Combos only: {item_key: {productId?, size?, color?, name?, number?}} (which product when the item offers several,
     # its size, and the name and number printed on a personalized product such as the uniform).
     combo_selections: Optional[Dict[str, Dict[str, Any]]] = None
 

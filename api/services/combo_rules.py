@@ -12,8 +12,9 @@ Stored on the combo product (camelCase on the wire, snake_case in DynamoDB like 
       allow_installments: bool, max_installments: int | None, payment_due_date: "YYYY-MM-DD" | None,
     }
 
-When buying, for each item the buyer sends `{product_id?, size?, name?, number?}`: the product (required only when
-the item offers several, e.g. "Chaqueta o saco"), its size (required when that product has sizes) and, when that
+When buying, for each item the buyer sends `{product_id?, size?, color?, name?, number?}`: the product (required only
+when the item offers several, e.g. "Chaqueta o saco"), its size (required when that product has sizes), its sleeve
+(`color`: the product's `colors` hold "Manga corta" / "Manga larga" in this club's shop) and, when that
 product is `personalization: true` (the uniform), the name (1..15 characters) and number (0..99) to print.
 Stock is the combo's own (components are not decremented). No HTTP, no DB.
 """
@@ -141,6 +142,7 @@ def component_view(product: dict, public_url: Callable[[str], str]) -> dict:
         "id": product["id"],
         "name": product.get("name", ""),
         "sizes": list(product.get("sizes") or []),
+        "colors": list(product.get("colors") or []),  # sleeve options (Manga corta / Manga larga)
         "personalization": bool(product.get("personalization")),
         "cover_url": public_url(cover) if cover else None,
     }
@@ -185,7 +187,7 @@ def validate_selections(combo: dict, selections: Any, lookup: Callable[[str], Op
         chosen = selections.get(item["key"]) or {}
         if not isinstance(chosen, dict):
             raise ComboError(f"{label}: selección inválida")
-        extra = set(chosen) - {"product_id", "productId", "size", "name", "number"}
+        extra = set(chosen) - {"product_id", "productId", "size", "color", "name", "number"}
         if extra:
             raise ComboError(f"{label}: dato desconocido {sorted(extra)[0]!r}")
         ids = item["product_ids"]
@@ -210,6 +212,14 @@ def validate_selections(combo: dict, selections: Any, lookup: Callable[[str], Op
             values.append({"field_key": "size", "label": "Talla", "value": size})
         elif size not in (None, ""):
             raise ComboError(f"{label}: {product.get('name')} no tiene tallas")
+        colors = product.get("colors") or []
+        color = chosen.get("color")
+        if colors:
+            if not isinstance(color, str) or color not in colors:
+                raise ComboError(f"{label}: elige la manga ({', '.join(colors)})")
+            values.append({"field_key": "sleeve", "label": "Manga", "value": color})
+        elif color not in (None, ""):
+            raise ComboError(f"{label}: {product.get('name')} no tiene opciones de manga")
         name, number = chosen.get("name"), chosen.get("number")
         if product.get("personalization"):
             name = _text(name, f"{label} – nombre", PRINT_NAME_MAX)

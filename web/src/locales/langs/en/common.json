@@ -1990,9 +1990,9 @@
   "bulk_status_err_user_not_found": "User not found",
   "bulk_status_err_throttled": "Cognito rate limit, retry",
   "bulk_status_err_internal_error": "Internal error",
-  "label_jersey_location": "Home or away",
-  "label_jersey_location_colon": "Home or away:",
-  "label_jersey_location_lowercase": "home or away",
+  "label_jersey_location": "Sleeve",
+  "label_jersey_location_colon": "Sleeve:",
+  "label_jersey_location_lowercase": "sleeve",
 
   "label_finanzas": "Finances",
   "label_finanzas_tournaments": "Tournaments",
@@ -2436,5 +2436,8 @@
   "label_combo_added": "Combo added to the cart. You can add another one with other sizes.",
   "label_combo_already_in_cart": "That combo with the same sizes is already in the cart.",
   "label_product_personalization": "Has name and number",
-  "label_product_personalization_help": "Inside a combo, the buyer types the name and number to print (e.g. the uniform)."
+  "label_product_personalization_help": "Inside a combo, the buyer types the name and number to print (e.g. the uniform).",
+  "label_combo_field_sleeve": "Sleeve",
+  "label_product_category_required": "Type or choose a category",
+  "label_product_category_help": "Choose one or type a new one (e.g. Preseason 2027)."
 }

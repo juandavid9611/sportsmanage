@@ -28,7 +28,13 @@ import {
 const SIZES = ['S', 'M', 'L', 'XL'];
 const CATALOG = [
   { id: 'insc', name: 'Inscripción 2027', sizes: [], personalization: false },
-  { id: 'unif', name: 'Uniforme', sizes: SIZES, personalization: true },
+  {
+    id: 'unif',
+    name: 'Uniforme',
+    sizes: SIZES,
+    colors: ['Manga corta', 'Manga larga'],
+    personalization: true,
+  },
   { id: 'medias', name: 'Medias y gemeleras', sizes: ['Única'], personalization: false },
   { id: 'chaq', name: 'Chaqueta', sizes: SIZES, personalization: false },
   { id: 'saco', name: 'Saco', sizes: ['M', 'L'], personalization: false },
@@ -119,6 +125,7 @@ test('buyer: what each item asks for, and preselection of the only option', () =
   const errors = selectionErrors(FULL, empty);
   assert.deepEqual(Object.keys(errors).sort(), [
     'chaqueta_saco.product',
+    'uniforme.color',
     'uniforme.name',
     'uniforme.number',
     'uniforme.size',
@@ -136,7 +143,7 @@ test('buyer: changing the product keeps the size only when it exists in the new 
 test('buyer: validation like the API, payload and summary', () => {
   const filled = {
     ...emptySelections(FULL),
-    uniforme: { productId: 'unif', size: 'M', name: ' Dani ', number: '10' },
+    uniforme: { productId: 'unif', size: 'M', color: 'Manga larga', name: ' Dani ', number: '10' },
     chaqueta_saco: { productId: 'saco', size: 'L', name: '', number: '' },
   };
   assert.deepEqual(selectionErrors(FULL, filled), {});
@@ -156,7 +163,7 @@ test('buyer: validation like the API, payload and summary', () => {
 
   const payload = selectionsPayload(FULL, filled);
   assert.deepEqual(payload, {
-    uniforme: { size: 'M', name: 'Dani', number: 10 },
+    uniforme: { size: 'M', color: 'Manga larga', name: 'Dani', number: 10 },
     medias: { size: 'Única' },
     chaqueta_saco: { productId: 'saco', size: 'L' },
   });
@@ -176,7 +183,7 @@ test('buyer: validation like the API, payload and summary', () => {
   );
   assert.deepEqual(
     summary[1].values.map((v) => v.value),
-    ['M', 'Dani', 10]
+    ['M', 'Manga larga', 'Dani', 10]
   );
 });
 

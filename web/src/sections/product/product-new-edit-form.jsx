@@ -21,12 +21,8 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
 import { hasSalePrice } from 'src/utils/product-price';
+import { UNLIMITED_STOCK } from 'src/utils/product-stock';
 
-import {
-  PRODUCT_SIZE_OPTIONS,
-  PRODUCT_GENDER_OPTIONS,
-  PRODUCT_CATEGORY_OPTIONS_ES,
-} from 'src/_mock';
 import {
   createProduct,
   updateProduct,
@@ -34,6 +30,12 @@ import {
   useGetProducts,
   uploadProductImages,
 } from 'src/actions/product';
+import {
+  PRODUCT_SIZE_OPTIONS,
+  PRODUCT_GENDER_OPTIONS,
+  PRODUCT_SLEEVE_OPTIONS,
+  PRODUCT_CATEGORY_OPTIONS_ES,
+} from 'src/_mock';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
@@ -50,13 +52,17 @@ import {
 // ----------------------------------------------------------------------
 
 // "colors" is kept as the field/payload key for API compatibility, but for this club store
-// it means jersey version (Local/Visitante), not an actual color — see PR notes for the
-// follow-up needed on the shop-facing swatch displays (product card, filters, detail page)
-// that still render this field as a color dot and would need a text-based variant instead.
-const JERSEY_LOCATION_OPTIONS = [
-  { value: 'Local', label: 'Local' },
-  { value: 'Visitante', label: 'Visitante' },
-];
+// it means the sleeve (Manga corta / Manga larga); it replaced Local/Visitante on 2026-11-25.
+const SLEEVE_OPTIONS = PRODUCT_SLEEVE_OPTIONS.map((value) => ({ value, label: value }));
+
+// Categories offered: the usual ones plus every category already used by a product of the club.
+function categoryOptions(products) {
+  const all = [...PRODUCT_CATEGORY_OPTIONS_ES, ...(products || []).map((p) => p.category)];
+  return all
+    .map((c) => (c || '').trim())
+    .filter((c, i, list) => c && list.indexOf(c) === i)
+    .sort((a, b) => a.localeCompare(b, 'es'));
+}
 
 export function getNewProductSchema(t) {
   return zod
@@ -91,7 +97,10 @@ export function getNewProductSchema(t) {
         .nonempty({ message: t('label_choose_at_least_one_option') }),
       price: zod.number().min(1, { message: t('label_price_not_zero') }),
       // Not required. priceSale 0 / empty means "no discount" and is never sent to the API.
-      category: zod.string(),
+      category: zod
+        .string({ invalid_type_error: t('label_product_category_required') })
+        .trim()
+        .min(1, { message: t('label_product_category_required') }),
       priceSale: zod.number().min(0),
       subDescription: zod.string(),
       taxes: zod.number().min(0, { message: t('label_taxes_not_negative') }),
@@ -117,8 +126,8 @@ function buildProductPayload(data, currentProduct, comboEditor) {
     name: data.name.trim(),
     category: data.category,
     price: data.price,
-    quantity: data.quantity,
-    available: currentProduct ? data.available : data.quantity,
+    // No quantity in the form: new products get the "unlimited" stock; an edit keeps the stored one.
+    ...(currentProduct ? {} : { quantity: UNLIMITED_STOCK, available: UNLIMITED_STOCK }),
     taxes: data.taxes,
     publish: data.isPublished ? 'published' : 'draft',
     code: data.code,
@@ -186,8 +195,8 @@ export function ProductNewEditForm({ currentProduct }) {
       //
       code: currentProduct?.code || '',
       price: currentProduct?.price || 0,
-      quantity: currentProduct?.quantity || 0,
-      available: currentProduct?.available ?? 0,
+      quantity: currentProduct?.quantity ?? UNLIMITED_STOCK,
+      available: currentProduct?.available ?? UNLIMITED_STOCK,
       priceSale: currentProduct && hasSalePrice(currentProduct) ? currentProduct.priceSale : 0,
       isPublished: currentProduct ? currentProduct.publish !== 'draft' : true,
       taxes: currentProduct?.taxes || 0,
@@ -361,43 +370,24 @@ export function ProductNewEditForm({ currentProduct }) {
         >
           <Field.Text name="code" label={t('label_product_code')} />
 
-          <Field.Text
-            name="quantity"
-            label={t('word_quantity')}
-            placeholder="0"
-            type="number"
-            InputLabelProps={{ shrink: true }}
-          />
-
-          {currentProduct && (
-            <Field.Text
-              name="available"
-              label={t('label_available')}
-              placeholder="0"
-              type="number"
-              InputLabelProps={{ shrink: true }}
-            />
-          )}
-
-          <Field.Select
-            native
+          {/* Pick an existing category or type a new one. */}
+          <Field.Autocomplete
+            freeSolo
             name="category"
             label={t('category')}
-            InputLabelProps={{ shrink: true }}
-          >
-            {PRODUCT_CATEGORY_OPTIONS_ES.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </Field.Select>
+            helperText={t('label_product_category_help')}
+            options={categoryOptions(catalog)}
+            onInputChange={(event, value) => {
+              if (event) setValue('category', value, { shouldValidate: true });
+            }}
+          />
 
           {!values.isCombo && (
             <Field.MultiSelect
               checkbox
               name="colors"
               label={t('label_jersey_location')}
-              options={JERSEY_LOCATION_OPTIONS}
+              options={SLEEVE_OPTIONS}
             />
           )}
 

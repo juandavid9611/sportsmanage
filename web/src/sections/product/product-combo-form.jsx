@@ -104,6 +104,25 @@ export function ProductComboForm({ combo, selections, onChange, errors = {}, sho
                 </TextField>
               )}
 
+              {!!product?.colors?.length && (
+                <TextField
+                  select
+                  size="small"
+                  fullWidth
+                  label={t('label_combo_field_sleeve')}
+                  value={sel.color || ''}
+                  error={!!errorOf(item.key, 'color')}
+                  helperText={errorOf(item.key, 'color') && message(errorOf(item.key, 'color'))}
+                  onChange={(event) => setField(item.key, 'color', event.target.value)}
+                >
+                  {product.colors.map((color) => (
+                    <MenuItem key={color} value={color}>
+                      {color}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
               {product?.personalization && (
                 <>
                   <TextField

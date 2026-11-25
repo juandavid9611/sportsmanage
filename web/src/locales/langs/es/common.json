@@ -1990,9 +1990,9 @@
   "bulk_status_err_user_not_found": "Usuario no encontrado",
   "bulk_status_err_throttled": "Límite de Cognito, reintenta",
   "bulk_status_err_internal_error": "Error interno",
-  "label_jersey_location": "Local o visitante",
-  "label_jersey_location_colon": "Local o visitante:",
-  "label_jersey_location_lowercase": "local o visitante",
+  "label_jersey_location": "Manga",
+  "label_jersey_location_colon": "Manga:",
+  "label_jersey_location_lowercase": "manga",
 
   "label_finanzas": "Finanzas",
   "label_finanzas_tournaments": "Torneos",
@@ -2436,5 +2436,8 @@
   "label_combo_added": "Combo agregado al carrito. Puedes agregar otro con otras tallas.",
   "label_combo_already_in_cart": "Ese combo con esas mismas tallas ya está en el carrito.",
   "label_product_personalization": "Lleva nombre y número",
-  "label_product_personalization_help": "Dentro de un combo, quien compra escribe el nombre y el número para estampar (p. ej. el uniforme)."
+  "label_product_personalization_help": "Dentro de un combo, quien compra escribe el nombre y el número para estampar (p. ej. el uniforme).",
+  "label_combo_field_sleeve": "Manga",
+  "label_product_category_required": "Escribe o elige una categoría",
+  "label_product_category_help": "Elige una o escribe una nueva (p. ej. Pretemporada 2027)."
 }

@@ -10,6 +10,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
+import { showsStock } from 'src/utils/product-stock';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -76,9 +77,11 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
             disabledIncrease={row.quantity >= row.available || !!row.lineId}
           />
 
-          <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>
-            {t('label_available_lowercase')}: {row.available}
-          </Typography>
+          {showsStock(row.available) && (
+            <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>
+              {t('label_available_lowercase')}: {row.available}
+            </Typography>
+          )}
         </Box>
       </TableCell>
 

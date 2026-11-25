@@ -4,8 +4,8 @@
 // después el combo se arma con esos productos:
 //   combo: { items: [{ key, name, productIds }], allowInstallments, maxInstallments, paymentDueDate }
 // Un ítem con un producto se incluye; con varios, quien compra elige uno (p. ej. Chaqueta o saco). La API devuelve
-// en cada ítem `products: [{ id, name, sizes, personalization, coverUrl }]`. Al comprar, por ítem se envía
-// { productId?, size?, name?, number? }: el producto si hay varios, la talla si el producto tiene tallas, y nombre y
+// en cada ítem `products: [{ id, name, sizes, colors, personalization, coverUrl }]` (`colors` = manga corta /
+// larga en esta tienda). Al comprar, por ítem se envía { productId?, size?, color?, name?, number? }: el producto si hay varios, la talla si el producto tiene tallas, y nombre y
 // número si el producto los lleva (`personalization`, p. ej. el uniforme). La API valida lo mismo
 // (services/combo_rules.py). Los textos se devuelven como llaves i18n (`label_combo_*`).
 
@@ -148,7 +148,10 @@ export function itemProduct(item, selection) {
 export function itemNeedsInput(item) {
   const products = item?.products || [];
   return (
-    products.length > 1 || products.some((p) => (p.sizes || []).length > 0 || p.personalization)
+    products.length > 1 ||
+    products.some(
+      (p) => (p.sizes || []).length > 0 || (p.colors || []).length > 0 || p.personalization
+    )
   );
 }
 
@@ -159,9 +162,11 @@ export function emptySelections(combo) {
     const products = item.products || [];
     const only = products.length === 1 ? products[0] : null;
     const sizes = only?.sizes || [];
+    const colors = only?.colors || [];
     out[item.key] = {
       productId: only ? only.id : '',
       size: sizes.length === 1 ? sizes[0] : '',
+      color: colors.length === 1 ? colors[0] : '',
       name: '',
       number: '',
     };
@@ -173,13 +178,17 @@ export function emptySelections(combo) {
 export function chooseProduct(selections, item, productId) {
   const product = (item.products || []).find((p) => p.id === productId);
   const sizes = product?.sizes || [];
+  const colors = product?.colors || [];
   const current = selections?.[item.key] || {};
+  const keep = (value, options) =>
+    options.includes(value) ? value : (options.length === 1 && options[0]) || '';
   return {
     ...selections,
     [item.key]: {
       ...current,
       productId,
-      size: sizes.includes(current.size) ? current.size : (sizes.length === 1 && sizes[0]) || '',
+      size: keep(current.size, sizes),
+      color: keep(current.color, colors),
     },
   };
 }
@@ -197,6 +206,9 @@ export function selectionErrors(combo, selections) {
     const sizes = product.sizes || [];
     if (sizes.length && !sizes.includes(sel.size))
       errors[`${item.key}.size`] = 'label_combo_field_required';
+    const colors = product.colors || [];
+    if (colors.length && !colors.includes(sel.color))
+      errors[`${item.key}.color`] = 'label_combo_field_required';
     if (product.personalization) {
       const name = String(sel.name ?? '').trim();
       if (!name) errors[`${item.key}.name`] = 'label_combo_field_required';
@@ -221,6 +233,7 @@ export function selectionsPayload(combo, selections) {
     const entry = {};
     if ((item.products || []).length > 1 && product) entry.productId = product.id;
     if ((product?.sizes || []).length) entry.size = sel.size;
+    if ((product?.colors || []).length) entry.color = sel.color;
     if (product?.personalization) {
       entry.name = String(sel.name ?? '').trim();
       entry.number = Number(String(sel.number ?? '').trim());
@@ -239,6 +252,7 @@ export function selectionSummary(combo, payload) {
     if ((item.products || []).length > 1 && product)
       values.push({ fieldKey: 'product', label: 'Prenda', value: product.name });
     if (sel.size) values.push({ fieldKey: 'size', label: 'Talla', value: sel.size });
+    if (sel.color) values.push({ fieldKey: 'sleeve', label: 'Manga', value: sel.color });
     if (product?.personalization) {
       values.push({ fieldKey: 'name', label: 'Nombre', value: sel.name });
       values.push({ fieldKey: 'number', label: 'Número', value: sel.number });

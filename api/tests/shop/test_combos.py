@@ -24,12 +24,14 @@ SIZES = ["S", "M", "L", "XL"]
 
 def catalog():
     """The garments the admin creates first (registration and uniform as drafts: not sold alone)."""
-    def p(pid, name, sizes=(), personalization=False, publish="published"):
-        return product(id=pid, name=name, sizes=list(sizes), colors=[], price=Decimal("1000"), price_sale=None,
+    def p(pid, name, sizes=(), personalization=False, publish="published", colors=()):
+        return product(id=pid, name=name, sizes=list(sizes), colors=list(colors), price=Decimal("1000"),
+                       price_sale=None,
                        publish=publish, personalization=personalization, images=[f"k/{pid}.png"])
     return {
         "insc": p("insc", "Inscripción 2027", publish="draft"),
-        "unif": p("unif", "Uniforme", SIZES, personalization=True, publish="draft"),
+        "unif": p("unif", "Uniforme", SIZES, personalization=True, publish="draft",
+                  colors=["Manga corta", "Manga larga"]),
         "medias": p("medias", "Medias y gemeleras", ["Única"]),
         "chaq": p("chaq", "Chaqueta", SIZES),
         "saco": p("saco", "Saco", ["M", "L"]),
@@ -55,7 +57,7 @@ def full_combo(**overrides):
 
 def full_selections(**overrides):
     selections = {
-        "uniforme": {"size": "M", "name": " Dani ", "number": "10"},
+        "uniforme": {"size": "M", "color": "Manga larga", "name": " Dani ", "number": "10"},
         "medias": {"size": "Única"},
         "chaqueta_saco": {"productId": "saco", "size": "L"},
     }
@@ -116,7 +118,8 @@ class TestNormalizeCombo(unittest.TestCase):
         wire = wire_combo(stored, products.get, lambda key: f"https://img/{key}")
         self.assertEqual(wire["max_installments"], 3)
         uniforme = wire["items"][1]["products"][0]
-        self.assertEqual(uniforme, {"id": "unif", "name": "Uniforme", "sizes": SIZES, "personalization": True,
+        self.assertEqual(uniforme, {"id": "unif", "name": "Uniforme", "sizes": SIZES,
+                                    "colors": ["Manga corta", "Manga larga"], "personalization": True,
                                     "cover_url": "https://img/k/unif.png"})
         self.assertEqual([p["id"] for p in wire["items"][3]["products"]], ["chaq"])
         self.assertIsNone(wire_combo(None, products.get, str))
@@ -134,7 +137,7 @@ class TestSelections(unittest.TestCase):
                          ["Inscripción", "Uniforme", "Medias y gemeleras", "Chaqueta o saco"])
         self.assertEqual((out[0]["product_id"], out[0]["values"]), ("insc", []))
         self.assertEqual({v["field_key"]: v["value"] for v in out[1]["values"]},
-                         {"size": "M", "name": "Dani", "number": 10})
+                         {"size": "M", "sleeve": "Manga larga", "name": "Dani", "number": 10})
         self.assertEqual(out[3]["product_name"], "Saco")
         self.assertEqual(out[3]["values"], [{"field_key": "product", "label": "Prenda", "value": "Saco"},
                                             {"field_key": "size", "label": "Talla", "value": "L"}])
@@ -148,7 +151,10 @@ class TestSelections(unittest.TestCase):
             "product not offered": full_selections(chaqueta_saco={"productId": "medias", "size": "Única"}),
             "missing name": full_selections(uniforme={**uni, "name": " "}),
             "name too long": full_selections(uniforme={**uni, "name": "X" * 16}),
-            "missing number": full_selections(uniforme={"size": "M", "name": "Dani"}),
+            "missing number": full_selections(uniforme={"size": "M", "color": "Manga larga", "name": "Dani"}),
+            "missing sleeve": full_selections(uniforme={**uni, "color": None}),
+            "sleeve not offered": full_selections(uniforme={**uni, "color": "Sin mangas"}),
+            "sleeve on a product without sleeves": full_selections(medias={"size": "Única", "color": "Manga corta"}),
             "number out of range": full_selections(uniforme={**uni, "number": 100}),
             "number not integer": full_selections(uniforme={**uni, "number": "7.5"}),
             "name on a product without personalization": full_selections(medias={"size": "Única", "name": "X"}),
@@ -310,7 +316,7 @@ class TestOrderWithCombos(unittest.TestCase):
 
     def test_two_combos_are_two_lines_with_their_own_choices(self):
         svc, repo, _ = make()
-        second = full_selections(uniforme={"size": "S", "name": "Ana", "number": 7},
+        second = full_selections(uniforme={"size": "S", "color": "Manga corta", "name": "Ana", "number": 7},
                                  chaqueta_saco={"productId": "chaq", "size": "XL"})
         order = svc.create_order(body([combo_line(), combo_line(comboSelections=second)]), "acc", "sub-1")
         self.assertEqual(order.total_quantity, 2)

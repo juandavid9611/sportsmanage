@@ -9,6 +9,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 
 import { fCurrency } from 'src/utils/format-number';
 import { fTime, fDate } from 'src/utils/format-time';
+import { showsStock } from 'src/utils/product-stock';
 
 import { Label } from 'src/components/label';
 
@@ -69,7 +70,7 @@ export function RenderCellStock({ params }) {
         }
         sx={{ mb: 1, width: 1, height: 6, maxWidth: 80 }}
       />
-      {!!params.row.available && params.row.available}{' '}
+      {!!params.row.available && showsStock(params.row.available) && params.row.available}{' '}
       {t(INVENTORY_TYPE_LABEL[params.row.inventoryType] || params.row.inventoryType)}
     </Stack>
   );

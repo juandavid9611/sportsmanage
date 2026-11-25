@@ -15,6 +15,7 @@ import { formHelperTextClasses } from '@mui/material/FormHelperText';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { showsStock } from 'src/utils/product-stock';
 import { fCurrency, fShortenNumber } from 'src/utils/format-number';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
 
@@ -287,9 +288,11 @@ export function ProductDetailsSummary({
           onDecrease={() => setValue('quantity', values.quantity - 1)}
         />
 
-        <Typography variant="caption" component="div" sx={{ textAlign: 'right' }}>
-          {t('label_available')}: {available}
-        </Typography>
+        {showsStock(available) && (
+          <Typography variant="caption" component="div" sx={{ textAlign: 'right' }}>
+            {t('label_available')}: {available}
+          </Typography>
+        )}
       </Stack>
     </Stack>
   );

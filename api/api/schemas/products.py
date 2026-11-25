@@ -20,6 +20,7 @@ class ComboComponent(CamelModel):
     id: str
     name: str
     sizes: List[str] = []
+    colors: List[str] = []  # sleeve options in this club's shop (Manga corta / Manga larga)
     personalization: bool = False  # the buyer types the name and number printed on it
     cover_url: Optional[str] = None
 
