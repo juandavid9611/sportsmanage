@@ -23,6 +23,8 @@ import {
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 
+import { publishedOnly } from 'src/sections/product/combo-logic';
+
 import { ProductList } from '../product-list';
 import { ProductSort } from '../product-sort';
 import { ProductSearch } from '../product-search';
@@ -111,7 +113,7 @@ export function ProductShopView({ products, loading, error, onRetry }) {
     >
       <ProductSearch
         query={debouncedQuery}
-        results={searchResults}
+        results={publishedOnly(searchResults)}
         onSearch={handleSearch}
         loading={searchLoading}
       />

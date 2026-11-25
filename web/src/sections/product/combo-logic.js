@@ -17,6 +17,11 @@ export const PRINT_NAME_MAX = 15;
 export const PRINT_NUMBER_MIN = 0;
 export const PRINT_NUMBER_MAX = 99;
 
+// The shop shows only published products, also to admins (the API returns drafts to admins for Productos).
+export function publishedOnly(products) {
+  return (products || []).filter((p) => (p.publish || 'published') === 'published');
+}
+
 export function isCombo(product) {
   return !!product?.combo?.items?.length;
 }

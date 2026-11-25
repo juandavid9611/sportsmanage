@@ -9,6 +9,7 @@ import {
   orderLine,
   comboLineId,
   itemProduct,
+  publishedOnly,
   chooseProduct,
   comboToEditor,
   editorToCombo,
@@ -229,4 +230,17 @@ test('order: stored combo choices render like the cart summary', () => {
     values: [{ fieldKey: 'size', label: 'Talla', value: 'L' }],
   });
   assert.deepEqual(orderComboSummary({}), []);
+});
+
+test('shop: only published products (drafts stay in Productos)', () => {
+  const list = [
+    { id: 'a', publish: 'published' },
+    { id: 'b', publish: 'draft' },
+    { id: 'c' }, // old rows without the field count as published
+  ];
+  assert.deepEqual(
+    publishedOnly(list).map((p) => p.id),
+    ['a', 'c']
+  );
+  assert.deepEqual(publishedOnly(undefined), []);
 });
