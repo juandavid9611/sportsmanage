@@ -106,7 +106,7 @@ def test_permission_matrix(world, name, role):
 def test_another_accounts_event_is_not_found_by_any_route(world):
     client, repo = world
     c = client([member("admin")])
-    for name in ("get", "update", "delete", "participate", "booker", "lineup"):
+    for name in ("get", "update", "delete", "participate", "booker", "lineup", "presign", "images", "lineup_stat"):
         method, path, params, body, _ = ROUTES[name]
         res = c.request(method, path.replace("ev1", "foreign"), params=params, json=body)
         assert res.status_code == 404, (name, res.text)

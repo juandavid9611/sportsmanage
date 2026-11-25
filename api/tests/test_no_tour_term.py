@@ -16,6 +16,7 @@ ALLOWED = {
     "core/legacy_wire.py": "R4 (the old wire shapes)",
     "tests/test_legacy_routes.py": "R4",
     "tests/test_legacy_wire.py": "R4",
+    "tests/finance/test_legacy_routes_auth.py": "R4",
     "tests/finance/legacy_wire_capture.py": "R4 (golden capture helpers)",
     "tests/fixtures/legacy_wire/": "R4 (golden fixtures of the old routes)",
     "migrations/event_migration/": "R5 (reads the old tables and attribute names)",
