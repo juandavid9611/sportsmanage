@@ -3,7 +3,7 @@
 No business rules here: what an event contains is decided in core/events.py."""
 from typing import Any
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 from core.events import OPTIONAL_FIELDS
@@ -78,6 +78,30 @@ class EventRepo:
             self._table, IndexName="account_start_index",
             KeyConditionExpression=Key("account_id").eq(account_id) & Key("start_at").between(since, until),
         )
+
+    def list_by_workspace(self, workspace_id: str, account_id: str) -> list[dict[str, Any]]:
+        """Every event of one workspace that has a start (the index skips the others); this account's only."""
+        return query_all(
+            self._table, IndexName="workspace_start_index",
+            KeyConditionExpression=Key("workspace_id").eq(workspace_id),
+            FilterExpression=Attr("account_id").eq(account_id),
+        )
+
+    def page_by_workspace_window(self, workspace_id: str, account_id: str, since: str, until: str, *, limit: int,
+                                 start_key: dict[str, Any] | None = None):
+        """One page of a workspace's events with `start_at` in [since, until], oldest first, this account's only.
+        Returns (items, last_key); last_key is None on the last page. A page can be empty and still have a
+        last_key (the account filter runs after the limit)."""
+        kwargs: dict[str, Any] = dict(
+            IndexName="workspace_start_index",
+            KeyConditionExpression=Key("workspace_id").eq(workspace_id) & Key("start_at").between(since, until),
+            FilterExpression=Attr("account_id").eq(account_id),
+            Limit=limit,
+        )
+        if start_key:
+            kwargs["ExclusiveStartKey"] = start_key
+        resp = self._table.query(**kwargs)
+        return resp.get("Items", []), resp.get("LastEvaluatedKey")
 
 
 class EventSources:

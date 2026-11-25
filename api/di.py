@@ -298,6 +298,29 @@ def _event_repo_or_none():
         return None
 
 
+def get_event_list_service():
+    """GET /events. None (the route answers 503 and the web falls back to /calendar) when the Event table is not
+    configured or EVENTS_API=off."""
+    if os.environ.get("EVENTS_API", "").strip().lower() == "off":
+        return None
+    repo = _event_repo_or_none()
+    if repo is None:
+        return None
+    from services.event_list_service import EventListService
+    return EventListService(repo)
+
+
+def get_calendar_events_shadow():
+    """The GET /calendar vs Event shadow. None when the Event table is not configured (GET /calendar is then
+    exactly as before)."""
+    reads = get_event_reads()
+    repo = _event_repo_or_none() if reads is not None else None
+    if repo is None:
+        return None
+    from services.calendar_events_shadow import CalendarEventsShadow
+    return CalendarEventsShadow(reads, repo)
+
+
 def get_insights_service():
     """Pillar insights over Participation, or None when the table is not configured or cannot be built."""
     if not os.environ.get("PARTICIPATION_TABLE_NAME"):
