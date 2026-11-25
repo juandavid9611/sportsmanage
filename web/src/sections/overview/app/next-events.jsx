@@ -86,7 +86,7 @@ function Item({ item, sx, ...other }) {
     if (saving) return;
     setSaving(true);
     try {
-      await participateEvent(`${item.id}`, !userParticipates, selectedWorkspace?.id);
+      await participateEvent(`${item.id}`, !userParticipates, selectedWorkspace?.id, user);
       toast.success(t(userParticipates ? 'label_participate_removed' : 'label_participate_success'));
     } catch (error) {
       console.error(error);

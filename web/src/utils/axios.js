@@ -69,6 +69,7 @@ export const publicFetcher = async (args) => {
 export const endpoints = {
   users: '/users',
   calendar: '/calendar',
+  events: '/events',
   paymentRequests: '/payment_requests',
   files: '/files',
   tours: '/tours',
