@@ -53,8 +53,8 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 | D7 | `/events` speaks snake_case; `tourGuides` became `staff`. |
 | D9 | The guided-tour onboarding (walktour: `tour_preferences`, `markTourSeen`, `tour_invoice_*` ...) is a different meaning and is NOT renamed. |
 | D10 | Historical docs keep the old term. |
-| D14 (2026-11-26) | A training's title is always generated ("Entrenamiento <Weekday> <d> de <Month> de <yyyy> - <h:mm AM/PM>", Bogota), never typed; the migration moves a non-generic typed title into an empty description. |
-| D15 (2026-11-26) | Categories are exactly match, training, friendly, other (Partido, Entrenamiento, Amistoso, Otro); a friendly is a match for every reader; `money` is gone (mapped to other); migrated matches titled "amistoso" become friendlies. |
+| D14 | A training's title is always generated ("Entrenamiento <Weekday> <d> de <Month> de <yyyy> - <h:mm AM/PM>", Bogota), never typed; the migration moves a non-generic typed title into an empty description. |
+| D15 | Categories are exactly match, training, friendly, other (Partido, Entrenamiento, Amistoso, Otro); a friendly is a match for every reader; `money` is gone (mapped to other); migrated matches titled "amistoso" become friendlies. |
 | D11, D12, D13 | Dates are ISO UTC (legacy routes render epoch ms); when the old records disagreed, the calendar wins for scheduling (training titles change on screen); new image uploads go under `events/`, old keys stay. |
 
 ### What may still say it, and until when

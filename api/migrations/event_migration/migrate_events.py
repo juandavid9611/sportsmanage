@@ -19,7 +19,7 @@ start (no_start) and the unmapped attribute names. Ids and field names only, nev
                          needs_refresh, for step 7.
 The digest includes legacy_model.BUILD_VERSION: copies made by an older build (version 1, the R2 release) read as
 changed, so --execute --refresh (frozen) rewrites those without an app write; the app-written ones are conflicts.
-The dry run also counts the owner decisions of 2026-11-26 (friendly_reclassified, amistoso_in_training,
+The dry run also counts the owner decisions D14 and D15 (friendly_reclassified, amistoso_in_training,
 description_from_title, title_not_preserved, category_mapped).
 Exit codes: 0 ok, 1 conflicts, 2 environment mismatch, 3 PITR not enabled, 4 not frozen.
 
@@ -41,7 +41,7 @@ from botocore.exceptions import ClientError  # noqa: E402
 
 from migrations.event_migration import common  # noqa: E402
 from migrations.event_migration.legacy_model import (  # noqa: E402
-    build_event, group_all, link_anomalies, migration_notes, origin, unknown_attributes,
+    build_event_with_notes, group_all, link_anomalies, origin, unknown_attributes,
 )
 
 
@@ -80,14 +80,14 @@ def load(names: dict[str, str], now: str):
         if not source.get("account_id"):
             anomalies["no_account"].append(source.get("id"))
             continue
-        event = build_event(group, now)
+        event, notes = build_event_with_notes(group, now)
         if event["id"] in built:
             anomalies["duplicate_id"].append(event["id"])
             continue
         built[event["id"]] = event
         by_id[event["id"]] = group
         anomalies["malformed"] += [f"{event['id']} {field}" for field in malformed(group)]
-        for note in migration_notes(group):
+        for note in notes:
             decisions[note].append(event["id"])
     live = {"calendar": {c["id"] for c in calendars if c.get("id")}, "tour": {t["id"] for t in tours if t.get("id")},
             "match": {m["id"] for m in matches if m.get("id")}}
@@ -102,7 +102,7 @@ def report(built: dict, groups: dict, anomalies: dict, now: str | None = None) -
     future = [i for i, g in groups.items() if origin(g) == "match_only" and now
               and (built[i].get("start_at") or "") > now]
     print(f"  match_only with a future start (no details until put on the calendar): {len(future)}")
-    print("Owner decisions of 2026-11-26 (ids):")
+    print("Owner decisions D14 and D15 (ids):")
     for key in DECISION_NOTES:
         common.show(key, anomalies.get(f"decision:{key}", []))
     print("Anomalies (ids):")

@@ -24,7 +24,7 @@ from typing import Any, Iterable
 from core.events import BOGOTA, CATEGORIES, event_type, to_utc_iso, training_title
 
 # Bump when build_event changes what it builds: the digest covers it, so --refresh rewrites the copies of an older
-# version (that have no app write). 2 = the owner decisions of 2026-11-26 (generated training titles, four
+# version (that have no app write). 2 = the owner decisions D14 and D15 (generated training titles, four
 # categories with friendly, money -> other).
 BUILD_VERSION = 2
 
@@ -247,13 +247,13 @@ def _blank(value: Any) -> bool:
 
 
 def classify(sources: Sources) -> tuple[str, str | None, Any, list[str]]:
-    """(category, title, description, notes) of a group under the owner decisions of 2026-11-26:
+    """(category, title, description, notes) of a group under the owner decisions D14 and D15:
     - the category is one of match, training, friendly, other: `money` and unknown values become other
       (`category_mapped`); a match whose typed title says "amistoso" becomes a friendly (`friendly_reclassified`);
       a training that says it is only listed (`amistoso_in_training`);
-    - a training's title is generated from its start; the calendar's typed title, when not generic ("Entrenamiento")
-      and not the generated one, moves to an empty description (`description_from_title`), else it is lost and
-      listed (`title_not_preserved`)."""
+    - a training's title is generated from its start; the typed title (the calendar's, else the tour name of a
+      training with no calendar event), when not generic ("Entrenamiento") and not the generated one, moves to an
+      empty description (`description_from_title`), else it is lost and listed (`title_not_preserved`)."""
     c, t, m = sources.calendar or {}, sources.tour or {}, sources.match or {}
     available = t.get("available") if isinstance(t.get("available"), dict) else {}
     notes: list[str] = []
@@ -272,7 +272,7 @@ def classify(sources: Sources) -> tuple[str, str | None, Any, list[str]]:
     if amistoso:
         notes.append("amistoso_in_training")
     title = training_title(_first(c.get("event_start"), available.get("startDate"), m.get("date")))
-    calendar_title = c.get("title")
+    calendar_title = c.get("title") if c else t.get("tour_name")
     if (isinstance(calendar_title, str) and calendar_title.strip().lower() not in ("entrenamiento", "")
             and calendar_title.strip() != title):
         if _blank(description):
@@ -283,19 +283,24 @@ def classify(sources: Sources) -> tuple[str, str | None, Any, list[str]]:
     return category, title, description, notes
 
 
-def migration_notes(sources: Sources, event: dict[str, Any] | None = None) -> list[str]:
+def migration_notes(sources: Sources) -> list[str]:
     """What the build decided for this group that the owner sees in the dry run (keys of `classify`)."""
     return classify(sources)[3]
 
 
 def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
     """The canonical Event item of one group of paired sources (None when the group is empty)."""
+    return build_event_with_notes(sources, now)[0]
+
+
+def build_event_with_notes(sources: Sources, now: str) -> tuple[dict[str, Any] | None, list[str]]:
+    """The Event item and the owner-decision notes of one group, classifying it once."""
     event_id = event_id_for(sources)
     if event_id is None:
-        return None
+        return None, []
     c, t, m = sources.calendar or {}, sources.tour or {}, sources.match or {}
     available = t.get("available") if isinstance(t.get("available"), dict) else {}
-    category, title, description, _ = classify(sources)
+    category, title, description, notes = classify(sources)
     item = {
         "id": event_id,
         "account_id": (c or t or m)["account_id"],
@@ -329,7 +334,7 @@ def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
         "migrated_at": now,
         "migration_digest": digest(sources),
     }
-    return {k: v for k, v in item.items() if v is not None}
+    return {k: v for k, v in item.items() if v is not None}, notes
 
 
 def _canonical(value: Any) -> Any:
@@ -348,8 +353,8 @@ def _canonical(value: Any) -> Any:
     return value
 
 
-# The digest covers the SOURCE items only, not the build logic: after a change to build_event, existing copies keep
-# their digest, so a forced refresh (or a purge and re-copy) is needed to rebuild them.
+# The digest covers the source items and BUILD_VERSION, not the build code itself: bump BUILD_VERSION with every
+# change to what build_event builds, so --refresh rewrites the copies of the older build.
 def digest(sources: Sources) -> str:
     """sha256 of the canonical JSON of the group's source items (stable across reads: Decimal and int compare
     equal, keys sorted). Guards the delta refresh: an unchanged group has the same digest."""

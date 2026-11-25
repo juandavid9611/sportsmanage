@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from migrations.event_migration.legacy_model import (
-    BUILD_VERSION, _canonical, migration_notes,
+    BUILD_VERSION, _canonical, build_event_with_notes, migration_notes,
     DROPPED, Sources, build_event, digest, event_id_for, group_all, invert, link_anomalies, match_paired, origin,
     same_environment, tour_paired, unknown_attributes,
 )
@@ -231,7 +231,7 @@ def comparable(kind, item, group):
     return json.loads(json.dumps(out, default=lambda d: int(d) if d == int(d) else float(d)))
 
 
-# What the owner decisions of 2026-11-26 change on purpose: a training's title is generated (its calendar title may
+# What the owner decisions D14 and D15 change on purpose: a training's title is generated (its calendar title may
 # move to the description), and money and unknown categories become other.
 def decided(group):
     category = (group.calendar or {}).get("category") or (group.tour or {}).get("event_type")
@@ -331,7 +331,7 @@ def test_invert_of_a_migrated_detail_only_event_has_no_calendar():
     assert "calendar_event_id" not in back.tour
 
 
-# ── owner decisions of 2026-11-26: generated training titles, four categories, build version ──
+# ── owner decisions D14 and D15: generated training titles, four categories, build version ──
 
 TRAINING_START_MS = 1764172800000  # 2025-11-26 11:00 Bogota
 GENERATED = "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
@@ -347,37 +347,37 @@ def training_group(title="Entreno", description=None):
 def test_a_training_title_is_generated_and_a_typed_one_moves_to_an_empty_description():
     item = build_event(training_group(), NOW)
     assert item["title"] == GENERATED and item["description"] == "Entreno"
-    assert migration_notes(training_group(), item) == ["description_from_title"]
+    assert migration_notes(training_group()) == ["description_from_title"]
 
 
 def test_a_generic_or_already_generated_typed_title_is_not_copied():
     for typed in ("Entrenamiento", "  entrenamiento ", GENERATED):
         item = build_event(training_group(title=typed), NOW)
         assert item["title"] == GENERATED and "description" not in item, typed
-        assert migration_notes(training_group(title=typed), item) == []
+        assert migration_notes(training_group(title=typed)) == []
 
 
 def test_a_typed_title_is_not_preserved_when_the_description_is_taken():
     group = training_group(description="Traer peto")
     item = build_event(group, NOW)
-    assert item["description"] == "Traer peto" and migration_notes(group, item) == ["title_not_preserved"]
+    assert item["description"] == "Traer peto" and migration_notes(group) == ["title_not_preserved"]
 
 
 def test_a_match_titled_amistoso_becomes_a_friendly_and_a_training_is_only_listed():
     group = Sources(cal(title="Amistoso vs Rojos"), tour(tour_name="Amistoso vs Rojos"), match())
     item = build_event(group, NOW)
     assert (item["category"], item["type"], item["title"]) == ("friendly", "match", "Amistoso vs Rojos")
-    assert migration_notes(group, item) == ["friendly_reclassified"]
+    assert migration_notes(group) == ["friendly_reclassified"]
     training = training_group(title="Amistoso interno")
     item = build_event(training, NOW)
-    assert item["category"] == "training" and "amistoso_in_training" in migration_notes(training, item)
+    assert item["category"] == "training" and "amistoso_in_training" in migration_notes(training)
 
 
 def test_money_and_unknown_categories_become_other():
     for raw in ("money", "fiesta"):
         group = Sources(calendar=cal(category=raw, tour_id=None, club_match_id=None))
         item = build_event(group, NOW)
-        assert item["category"] == "other" and "category_mapped" in migration_notes(group, item)
+        assert item["category"] == "other" and "category_mapped" in migration_notes(group)
 
 
 def test_divergent_title_is_not_reported_for_trainings():
@@ -400,3 +400,14 @@ def test_invert_writes_what_the_old_code_understands():
     item = build_event(Sources(cal(title="Amistoso vs Rojos"), tour(tour_name="Amistoso vs Rojos"), match()), NOW)
     back = invert(item)
     assert back.calendar["category"] == "match" and back.tour["event_type"] == "match"
+
+
+def test_a_detail_only_training_keeps_a_meaningful_tour_name_in_its_description():
+    group = Sources(tour=tour(id="t6", calendar_event_id=None, event_type="training", tour_name="Físico en playa",
+                              available={"startDate": TRAINING_START_MS}))
+    item, notes = build_event_with_notes(group, NOW)
+    assert item["title"] == GENERATED and item["description"] == "Físico en playa"
+    assert notes == ["description_from_title"] == migration_notes(group)
+    generated = Sources(tour=tour(id="t6", calendar_event_id=None, event_type="training", tour_name=GENERATED,
+                                  available={"startDate": TRAINING_START_MS}))
+    assert migration_notes(generated) == [] and "description" not in build_event(generated, NOW)
