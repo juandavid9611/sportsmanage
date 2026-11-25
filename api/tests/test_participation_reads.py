@@ -45,10 +45,10 @@ def make(mode, repo, clock=None, alerts=None):
                               clock=clock or Clock()), alerts
 
 
-def test_mode_defaults_to_shadow_and_ignores_garbage(monkeypatch):
+def test_mode_defaults_to_on_and_garbage_falls_back_to_on(monkeypatch):
     monkeypatch.delenv("PARTICIPATION_READS", raising=False)
-    assert reads_mode() == "shadow"
-    for raw, expected in (("OFF", "off"), (" on ", "on"), ("shadow", "shadow"), ("nonsense", "shadow"), ("", "shadow")):
+    assert reads_mode() == "on"
+    for raw, expected in (("OFF", "off"), (" on ", "on"), ("shadow", "shadow"), ("nonsense", "on"), ("", "on")):
         monkeypatch.setenv("PARTICIPATION_READS", raw)
         assert reads_mode() == expected
 
