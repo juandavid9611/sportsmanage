@@ -7,6 +7,8 @@ import { iconButtonClasses } from '@mui/material/IconButton';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
+import { CONFIG } from 'src/config-global';
+
 import { _contacts, _notifications } from 'src/_mock';
 import { varAlpha, stylesMode } from 'src/theme/styles';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -22,13 +24,14 @@ import { Main } from './main';
 import { NavMobile } from './nav-mobile';
 import { layoutClasses } from '../classes';
 import { filterNavByAccountType } from '../nav-filter';
+import { filterClubNav, isAreaNavEnabled } from '../nav-areas';
 import { NavVertical } from './nav-vertical';
 import { NavHorizontal } from './nav-horizontal';
 import { _account } from '../config-nav-account';
 import { HeaderBase } from '../core/header-base';
 import { LayoutSection } from '../core/layout-section';
 import { getTeamOwnerNavData } from '../config-nav-team-owner';
-import { getNavData as getDashboardNavData } from '../config-nav-dashboard';
+import { getClubAreaNavData, getNavData as getDashboardNavData } from '../config-nav-dashboard';
 
 // ----------------------------------------------------------------------
 
@@ -46,20 +49,30 @@ export function DashboardLayout({ sx, children, data }) {
 
   const { user } = useAuthContext();
 
-  const { workspaces } = useWorkspace();
+  const { workspaces, previewRole } = useWorkspace();
   const { isFinanceAdmin } = useClubFinance();
 
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
   const activeAccountType =
     user?.accounts?.[user?.activeAccountId]?.settings?.account_type ?? 'club';
-  const defaultNavData =
-    activeRole === 'team_owner'
-      ? getTeamOwnerNavData(t)
-      : filterNavByAccountType(
-          getDashboardNavData(t, i18n.resolvedLanguage),
-          activeAccountType,
-          isFinanceAdmin
-        );
+  const areaNavEnabled =
+    activeAccountType === 'club' && isAreaNavEnabled(CONFIG.navAreas, readNavPillarsOverride());
+  let defaultNavData;
+  if (activeRole === 'team_owner') {
+    defaultNavData = getTeamOwnerNavData(t);
+  } else if (areaNavEnabled) {
+    // Same role the nav shows today (nav-vertical.jsx): a preview is seen as a plain user.
+    defaultNavData = filterClubNav(getClubAreaNavData(t), {
+      role: previewRole ? 'user' : user?.role,
+      isFinanceAdmin,
+    });
+  } else {
+    defaultNavData = filterNavByAccountType(
+      getDashboardNavData(t, i18n.resolvedLanguage),
+      activeAccountType,
+      isFinanceAdmin
+    );
+  }
   const navData = data?.nav ?? defaultNavData;
 
   const isNavMini = settings.navLayout === 'mini';
@@ -213,6 +226,17 @@ export function DashboardLayout({ sx, children, data }) {
       </LayoutSection>
     </>
   );
+}
+
+// ----------------------------------------------------------------------
+
+// Per-browser override of VITE_NAV_PILLARS ('on' | 'off'), for trying the area nav before the flip.
+function readNavPillarsOverride() {
+  try {
+    return window.localStorage.getItem('navPillars');
+  } catch {
+    return null;
+  }
 }
 
 // ----------------------------------------------------------------------

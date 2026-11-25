@@ -5,6 +5,8 @@ import { CONFIG } from 'src/config-global';
 import { Iconify } from 'src/components/iconify';
 import { SvgColor } from 'src/components/svg-color';
 
+import { buildClubAreaNav } from './nav-areas';
+
 // ----------------------------------------------------------------------
 
 const icon = (name) => <SvgColor src={`${CONFIG.site.basePath}/assets/icons/navbar/${name}.svg`} />;
@@ -196,4 +198,37 @@ export function getNavData(t, language) {
       ],
     },
   ];
+}
+
+// ----------------------------------------------------------------------
+
+// Club sidebar grouped by areas (VITE_NAV_PILLARS). The tree lives in nav-areas.js (pure, tested);
+// this only supplies the icons. Tournament accounts and team owners never get this tree.
+const AREA_ICONS = {
+  dashboard: ICONS.dashboard,
+  calendar: ICONS.calendar,
+  sportsPanel: <Iconify icon="solar:cup-star-bold-duotone" />,
+  training: <Iconify icon="solar:running-round-bold" />,
+  competition: <Iconify icon="solar:football-bold-duotone" />,
+  votaciones: ICONS.votaciones,
+  adminPanel: <Iconify icon="solar:case-round-bold-duotone" />,
+  product: ICONS.product,
+  order: ICONS.order,
+  user: ICONS.user,
+  financePanel: <Iconify icon="solar:wallet-money-bold-duotone" />,
+  invoice: ICONS.invoice,
+  totalPayments: ICONS.invoice,
+  expenses: ICONS.label,
+  banking: ICONS.banking,
+  budget: ICONS.parameter,
+  financeTournaments: ICONS.course,
+  financeSummary: ICONS.analytics,
+  folder: ICONS.folder,
+  shop: ICONS.product,
+  analytics: ICONS.analytics,
+  guide: ICONS.blank,
+};
+
+export function getClubAreaNavData(t) {
+  return buildClubAreaNav({ t, paths, icons: AREA_ICONS });
 }
