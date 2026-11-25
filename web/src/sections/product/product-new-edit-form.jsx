@@ -133,6 +133,7 @@ function buildProductPayload(data, currentProduct, comboEditor) {
     // payload with safe defaults in case the API still expects the keys.
     sku: currentProduct?.sku || data.code,
     description: data.description,
+    // No longer in the form: an existing product keeps the one it had.
     subDescription: data.subDescription,
     gender: data.gender,
     tags: currentProduct?.tags || [],
@@ -325,8 +326,6 @@ export function ProductNewEditForm({ currentProduct }) {
 
       <Stack spacing={3} sx={{ p: 3 }}>
         <Field.Text name="name" label={t('label_product_name')} />
-
-        <Field.Text name="subDescription" label={t('label_sub_description')} multiline rows={4} />
 
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('label_content')}</Typography>
