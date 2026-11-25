@@ -487,8 +487,7 @@ def get_budget_read_service() -> BudgetReadService:
 
 def get_votation_service() -> VotationService:
     repo = VotationRepo()
-    tour_repo = TourRepo()
-    return VotationService(repo, tour_repo, get_user_service(), get_notification_orchestator(),
+    return VotationService(repo, get_club_event_repo(), get_user_service(), get_notification_orchestator(),
                            participation_reads=get_participation_reads())
 
 

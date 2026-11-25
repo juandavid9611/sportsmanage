@@ -157,34 +157,35 @@ def test_top_goals_on_serves_participation():
 # ── VotationService ──────────────────────────────────────────────────────────
 
 def vms(day):
-    return int(datetime(2026, 11, day, 12, tzinfo=timezone.utc).timestamp() * 1000)
+    return datetime(2026, 11, day, 12, tzinfo=timezone.utc).isoformat()
 
 
 VOTE_TOURS = [
-    {"id": "v1", "account_id": ACC, "event_type": "training", "available": {"startDate": vms(3)},
+    {"id": "v1", "account_id": ACC, "type": "training", "start_at": vms(3),
      "bookers": {"u1": bk("u1", goals=1), "u2": bk("u2", approved=False)}},
-    {"id": "v2", "account_id": ACC, "event_type": "training", "available": {"startDate": vms(10)},
+    {"id": "v2", "account_id": ACC, "type": "training", "start_at": vms(10),
      "bookers": {"u1": bk("u1"), "u2": bk("u2")}},
-    {"id": "v3", "account_id": ACC, "event_type": "match", "available": {"startDate": vms(12)},
+    {"id": "v3", "account_id": ACC, "type": "match", "start_at": vms(12),
      "bookers": {"u1": bk("u1", goals=2, assists=1, mvp=True), "u2": bk("u2", goals=1)}},
-    {"id": "v4", "account_id": ACC, "event_type": "match", "available": {"startDate": vms(1) - 90 * 86400000},
+    {"id": "v4", "account_id": ACC, "type": "match", "start_at": "2026-08-03T12:00:00+00:00",
      "bookers": {"u1": bk("u1", goals=9)}},
+    {"id": "cal_v5", "account_id": ACC, "type": "training", "start_at": vms(4)},  # no details: never counted
 ]
 
 
-class FakeVoteTourRepo:
-    def __init__(self, tours):
-        self.tours = tours
+class FakeVoteEventRepo:
+    def __init__(self, events):
+        self.events = events
         self.calls = []
 
-    def list_filtered(self, account_id, group=None, tour_type=None):
-        self.calls.append((account_id, group, tour_type))
-        return [dict(t) for t in self.tours if t["event_type"] == tour_type]
+    def list_all_of_workspace(self, workspace_id, account_id, type=None):
+        self.calls.append((account_id, workspace_id, type))
+        return [dict(e) for e in self.events if e["type"] == type]
 
 
 def votation(tours, participation_reads="unset"):
     kwargs = {} if participation_reads == "unset" else {"participation_reads": participation_reads}
-    return VotationService(None, FakeVoteTourRepo(tours), None, None, **kwargs)
+    return VotationService(None, FakeVoteEventRepo(tours), None, None, **kwargs)
 
 
 def preview(svc, min_pct=40):
@@ -285,7 +286,7 @@ def test_public_on_falls_back_when_the_repo_fails():
 # ── hardening ────────────────────────────────────────────────────────────────
 
 def test_votation_matches_in_window_but_no_trainings_returns_empty_in_every_mode():
-    only_matches = [t for t in VOTE_TOURS if t["event_type"] == "match"]
+    only_matches = [t for t in VOTE_TOURS if t["type"] == "match"]
     assert preview(votation(only_matches)) == []
     for mode in MODES:
         assert preview(votation(only_matches, reads(mode, Repo(rows_for(only_matches))))) == []
@@ -320,7 +321,7 @@ def test_di_reads_is_a_process_wide_instance(di_mod, monkeypatch):
     monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "participation-test")
     first = di_mod.get_participation_reads()
     assert first is not None and di_mod.get_participation_reads() is first
-    for name in ("UserRepo", "S3Adapter", "VotationRepo", "TourRepo"):
+    for name in ("UserRepo", "S3Adapter", "VotationRepo"):
         monkeypatch.setattr(di_mod, name, lambda: None)
     for name in ("get_cognito_wrapper", "get_club_event_repo", "get_membership_service", "get_notification_orchestator"):
         monkeypatch.setattr(di_mod, name, lambda: None)
