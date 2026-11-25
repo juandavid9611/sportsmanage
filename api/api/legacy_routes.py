@@ -11,14 +11,12 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 from api.events import EDITORS, MANAGERS, PARTICIPANTS, event_errors
-from api.schemas.calendar import ParticipationRequest, PutCalendarEvent
 from api.schemas.club_tournaments import LineupEntryStatPatch, LineupIn, MatchIn
 from api.schemas.files import FileSpec
-from api.schemas.tours import PatchProperty, PutTour
 from auth import ClubAccountChecker, PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
 from core.event_model import validate_match_date
 from core.legacy_wire import (
-    D8_LINK_DETAIL, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
+    D8_LINK_DETAIL, ParticipationRequest, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
     to_calendar_item, to_match_item, to_tour_item, tour_body,
 )
 from di import get_club_event_service

@@ -3,7 +3,7 @@
 The canonical successor of LineupSync: the lineup is read from the Event itself and the rows carry the event id as
 `event_id` (no re-derivation through the old pairing). Row ids keep `lineup#<club_match_id>#<roster entry>`, so the
 rows written before the migration are the same rows. Idempotent; never raises; alerts Slack (rate-limited).
-Always on (the old LINEUP_MIRROR switch does not apply)."""
+Always on (the old lineup mirror switch is gone)."""
 import logging
 import traceback
 from datetime import datetime, timezone

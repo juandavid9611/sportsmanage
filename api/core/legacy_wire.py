@@ -14,7 +14,56 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Callable
 
+from pydantic import BaseModel
+
 from core.event_model import BOGOTA, CAL_PREFIX, MATCH_PREFIX
+
+# ── the old request bodies (moved from api/schemas/calendar.py and api/schemas/tours.py, unchanged) ──
+
+class PutCalendarEvent(BaseModel):
+    id: str
+    allDay: bool | None = None
+    color: str | None = None
+    location: str | None = None
+    description: str | None
+    start: int | str
+    end: int | str
+    title: str
+    category: str | None
+    createTour: bool | None = True
+    group: str
+    tourId: str | None = None
+    # Club match linked to this event. On update, "" unlinks (None means "leave as is").
+    clubMatchId: str | None = None
+
+
+class ParticipationRequest(BaseModel):
+    value: bool
+
+
+class PutTour(BaseModel):
+    id: str | None = None
+    name: str | None = None
+    images: list[str] | None = None
+    publish: str | None = None
+    services: list[str] | None = None
+    available: dict | None = None
+    tourGuides: list[str] | None = None
+    bookers: dict | None = None
+    content: str | None = None
+    tags: list[str] | None = None
+    location: str | None = None
+    scores: dict | None = None
+    createdAt: str | None = None
+    calendarEventId: str | None = None
+    group: str | None = None
+    eventType: str | None = None
+
+
+class PatchProperty(BaseModel):
+    name: str
+    value: str
+
 
 D8_LINK_DETAIL = "Vincular partidos ya no es necesario: un partido es un evento."
 

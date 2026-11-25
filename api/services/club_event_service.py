@@ -15,10 +15,10 @@ import binascii
 import json
 import logging
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Callable, Iterable
 from uuid import uuid4
 
-from api.schemas.calendar import PutCalendarEvent
 from core.event_model import (
     EventValidationError, apply_map_ops, apply_rsvp, booker_field, booker_has_recorded_data, lineup_entry_index,
     new_event, parse_lineup_stat, public_view, to_utc_iso, update_fields, validate_lineup,
@@ -367,10 +367,8 @@ class ClubEventService:
         try:
             users = self.user_svc.list_users(account_id, group=item["workspace_id"], include_disabled=False)
             start_ms = int(datetime.fromisoformat(item["start_at"]).timestamp() * 1000)
-            end_ms = int(datetime.fromisoformat(item.get("end_at") or item["start_at"]).timestamp() * 1000)
-            notice = PutCalendarEvent(id=item["id"], title=item.get("title") or "", start=start_ms, end=end_ms,
-                                      description=item.get("description"), category=item.get("category"),
-                                      group=item["workspace_id"], location=item.get("location"))
+            notice = SimpleNamespace(title=item.get("title") or "", start=start_ms, location=item.get("location"),
+                                     description=item.get("description"))
             self.notifier.calendar_event_created(user_emails=[u["email"] for u in users if u.get("email")],
                                                  calendar_event=notice)
         except Exception:  # noqa: BLE001 - a notification never fails the create

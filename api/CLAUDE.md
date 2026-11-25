@@ -26,7 +26,6 @@ services/      → Business logic — no HTTP, no DB access
 repositories/  → DynamoDB + S3 only; one file per entity
 di.py          → Manual dependency injection; all service/repo wiring lives here
 core/          → Cross-cutting: logging, error handlers, request context, camelCase aliasing
-builders/      → Complex object construction (e.g., tour_builder.py)
 migrations/    → One-off data migration scripts (run manually)
 ```
 

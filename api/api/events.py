@@ -6,10 +6,9 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from api.schemas.calendar import ParticipationRequest
 from api.schemas.club_tournaments import LineupEntryStatPatch, LineupIn
+from api.schemas.events import BookerFieldPatch, RsvpIn
 from api.schemas.files import FileSpec
-from api.schemas.tours import PatchProperty
 from auth import PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
 from di import get_club_event_service
 
@@ -116,7 +115,7 @@ async def delete_club_event(event_id: str, workspace_id: str = Query(...),
 
 
 @club_events_router.post("/{event_id}/participate", dependencies=[Depends(PARTICIPANTS)])
-async def participate_club_event(event_id: str, body: ParticipationRequest, workspace_id: str = Query(...),
+async def participate_club_event(event_id: str, body: RsvpIn, workspace_id: str = Query(...),
                                  user: dict = Depends(get_current_user), account_id: str = Depends(get_account_id),
                                  svc=Depends(get_club_event_service)):
     svc = _service(svc)
@@ -129,7 +128,7 @@ async def participate_club_event(event_id: str, body: ParticipationRequest, work
 
 
 @club_events_router.patch("/{event_id}/bookers/{user_id}", dependencies=[Depends(EDITORS)])
-async def patch_club_event_booker(event_id: str, user_id: str, body: PatchProperty, workspace_id: str = Query(...),
+async def patch_club_event_booker(event_id: str, user_id: str, body: BookerFieldPatch, workspace_id: str = Query(...),
                                   account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
     svc = _service(svc)
     _in_workspace(svc, event_id, account_id, workspace_id)

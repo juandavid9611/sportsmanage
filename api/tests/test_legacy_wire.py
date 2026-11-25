@@ -1,8 +1,6 @@
 """core/legacy_wire.py: the old item shapes rendered from an Event and the old bodies parsed (pure)."""
-from api.schemas.calendar import PutCalendarEvent
-from api.schemas.tours import PutTour
 from core.legacy_wire import (
-    calendar_body, has_tour, match_create_body, match_update_body, on_calendar, to_calendar_item, to_match_item,
+    PutCalendarEvent, PutTour,    calendar_body, has_tour, match_create_body, match_update_body, on_calendar, to_calendar_item, to_match_item,
     to_tour_item, tour_body,
 )
 
