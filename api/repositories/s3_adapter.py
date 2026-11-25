@@ -108,6 +108,15 @@ class S3Adapter:
     ) -> dict[str, str]:
         key = self._kb.tour_image(account_id, tour_id, filename)
         return self._presign_put(key=key, content_type=content_type, expires_in=expires_in)
+
+    def event_image_key(self, account_id: str, event_id: str, filename: str) -> str:
+        return self._kb.event_image(account_id, event_id, filename)
+
+    def presign_event_image_put(
+        self, *, account_id: str, event_id: str, filename: str, content_type: str, expires_in: int = 3600
+    ) -> dict[str, str]:
+        key = self._kb.event_image(account_id, event_id, filename)
+        return self._presign_put(key=key, content_type=content_type, expires_in=expires_in)
     
     def presign_user_profile_photo_put(
         self,

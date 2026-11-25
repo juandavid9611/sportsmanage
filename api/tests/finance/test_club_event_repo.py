@@ -113,6 +113,13 @@ def test_list_by_workspace_without_since_pages_the_whole_history(repo):
     assert [i["id"] for i in items] == ["new"]
 
 
+def test_list_by_workspace_filters_the_type(repo):
+    repo.create(event("m1"))
+    repo.create(event("t1", type="training", category="training"))
+    items, _ = repo.list_by_workspace("ws1", "acc1", None, None, limit=10, type="training")
+    assert [i["id"] for i in items] == ["t1"]
+
+
 def test_a_start_key_is_refused_unless_it_is_our_key_for_this_workspace_and_window(repo):
     repo.create(event("t1"))
     since, until = "2026-11-01T00:00:00+00:00", "2026-12-31T00:00:00+00:00"

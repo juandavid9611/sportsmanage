@@ -69,7 +69,7 @@ class ClubEventRepo:
         return [r for r in query_all(self._table, **kwargs) if r.get("account_id") == account_id]
 
     def list_by_workspace(self, workspace_id: str, account_id: str, since: str | None, until: str | None, *,
-                          limit: int, start_key: dict[str, Any] | None = None):
+                          limit: int, start_key: dict[str, Any] | None = None, type: str | None = None):
         """One page of a workspace's events by `start_at` (ISO UTC), oldest first, this account's only. `since` and
         `until` are inclusive bounds; either may be None (no bound). Returns (items, last_key); last_key is None on
         the last page. A page can be empty and still have a last_key (the account filter runs after the limit).
@@ -81,12 +81,16 @@ class ClubEventRepo:
             condition &= Key("start_at").gte(since)
         elif until:
             condition &= Key("start_at").lte(until)
+        row_filter = Attr("account_id").eq(account_id)
+        if type:
+            row_filter &= Attr("type").eq(type)
         kwargs: dict[str, Any] = dict(IndexName="workspace_start_index", KeyConditionExpression=condition,
-                                      FilterExpression=Attr("account_id").eq(account_id), Limit=limit)
+                                      FilterExpression=row_filter, Limit=limit)
         if start_key is not None:
             kwargs["ExclusiveStartKey"] = self._checked_start_key(start_key, workspace_id, since, until)
         resp = self._table.query(**kwargs)
-        items = [i for i in resp.get("Items", []) if i.get("account_id") == account_id]
+        items = [i for i in resp.get("Items", [])
+                 if i.get("account_id") == account_id and (not type or i.get("type") == type)]
         return items, resp.get("LastEvaluatedKey")
 
     @staticmethod
