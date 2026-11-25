@@ -15,21 +15,21 @@ class CamelModel(BaseModel):
         "from_attributes": True,
     }
 
-class ComboField(CamelModel):
-    """What the buyer fills in for one item of a combo (see services/combo_rules.py)."""
-    key: str
-    label: str
-    type: str  # size | choice | text | number
-    options: Optional[List[str]] = None  # size / choice
-    max_length: Optional[int] = None  # text
-    min: Optional[int] = None  # number
-    max: Optional[int] = None  # number
+class ComboComponent(CamelModel):
+    """A product inside a combo, as the shop needs it to let the buyer choose (response only)."""
+    id: str
+    name: str
+    sizes: List[str] = []
+    personalization: bool = False  # the buyer types the name and number printed on it
+    cover_url: Optional[str] = None
 
 
 class ComboItem(CamelModel):
+    """One thing the combo includes: one product (included) or several (the buyer picks one, e.g. Chaqueta o saco)."""
     key: str
     name: str
-    fields: List[ComboField] = []
+    product_ids: List[str] = []
+    products: List[ComboComponent] = []  # filled by the API in responses; ignored on input
 
 
 class ComboConfig(CamelModel):
@@ -89,6 +89,7 @@ class ProductOut(CamelModel):
     sale_label: Label
     sizes: List[str]
     sub_description: Optional[str] = None
+    personalization: bool = False  # inside a combo, the buyer types the name and number printed on it
     combo: Optional[ComboConfig] = None  # None = a normal product
 
 class ProductCreate(CamelModel):
@@ -112,6 +113,7 @@ class ProductCreate(CamelModel):
     images: Optional[List] = None
     colors: List[str] = []
     sizes: List[str] = []
+    personalization: bool = False
     combo: Optional[ComboConfig] = None
 
     @model_validator(mode="after")
@@ -153,6 +155,7 @@ class ProductUpdate(CamelModel):
     images: Optional[List[str]] = None
     colors: Optional[List[str]] = None
     sizes: Optional[List[str]] = None
+    personalization: Optional[bool] = None
     combo: Optional[ComboConfig] = None  # explicit null = no longer a combo
 
     @model_validator(mode="after")

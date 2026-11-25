@@ -1,5 +1,6 @@
-"""Pretemporada combos: configuration of the combo on the product, what the buyer fills in when ordering and the
-charge (installments, due date). Pure rules + OrderService/ProductService with in-memory fakes."""
+"""Pretemporada combos built from the club's products: configuration on the combo product, what the buyer chooses
+when ordering (product, size, name and number) and the charge (installments, due date). Pure rules + services with
+in-memory fakes."""
 import os
 import unittest
 from decimal import Decimal
@@ -9,37 +10,40 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
 from api.schemas.orders import OrderCreate
 from api.schemas.products import ProductCreate, ProductUpdate
 from repositories.product_repo_ddb import ProductRepo
-from services.combo_rules import (ComboError, installment_settings, normalize_combo, validate_selections,
-                                  wire_combo)
+from services.combo_rules import (ComboError, check_combo_products, combo_product_ids, installment_settings,
+                                  normalize_combo, validate_selections, wire_combo)
 from services.order_rules import ShopError
 from services.order_service import OrderService
 from services.product_service import ProductService
-from tests.shop.test_order_service import (BODY, FakeMembership, FakeNotifier, FakeOrderRepo, FakePR, FakeProducts,
-                                           FakeS3, product)
+from tests.shop.test_order_service import BODY, FakeMembership, FakeNotifier, FakeOrderRepo, FakePR, FakeS3, product
 from tests.shop.test_product_service import FakeRepo
 from tests.shop.test_product_service import FakeS3 as ProductS3
 
 SIZES = ["S", "M", "L", "XL"]
 
 
+def catalog():
+    """The garments the admin creates first (registration and uniform as drafts: not sold alone)."""
+    def p(pid, name, sizes=(), personalization=False, publish="published"):
+        return product(id=pid, name=name, sizes=list(sizes), colors=[], price=Decimal("1000"), price_sale=None,
+                       publish=publish, personalization=personalization, images=[f"k/{pid}.png"])
+    return {
+        "insc": p("insc", "Inscripción 2027", publish="draft"),
+        "unif": p("unif", "Uniforme", SIZES, personalization=True, publish="draft"),
+        "medias": p("medias", "Medias y gemeleras", ["Única"]),
+        "chaq": p("chaq", "Chaqueta", SIZES),
+        "saco": p("saco", "Saco", ["M", "L"]),
+    }
+
+
 def full_combo(**overrides):
     """The FULL combo of the image: Inscripción + Uniforme* + Medias y gemeleras + Chaqueta o saco."""
     combo = {
         "items": [
-            {"key": "inscripcion", "name": "Inscripción", "fields": []},
-            {"key": "uniforme", "name": "Uniforme", "fields": [
-                {"key": "talla_camiseta", "label": "Talla camiseta", "type": "size", "options": SIZES},
-                {"key": "talla_pantaloneta", "label": "Talla pantaloneta", "type": "size", "options": SIZES},
-                {"key": "nombre", "label": "Nombre en la camiseta", "type": "text", "maxLength": 12},
-                {"key": "numero", "label": "Número", "type": "number", "min": 1, "max": 99},
-            ]},
-            {"key": "medias", "name": "Medias y gemeleras", "fields": [
-                {"key": "talla", "label": "Talla", "type": "size", "options": ["Única"]},
-            ]},
-            {"key": "chaqueta_saco", "name": "Chaqueta o saco", "fields": [
-                {"key": "prenda", "label": "Prenda", "type": "choice", "options": ["Chaqueta", "Saco"]},
-                {"key": "talla", "label": "Talla", "type": "size", "options": SIZES},
-            ]},
+            {"key": "inscripcion", "name": "Inscripción", "productIds": ["insc"]},
+            {"key": "uniforme", "name": "Uniforme", "productIds": ["unif"]},
+            {"key": "medias", "name": "Medias y gemeleras", "productIds": ["medias"]},
+            {"key": "chaqueta_saco", "name": "Chaqueta o saco", "productIds": ["chaq", "saco"]},
         ],
         "allowInstallments": True,
         "maxInstallments": 3,
@@ -51,23 +55,22 @@ def full_combo(**overrides):
 
 def full_selections(**overrides):
     selections = {
-        "uniforme": {"talla_camiseta": "M", "talla_pantaloneta": "L", "nombre": " Dani ", "numero": "10"},
-        "medias": {"talla": "Única"},
-        "chaqueta_saco": {"prenda": "Saco", "talla": "XL"},
+        "uniforme": {"size": "M", "name": " Dani ", "number": "10"},
+        "medias": {"size": "Única"},
+        "chaqueta_saco": {"productId": "saco", "size": "L"},
     }
     selections.update(overrides)
     return selections
 
 
 class TestNormalizeCombo(unittest.TestCase):
-    def test_full_combo_is_stored_snake_case_with_installments(self):
+    def test_full_combo_is_stored_snake_case(self):
         combo = normalize_combo(full_combo())
-        self.assertEqual([i["key"] for i in combo["items"]], ["inscripcion", "uniforme", "medias", "chaqueta_saco"])
-        nombre = combo["items"][1]["fields"][2]
-        self.assertEqual(nombre, {"key": "nombre", "label": "Nombre en la camiseta", "type": "text", "max_length": 12})
-        self.assertEqual(combo["items"][1]["fields"][3]["min"], 1)
+        self.assertEqual(combo["items"][3], {"key": "chaqueta_saco", "name": "Chaqueta o saco",
+                                             "product_ids": ["chaq", "saco"]})
         self.assertEqual((combo["allow_installments"], combo["max_installments"], combo["payment_due_date"]),
                          (True, 3, "2027-01-31"))
+        self.assertEqual(combo_product_ids(combo), ["insc", "unif", "medias", "chaq", "saco"])
         self.assertIsNone(normalize_combo(None))
 
     def test_without_installments_the_maximum_is_dropped(self):
@@ -75,20 +78,16 @@ class TestNormalizeCombo(unittest.TestCase):
         self.assertEqual((combo["allow_installments"], combo["max_installments"], combo["payment_due_date"]),
                          (False, None, None))
 
-    def test_invalid_configurations(self):
+    def test_invalid_shapes(self):
         bad = [
             {"items": []},
-            full_combo(items=[{"key": "Uniforme!", "name": "U", "fields": []}]),
-            full_combo(items=[{"key": "a", "name": "A"}, {"key": "a", "name": "B"}]),
-            full_combo(items=[{"key": "a", "name": "  "}]),
-            full_combo(items=[{"key": "a", "name": "A", "fields": [{"key": "t", "label": "T", "type": "color"}]}]),
-            full_combo(items=[{"key": "a", "name": "A", "fields": [{"key": "t", "label": "T", "type": "size"}]}]),
-            full_combo(items=[{"key": "a", "name": "A", "fields": [
-                {"key": "t", "label": "T", "type": "size", "options": ["M", "M"]}]}]),
-            full_combo(items=[{"key": "a", "name": "A", "fields": [
-                {"key": "n", "label": "N", "type": "number", "min": 50, "max": 10}]}]),
-            full_combo(items=[{"key": "a", "name": "A", "fields": [
-                {"key": "x", "label": "X", "type": "text", "maxLength": 99}]}]),
+            full_combo(items=[{"key": "Uniforme!", "name": "U", "productIds": ["unif"]}]),
+            full_combo(items=[{"key": "a", "name": "A", "productIds": ["x"]},
+                              {"key": "a", "name": "B", "productIds": ["y"]}]),
+            full_combo(items=[{"key": "a", "name": "  ", "productIds": ["x"]}]),
+            full_combo(items=[{"key": "a", "name": "A", "productIds": []}]),
+            full_combo(items=[{"key": "a", "name": "A", "productIds": ["x", "x"]}]),
+            full_combo(items=[{"key": "a", "name": "A", "productIds": ["1", "2", "3", "4", "5", "6"]}]),
             full_combo(maxInstallments=1),
             full_combo(maxInstallments=None),
             full_combo(paymentDueDate="31/01/2027"),
@@ -97,45 +96,75 @@ class TestNormalizeCombo(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ComboError):
                 normalize_combo(raw)
 
-    def test_wire_turns_decimals_into_ints(self):
+    def test_components_must_exist_and_not_be_combos(self):
+        products = catalog()
+        combo = normalize_combo(full_combo())
+        check_combo_products(combo, products.get)  # ok
+        with self.assertRaises(ComboError):
+            check_combo_products(combo, {k: v for k, v in products.items() if k != "saco"}.get)
+        products["chaq"]["combo"] = {"items": []}
+        with self.assertRaises(ComboError):
+            check_combo_products(combo, products.get)
+        with self.assertRaises(ComboError):
+            check_combo_products(normalize_combo(full_combo()), catalog().get, self_id="saco")
+
+    def test_wire_adds_the_components_the_shop_needs(self):
+        products = catalog()
         stored = normalize_combo(full_combo())
         stored["max_installments"] = Decimal("3")
-        stored["items"][1]["fields"][3]["max"] = Decimal("99")
-        wire = wire_combo(stored)
+        del products["saco"]  # a deleted component is left out
+        wire = wire_combo(stored, products.get, lambda key: f"https://img/{key}")
         self.assertEqual(wire["max_installments"], 3)
-        self.assertIs(type(wire["items"][1]["fields"][3]["max"]), int)
-        self.assertIsNone(wire_combo(None))
+        uniforme = wire["items"][1]["products"][0]
+        self.assertEqual(uniforme, {"id": "unif", "name": "Uniforme", "sizes": SIZES, "personalization": True,
+                                    "cover_url": "https://img/k/unif.png"})
+        self.assertEqual([p["id"] for p in wire["items"][3]["products"]], ["chaq"])
+        self.assertIsNone(wire_combo(None, products.get, str))
 
 
 class TestSelections(unittest.TestCase):
     combo = normalize_combo(full_combo())
 
+    def check(self, selections):
+        return validate_selections(self.combo, selections, catalog().get, "FULL")
+
     def test_valid_selections_are_returned_in_combo_order(self):
-        out = validate_selections(self.combo, full_selections(), "FULL")
+        out = self.check(full_selections())
         self.assertEqual([i["item_name"] for i in out],
                          ["Inscripción", "Uniforme", "Medias y gemeleras", "Chaqueta o saco"])
-        self.assertEqual(out[0]["values"], [])  # included, nothing to choose
-        uniforme = {v["field_key"]: v["value"] for v in out[1]["values"]}
-        self.assertEqual(uniforme, {"talla_camiseta": "M", "talla_pantaloneta": "L", "nombre": "Dani", "numero": 10})
-        self.assertEqual(out[3]["values"][0], {"field_key": "prenda", "label": "Prenda", "value": "Saco"})
+        self.assertEqual((out[0]["product_id"], out[0]["values"]), ("insc", []))
+        self.assertEqual({v["field_key"]: v["value"] for v in out[1]["values"]},
+                         {"size": "M", "name": "Dani", "number": 10})
+        self.assertEqual(out[3]["product_name"], "Saco")
+        self.assertEqual(out[3]["values"], [{"field_key": "product", "label": "Prenda", "value": "Saco"},
+                                            {"field_key": "size", "label": "Talla", "value": "L"}])
 
     def test_invalid_selections(self):
+        uni = full_selections()["uniforme"]
         cases = {
-            "missing item": {k: v for k, v in full_selections().items() if k != "medias"},
-            "missing field": full_selections(uniforme={"talla_camiseta": "M", "talla_pantaloneta": "L",
-                                                       "nombre": "Dani"}),
-            "size not offered": full_selections(chaqueta_saco={"prenda": "Saco", "talla": "XXXL"}),
-            "choice not offered": full_selections(chaqueta_saco={"prenda": "Pantalón", "talla": "M"}),
-            "name too long": full_selections(uniforme={**full_selections()["uniforme"], "nombre": "X" * 13}),
-            "blank name": full_selections(uniforme={**full_selections()["uniforme"], "nombre": "  "}),
-            "number out of range": full_selections(uniforme={**full_selections()["uniforme"], "numero": 100}),
-            "number not integer": full_selections(uniforme={**full_selections()["uniforme"], "numero": "7.5"}),
-            "unknown item": {**full_selections(), "pantalon": {"talla": "M"}},
-            "unknown field": full_selections(medias={"talla": "Única", "color": "rojo"}),
+            "missing size": full_selections(medias={}),
+            "size of another product": full_selections(chaqueta_saco={"productId": "saco", "size": "XL"}),
+            "choice not picked": full_selections(chaqueta_saco={"size": "M"}),
+            "product not offered": full_selections(chaqueta_saco={"productId": "medias", "size": "Única"}),
+            "missing name": full_selections(uniforme={**uni, "name": " "}),
+            "name too long": full_selections(uniforme={**uni, "name": "X" * 16}),
+            "missing number": full_selections(uniforme={"size": "M", "name": "Dani"}),
+            "number out of range": full_selections(uniforme={**uni, "number": 100}),
+            "number not integer": full_selections(uniforme={**uni, "number": "7.5"}),
+            "name on a product without personalization": full_selections(medias={"size": "Única", "name": "X"}),
+            "size on a product without sizes": {**full_selections(), "inscripcion": {"size": "M"}},
+            "unknown item": {**full_selections(), "pantalon": {"size": "M"}},
+            "unknown data": full_selections(medias={"size": "Única", "color": "rojo"}),
         }
         for name, selections in cases.items():
             with self.subTest(name), self.assertRaises(ComboError):
-                validate_selections(self.combo, selections, "FULL")
+                self.check(selections)
+
+    def test_a_deleted_component_cannot_be_bought(self):
+        products = catalog()
+        del products["medias"]
+        with self.assertRaises(ComboError):
+            validate_selections(self.combo, full_selections(), products.get, "FULL")
 
 
 class TestInstallmentSettings(unittest.TestCase):
@@ -150,25 +179,26 @@ class TestInstallmentSettings(unittest.TestCase):
 
 # ── ProductService ────────────────────────────────────────────────────────────
 
-class CreatingRepo(FakeRepo):
+class CatalogRepo(FakeRepo):
     def __init__(self):
-        super().__init__([])
+        super().__init__([{**p, "account_id": "acc", "category": "Pretemporada",
+                           "created_at": "2026-11-25T00:00:00+00:00"} for p in catalog().values()])
         self.created = []
 
     def create(self, payload, account_id):
         self.created.append(payload)
-        item = {"id": "c1", "account_id": account_id, "created_at": "2026-11-25T00:00:00+00:00",
+        item = {"id": "full", "account_id": account_id, "created_at": "2026-11-25T00:00:00+00:00",
                 **{k: v for k, v in payload.items() if k != "description"}, "genders": payload.get("gender", []),
                 "images": payload.get("images") or []}
         if not item.get("combo"):
             item.pop("combo", None)  # the real repo only stores the attribute for combos
-        self.items["c1"] = item
+        self.items["full"] = item
         return item
 
 
 class TestProductService(unittest.TestCase):
     def setUp(self):
-        self.repo = CreatingRepo()
+        self.repo = CatalogRepo()
         self.svc = ProductService(self.repo, ProductS3())
 
     def create(self, **kw):
@@ -176,44 +206,70 @@ class TestProductService(unittest.TestCase):
                 "combo": full_combo(), **kw}
         return self.svc.create_product(ProductCreate.model_validate(body), "acc")
 
-    def test_create_stores_the_normalized_combo_and_returns_it_camel_case(self):
+    def test_create_stores_product_ids_and_returns_components(self):
         out = self.create()
-        self.assertEqual(self.repo.created[0]["combo"]["max_installments"], 3)
+        self.assertEqual(self.repo.created[0]["combo"]["items"][3]["product_ids"], ["chaq", "saco"])
         wire = out.model_dump(by_alias=True)["combo"]
         self.assertEqual(wire["maxInstallments"], 3)
-        self.assertEqual(wire["items"][1]["fields"][2]["maxLength"], 12)
-        self.assertEqual(wire["paymentDueDate"], "2027-01-31")
+        self.assertEqual(wire["items"][3]["productIds"], ["chaq", "saco"])
+        saco = wire["items"][3]["products"][1]
+        self.assertEqual((saco["name"], saco["sizes"]), ("Saco", ["M", "L"]))
+        self.assertTrue(wire["items"][1]["products"][0]["personalization"])
 
-    def test_a_normal_product_has_no_combo(self):
-        out = self.svc.create_product(ProductCreate.model_validate(
-            {"name": "Gorra", "category": "Hats", "price": 1000, "sizes": ["M"]}), "acc")
-        self.assertIsNone(out.combo)
-        self.assertIsNone(self.repo.created[0]["combo"])
+    def test_components_sent_back_by_the_web_are_ignored(self):
+        combo = full_combo()
+        combo["items"][0]["products"] = [{"id": "insc", "name": "hack"}]
+        self.create(combo=combo)
+        self.assertNotIn("products", self.repo.created[0]["combo"]["items"][0])
 
-    def test_combo_cannot_also_have_product_sizes_or_colors(self):
+    def test_unknown_component_is_rejected(self):
+        combo = full_combo(items=[{"key": "x", "name": "X", "productIds": ["nope"]}])
+        with self.assertRaises(ValueError):
+            self.create(combo=combo)
+
+    def test_draft_components_show_in_the_public_list_inside_the_combo(self):
+        self.create()
+        listed = {p.id: p for p in self.svc.list_products("acc", include_drafts=False)}
+        self.assertNotIn("insc", listed)  # the registration is not sold alone
+        self.assertEqual(listed["full"].combo.items[0].products[0].name, "Inscripción 2027")
+
+    def test_personalization_flag_roundtrip(self):
+        self.assertTrue(self.svc.get_product("unif", "acc").personalization)
+        self.assertFalse(self.svc.get_product("chaq", "acc").personalization)
+
+    def test_combo_cannot_also_have_product_sizes_or_include_itself(self):
         with self.assertRaises(ValueError):
             self.create(sizes=["M"])
+        self.create()
         with self.assertRaises(ValueError):
-            self.create(combo=full_combo(maxInstallments=1))
+            self.svc.update_product("full", "acc", ProductUpdate.model_validate(
+                {"combo": full_combo(items=[{"key": "x", "name": "X", "productIds": ["full"]}])}))
 
     def test_update_validates_and_can_remove_the_combo(self):
         self.create()
-        out = self.svc.update_product("c1", "acc", ProductUpdate.model_validate(
+        out = self.svc.update_product("full", "acc", ProductUpdate.model_validate(
             {"combo": full_combo(allowInstallments=False)}))
         self.assertFalse(out.combo.allow_installments)
-        with self.assertRaises(ValueError):  # adding product sizes to an existing combo
-            self.svc.update_product("c1", "acc", ProductUpdate.model_validate({"sizes": ["M"]}))
-        self.svc.update_product("c1", "acc", ProductUpdate.model_validate({"combo": None}))
+        self.svc.update_product("full", "acc", ProductUpdate.model_validate({"combo": None}))
         self.assertEqual(self.repo.updates[-1], {"combo": None})
 
-    def test_repo_maps_combo_for_updates(self):
-        built = ProductRepo.build_update({}, {"combo": {"items": []}})
+    def test_repo_maps_combo_and_personalization_for_updates(self):
+        built = ProductRepo.build_update({}, {"combo": {"items": []}, "personalization": True})
         self.assertIn("#_combo = :combo", built["UpdateExpression"])
+        self.assertIn("#_personalization = :personalization", built["UpdateExpression"])
         removed = ProductRepo.build_update({}, {"combo": None})
         self.assertIn("REMOVE #_combo", removed["UpdateExpression"])
 
 
 # ── OrderService ──────────────────────────────────────────────────────────────
+
+class CatalogProducts:
+    def __init__(self, items):
+        self.items = items
+
+    def get_by_id(self, pid, account_id):
+        return self.items.get(pid)
+
 
 def combo_product(**kw):
     kw.setdefault("combo", normalize_combo(full_combo()))
@@ -221,9 +277,10 @@ def combo_product(**kw):
                    sizes=[], **kw)
 
 
-def make(products):
+def make(extra=None):
+    products = {**catalog(), "full": combo_product(), **(extra or {})}
     repo, pr = FakeOrderRepo(), FakePR()
-    svc = OrderService(repo, pr, FakeNotifier(), FakeProducts(products), FakeMembership(), FakeS3())
+    svc = OrderService(repo, pr, FakeNotifier(), CatalogProducts(products), FakeMembership(), FakeS3())
     return svc, repo, pr
 
 
@@ -236,57 +293,55 @@ def combo_line(**kw):
 
 
 class TestOrderWithCombos(unittest.TestCase):
-    def test_order_stores_the_selections_and_the_charge_allows_installments(self):
-        svc, repo, pr = make({"full": combo_product()})
+    def test_order_stores_the_choices_and_the_charge_allows_installments(self):
+        svc, repo, pr = make()
         order = svc.create_order(body([combo_line()]), "acc", "sub-1")
         item = order.items[0]
         self.assertEqual(order.total_amount, 402000)
-        self.assertEqual(item.combo[1].item_name, "Uniforme")
-        self.assertEqual({v.field_key: v.value for v in item.combo[1].values}["numero"], 10)
-        stored = repo.created[0][0]["items"][0]["combo"]
-        self.assertEqual(stored[3]["values"][1]["value"], "XL")
+        self.assertEqual((item.combo[3].product_id, item.combo[3].product_name), ("saco", "Saco"))
+        self.assertEqual({v.field_key: v.value for v in item.combo[1].values}["number"], 10)
+        self.assertEqual(repo.created[0][1], {"full": 1})  # stock of the combo only
         charge = pr.created[0]
         self.assertTrue(charge.allowInstallments)
         self.assertEqual(charge.maxInstallments, 3)
         self.assertEqual(charge.dueDate, "2027-01-31T23:59:59")
-        wire = order.model_dump(by_alias=True)["items"][0]["combo"][1]
-        self.assertEqual(wire["itemName"], "Uniforme")
-        self.assertEqual(wire["values"][0]["fieldKey"], "talla_camiseta")
+        wire = order.model_dump(by_alias=True)["items"][0]["combo"][3]
+        self.assertEqual((wire["itemName"], wire["productName"]), ("Chaqueta o saco", "Saco"))
 
-    def test_two_combos_are_two_lines_with_their_own_sizes(self):
-        svc, repo, pr = make({"full": combo_product()})
-        second = full_selections(uniforme={**full_selections()["uniforme"], "nombre": "Ana", "numero": 7})
+    def test_two_combos_are_two_lines_with_their_own_choices(self):
+        svc, repo, _ = make()
+        second = full_selections(uniforme={"size": "S", "name": "Ana", "number": 7},
+                                 chaqueta_saco={"productId": "chaq", "size": "XL"})
         order = svc.create_order(body([combo_line(), combo_line(comboSelections=second)]), "acc", "sub-1")
         self.assertEqual(order.total_quantity, 2)
-        self.assertEqual(repo.created[0][1], {"full": 2})  # stock of the combo
-        self.assertEqual(order.total_amount, 804000)
+        self.assertEqual(repo.created[0][1], {"full": 2})
+        self.assertEqual(order.items[1].combo[3].product_name, "Chaqueta")
 
     def test_quantity_above_one_is_rejected(self):
-        svc, repo, _ = make({"full": combo_product()})
+        svc, repo, _ = make()
         with self.assertRaises(ShopError) as cm:
             svc.create_order(body([combo_line(quantity=2)]), "acc", "sub-1")
         self.assertEqual(cm.exception.kind, "invalid")
         self.assertEqual(repo.created, [])
 
-    def test_missing_or_wrong_selections_are_rejected_before_writing(self):
-        svc, repo, pr = make({"full": combo_product()})
-        for line in (combo_line(comboSelections=None),
-                     combo_line(comboSelections=full_selections(chaqueta_saco={"prenda": "Saco", "talla": "XXL"}))):
+    def test_missing_or_wrong_choices_are_rejected_before_writing(self):
+        svc, repo, pr = make()
+        wrong = full_selections(chaqueta_saco={"productId": "saco", "size": "XL"})
+        for line in (combo_line(comboSelections=None), combo_line(comboSelections=wrong)):
             with self.subTest(line=line), self.assertRaises(ShopError) as cm:
                 svc.create_order(body([line]), "acc", "sub-1")
             self.assertEqual(cm.exception.kind, "invalid")
         self.assertEqual((repo.created, pr.created), ([], []))
 
-    def test_selections_on_a_normal_product_are_rejected(self):
-        svc, _, _ = make({"p1": product()})
-        line = {"productId": "p1", "quantity": 1, "color": "red", "size": "M", "comboSelections": {"x": {}}}
+    def test_choices_on_a_normal_product_are_rejected(self):
+        svc, _, _ = make()
+        line = {"productId": "chaq", "quantity": 1, "size": "M", "comboSelections": {"x": {}}}
         with self.assertRaises(ShopError):
             svc.create_order(body([line]), "acc", "sub-1")
 
     def test_mixing_a_combo_with_a_normal_product_keeps_the_single_payment(self):
-        svc, _, pr = make({"full": combo_product(), "p1": product()})
-        normal = {"productId": "p1", "quantity": 1, "color": "red", "size": "M"}
-        svc.create_order(body([combo_line(), normal]), "acc", "sub-1")
+        svc, _, pr = make()
+        svc.create_order(body([combo_line(), {"productId": "chaq", "quantity": 1, "size": "M"}]), "acc", "sub-1")
         self.assertFalse(pr.created[0].allowInstallments)
         self.assertIsNone(pr.created[0].maxInstallments)
 
@@ -297,9 +352,8 @@ class TestOrderWithCombos(unittest.TestCase):
         self.assertNotEqual(pr.created[0].dueDate, "2020-01-01T23:59:59")
 
     def test_normal_orders_are_unchanged(self):
-        svc, _, pr = make({"p1": product()})
-        order = svc.create_order(body([{"productId": "p1", "quantity": 2, "color": "red", "size": "M"}]),
-                                 "acc", "sub-1")
+        svc, _, pr = make()
+        order = svc.create_order(body([{"productId": "chaq", "quantity": 2, "size": "M"}]), "acc", "sub-1")
         self.assertIsNone(order.items[0].combo)
         self.assertFalse(pr.created[0].allowInstallments)
 

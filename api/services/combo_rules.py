@@ -1,44 +1,37 @@
-"""Pure combo rules (shop): a product that bundles several things, each with what the buyer must fill in.
+"""Pure combo rules (shop): a product that bundles OTHER products of the club, chosen by the buyer with their sizes.
 
 Pretemporada 2027 (Daniel, 2026-11-25): the club sells combos (Base, Regular, Especial, Full, Prime, Elite) such as
-"Inscripción + Uniforme + Chaqueta o saco". When buying, the person fills in, for each item of the combo, what that
-item needs: the uniform's shirt and shorts sizes plus the name and number printed on the shirt, which of
-"Chaqueta o saco" they want and its size, the size of the socks... The admin defines the items and the sizes of
-each garment when creating the combo, so the same model serves future combos.
+"Inscripción + Uniforme + Chaqueta o saco". The admin first creates each product (Inscripción 2027, Uniforme,
+Medias y gemeleras, Chaqueta, Saco, Pantalón) with its own sizes, then builds each combo from those products, so the
+sizes of a garment live in ONE place. A component product may be a draft (not sold alone, e.g. the registration).
 
-Stored on the product (camelCase on the wire, snake_case in DynamoDB like the rest of the product):
+Stored on the combo product (camelCase on the wire, snake_case in DynamoDB like the rest of the product):
 
     combo: {
-      items: [{key, name, fields: [{key, label, type, options?, max_length?, min?, max?}]}],
+      items: [{key, name, product_ids: [...]}],   # one product = included; several = the buyer picks one
       allow_installments: bool, max_installments: int | None, payment_due_date: "YYYY-MM-DD" | None,
     }
 
-Field types: `size` and `choice` (one of `options`), `text` (1..max_length characters, e.g. the name on the shirt),
-`number` (integer min..max, e.g. the shirt number). Every field of every item is required when buying. An item
-without fields (e.g. "Inscripción") is just included.
-
-An order line of a combo carries `combo_selections: {item_key: {field_key: value}}`, quantity 1 (each combo has its
-own sizes and name); `validate_selections` checks it against the product and returns what the order stores.
-No HTTP, no DB.
+When buying, for each item the buyer sends `{product_id?, size?, name?, number?}`: the product (required only when
+the item offers several, e.g. "Chaqueta o saco"), its size (required when that product has sizes) and, when that
+product is `personalization: true` (the uniform), the name (1..15 characters) and number (0..99) to print.
+Stock is the combo's own (components are not decremented). No HTTP, no DB.
 """
 import re
 from datetime import date
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
-FIELD_TYPES = ("size", "choice", "text", "number")
 KEY_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 MAX_ITEMS = 20
-MAX_FIELDS = 8
-MAX_OPTIONS = 30
-MAX_OPTION_LEN = 30
+MAX_PRODUCTS_PER_ITEM = 5
 MAX_NAME_LEN = 80
-MAX_TEXT_LEN = 40
-MAX_NUMBER = 999
 MAX_INSTALLMENTS = 24
+PRINT_NAME_MAX = 15  # name printed on the shirt
+PRINT_NUMBER_MIN, PRINT_NUMBER_MAX = 0, 99
 
 
 class ComboError(ValueError):
-    """Invalid combo configuration or selections (the routers answer 400/422 with the message)."""
+    """Invalid combo configuration or selections (the routers answer 400 with the message)."""
 
 
 def _text(value: Any, what: str, max_len: int) -> str:
@@ -47,15 +40,6 @@ def _text(value: Any, what: str, max_len: int) -> str:
     value = value.strip()
     if len(value) > max_len:
         raise ComboError(f"{what}: máximo {max_len} caracteres")
-    return value
-
-
-def _key(value: Any, what: str, seen: set) -> str:
-    if not isinstance(value, str) or not KEY_RE.match(value):
-        raise ComboError(f"{what}: la clave debe tener solo minúsculas, números o _ (máx. 40)")
-    if value in seen:
-        raise ComboError(f"{what}: la clave {value!r} está repetida")
-    seen.add(value)
     return value
 
 
@@ -71,43 +55,9 @@ def _int(value: Any, what: str) -> int:
     return int(number)
 
 
-def _field(raw: dict, where: str, seen: set) -> dict:
-    if not isinstance(raw, dict):
-        raise ComboError(f"{where}: formato inválido")
-    out = {
-        "key": _key(raw.get("key"), where, seen),
-        "label": _text(raw.get("label"), f"{where}.label", MAX_NAME_LEN),
-        "type": raw.get("type"),
-    }
-    kind = out["type"]
-    if kind not in FIELD_TYPES:
-        raise ComboError(f"{where}.type debe ser uno de {', '.join(FIELD_TYPES)}")
-    if kind in ("size", "choice"):
-        options = raw.get("options") or []
-        if not isinstance(options, list) or not options:
-            raise ComboError(f"{where} ({out['label']}): agrega al menos una opción")
-        if len(options) > MAX_OPTIONS:
-            raise ComboError(f"{where} ({out['label']}): máximo {MAX_OPTIONS} opciones")
-        clean = [_text(o, f"{where} ({out['label']}) opción", MAX_OPTION_LEN) for o in options]
-        if len(set(clean)) != len(clean):
-            raise ComboError(f"{where} ({out['label']}): hay opciones repetidas")
-        out["options"] = clean
-    elif kind == "text":
-        max_len = _int(raw.get("max_length", raw.get("maxLength", 20)), f"{where}.max_length")
-        if not 1 <= max_len <= MAX_TEXT_LEN:
-            raise ComboError(f"{where}.max_length debe estar entre 1 y {MAX_TEXT_LEN}")
-        out["max_length"] = max_len
-    else:  # number
-        low = _int(raw.get("min", 0), f"{where}.min")
-        high = _int(raw.get("max", 99), f"{where}.max")
-        if not 0 <= low <= high <= MAX_NUMBER:
-            raise ComboError(f"{where}: el rango debe cumplir 0 <= min <= max <= {MAX_NUMBER}")
-        out["min"], out["max"] = low, high
-    return out
-
-
 def normalize_combo(raw: Optional[dict]) -> Optional[dict]:
-    """Validate a combo configuration from the admin and return what is stored (None = not a combo)."""
+    """Validate the shape of a combo configuration from the admin (None = not a combo). The products themselves are
+    checked against the catalog with `check_combo_products`."""
     if raw is None:
         return None
     if not isinstance(raw, dict):
@@ -117,21 +67,27 @@ def normalize_combo(raw: Optional[dict]) -> Optional[dict]:
         raise ComboError("combo: agrega al menos un ítem (p. ej. Inscripción)")
     if len(items_in) > MAX_ITEMS:
         raise ComboError(f"combo: máximo {MAX_ITEMS} ítems")
-    item_keys: set = set()
+    keys: set = set()
     items = []
     for index, item in enumerate(items_in):
         where = f"combo.items[{index}]"
         if not isinstance(item, dict):
             raise ComboError(f"{where}: formato inválido")
-        fields_in = item.get("fields") or []
-        if not isinstance(fields_in, list) or len(fields_in) > MAX_FIELDS:
-            raise ComboError(f"{where}: máximo {MAX_FIELDS} campos")
-        field_keys: set = set()
-        items.append({
-            "key": _key(item.get("key"), where, item_keys),
-            "name": _text(item.get("name"), f"{where}.name", MAX_NAME_LEN),
-            "fields": [_field(f, f"{where}.fields[{i}]", field_keys) for i, f in enumerate(fields_in)],
-        })
+        key = item.get("key")
+        if not isinstance(key, str) or not KEY_RE.match(key):
+            raise ComboError(f"{where}: la clave debe tener solo minúsculas, números o _ (máx. 40)")
+        if key in keys:
+            raise ComboError(f"{where}: la clave {key!r} está repetida")
+        keys.add(key)
+        name = _text(item.get("name"), f"{where}.name", MAX_NAME_LEN)
+        ids = item.get("product_ids", item.get("productIds")) or []
+        if not isinstance(ids, list) or not ids:
+            raise ComboError(f"{where} ({name}): elige al menos un producto")
+        if len(ids) > MAX_PRODUCTS_PER_ITEM:
+            raise ComboError(f"{where} ({name}): máximo {MAX_PRODUCTS_PER_ITEM} productos para elegir")
+        if any(not isinstance(i, str) or not i.strip() for i in ids) or len(set(ids)) != len(ids):
+            raise ComboError(f"{where} ({name}): productos inválidos o repetidos")
+        items.append({"key": key, "name": name, "product_ids": [i.strip() for i in ids]})
 
     allow = raw.get("allow_installments", raw.get("allowInstallments", False))
     if not isinstance(allow, bool):
@@ -155,35 +111,66 @@ def normalize_combo(raw: Optional[dict]) -> Optional[dict]:
             "payment_due_date": due}
 
 
-def wire_combo(stored: Optional[dict]) -> Optional[dict]:
-    """Stored combo -> JSON-friendly dict (DynamoDB returns numbers as Decimal)."""
+def combo_product_ids(combo: Optional[dict]) -> list[str]:
+    """Every component product id of a combo, in order, without repeats."""
+    out: list[str] = []
+    for item in (combo or {}).get("items") or []:
+        for pid in item.get("product_ids") or []:
+            if pid not in out:
+                out.append(pid)
+    return out
+
+
+def check_combo_products(combo: dict, lookup: Callable[[str], Optional[dict]], self_id: Optional[str] = None) -> None:
+    """Every component must be a product of the club (tenant checked by `lookup`) and not a combo itself."""
+    for item in combo.get("items") or []:
+        for pid in item["product_ids"]:
+            if self_id and pid == self_id:
+                raise ComboError(f"{item['name']}: un combo no puede incluirse a sí mismo")
+            product = lookup(pid)
+            if not product:
+                raise ComboError(f"{item['name']}: el producto {pid} no existe")
+            if product.get("combo"):
+                raise ComboError(f"{item['name']}: {product.get('name')} es un combo; elige productos sueltos")
+
+
+def component_view(product: dict, public_url: Callable[[str], str]) -> dict:
+    """What the shop needs of a component to let the buyer choose it."""
+    cover = product.get("cover_url") or ((product.get("images") or [None])[0])
+    return {
+        "id": product["id"],
+        "name": product.get("name", ""),
+        "sizes": list(product.get("sizes") or []),
+        "personalization": bool(product.get("personalization")),
+        "cover_url": public_url(cover) if cover else None,
+    }
+
+
+def wire_combo(stored: Optional[dict], lookup: Callable[[str], Optional[dict]],
+               public_url: Callable[[str], str]) -> Optional[dict]:
+    """Stored combo -> response, each item with its component `products` (a deleted component is left out)."""
     if not stored:
         return None
-
-    def num(v):
-        return int(v) if v is not None else None
-
+    max_installments = stored.get("max_installments")
+    items = []
+    for item in stored.get("items") or []:
+        products = [component_view(p, public_url) for p in (lookup(pid) for pid in item.get("product_ids") or []) if p]
+        items.append({"key": item["key"], "name": item.get("name", ""),
+                      "product_ids": list(item.get("product_ids") or []), "products": products})
     return {
-        "items": [
-            {"key": item["key"], "name": item.get("name", ""), "fields": [
-                {**{k: v for k, v in f.items() if k not in ("max_length", "min", "max")},
-                 **({"max_length": num(f["max_length"])} if "max_length" in f else {}),
-                 **({"min": num(f["min"]), "max": num(f["max"])} if "min" in f else {})}
-                for f in item.get("fields") or []
-            ]}
-            for item in stored.get("items") or []
-        ],
+        "items": items,
         "allow_installments": bool(stored.get("allow_installments")),
-        "max_installments": num(stored.get("max_installments")),
+        "max_installments": int(max_installments) if max_installments is not None else None,
         "payment_due_date": stored.get("payment_due_date"),
     }
 
 
-def validate_selections(combo: dict, selections: Any, product_name: str) -> list[dict]:
-    """Check what the buyer filled in against the combo and return what the order item stores:
-    `[{item_key, item_name, values: [{field_key, label, value}]}]` (one entry per item, in combo order;
-    items without fields appear with no values so the order shows everything the combo includes)."""
-    where = f"Combo {product_name}"
+def validate_selections(combo: dict, selections: Any, lookup: Callable[[str], Optional[dict]],
+                        combo_name: str) -> list[dict]:
+    """Check what the buyer chose against the combo and its products; return what the order item stores:
+    `[{item_key, item_name, product_id, product_name, values: [{field_key, label, value}]}]` in combo order
+    (an item with nothing to choose, e.g. the registration, has no values)."""
+    where = f"Combo {combo_name}"
     if selections is None:
         selections = {}
     if not isinstance(selections, dict):
@@ -194,31 +181,49 @@ def validate_selections(combo: dict, selections: Any, product_name: str) -> list
         raise ComboError(f"{where}: ítem desconocido {unknown[0]!r}")
     out = []
     for item in combo.get("items") or []:
+        label = f"{where} – {item['name']}"
         chosen = selections.get(item["key"]) or {}
         if not isinstance(chosen, dict):
-            raise ComboError(f"{where} – {item['name']}: selecciones inválidas")
-        fields = {f["key"]: f for f in item.get("fields") or []}
-        extra = [k for k in chosen if k not in fields]
+            raise ComboError(f"{label}: selección inválida")
+        extra = set(chosen) - {"product_id", "productId", "size", "name", "number"}
         if extra:
-            raise ComboError(f"{where} – {item['name']}: campo desconocido {extra[0]!r}")
+            raise ComboError(f"{label}: dato desconocido {sorted(extra)[0]!r}")
+        ids = item["product_ids"]
+        product_id = chosen.get("product_id", chosen.get("productId"))
+        if len(ids) > 1:
+            if product_id not in ids:
+                raise ComboError(f"{label}: elige cuál producto quieres")
+        elif product_id not in (None, "", ids[0]):
+            raise ComboError(f"{label}: producto inválido")
+        product_id = product_id or ids[0]
+        product = lookup(product_id)
+        if not product:
+            raise ComboError(f"{label}: el producto ya no está disponible")
         values = []
-        for field in item.get("fields") or []:
-            label = f"{where} – {item['name']} – {field['label']}"
-            value = chosen.get(field["key"])
-            if value is None or (isinstance(value, str) and not value.strip()):
-                raise ComboError(f"{label}: es obligatorio")
-            if field["type"] in ("size", "choice"):
-                if not isinstance(value, str) or value not in field["options"]:
-                    raise ComboError(f"{label}: elige una de {', '.join(field['options'])}")
-            elif field["type"] == "text":
-                value = _text(value, label, int(field["max_length"]))
-            else:
-                number = _int(value, label)
-                if not int(field["min"]) <= number <= int(field["max"]):
-                    raise ComboError(f"{label}: debe estar entre {int(field['min'])} y {int(field['max'])}")
-                value = number
-            values.append({"field_key": field["key"], "label": field["label"], "value": value})
-        out.append({"item_key": item["key"], "item_name": item["name"], "values": values})
+        if len(ids) > 1:
+            values.append({"field_key": "product", "label": "Prenda", "value": product.get("name", "")})
+        sizes = product.get("sizes") or []
+        size = chosen.get("size")
+        if sizes:
+            if not isinstance(size, str) or size not in sizes:
+                raise ComboError(f"{label}: elige la talla ({', '.join(sizes)})")
+            values.append({"field_key": "size", "label": "Talla", "value": size})
+        elif size not in (None, ""):
+            raise ComboError(f"{label}: {product.get('name')} no tiene tallas")
+        name, number = chosen.get("name"), chosen.get("number")
+        if product.get("personalization"):
+            name = _text(name, f"{label} – nombre", PRINT_NAME_MAX)
+            if number is None or (isinstance(number, str) and not number.strip()):
+                raise ComboError(f"{label} – número: es obligatorio")
+            number = _int(number, f"{label} – número")
+            if not PRINT_NUMBER_MIN <= number <= PRINT_NUMBER_MAX:
+                raise ComboError(f"{label} – número: debe estar entre {PRINT_NUMBER_MIN} y {PRINT_NUMBER_MAX}")
+            values += [{"field_key": "name", "label": "Nombre", "value": name},
+                       {"field_key": "number", "label": "Número", "value": number}]
+        elif name not in (None, "") or number not in (None, ""):
+            raise ComboError(f"{label}: {product.get('name')} no lleva nombre ni número")
+        out.append({"item_key": item["key"], "item_name": item["name"], "product_id": product_id,
+                    "product_name": product.get("name", ""), "values": values})
     return out
 
 

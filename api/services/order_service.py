@@ -117,7 +117,7 @@ class OrderService:
             if qty > int(products[pid].get("available", 0)):
                 raise ShopError("out_of_stock", f"Stock insuficiente para {products[pid]['name']}")
 
-        order_items, priced = self._build_items(lines, products)
+        order_items, priced = self._build_items(lines, products, account_id)
         totals = compute_totals(priced, payload.shipping, payload.discount)
         # Combos may allow installments and a fixed due date (pretemporada); a normal product keeps the shop default.
         payment_settings = installment_settings([products[l["product_id"]].get("combo") or None for l in lines])
@@ -187,12 +187,19 @@ class OrderService:
         refreshed = self.repo.get_by_id(order_id, account_id) or item
         return Order.model_validate(refreshed)
 
-    def _build_items(self, lines: list, products: dict):
+    def _build_items(self, lines: list, products: dict, account_id: Optional[str] = None):
         order_items, priced = [], []
+        components: dict = {}
+
+        def lookup(pid: str):  # combo components (may be drafts: they are not sold alone)
+            if pid not in components:
+                components[pid] = self.product_repo.get_by_id(pid, account_id) if account_id else None
+            return components[pid]
+
         for line in lines:
             p = products[line["product_id"]]
             color, size = line.get("color"), line.get("size")
-            combo = self._combo_line(p, line)
+            combo = self._combo_line(p, line, lookup)
             if p.get("colors") and color not in p["colors"]:
                 raise ShopError("invalid", f"Color invalido para {p['name']}")
             if p.get("sizes") and size not in p["sizes"]:
@@ -215,9 +222,9 @@ class OrderService:
         return order_items, priced
 
     @staticmethod
-    def _combo_line(product: dict, line: dict):
-        """What the buyer filled in for a combo (validated), None for a normal product. A combo line is one combo:
-        each one carries its own sizes, name and number, so buying two means two lines."""
+    def _combo_line(product: dict, line: dict, lookup):
+        """What the buyer chose for a combo (validated against its products), None for a normal product. A combo
+        line is one combo: each one carries its own sizes, name and number, so buying two means two lines."""
         selections = line.get("combo_selections")
         combo = product.get("combo")
         if not combo:
@@ -227,7 +234,7 @@ class OrderService:
         if int(line["quantity"]) != 1:
             raise ShopError("invalid", f"Cada combo {product['name']} se compra por separado (cantidad 1)")
         try:
-            return validate_selections(combo, selections, product["name"])
+            return validate_selections(combo, selections, lookup, product["name"])
         except ComboError as exc:
             raise ShopError("invalid", str(exc)) from None
 

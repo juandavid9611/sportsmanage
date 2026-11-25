@@ -32,9 +32,12 @@ class ComboValueOut(CamelModel):
 
 
 class ComboSelectionOut(CamelModel):
-    """One item of a bought combo with what the buyer filled in (empty `values` = included, nothing to choose)."""
+    """One item of a bought combo: the product chosen and its size / name / number (empty `values` = nothing to
+    choose, e.g. the registration)."""
     item_key: str
     item_name: str
+    product_id: Optional[str] = None
+    product_name: Optional[str] = None
     values: List[ComboValueOut] = []
 
 
@@ -113,7 +116,8 @@ class OrderLineIn(CamelModel):
     quantity: int = Field(ge=1, le=1000)
     color: Optional[str] = None
     size: Optional[str] = None
-    # Combos only: {item_key: {field_key: value}} (sizes, chaqueta o saco, name and number on the shirt...).
+    # Combos only: {item_key: {productId?, size?, name?, number?}} (which product when the item offers several,
+    # its size, and the name and number printed on a personalized product such as the uniform).
     combo_selections: Optional[Dict[str, Dict[str, Any]]] = None
 
 

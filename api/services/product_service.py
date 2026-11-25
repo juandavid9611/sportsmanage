@@ -7,12 +7,19 @@ from api.schemas.files import FileSpec
 from services.product_rules import (
     effective_price, matches_query, normalize_price_sale, to_decimal, validate_price_sale,
 )
-from services.combo_rules import normalize_combo, wire_combo
+from services.combo_rules import check_combo_products, normalize_combo, wire_combo
 from services.search_token import decode_token, encode_token, fingerprint
 
 logger = logging.getLogger(__name__)
 
 SORTS = ("featured", "newest", "priceDesc", "priceAsc")
+
+
+def _combo_input(combo):
+    """Request combo -> what normalize_combo reads (component details sent back by the web are ignored)."""
+    if combo is None:
+        return None
+    return {**combo, "items": [{k: v for k, v in item.items() if k != "products"} for item in combo.get("items") or []]}
 
 
 def _check_combo_vs_variants(combo, sizes, colors) -> None:
@@ -29,16 +36,32 @@ class ProductService:
     def create_product(self, data: ProductCreate, account_id: str) -> ProductOut:
         """Raises ValueError (ComboError) for an invalid combo."""
         payload = data.model_dump(by_alias=False)
-        payload["combo"] = normalize_combo(payload.get("combo"))
+        payload["combo"] = normalize_combo(_combo_input(payload.get("combo")))
         _check_combo_vs_variants(payload["combo"], payload.get("sizes"), payload.get("colors"))
+        if payload["combo"]:
+            check_combo_products(payload["combo"], self._lookup(account_id))
         raw = self.repo.create(payload, account_id)
         return self._map_product(raw)
 
+    def _lookup(self, account_id: str, items: Optional[list] = None):
+        """Product by id within the account: from an already loaded list when given, else one read per id."""
+        if items is not None:
+            by_id = {it["id"]: it for it in items}
+            return by_id.get
+        cache: Dict[str, Any] = {}
+
+        def get(pid: str):
+            if pid not in cache:
+                cache[pid] = self.repo.get_by_id(pid, account_id)
+            return cache[pid]
+        return get
+
     def list_products(self, account_id: str, include_drafts: bool = True) -> list[ProductOut]:
         items = self.repo.list_all(account_id)
+        lookup = self._lookup(account_id, items)  # components may be drafts: look them up in the full list
         if not include_drafts:
             items = [it for it in items if it.get("publish", "published") == "published"]
-        return [self._map_product(it) for it in items]
+        return [self._map_product(it, lookup=lookup) for it in items]
 
     def get_product(
         self, product_id: str, account_id: str, get_presigned_url: bool = True, include_drafts: bool = True
@@ -46,7 +69,7 @@ class ProductService:
         raw = self.repo.get_by_id(product_id, account_id)
         if raw and not include_drafts and raw.get("publish", "published") != "published":
             return None
-        return self._map_product(raw, get_presigned_url) if raw else None
+        return self._map_product(raw, get_presigned_url, lookup=self._lookup(account_id)) if raw else None
 
     def search_products(
         self,
@@ -71,12 +94,14 @@ class ProductService:
         fp = fingerprint(params)
         offset = decode_token(next_token, account_id, fp) if next_token else 0
 
-        items = [it for it in self.repo.list_all(account_id) if self._matches(it, query, filters, publish)]
+        every = self.repo.list_all(account_id)
+        lookup = self._lookup(account_id, every)
+        items = [it for it in every if self._matches(it, query, filters, publish)]
         items.sort(key=self._sort_key(sort), reverse=sort in ("featured", "newest", "priceDesc"))
         page = items[offset: offset + limit]
         more = offset + limit < len(items)
         token = encode_token(account_id, offset + limit, fp) if more else None
-        return {"results": [self._map_product(it) for it in page], "limit": limit, "nextToken": token}
+        return {"results": [self._map_product(it, lookup=lookup) for it in page], "limit": limit, "nextToken": token}
 
     @staticmethod
     def _matches(item: Dict[str, Any], query, filters: dict, publish) -> bool:
@@ -126,7 +151,9 @@ class ProductService:
             validate_price_sale(price, sale)
 
         if "combo" in patch:
-            patch["combo"] = normalize_combo(patch["combo"])
+            patch["combo"] = normalize_combo(_combo_input(patch["combo"]))
+            if patch["combo"]:
+                check_combo_products(patch["combo"], self._lookup(account_id), self_id=product_id)
         if {"combo", "sizes", "colors"} & set(patch):
             _check_combo_vs_variants(
                 patch["combo"] if "combo" in patch else current.get("combo"),
@@ -157,7 +184,7 @@ class ProductService:
                 self.s3.delete_file(key)
             except Exception:
                 logger.warning("Failed to delete removed product image %s", key, exc_info=True)
-        return self._map_product(raw)
+        return self._map_product(raw, lookup=self._lookup(account_id))
 
     def delete_product(self, product_id: str, account_id: str) -> bool:
         return self.repo.delete(product_id, account_id)
@@ -203,7 +230,7 @@ class ProductService:
             raise ValueError(f"Product {product_id} not found")
         return keys
 
-    def _map_product(self, item: Dict[str, Any], get_presigned_url: bool = True) -> ProductOut:
+    def _map_product(self, item: Dict[str, Any], get_presigned_url: bool = True, lookup=None) -> ProductOut:
         """Map raw product data to ProductOut schema with optional S3 URL conversion"""
         reviews = sorted(item.get("reviews", []), key=lambda r: r.get("posted_at", ""), reverse=True)
         ratings = item.get("ratings", item.get("ratings_buckets", []))
@@ -252,7 +279,9 @@ class ProductService:
             sale_label=Label(**sale_label),
             sizes=item.get("sizes", []),
             sub_description=item.get("sub_description"),
-            combo=wire_combo(item.get("combo")),
+            personalization=bool(item.get("personalization")),
+            combo=wire_combo(item.get("combo"), lookup or self._lookup(item.get("account_id", "")),
+                             lambda key: self.s3.get_s3_public_url(key=key)) if item.get("combo") else None,
         )
 
 
