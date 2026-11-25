@@ -17,19 +17,36 @@ ACC, WS, ME = "acc1", "ws1", "u-admin"
 def test_normalize_ignores_exactly_the_documented_differences():
     before = {"status": 200, "body": [
         {"id": "t1", "eventType": "training", "name": "Entrenamiento Lunes", "createdAt": "2026-11-20T09:00:00",
-         "available": {"startDate": 1764000000000, "endDate": None}, "images": ["https://b/dev/tours/t1/a.jpg"]},
+         "calendarEventId": "c1", "available": {"startDate": 1764000000000, "endDate": None},
+         "images": ["https://b/dev/accounts/acc1/tours/t1/a.jpg"]},
         {"id": "c1", "start": 1764000000000, "createTour": True}]}
     after = {"status": 200, "body": [
         {"id": "c1", "start": "2025-11-24T16:00:00+00:00"},
         {"id": "t1", "eventType": "training", "name": "Entreno", "createdAt": "2026-11-20T14:00:00+00:00",
-         "available": {"startDate": "2025-11-24T16:00:00+00:00", "endDate": None},
-         "images": ["https://b/dev/events/t1/a.jpg"]}]}
-    assert verify.compare({"k": before}, {"k": after}) == []
+         "calendarEventId": "c1", "available": {"startDate": "2025-11-24T16:00:00+00:00", "endDate": None},
+         "images": ["https://b/dev/accounts/acc1/events/t1/a.jpg"]}]}
+    assert verify.compare({"k": before}, {"k": after}, divergent_titles={"c1"}) == []
+    assert verify.compare({"k": before}, {"k": after}) == ["k: [1]/name"]  # only the dry run's divergent ids
     after["body"][1]["bookers"] = {"u1": {"goals": 1}}
     after["body"][0]["title"] = "secret value"
-    problems = verify.compare({"k": before}, {"k": after})
+    problems = verify.compare({"k": before}, {"k": after}, divergent_titles={"c1"})
     assert problems == ["k: [0]/title (only in after)", "k: [1]/bookers (only in after)"]
     assert "secret" not in " ".join(problems)
+
+
+def test_the_image_rule_touches_paths_only():
+    assert verify.normalize({"name": "tours/ and /tours/ tours"}) == {"name": "tours/ and /tours/ tours"}
+    assert verify.normalize({"images": ["dev/accounts/a1/tours/t1/x.jpg"]}) == {
+        "images": ["dev/accounts/a1/events/t1/x.jpg"]}
+
+
+def test_a_failing_events_page_is_a_failure(api, monkeypatch):
+    client, svc = api
+    real = client.call
+    monkeypatch.setattr(client, "call", lambda m, p, params=None, body=None: (503, None) if p == "/events"
+                        else real(m, p, params, body))
+    reads = verify.snapshot(client, [WS], month="2026-12", events=True)
+    assert reads["events:ws1"]["status"] == 503 and verify.failed_reads(reads) == ["events:ws1"]
 
 
 def test_status_changes_and_missing_reads_are_reported_and_new_reads_skipped():

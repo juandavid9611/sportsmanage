@@ -5,13 +5,15 @@ For Tour, Calendar, ClubMatch, Event, Participation, ClubTournament, ClubRosterE
   1. point-in-time recovery must be ENABLED on every table, else exit 3 BEFORE anything is read;
   2. an on-demand backup per table ("pre-event-migration-<table>-<ts>");
   3. a strongly consistent full scan to <out>/<env>-<ts>/<table>.jsonl.gz (DynamoDB JSON, one item per line);
-  4. manifest.json with item counts, the sha256 of each file and the backup ARNs.
+  4. manifest.json with item counts, the sha256 of each file and the backup ARNs, rewritten after every table.
+The folder is 0700 and every file 0600; Binary attributes are written as base64.
 The export holds PII: write it OUTSIDE the repo (default ~/sportsmanage-exports) and never commit it.
 
 Usage:
     python -m migrations.event_migration.export_tables --env dev [--out ~/sportsmanage-exports]
 """
 import argparse
+import base64
 import gzip
 import hashlib
 import json
@@ -21,7 +23,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from boto3.dynamodb.types import TypeSerializer  # noqa: E402
+from boto3.dynamodb.types import Binary, TypeSerializer  # noqa: E402
 
 from migrations.event_migration import common  # noqa: E402
 
@@ -36,6 +38,29 @@ def _sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+def _json_default(value):
+    """Binary attributes (DynamoDB B / BS) as base64 text; nothing else is expected."""
+    if isinstance(value, Binary):
+        value = value.value
+    if isinstance(value, (bytes, bytearray)):
+        return base64.b64encode(bytes(value)).decode("ascii")
+    raise TypeError(f"cannot serialize {type(value).__name__}")
+
+
+def _private_file(path: str):
+    """A new file readable by the owner only (0600)."""
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+
+
+def _write_manifest(folder: str, manifest: dict) -> None:
+    """Rewritten after every table, so a crash keeps what was exported so far."""
+    path = os.path.join(folder, "manifest.json")
+    tmp = path + ".tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True)
+    os.replace(tmp, path)
+
+
 def run(env: str, out: str, *, now: datetime | None = None) -> int:
     names = common.table_names(common.EXPORT_TABLES)
     code = common.check_environment(names, env)
@@ -46,21 +71,23 @@ def run(env: str, out: str, *, now: datetime | None = None) -> int:
         return code
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     folder = os.path.join(os.path.expanduser(out), f"{env}-{stamp}")
-    os.makedirs(folder, exist_ok=False)
+    os.makedirs(folder, mode=0o700, exist_ok=False)
+    os.chmod(folder, 0o700)  # makedirs honours the umask
     manifest = {"env": env, "created_at": stamp, "tables": {}}
+    _write_manifest(folder, manifest)
     for label, name in names.items():
         backup = common.client().create_backup(TableName=name, BackupName=f"pre-event-migration-{label}-{stamp}")
         items = common.scan_all(name)
         path = os.path.join(folder, f"{label}.jsonl.gz")
-        with gzip.open(path, "wt", encoding="utf-8") as fh:
+        with _private_file(path) as raw, gzip.open(raw, "wt", encoding="utf-8") as fh:
             for item in items:
-                fh.write(json.dumps({k: _SERIALIZER.serialize(v) for k, v in item.items()}, sort_keys=True) + "\n")
+                line = {k: _SERIALIZER.serialize(v) for k, v in item.items()}
+                fh.write(json.dumps(line, sort_keys=True, default=_json_default) + "\n")
         manifest["tables"][label] = {"table_name": name, "items": len(items), "file": os.path.basename(path),
                                      "sha256": _sha256(path),
                                      "backup_arn": backup["BackupDetails"]["BackupArn"]}
+        _write_manifest(folder, manifest)
         print(f"  {label}: {len(items)} items, backup {backup['BackupDetails']['BackupArn']}")
-    with open(os.path.join(folder, "manifest.json"), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, indent=2, sort_keys=True)
     print(f"Export written to {folder} (PII: keep it outside the repo).")
     return common.EXIT_OK
 

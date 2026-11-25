@@ -6,7 +6,9 @@
                            public overview, the votation preview, the insights, the users analytics, and with
                            --events also GET /events (every page) and 20 sampled GET /events/{id}.
   --compare before.json    take the same reads again and compare them, ignoring the documented differences
-                           (D11 dates as instants, D12 training titles, D13 image keys, createdAt, createTour).
+                           (D11 dates as instants, D12 titles of the dry run's divergent_title ids given with
+                           --divergent-titles, D13 image key paths, createdAt, createTour). A non-200 /events read
+                           is a failure.
                            Prints the differing keys and paths only, never values. Exit 0 only when equal.
   --write-checks           in --workspace (a TEST workspace): create an event, RSVP yes and no, patch a booker stat,
                            set a score, save a one-entry lineup on a test match of a test competition; read every
@@ -25,6 +27,7 @@ import base64
 import json
 import os
 import random
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -69,17 +72,18 @@ def token_subject(token: str) -> str | None:
 
 # ── snapshot and compare ──
 
-def _all_events(api: Api, workspace: str) -> list[dict]:
+def _all_events(api: Api, workspace: str) -> tuple[int, list[dict]]:
+    """(status, every item); a non-200 page stops the read and is a failure."""
     items, cursor = [], None
     while True:
         params = {"workspace_id": workspace, "limit": 200, **({"cursor": cursor} if cursor else {})}
         status, body = api.call("GET", "/events", params)
         if status != 200:
-            return items
+            return status, items
         items += body.get("items", [])
         cursor = body.get("next_cursor")
         if not cursor:
-            return items
+            return 200, items
 
 
 def snapshot(api: Api, workspaces: list[str], *, month: str, events: bool = False, seed: int = 7) -> dict:
@@ -104,22 +108,31 @@ def snapshot(api: Api, workspaces: list[str], *, month: str, events: bool = Fals
         for path in ("/assists_stats", "/top_goals_and_assists", "/workspace_assists_stats", "/wins_draws_loses"):
             read(f"analytics:{ws}:{path}", path, p)
         if events:
-            items = _all_events(api, ws)
-            reads[f"events:{ws}"] = {"status": 200, "body": items}
+            status, items = _all_events(api, ws)
+            reads[f"events:{ws}"] = {"status": status, "body": items}
             for item in random.Random(seed).sample(items, min(SAMPLED_EVENTS, len(items))):
                 read(f"event:{item['id']}", f"/events/{item['id']}")
     return reads
 
 
-def normalize(value: Any, parent: dict | None = None) -> Any:
-    """The documented differences, applied the same way to both sides."""
+_IMAGE_PATH = re.compile(r"(/accounts/[^/]+/)tours/")
+
+
+def failed_reads(reads: dict) -> list[str]:
+    """The /events reads that did not answer 200 (they are failures, not differences)."""
+    return sorted(k for k, v in reads.items() if k.startswith(("events:", "event:")) and v.get("status") != 200)
+
+
+def normalize(value: Any, divergent_titles: frozenset = frozenset()) -> Any:
+    """The documented differences, applied the same way to both sides. D12 masks the title only for the calendar
+    ids the dry run listed as divergent_title; D13 rewrites the image path segment only."""
     if isinstance(value, list):
-        out = [normalize(v) for v in value]
+        out = [normalize(v, divergent_titles) for v in value]
         if all(isinstance(v, dict) and "id" in v for v in out):
             out.sort(key=lambda v: str(v["id"]))
         return out
     if isinstance(value, str):
-        return value.replace("/tours/", "/events/")                           # D13
+        return _IMAGE_PATH.sub(r"\1events/", value)                          # D13
     if not isinstance(value, dict):
         return value
     out = {}
@@ -131,9 +144,9 @@ def normalize(value: Any, parent: dict | None = None) -> Any:
         elif key == "available" and isinstance(v, dict):
             out[key] = {k: to_utc_iso(x) if x is not None else None for k, x in v.items()}
         else:
-            out[key] = normalize(v, value)
-    if out.get("eventType") == "training" and "name" in out:                  # D12
-        out["name"] = "<training title>"
+            out[key] = normalize(v, divergent_titles)
+    if "name" in out and out.get("calendarEventId") in divergent_titles:        # D12
+        out["name"] = "<divergent title>"
     return out
 
 
@@ -153,7 +166,7 @@ def diff_paths(before: Any, after: Any, path: str = "") -> list[str]:
     return [] if before == after else [path or "/"]
 
 
-def compare(before: dict, after: dict) -> list[str]:
+def compare(before: dict, after: dict, divergent_titles: set | frozenset = frozenset()) -> list[str]:
     problems = []
     for key in sorted(before):
         if key not in after:
@@ -162,7 +175,8 @@ def compare(before: dict, after: dict) -> list[str]:
         if b["status"] != a["status"]:
             problems.append(f"{key}: status {b['status']} != {a['status']}")
             continue
-        problems += [f"{key}: {p}" for p in diff_paths(normalize(b["body"]), normalize(a["body"]))]
+        titles = frozenset(divergent_titles)
+        problems += [f"{key}: {p}" for p in diff_paths(normalize(b["body"], titles), normalize(a["body"], titles))]
     return problems
 
 
@@ -245,6 +259,8 @@ def main() -> None:
     group.add_argument("--compare")
     group.add_argument("--write-checks", action="store_true")
     parser.add_argument("--workspace", help="the TEST workspace of --write-checks")
+    parser.add_argument("--divergent-titles", default="",
+                        help="comma-separated calendar ids of the dry run's divergent_title list (D12)")
     args = parser.parse_args()
     token = os.environ.get("SM_ID_TOKEN")
     if not token:
@@ -258,17 +274,20 @@ def main() -> None:
             sys.exit(2)
         sys.exit(1 if write_checks(api, args.workspace, token_subject(token)) else 0)
     reads = snapshot(api, workspaces, month=args.month, events=args.events)
+    failed = failed_reads(reads)
+    for key in failed:
+        print(f"  FAIL {key}: status {reads[key]['status']}")
     if args.snapshot:
         with open(args.snapshot, "w", encoding="utf-8") as fh:
             json.dump(reads, fh)
         print(f"snapshot of {len(reads)} reads written to {args.snapshot} (PII: keep it outside the repo)")
-        sys.exit(0)
+        sys.exit(1 if failed else 0)
     with open(args.compare, encoding="utf-8") as fh:
-        problems = compare(json.load(fh), reads)
+        problems = compare(json.load(fh), reads, {i for i in args.divergent_titles.split(",") if i})
     for problem in problems:
         print(f"  DIFF {problem}")
     print("No differences." if not problems else f"{len(problems)} differences.")
-    sys.exit(1 if problems else 0)
+    sys.exit(1 if problems or failed else 0)
 
 
 if __name__ == "__main__":

@@ -323,3 +323,32 @@ def test_reverse_dry_run_prints_what_it_writes_and_never_crosses_accounts(db, ca
     db.Table("test-Tour").put_item(Item={"id": "t2", "account_id": "acc-other", "tour_name": "otra cuenta"})
     assert reverse_events.run("prod", NOW, owner_ok=True, execute=True) == 1
     assert db.Table("test-Tour").get_item(Key={"id": "t2"})["Item"]["tour_name"] == "otra cuenta"
+
+
+def test_export_is_private_incremental_and_binary_safe(db, tmp_path, monkeypatch):
+    import os
+    import stat
+    from datetime import datetime, timezone
+    from boto3.dynamodb.types import Binary
+    db.Table("test-Tour").put_item(Item={"id": "tb", "account_id": "acc1", "blob": Binary(b"\x00\xff")})
+    real_scan = export_tables.common.scan_all
+    calls = []
+
+    def crash_on_the_third(name):
+        calls.append(name)
+        if len(calls) == 3:
+            raise RuntimeError("network down")
+        return real_scan(name)
+
+    monkeypatch.setattr(export_tables.common, "scan_all", crash_on_the_third)
+    with pytest.raises(RuntimeError):
+        export_tables.run("prod", str(tmp_path), now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    folder = tmp_path / "prod-20261201T000000Z"
+    assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert list(manifest["tables"]) == ["Calendar", "Tour"]  # what was exported before the crash is kept
+    for path in folder.iterdir():
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600, path.name
+    lines = [json.loads(line) for line in gzip.open(folder / "Tour.jsonl.gz", "rt").read().splitlines()]
+    blob = next(line for line in lines if line["id"]["S"] == "tb")["blob"]
+    assert blob == {"B": "AP8="}  # base64 of the bytes
