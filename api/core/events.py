@@ -2,9 +2,6 @@
 the `ClubEvent` table (plan remove-tour-term). Pure functions only: attributes, the `/events` wire view, the date and
 type rules, body validation, the RSVP rules, booker and lineup validation.
 
-Named `event_model` while the old read-model module `core/events.py` is still imported by the old services; Part 3 of
-R2 deletes that module and renames this one to `core/events.py`.
-
 Ids (D3, D4): migrated events keep the read-model id (tour id, "cal_<calendar id>", "cm_<match id>"); new events get a
 uuid4 hex. `calendar_event_id` and `club_match_id` hold the legacy ids (sparse indexes resolve them). Absent values are
 omitted, never stored as None: they key sparse indexes.

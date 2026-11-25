@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.account_type import is_club
-from core.event_model import has_details, to_utc_iso
+from core.events import has_details, to_utc_iso
 
 CACHE_TTL_SECONDS = 60
 CACHE_MAX_ENTRIES = 256
@@ -42,7 +42,7 @@ def _to_int(value: Any) -> int | None:
 
 
 def _parse_start(value: Any) -> datetime | None:
-    """An event's start_at (ISO-8601 UTC; any form core.event_model.to_utc_iso reads)."""
+    """An event's start_at (ISO-8601 UTC; any form core.events.to_utc_iso reads)."""
     instant = to_utc_iso(value)
     return datetime.fromisoformat(instant) if instant else None
 

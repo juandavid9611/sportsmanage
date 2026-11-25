@@ -5,14 +5,14 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from repositories.votation_repo_ddb import VotationRepo
-from core.event_model import has_details, to_utc_iso
+from core.events import has_details, to_utc_iso
 from services.notification_orchestator import Notifications
 
 BOGOTA_TZ = ZoneInfo("America/Bogota")  # UTC-5
 
 
 def _parse_start(start_at: Any) -> datetime | None:
-    """An event's `start_at` (ISO-8601 UTC, core.event_model.to_utc_iso) as a datetime in America/Bogota."""
+    """An event's `start_at` (ISO-8601 UTC, core.events.to_utc_iso) as a datetime in America/Bogota."""
     instant = to_utc_iso(start_at)
     return datetime.fromisoformat(instant).astimezone(BOGOTA_TZ) if instant else None
 

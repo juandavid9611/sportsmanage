@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Iterable
 
-from core.event_model import BOGOTA, event_type, to_utc_iso
+from core.events import BOGOTA, event_type, to_utc_iso
 
 CAL_PREFIX = "cal_"
 MATCH_PREFIX = "cm_"

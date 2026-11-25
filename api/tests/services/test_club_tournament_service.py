@@ -2,7 +2,7 @@ import unittest
 
 from services.club_tournament_service import normalize_roster_identity
 
-# The match, lineup and stat rules moved to core/event_model.py (tests/test_event_model.py).
+# The match, lineup and stat rules moved to core/events.py (tests/test_events_core.py).
 
 
 class TestRosterIdentity(unittest.TestCase):

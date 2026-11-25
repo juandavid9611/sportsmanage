@@ -1,19 +1,16 @@
 """DynamoDB access for the canonical club Event (table `ClubEvent`, env CLUB_EVENT_TABLE_NAME). No business rules
-here: what an event contains is decided in core/event_model.py.
+here: what an event contains is decided in core/events.py.
 
 Tenant isolation: every read checks `account_id` (on the item, or as a filter on each GSI row) and every write is
 conditioned on it, so an id of another account behaves exactly like a missing one. Absent values are never stored as
 None and index keys never as "" (the six GSIs are sparse).
-
-Named `ClubEventRepo` while `repositories/event_repo_ddb.py` still holds the read-model `EventRepo`; Part 3 of R2
-renames it.
 """
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
-from core.event_model import INDEX_KEYS, LINEUP_STAT_KEYS
+from core.events import INDEX_KEYS, LINEUP_STAT_KEYS
 from .ddb_session import club_event_table
 from .ddb_transactions import query_all
 
@@ -36,7 +33,7 @@ def _check_values(fields: dict[str, Any]) -> None:
             raise ValueError(f"{key} cannot be empty (it keys an index)")
 
 
-class ClubEventRepo:
+class EventRepo:
     def __init__(self):
         self._table = club_event_table()
 

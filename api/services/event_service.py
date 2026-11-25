@@ -1,4 +1,4 @@
-"""The canonical club Event service (plan remove-tour-term, R2.3): every event read and write, on ClubEventRepo.
+"""The canonical club Event service (plan remove-tour-term, R2.3): every event read and write, on EventRepo.
 
 Replaces TourService, CalendarService, the match part of ClubTournamentService and builders/tour_builder.py. Every
 write first checks EventWrites (the migration freeze), then writes ONE item; after it the Participation mirrors run
@@ -7,8 +7,6 @@ with the stored item before and after the write (booker rows `{event_id}#{user_i
 
 Tenant isolation is the repo's (account_id on every read and write); workspace checks are the caller's (the routers
 answer 400 when an event is not in the requested workspace, as the old routes did).
-
-Named ClubEventService while the old services exist; Part 3 renames it EventService.
 """
 import base64
 import binascii
@@ -19,7 +17,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Iterable
 from uuid import uuid4
 
-from core.event_model import (
+from core.events import (
     EventValidationError, apply_map_ops, apply_rsvp, booker_field, booker_has_recorded_data, lineup_entry_index,
     new_event, parse_lineup_stat, public_view, to_utc_iso, update_fields, validate_lineup,
 )
@@ -97,11 +95,11 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
     return key
 
 
-class ClubEventService:
+class EventService:
     def __init__(self, repo, *, writes, s3, notifier=None, user_svc=None, competitions=None, roster=None,
                  participation_sync=None, lineup_sync=None, clock: Callable[[], str] = _utc_now,
                  new_id: Callable[[], str] = _new_id) -> None:
-        self.repo = repo                    # ClubEventRepo
+        self.repo = repo                    # EventRepo
         self.writes = writes                # EventWrites
         self.s3 = s3                        # S3Adapter
         self.notifier = notifier            # Notifications (calendar_event_created)
@@ -251,7 +249,7 @@ class ClubEventService:
             logger.warning("lineup mirror failed", exc_info=True)
 
     def participate(self, event_id: str, account_id: str, user: dict[str, Any], value: bool) -> dict | None:
-        """RSVP yes/no (core.event_model.apply_rsvp rules), each map key written atomically."""
+        """RSVP yes/no (core.events.apply_rsvp rules), each map key written atomically."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
@@ -272,7 +270,7 @@ class ClubEventService:
         return after
 
     def patch_booker(self, event_id: str, account_id: str, user_id: str, name: str, value: Any) -> dict | None:
-        """Set one field of one booker (core.event_model.booker_field rules). Returns the event's bookers."""
+        """Set one field of one booker (core.events.booker_field rules). Returns the event's bookers."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:

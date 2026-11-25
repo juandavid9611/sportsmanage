@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.lineups import stat_conflicts  # noqa: E402
 from utils.env_utils import same_environment  # noqa: E402
-from repositories.club_event_repo_ddb import ClubEventRepo  # noqa: E402
+from repositories.event_repo_ddb import EventRepo  # noqa: E402
 from repositories.club_roster_repo_ddb import ClubRosterRepo  # noqa: E402
 from repositories.participation_repo_ddb import ParticipationRepo  # noqa: E402
 from services.event_lineup_sync import EventLineupSync  # noqa: E402
@@ -77,7 +77,7 @@ def run(do_repair: bool) -> int:
     failures: list[str] = []
     sync = EventLineupSync(ParticipationRepo(), ClubRosterRepo(),
                            alert=lambda **kw: failures.append(str(kw.get("detail_fields"))))
-    events = ClubEventRepo()
+    events = EventRepo()
     per_account: dict[str, set[str]] = {}
     for rid in drifted:
         row = by_id[rid]

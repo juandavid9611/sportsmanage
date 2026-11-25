@@ -1,11 +1,11 @@
-"""core/event_model.py: the canonical Event rules, one test per rule, ported from the tests of the old sources
+"""core/events.py: the canonical Event rules, one test per rule, ported from the tests of the old sources
 (test_events_core, services/test_calendar_participate, test_tour_participation_hooks,
 services/test_club_tournament_service)."""
 from decimal import Decimal
 
 import pytest
 
-from core.event_model import (
+from core.events import (
     EVENT_ATTRIBUTES, INTERNAL_ATTRIBUTES, WIRE_FIELDS, EventValidationError, apply_map_ops, apply_rsvp, booker_field,
     event_type, has_details, lineup_entry_index, new_booker, new_event, parse_lineup_stat, public_view, to_utc_iso,
     update_fields, validate_lineup, validate_match_date,

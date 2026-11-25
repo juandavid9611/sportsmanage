@@ -7,7 +7,7 @@ load_dotenv(find_dotenv(".env", usecwd=True), override=True)
 from api.users import router as users_router
 from fastapi.middleware.cors import CORSMiddleware
 from api.payments import router as payments_router
-from api.events import club_events_router as events_router
+from api.events import router as events_router
 from api.legacy_routes import calendar_router, matches_router, tours_router
 from api.scheduled import router as scheduled_router
 from api.workspaces import router as workspaces_router

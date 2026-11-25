@@ -225,7 +225,7 @@ def get_insights_service():
     try:
         from repositories.participation_repo_ddb import ParticipationRepo
         from services.insights_service import InsightsService
-        return InsightsService(get_club_event_repo(), ParticipationRepo(), get_user_service(), get_membership_service())
+        return InsightsService(get_event_repo(), ParticipationRepo(), get_user_service(), get_membership_service())
     except Exception:  # noqa: BLE001 - insights must never break a request
         logging.getLogger(__name__).warning("insights disabled: could not be built", exc_info=True)
         return None
@@ -242,7 +242,7 @@ def get_user_service() -> UserService:
         s3, 
         get_notification_orchestator(), 
         cog_wrapper, 
-        event_repo=get_club_event_repo(),
+        event_repo=get_event_repo(),
         membership_svc=membership_svc, 
         get_account_svc=get_account_service,
         participation_reads=get_participation_reads(),
@@ -255,7 +255,7 @@ def get_workspace_service() -> WorkspaceService:
         repo,
         membership_svc=membership_svc,
         account_svc=get_account_service(),
-        event_repo=get_club_event_repo(),
+        event_repo=get_event_repo(),
     )
 
 
@@ -376,7 +376,7 @@ def get_budget_read_service() -> BudgetReadService:
 
 def get_votation_service() -> VotationService:
     repo = VotationRepo()
-    return VotationService(repo, get_club_event_repo(), get_user_service(), get_notification_orchestator(),
+    return VotationService(repo, get_event_repo(), get_user_service(), get_notification_orchestator(),
                            participation_reads=get_participation_reads())
 
 
@@ -393,13 +393,13 @@ def get_training_session_service() -> TrainingSessionService:
 
 
 def get_club_tournament_service() -> ClubTournamentService:
-    return ClubTournamentService(ClubTournamentRepo(), ClubRosterRepo(), events=get_club_event_service())
+    return ClubTournamentService(ClubTournamentRepo(), ClubRosterRepo(), events=get_event_service())
 
 
-def get_club_event_repo():
-    """The canonical club Event repo (ClubEvent table). Part 3 renames it get_event_repo."""
-    from repositories.club_event_repo_ddb import ClubEventRepo
-    return ClubEventRepo()
+def get_event_repo():
+    """The canonical club Event repo (ClubEvent table)."""
+    from repositories.event_repo_ddb import EventRepo
+    return EventRepo()
 
 
 def get_event_writes():
@@ -407,14 +407,14 @@ def get_event_writes():
     return EventWrites()
 
 
-def get_club_event_service():
+def get_event_service():
     """The canonical club Event service (ClubEvent table), or None when CLUB_EVENT_TABLE_NAME is not configured
-    (the /events item routes then answer 503). Part 3 of remove-tour-term renames it get_event_service."""
+    (the /events routes then answer 503)."""
     if not os.environ.get("CLUB_EVENT_TABLE_NAME"):
         return None
-    from services.club_event_service import ClubEventService
-    return ClubEventService(
-        get_club_event_repo(), writes=get_event_writes(), s3=S3Adapter(), notifier=get_notification_orchestator(),
+    from services.event_service import EventService
+    return EventService(
+        get_event_repo(), writes=get_event_writes(), s3=S3Adapter(), notifier=get_notification_orchestator(),
         user_svc=get_user_service(), competitions=ClubTournamentRepo(), roster=ClubRosterRepo(),
         participation_sync=get_participation_sync(), lineup_sync=get_event_lineup_sync())
 
@@ -436,7 +436,7 @@ def get_public_club_service() -> PublicClubService:
             account_repo=AccountRepo(),
             membership_repo=MembershipRepo(),
             workspace_repo=WorkspaceRepo(),
-            event_repo=get_club_event_repo(),
+            event_repo=get_event_repo(),
             tournament_repo=TournamentRepo(),
             tournament_service=get_tournament_service(),
             s3=S3Adapter(),

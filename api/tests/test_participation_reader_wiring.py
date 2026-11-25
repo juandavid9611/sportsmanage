@@ -324,7 +324,7 @@ def test_di_reads_is_a_process_wide_instance(di_mod, monkeypatch):
     assert first is not None and di_mod.get_participation_reads() is first
     for name in ("UserRepo", "S3Adapter", "VotationRepo"):
         monkeypatch.setattr(di_mod, name, lambda: None)
-    for name in ("get_cognito_wrapper", "get_club_event_repo", "get_membership_service", "get_notification_orchestator"):
+    for name in ("get_cognito_wrapper", "get_event_repo", "get_membership_service", "get_notification_orchestator"):
         monkeypatch.setattr(di_mod, name, lambda: None)
     assert di_mod.get_user_service()._participation_reads is first
     assert di_mod.get_votation_service()._participation_reads is first

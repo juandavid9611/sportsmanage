@@ -1,8 +1,8 @@
-"""ClubEventRepo on the moto ClubEvent table: tenant isolation on every read and conditional write, legacy id
+"""EventRepo on the moto ClubEvent table: tenant isolation on every read and conditional write, legacy id
 resolution (D4), windows and cursors, atomic map and lineup writes, absent values never stored as None."""
 import pytest
 
-from repositories.club_event_repo_ddb import ClubEventRepo, InvalidStartKey
+from repositories.event_repo_ddb import EventRepo, InvalidStartKey
 
 NOW = "2026-11-24T10:00:00+00:00"
 LATER = "2026-11-24T11:00:00+00:00"
@@ -20,7 +20,7 @@ def event(event_id="e1", account_id="acc1", workspace_id="ws1", start="2026-12-0
 
 @pytest.fixture
 def repo(finance_db):
-    return ClubEventRepo()
+    return EventRepo()
 
 
 @pytest.fixture

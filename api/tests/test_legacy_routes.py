@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from core.event_model import to_utc_iso
+from core.events import to_utc_iso
 from tests.finance.conftest import finance_db  # noqa: F401  (the moto tables)
 from tests.finance.legacy_wire_capture import (
     ACC, ADMIN, FIXED_UTC, WS, _Accounts, _Notifier, _Users, _normalize, _plain, _scan,
@@ -58,19 +58,19 @@ def _client(ctx):
         import auth
         import di
         from api import legacy_routes
-    from repositories.club_event_repo_ddb import ClubEventRepo
+    from repositories.event_repo_ddb import EventRepo
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.participation_repo_ddb import ParticipationRepo
     from repositories.s3_adapter import S3Adapter
-    from services.club_event_service import ClubEventService
+    from services.event_service import EventService
     from services.event_lineup_sync import EventLineupSync
     from services.event_writes import EventWrites
     from services.participation_sync import ParticipationSync
 
     participations = ParticipationRepo()
-    svc = ClubEventService(
-        ClubEventRepo(), writes=EventWrites(), s3=S3Adapter(), notifier=_Notifier(), user_svc=_Users(),
+    svc = EventService(
+        EventRepo(), writes=EventWrites(), s3=S3Adapter(), notifier=_Notifier(), user_svc=_Users(),
         competitions=ClubTournamentRepo(), roster=ClubRosterRepo(),
         participation_sync=ParticipationSync(participations, clock=lambda: FIXED_UTC, alert=lambda **k: None),
         lineup_sync=EventLineupSync(participations, ClubRosterRepo(), clock=lambda: FIXED_UTC,
@@ -80,7 +80,7 @@ def _client(ctx):
     for router in (legacy_routes.calendar_router, legacy_routes.tours_router, legacy_routes.matches_router):
         app.include_router(router)
     app.dependency_overrides.update({
-        di.get_club_event_service: lambda: svc,
+        di.get_event_service: lambda: svc,
         di.get_account_service: _Accounts,
         auth.get_current_user: lambda: ctx["user"],
         auth.get_account_id: lambda: ctx["account"],

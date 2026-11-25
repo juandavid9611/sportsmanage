@@ -9,7 +9,7 @@ from repositories.user_repo_ddb import UserRepo
 from api.schemas.users import CreateUser, PutUser, PutUserAvatar, PutUserMetrics, UserConfirmationStatus, UserStatus
 from services.notification_orchestator import Notifications
 from services.membership_service import MembershipService
-from core.event_model import has_details
+from core.events import has_details
 
 class UserNotFound(ValueError):
     """User does not exist or has no membership in the requested account."""

@@ -2,8 +2,8 @@
 
 `/calendar`, `/tours` and `/club-tournaments/{tournament_id}/matches*` keep their paths, permissions, bodies, status
 codes and answers (core/legacy_wire.py), so the old web bundle keeps working until R3 ships. Every id goes through
-ClubEventRepo.resolve (event id, legacy calendar id, legacy match id). Each call logs INFO `deprecated route used`
-with the route template and the account id only. Not included in app.py yet: Part 3 swaps the old routers for these.
+EventRepo.resolve (event id, legacy calendar id, legacy match id). Each call logs INFO `deprecated route used`
+with the route template and the account id only. Served until R4 (then deleted with core/legacy_wire.py).
 """
 import logging
 from typing import Any
@@ -14,12 +14,12 @@ from api.events import EDITORS, MANAGERS, PARTICIPANTS, event_errors
 from api.schemas.club_tournaments import LineupEntryStatPatch, LineupIn, MatchIn
 from api.schemas.files import FileSpec
 from auth import ClubAccountChecker, PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
-from core.event_model import validate_match_date
+from core.events import validate_match_date
 from core.legacy_wire import (
     D8_LINK_DETAIL, ParticipationRequest, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
     to_calendar_item, to_match_item, to_tour_item, tour_body,
 )
-from di import get_club_event_service
+from di import get_event_service
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ def _calendar_event(svc, any_id: str, account_id: str, workspace_id: str) -> dic
 
 @calendar_router.get("", dependencies=[Depends(ACCOUNT_MEMBERS)])
 async def get_calendar(workspace_id: str = Query(None), account_id: str = Depends(get_account_id),
-                       svc=Depends(get_club_event_service)):
+                       svc=Depends(get_event_service)):
     svc = _service(svc)
     events = (svc.repo.list_all_of_workspace(workspace_id, account_id) if workspace_id
               else svc.repo.list_by_account(account_id))
@@ -75,7 +75,7 @@ async def get_calendar(workspace_id: str = Query(None), account_id: str = Depend
 
 @calendar_router.post("", dependencies=[Depends(EDITORS)])
 async def create_calendar_event(put: PutCalendarEvent, workspace_id: str = Query(...),
-                                account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                                account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     if not put.group:
         put.group = workspace_id
@@ -101,7 +101,7 @@ async def create_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
 
 @calendar_router.put("", dependencies=[Depends(EDITORS)])
 async def update_calendar_event(put: PutCalendarEvent, workspace_id: str = Query(...),
-                                account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                                account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _calendar_event(svc, put.id, account_id, workspace_id)
     if put.clubMatchId is not None and (put.clubMatchId or None) != event.get("club_match_id"):
@@ -118,7 +118,7 @@ async def update_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
 
 @calendar_router.delete("/{calendar_event_id}", dependencies=[Depends(EDITORS)])
 async def delete_calendar_event(calendar_event_id: str, workspace_id: str = Query(...),
-                                account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                                account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _calendar_event(svc, calendar_event_id, account_id, workspace_id)
     with event_errors():
@@ -134,7 +134,7 @@ async def delete_calendar_event(calendar_event_id: str, workspace_id: str = Quer
 async def participate_calendar_event(calendar_event_id: str, participate_data: ParticipationRequest,
                                      workspace_id: str = Query(...), user: dict = Depends(get_current_user),
                                      account_id: str = Depends(get_account_id),
-                                     svc=Depends(get_club_event_service)) -> dict:
+                                     svc=Depends(get_event_service)) -> dict:
     svc = _service(svc)
     event = _calendar_event(svc, calendar_event_id, account_id, workspace_id)
     with event_errors():
@@ -155,7 +155,7 @@ def _tour(svc, tour_id: str, account_id: str, workspace_id: str | None = None) -
 
 @tours_router.get("", dependencies=[Depends(ACCOUNT_MEMBERS)])
 async def list_tours(workspace_id: str | None = None, tour_type: str | None = None,
-                     account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                     account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     events = (svc.repo.list_all_of_workspace(workspace_id, account_id) if workspace_id
               else svc.repo.list_by_account(account_id))
@@ -165,7 +165,7 @@ async def list_tours(workspace_id: str | None = None, tour_type: str | None = No
 
 @tours_router.post("", dependencies=[Depends(EDITORS)])
 async def create_tour(put_tour: PutTour, workspace_id: str = Query(...), account_id: str = Depends(get_account_id),
-                      svc=Depends(get_club_event_service)):
+                      svc=Depends(get_event_service)):
     svc = _service(svc)
     if not put_tour.group:
         put_tour.group = workspace_id
@@ -178,14 +178,14 @@ async def create_tour(put_tour: PutTour, workspace_id: str = Query(...), account
 
 
 @tours_router.get("/{tour_id}", dependencies=[Depends(ACCOUNT_MEMBERS)])
-async def get_tour(tour_id: str, account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+async def get_tour(tour_id: str, account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     return to_tour_item(_tour(svc, tour_id, account_id), _images(svc))
 
 
 @tours_router.put("/{tour_id}", dependencies=[Depends(EDITORS)])
 async def update_tour(tour_id: str, put_tour: PutTour, workspace_id: str = Query(...),
-                      account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                      account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     with event_errors():
@@ -195,7 +195,7 @@ async def update_tour(tour_id: str, put_tour: PutTour, workspace_id: str = Query
 
 @tours_router.delete("/{tour_id}", dependencies=[Depends(EDITORS)])
 async def delete_tour(tour_id: str, workspace_id: str = Query(...), account_id: str = Depends(get_account_id),
-                      svc=Depends(get_club_event_service)):
+                      svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     if is_match(event):
@@ -208,7 +208,7 @@ async def delete_tour(tour_id: str, workspace_id: str = Query(...), account_id: 
 @tours_router.post("/{tour_id}/generate-presigned-urls", dependencies=[Depends(EDITORS)])
 async def generate_tour_presigned_urls(tour_id: str, files: list[FileSpec] = Body(..., embed=False),
                                        workspace_id: str = Query(...), account_id: str = Depends(get_account_id),
-                                       svc=Depends(get_club_event_service)):
+                                       svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     with event_errors():
@@ -222,7 +222,7 @@ async def generate_tour_presigned_urls(tour_id: str, files: list[FileSpec] = Bod
 @tours_router.post("/{tour_id}/add_images", dependencies=[Depends(EDITORS)])
 async def add_tour_images(tour_id: str, file_names: list[str] = Body(..., embed=False),
                           workspace_id: str = Query(...), account_id: str = Depends(get_account_id),
-                          svc=Depends(get_club_event_service)):
+                          svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     with event_errors():
@@ -232,7 +232,7 @@ async def add_tour_images(tour_id: str, file_names: list[str] = Body(..., embed=
 @tours_router.patch("/{tour_id}/bookers/{booker_id}", dependencies=[Depends(EDITORS)])
 async def update_booker_property(tour_id: str, booker_id: str, patch_property: PatchProperty,
                                  workspace_id: str = Query(...), account_id: str = Depends(get_account_id),
-                                 svc=Depends(get_club_event_service)):
+                                 svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     with event_errors():
@@ -259,7 +259,7 @@ def _match(svc, tournament_id: str, match_id: str, workspace_id: str, account_id
 
 @matches_router.get("", dependencies=[Depends(MATCH_READERS)])
 async def list_matches(tournament_id: str, workspace_id: str = Query(...), account_id: str = Depends(get_account_id),
-                       svc=Depends(get_club_event_service)):
+                       svc=Depends(get_event_service)):
     svc = _service(svc)
     _competition(svc, tournament_id, workspace_id, account_id)
     return [to_match_item(e) for e in svc.repo.list_by_competition(tournament_id, account_id) if is_match(e)]
@@ -267,7 +267,7 @@ async def list_matches(tournament_id: str, workspace_id: str = Query(...), accou
 
 @matches_router.post("", dependencies=[Depends(MANAGERS)])
 async def create_match(tournament_id: str, body: MatchIn, workspace_id: str = Query(...),
-                       account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                       account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     _competition(svc, tournament_id, workspace_id, account_id)
     with event_errors():
@@ -279,7 +279,7 @@ async def create_match(tournament_id: str, body: MatchIn, workspace_id: str = Qu
 
 @matches_router.put("/{match_id}", dependencies=[Depends(MANAGERS)])
 async def update_match(tournament_id: str, match_id: str, body: MatchIn, workspace_id: str = Query(...),
-                       account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                       account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _match(svc, tournament_id, match_id, workspace_id, account_id)
     with event_errors():
@@ -290,7 +290,7 @@ async def update_match(tournament_id: str, match_id: str, body: MatchIn, workspa
 
 @matches_router.delete("/{match_id}", dependencies=[Depends(MANAGERS)])
 async def delete_match(tournament_id: str, match_id: str, workspace_id: str = Query(...),
-                       account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                       account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _match(svc, tournament_id, match_id, workspace_id, account_id)
     with event_errors():
@@ -301,7 +301,7 @@ async def delete_match(tournament_id: str, match_id: str, workspace_id: str = Qu
 
 @matches_router.put("/{match_id}/lineup", dependencies=[Depends(MANAGERS)])
 async def save_lineup(tournament_id: str, match_id: str, body: LineupIn, workspace_id: str = Query(...),
-                      account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                      account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _match(svc, tournament_id, match_id, workspace_id, account_id)
     with event_errors():
@@ -312,7 +312,7 @@ async def save_lineup(tournament_id: str, match_id: str, body: LineupIn, workspa
 @matches_router.patch("/{match_id}/lineup/{roster_entry_id}", dependencies=[Depends(MANAGERS)])
 async def patch_lineup_entry_stat(tournament_id: str, match_id: str, roster_entry_id: str,
                                   body: LineupEntryStatPatch, workspace_id: str = Query(...),
-                                  account_id: str = Depends(get_account_id), svc=Depends(get_club_event_service)):
+                                  account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     event = _match(svc, tournament_id, match_id, workspace_id, account_id)
     with event_errors():

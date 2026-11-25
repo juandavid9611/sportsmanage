@@ -217,7 +217,7 @@ def comparable(kind, item, group):
     out.pop("updated_at", None)
     if sum(1 for v in group.items().values() if v) > 1:
         out.pop("created_at", None)
-    from core.event_model import to_utc_iso
+    from core.events import to_utc_iso
     for key in ("event_start", "event_end"):
         if key in out:
             out[key] = to_utc_iso(out[key])

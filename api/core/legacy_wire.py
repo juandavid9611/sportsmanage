@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel
 
-from core.event_model import BOGOTA, CAL_PREFIX, MATCH_PREFIX
+from core.events import BOGOTA, CAL_PREFIX, MATCH_PREFIX
 
 # ── the old request bodies (moved from api/schemas/calendar.py and api/schemas/tours.py, unchanged) ──
 

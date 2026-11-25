@@ -138,5 +138,5 @@ def test_get_insights_service_is_none_without_the_table(monkeypatch):
 def test_get_insights_service_is_none_when_building_fails(monkeypatch):
     import di
     monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "t")
-    monkeypatch.setattr(di, "get_club_event_repo", mock.Mock(side_effect=RuntimeError("no aws")))
+    monkeypatch.setattr(di, "get_event_repo", mock.Mock(side_effect=RuntimeError("no aws")))
     assert di.get_insights_service() is None

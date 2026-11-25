@@ -1,6 +1,6 @@
 """Pillar insights: pure functions that turn club Events and Participation rows into role-shaped cards.
 
-No I/O. Events are stored Event items (core/event_model.py); rows are stored Participation items. A player who did not attend
+No I/O. Events are stored Event items (core/events.py); rows are stored Participation items. A player who did not attend
 (`attended` False) contributes nothing to attendance or stats. Win/draw/loss follows the existing dashboards: `scores.home`
 is the club, and a past match left at the default 0-0 is a draw.
 """
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
-from core.event_model import to_utc_iso
+from core.events import to_utc_iso
 
 
 class ScopeError(Exception):

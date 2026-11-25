@@ -1,20 +1,20 @@
-"""ClubEventService on moto: writes, the freeze, the Participation mirrors (booker rows `{event_id}#{user_id}`, lineup
+"""EventService on moto: writes, the freeze, the Participation mirrors (booker rows `{event_id}#{user_id}`, lineup
 rows `lineup#<club_match_id>#<entry>`), tenant isolation, lists and cursors. Behaviour tests ported from
 test_tour_participation_hooks, test_event_hooks, services/test_calendar_participate and the club match tests."""
 import pytest
 
 from api.schemas.files import FileSpec
-from repositories.club_event_repo_ddb import ClubEventRepo
+from repositories.event_repo_ddb import EventRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.ddb_session import club_roster_table, club_tournament_table
 from repositories.participation_repo_ddb import ParticipationRepo
 from repositories.s3_adapter import S3Adapter
-from services.club_event_service import ClubEventService, InvalidQuery, LineupConflict
+from services.event_service import EventService, InvalidQuery, LineupConflict
 from services.event_lineup_sync import EventLineupSync
 from services.event_writes import EventWrites, WritesFrozen
 from services.participation_sync import ParticipationSync
-from core.event_model import EventValidationError
+from core.events import EventValidationError
 
 ACC, OTHER = "acc1", "acc2"
 NOW = "2026-11-24T10:00:00+00:00"
@@ -58,8 +58,8 @@ def env(finance_db, monkeypatch):
                                            "tournament_id": "ct1", **extra})
     notifier = Notifier()
     participations = ParticipationRepo()
-    svc = ClubEventService(
-        ClubEventRepo(), writes=EventWrites(), s3=S3Adapter(), notifier=notifier, user_svc=Users(),
+    svc = EventService(
+        EventRepo(), writes=EventWrites(), s3=S3Adapter(), notifier=notifier, user_svc=Users(),
         competitions=ClubTournamentRepo(), roster=ClubRosterRepo(),
         participation_sync=ParticipationSync(participations, clock=lambda: NOW, alert=lambda **k: None),
         lineup_sync=EventLineupSync(participations, ClubRosterRepo(), clock=lambda: NOW, alert=lambda **k: None),
@@ -301,7 +301,7 @@ def test_list_pages_by_cursor_filters_type_and_refuses_tampered_cursors(env):
     assert [i["id"] for i in svc.list_events(ACC, "ws1", since="2025-11-25", until="2025-11-27")["items"]] == ["ev2", "ev3"]
     assert svc.list_events(OTHER, "ws1")["items"] == []
     page = svc.list_events(ACC, "ws1", limit=1)
-    from services.club_event_service import encode_cursor
+    from services.event_service import encode_cursor
     for bad in ("garbage!", encode_cursor({"id": "ev1", "workspace_id": "ws2", "start_at": "2025-11-24T16:00:00+00:00"})):
         with pytest.raises(InvalidQuery):
             svc.list_events(ACC, "ws1", cursor=bad)

@@ -25,7 +25,7 @@ REQUIRED_ENV = ("WORKSPACE_TABLE_NAME", "MEMBERSHIPS_TABLE_NAME", "CLUB_EVENT_TA
 def build_service():
     # Imported lazily so the env check happens before any boto3 table object is created
     from repositories.account_repo_ddb import AccountRepo
-    from repositories.club_event_repo_ddb import ClubEventRepo
+    from repositories.event_repo_ddb import EventRepo
     from repositories.membership_repo_ddb import MembershipRepo
     from repositories.workspace_repo_ddb import WorkspaceRepo
     from services.account_service import AccountService
@@ -37,7 +37,7 @@ def build_service():
         WorkspaceRepo(),
         membership_svc,
         account_svc=AccountService(AccountRepo(), membership_svc),
-        event_repo=ClubEventRepo(),
+        event_repo=EventRepo(),
     )
 
 

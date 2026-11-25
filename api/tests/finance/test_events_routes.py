@@ -1,6 +1,6 @@
-"""The canonical /events routes (club_events_router): the permission matrix of plan R2.4 through the REAL auth chain
+"""The canonical /events routes (router): the permission matrix of plan R2.4 through the REAL auth chain
 (only the JWT and the membership store are faked), tenant isolation, the freeze (503, Spanish detail), cursor
-tampering. The service is the real ClubEventService on moto."""
+tampering. The service is the real EventService on moto."""
 from unittest import mock
 
 import pytest
@@ -28,17 +28,17 @@ def world(finance_db, monkeypatch):
         import auth
         import di
         from api import events
-    from repositories.club_event_repo_ddb import ClubEventRepo
+    from repositories.event_repo_ddb import EventRepo
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.s3_adapter import S3Adapter
-    from services.club_event_service import ClubEventService
+    from services.event_service import EventService
     from services.event_writes import EventWrites
 
     club_tournament_table().put_item(Item={"id": "ct1", "account_id": ACC, "workspace_id": "ws1", "name": "Liga"})
     club_roster_table().put_item(Item={"id": "r1", "account_id": ACC, "workspace_id": "ws1", "tournament_id": "ct1",
                                        "user_id": "u-player"})
-    repo = ClubEventRepo()
+    repo = EventRepo()
     repo.create({"id": "ev1", "account_id": ACC, "workspace_id": "ws1", "type": "match", "category": "match",
                  "title": "vs Rojos", "start_at": START, "all_day": False, "participants": {},
                  "bookers": {"u-player": {"id": "u-player", "name": "Jugador", "goals": 0}},
@@ -46,17 +46,17 @@ def world(finance_db, monkeypatch):
                  "lineup": {"saved_at": START, "entries": [{"roster_entry_id": "r1", "called_up": True}]}})
     repo.create({"id": "foreign", "account_id": OTHER_ACC, "workspace_id": "ws1", "type": "match",
                  "title": "otra cuenta", "start_at": START, "participants": {}, "bookers": {}})
-    svc = ClubEventService(repo, writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
+    svc = EventService(repo, writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
                            roster=ClubRosterRepo())
 
     def client(memberships, sub="u1", name="Uno"):
         app = FastAPI()
-        app.include_router(events.club_events_router)
+        app.include_router(events.router)
         claims = mock.Mock(claims={"sub": sub, "name": name})
         app.dependency_overrides[auth.auth] = lambda: claims
         app.dependency_overrides[auth.get_current_user] = lambda: {"sub": sub, "name": name}
         app.dependency_overrides[di.get_membership_service] = lambda: FakeMemberships(memberships)
-        app.dependency_overrides[di.get_club_event_service] = lambda: svc
+        app.dependency_overrides[di.get_event_service] = lambda: svc
         return TestClient(app)
 
     return client, repo
@@ -206,5 +206,5 @@ def test_without_the_table_the_routes_answer_503(world):
         import di
     client, _ = world
     c = client([member("admin")])
-    c.app.dependency_overrides[di.get_club_event_service] = lambda: None
+    c.app.dependency_overrides[di.get_event_service] = lambda: None
     assert c.get("/events/ev1").status_code == 503

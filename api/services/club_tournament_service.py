@@ -1,6 +1,6 @@
 """Club competitions ("Torneos del Club", stored in ClubTournament) and their roster (ClubRosterEntry).
 
-The matches of a competition are club Events (type match, `competition_id`): they live in services/club_event_service.py.
+The matches of a competition are club Events (type match, `competition_id`): they live in services/event_service.py.
 This service only reaches them to keep them consistent when a competition or a roster entry changes."""
 import logging
 from datetime import datetime, timezone
@@ -33,7 +33,7 @@ class ClubTournamentService:
     def __init__(self, tournament_repo: ClubTournamentRepo, roster_repo: ClubRosterRepo, events=None):
         self.tournament_repo = tournament_repo
         self.roster_repo = roster_repo
-        self.events = events  # ClubEventService: the competition's matches
+        self.events = events  # EventService: the competition's matches
 
     # ── Tournaments ──────────────────────────────────────────────────
 

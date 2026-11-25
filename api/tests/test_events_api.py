@@ -1,6 +1,6 @@
 """GET /events wiring: the canonical list (since optional), account and workspace checks through the real auth chain,
 the club product guard. The service is a fake (no AWS); the full route matrix on moto is in
-tests/finance/test_club_events_api.py."""
+tests/finance/test_events_routes.py."""
 from unittest import mock
 
 import pytest
@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from core.product import CLUB, TOURNAMENT
-from services.club_event_service import InvalidQuery
+from services.event_service import InvalidQuery
 
 ACC = "acc1"
 
@@ -62,10 +62,10 @@ def build(svc, memberships=None, account=None, guarded=False):
         from api import events
     app = FastAPI()
     deps = [Depends(auth.RequireProduct(CLUB, soft=True))] if guarded else []
-    app.include_router(events.club_events_router, dependencies=deps)
+    app.include_router(events.router, dependencies=deps)
     app.dependency_overrides[auth.auth] = lambda: mock.Mock(claims={"sub": "u1"})
     app.dependency_overrides[di.get_membership_service] = lambda: FakeMemberships(memberships or [member()])
-    app.dependency_overrides[di.get_club_event_service] = lambda: svc
+    app.dependency_overrides[di.get_event_service] = lambda: svc
     if account is not None:
         app.dependency_overrides[di.get_account_service] = lambda: FakeAccountSvc(account)
     return TestClient(app)

@@ -3,13 +3,13 @@ roster entry, renaming a guest. Ported from the old match-repo hooks (test_lineu
 import pytest
 
 from api.schemas.club_tournaments import RosterEntryUpdate
-from repositories.club_event_repo_ddb import ClubEventRepo
+from repositories.event_repo_ddb import EventRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.ddb_session import club_roster_table, club_tournament_table
 from repositories.participation_repo_ddb import ParticipationRepo
 from repositories.s3_adapter import S3Adapter
-from services.club_event_service import ClubEventService
+from services.event_service import EventService
 from services.club_tournament_service import ClubTournamentService
 from services.event_lineup_sync import EventLineupSync
 from services.event_writes import EventWrites, WritesFrozen
@@ -29,8 +29,8 @@ def world(finance_db, monkeypatch):
     club_roster_table().put_item(Item={"id": "r2", "account_id": ACC, "workspace_id": WS, "tournament_id": "ct1",
                                        "guest_name": "Invitado"})
     parts = ParticipationRepo()
-    events = ClubEventService(
-        ClubEventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
+    events = EventService(
+        EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
         roster=ClubRosterRepo(),
         participation_sync=ParticipationSync(parts, clock=lambda: NOW, alert=lambda **k: None),
         lineup_sync=EventLineupSync(parts, ClubRosterRepo(), clock=lambda: NOW, alert=lambda **k: None),
