@@ -231,6 +231,19 @@ def get_insights_service():
         return None
 
 
+def get_financial_insights_service():
+    """The financial pillar (charges, expenses, budget, bank accounts; no Participation), or None when it cannot be
+    built."""
+    try:
+        from services.financial_insights_service import FinancialInsightsService
+        return FinancialInsightsService(
+            get_membership_service(), get_account_service(), PaymentRequestsRepo(), ExpenseRepo(), BudgetItemRepo(),
+            BudgetQuantityRepo(), get_bank_account_service())
+    except Exception:  # noqa: BLE001 - insights must never break a request
+        logging.getLogger(__name__).warning("financial insights disabled: could not be built", exc_info=True)
+        return None
+
+
 def get_user_service() -> UserService:
     repo = UserRepo()
     s3 = S3Adapter()
