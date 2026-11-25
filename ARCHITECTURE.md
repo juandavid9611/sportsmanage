@@ -330,6 +330,14 @@ for scheduling (title, start, end, workspace, location, type), Tour for results
 (`/calendar`, `/tours`, `/club-tournaments`) changes. The pure logic is in
 `api/core/events.py`.
 
+`GET /events?workspace_id=&since=[&until=&limit=&cursor=]` lists a workspace's events
+(workspace members only, club accounts only, 503 when `EVENTS_API=off`). A date-only
+`since` or `until` (`2026-12-01`) means midnight America/Bogota, so a date-only `until`
+excludes that whole day; use a full instant (`2026-12-01T23:59:59-05:00`) to include it.
+The window is at most 366 days. `GET /calendar` is shadow-compared with Event on real
+traffic (`EVENTS_API_SHADOW=off` disables it); the alert's `tours_size` is the calendar
+list size for `calendar_list:` labels.
+
 **Identity:** an event backed by a tour has the tour id (the same value as
 `Participation.event_id`, so those never change). A calendar event with no paired
 tour is `cal_<calendar id>`, and a club match with no paired calendar event is
