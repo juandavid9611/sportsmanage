@@ -562,7 +562,7 @@ def get_public_club_service() -> PublicClubService:
             account_repo=AccountRepo(),
             membership_repo=MembershipRepo(),
             workspace_repo=WorkspaceRepo(),
-            tour_repo=TourRepo(),
+            event_repo=get_club_event_repo(),
             tournament_repo=TournamentRepo(),
             tournament_service=get_tournament_service(),
             s3=S3Adapter(),

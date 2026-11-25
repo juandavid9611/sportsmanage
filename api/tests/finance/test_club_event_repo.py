@@ -227,3 +227,14 @@ def test_set_lineup_entry_field_refuses_a_moved_entry_another_account_and_non_st
     assert repo.get("e1", "acc1")["lineup"] == LINEUP
     with pytest.raises(ValueError):
         repo.set_lineup_entry_field("e1", "acc1", 1, "r2", "roster_entry_id", "r9", now=LATER)
+
+
+def test_list_for_public_overview_projects_and_bounds(repo):
+    for i in range(4):
+        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, bookers={"u1": {"approved": True}}))
+    repo.create(event("o1", type="other", category="money"))
+    repo.create(event("x", account_id="acc2"))
+    items = repo.list_for_public_overview("acc1", 3)
+    assert len(items) == 3
+    assert set(items[0]) <= {"id", "type", "title", "start_at", "scores", "bookers"}
+    assert {i["type"] for i in repo.list_for_public_overview("acc1")} == {"match"}

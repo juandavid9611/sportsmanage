@@ -13,8 +13,8 @@ from services.public_club_service import PublicClubService
 from services.user_service import UserService
 from services.votation_service import VotationService
 from tests.services.test_public_club_service import (
-    FakeAccountRepo, FakeMembershipRepo, FakeS3, FakeTournamentRepo, FakeTourRepo, FakeWorkspaceRepo, NOW,
-    account, ms,
+    FakeAccountRepo, FakeEventRepo as FakePublicEventRepo, FakeMembershipRepo, FakeS3, FakeTournamentRepo,
+    FakeWorkspaceRepo, NOW, account, iso,
 )
 
 STAMP = "2026-11-24T10:00:00"
@@ -233,11 +233,12 @@ def public_booker(uid, approved=True):
 
 
 PUBLIC_TOURS = [
-    {"id": "p1", "account_id": ACC, "event_type": "match", "tour_name": "Vs Rojo",
-     "available": {"startDate": ms(-3), "endDate": ms(-2.9)}, "scores": {"home": 2, "away": 1},
+    {"id": "p1", "account_id": ACC, "type": "match", "title": "Vs Rojo", "start_at": iso(-3),
+     "scores": {"home": 2, "away": 1},
      "bookers": {"id-a": public_booker("a"), "id-b": public_booker("b", approved=False)}},
-    {"id": "p2", "account_id": ACC, "event_type": "training", "tour_name": "Entreno",
-     "available": {"startDate": ms(-1)}, "bookers": {"id-a": public_booker("a")}},
+    {"id": "p2", "account_id": ACC, "type": "training", "title": "Entreno", "start_at": iso(-1),
+     "bookers": {"id-a": public_booker("a")}},
+    {"id": "cm_p3", "account_id": ACC, "type": "match", "title": "sin detalle", "start_at": iso(-2)},
 ]
 
 
@@ -245,7 +246,7 @@ def public(tours, participation_reads="unset"):
     kwargs = {} if participation_reads == "unset" else {"participation_reads": participation_reads}
     return PublicClubService(
         account_repo=FakeAccountRepo({"vittoriacd": account()}), membership_repo=FakeMembershipRepo([]),
-        workspace_repo=FakeWorkspaceRepo(1), tour_repo=FakeTourRepo(tours), tournament_repo=FakeTournamentRepo([]),
+        workspace_repo=FakeWorkspaceRepo(1), event_repo=FakePublicEventRepo(tours), tournament_repo=FakeTournamentRepo([]),
         s3=FakeS3(), clock=lambda: NOW, **kwargs)
 
 

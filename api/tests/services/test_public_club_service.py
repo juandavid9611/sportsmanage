@@ -13,8 +13,9 @@ NOW = 1_800_000_000.0  # fixed "now": 2027-01-15T08:00:00Z
 DAY = 86400
 
 
-def ms(offset_days: float) -> int:
-    return int((NOW + offset_days * DAY) * 1000)
+def iso(offset_days: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(NOW + offset_days * DAY, tz=timezone.utc).isoformat()
 
 
 class FakeAccountRepo:
@@ -45,7 +46,7 @@ class FakeWorkspaceRepo:
         return [{"id": f"ws{i}", "name": f"Sub {i}", "plan": "ws-plan-secret", "logo_key": "wslogo.png"} for i in range(self.n)]
 
 
-class FakeTourRepo:
+class FakeEventRepo:
     def __init__(self, tours):
         self.tours = tours
         self.calls = []
@@ -103,8 +104,7 @@ def booker(name, approved=True, **extra):
 
 def match(title, start_days, home=None, away=None, bookers=None):
     t = {
-        "id": f"tour_{title}", "event_type": "match", "tour_name": title,
-        "available": {"startDate": ms(start_days), "endDate": ms(start_days + 0.1)},
+        "id": f"tour_{title}", "type": "match", "title": title, "start_at": iso(start_days),
         "bookers": bookers or {},
     }
     if home is not None:
@@ -114,8 +114,8 @@ def match(title, start_days, home=None, away=None, bookers=None):
 
 def training(start_days, bookers=None):
     return {
-        "id": f"tour_tr{start_days}", "event_type": "training", "tour_name": "Entrenamiento",
-        "available": {"startDate": ms(start_days)}, "bookers": bookers or {},
+        "id": f"tour_tr{start_days}", "type": "training", "title": "Entrenamiento",
+        "start_at": iso(start_days), "bookers": bookers or {},
     }
 
 
@@ -127,7 +127,7 @@ def build(acc=None, tours=None, tournaments=None, teams=None, members=None, cate
         account_repo=FakeAccountRepo(accounts if accounts is not None else {"vittoriacd": acc}),
         membership_repo=FakeMembershipRepo(members or []),
         workspace_repo=FakeWorkspaceRepo(categories),
-        tour_repo=FakeTourRepo(tours or []),
+        event_repo=FakeEventRepo(tours or []),
         tournament_repo=tournament_repo,
         tournament_service=tsvc,
         s3=FakeS3(),
@@ -166,7 +166,7 @@ class TestNotFound(unittest.TestCase):
     def test_disabled_does_not_read_anything_else(self):
         svc = build(acc=account(enabled=False))
         svc.get_overview("vittoriacd")
-        self.assertEqual(svc.tour_repo.calls, [])
+        self.assertEqual(svc.event_repo.calls, [])
 
 
 class TestAggregates(unittest.TestCase):
@@ -221,20 +221,25 @@ class TestAggregates(unittest.TestCase):
         self.assertEqual(out["recentMatches"][1]["outcome"], "pending")
 
     def test_iso_and_second_timestamps_parse_and_bad_dates_skipped(self):
-        iso = match("ISO", 0, 1, 0)
-        iso["available"] = {"startDate": "2027-01-02T10:00:00.000Z"}
+        iso_ = match("ISO", 0, 1, 0)
+        iso_["start_at"] = "2027-01-02T10:00:00.000Z"
         sec = match("SEC", -1, 0, 1)
-        sec["available"] = {"startDate": int(NOW - DAY)}
+        sec["start_at"] = int(NOW - DAY)
         junk = match("JUNK", -1, 1, 1)
-        junk["available"] = {"startDate": "not a date"}
-        out = build(tours=[iso, sec, junk]).get_overview("vittoriacd")
+        junk["start_at"] = "not a date"
+        out = build(tours=[iso_, sec, junk]).get_overview("vittoriacd")
         self.assertEqual(out["stats"]["matchesPlayed"], 2)
         self.assertEqual(out["recentMatches"][0]["date"][:10], "2027-01-14")
         self.assertEqual(out["recentMatches"][1]["date"][:10], "2027-01-02")
 
+    def test_migrated_events_without_details_are_not_counted(self):
+        t = match("X", -1, 5, 0)
+        t["id"] = "cm_m1"
+        self.assertEqual(build(tours=[t]).get_overview("vittoriacd")["stats"]["matchesPlayed"], 0)
+
     def test_other_event_types_ignored(self):
         t = match("X", -1, 5, 0)
-        t["event_type"] = "friendly_dinner"
+        t["type"] = "other"
         self.assertEqual(build(tours=[t]).get_overview("vittoriacd")["stats"]["matchesPlayed"], 0)
 
 
@@ -256,7 +261,7 @@ class TestCaps(unittest.TestCase):
     def test_repo_scan_is_bounded(self):
         svc = build()
         svc.get_overview("vittoriacd")
-        self.assertEqual(svc.tour_repo.calls, [("vittoriacd", pcs.MAX_TOURS_SCANNED)])
+        self.assertEqual(svc.event_repo.calls, [("vittoriacd", pcs.MAX_EVENTS_SCANNED)])
 
 
 class TestTournaments(unittest.TestCase):

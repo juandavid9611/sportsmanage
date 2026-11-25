@@ -120,6 +120,26 @@ class ClubEventRepo:
                          FilterExpression=Attr("account_id").eq(account_id), ScanIndexForward=False)
         return [r for r in rows if r.get("account_id") == account_id]
 
+    def list_for_public_overview(self, account_id: str, max_items: int = 5000) -> list[dict[str, Any]]:
+        """Match and training events of the account with only what the public club overview aggregates (id, type,
+        title, start_at, scores, bookers), page by page, stopping at `max_items`."""
+        kwargs: dict[str, Any] = {
+            "IndexName": "account_id_index",
+            "KeyConditionExpression": Key("account_id").eq(account_id),
+            "FilterExpression": Attr("type").is_in(["match", "training"]),
+            "ProjectionExpression": "#id, #ty, #ti, #st, #sc, #bk",
+            "ExpressionAttributeNames": {"#id": "id", "#ty": "type", "#ti": "title", "#st": "start_at",
+                                         "#sc": "scores", "#bk": "bookers"},
+        }
+        items: list[dict[str, Any]] = []
+        while len(items) < max_items:
+            resp = self._table.query(**kwargs)
+            items.extend(resp.get("Items", []))
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        return items[:max_items]
+
     # ── writes ──
 
     def create(self, item: dict[str, Any]) -> bool:

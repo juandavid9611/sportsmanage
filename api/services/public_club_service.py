@@ -2,7 +2,7 @@
 
 PRIVACY (hard rule): nothing person-level may leave this module. The response is
 assembled from scratch out of counters and a few allowlisted scalar fields. Raw
-tours (which hold bookers with names, avatars, attendance, goals), memberships,
+events (which hold bookers with names, avatars, attendance, goals), memberships,
 users and account items are only ever read to be counted or summed, never copied.
 """
 
@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.account_type import is_club
+from core.event_model import has_details, to_utc_iso
 
 CACHE_TTL_SECONDS = 60
 CACHE_MAX_ENTRIES = 256
@@ -19,7 +20,7 @@ MAX_RECENT_MATCHES = 8
 MAX_UPCOMING_MATCHES = 5
 MAX_TOURNAMENTS = 20
 MAX_CATEGORIES = 30
-MAX_TOURS_SCANNED = 5000
+MAX_EVENTS_SCANNED = 5000
 MAX_TITLE_LEN = 80
 PLAYER_ROLE = "user"
 
@@ -41,24 +42,9 @@ def _to_int(value: Any) -> int | None:
 
 
 def _parse_start(value: Any) -> datetime | None:
-    """available.startDate is a unix timestamp (s or ms) or an ISO string."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        if isinstance(value, str):
-            text = value.strip()
-            try:
-                number = float(text)
-            except ValueError:
-                dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-        else:
-            number = float(value)
-        if number > 10**10:
-            number /= 1000.0
-        return datetime.fromtimestamp(number, tz=timezone.utc)
-    except (ValueError, OverflowError, OSError):
-        return None
+    """An event's start_at (ISO-8601 UTC; any form core.event_model.to_utc_iso reads)."""
+    instant = to_utc_iso(value)
+    return datetime.fromisoformat(instant) if instant else None
 
 
 def _iso(dt: datetime) -> str:
@@ -81,7 +67,7 @@ class PublicClubService:
         account_repo,
         membership_repo,
         workspace_repo,
-        tour_repo,
+        event_repo,
         tournament_repo,
         tournament_service=None,
         s3=None,
@@ -91,7 +77,7 @@ class PublicClubService:
         self.account_repo = account_repo
         self.membership_repo = membership_repo
         self.workspace_repo = workspace_repo
-        self.tour_repo = tour_repo
+        self.event_repo = event_repo
         self.tournament_repo = tournament_repo
         self.tournament_service = tournament_service
         self.s3 = s3
@@ -126,7 +112,9 @@ class PublicClubService:
             return None
 
         now = datetime.fromtimestamp(now_ts, tz=timezone.utc)
-        tours = self.tour_repo.list_for_public_overview(account_id, MAX_TOURS_SCANNED)
+        # Events with details only (migrated calendar-only and match-only events had no tour: never counted).
+        tours = [e for e in self.event_repo.list_for_public_overview(account_id, MAX_EVENTS_SCANNED)
+                 if has_details(e)]
         if self._participation_reads is None:
             match_stats = self._tour_stats(tours, now)
         else:
@@ -207,16 +195,16 @@ class PublicClubService:
         upcoming: list[tuple[datetime, dict[str, Any]]] = []
 
         for tour in tours:
-            kind = tour.get("event_type")
+            kind = tour.get("type")
             if kind not in ("match", "training"):
                 continue
-            start = _parse_start((tour.get("available") or {}).get("startDate"))
+            start = _parse_start(tour.get("start_at"))
             if start is None:
                 continue
 
             if start > now:
                 if kind == "match":
-                    upcoming.append((start, {"date": _iso(start), "title": _clean_text(tour.get("tour_name"))}))
+                    upcoming.append((start, {"date": _iso(start), "title": _clean_text(tour.get("title"))}))
                 continue
 
             # Past event: aggregate attendance as bare counts (no booker is read by name).
@@ -245,7 +233,7 @@ class PublicClubService:
                 goals_against += away
             past_matches.append((start, {
                 "date": _iso(start),
-                "title": _clean_text(tour.get("tour_name")),
+                "title": _clean_text(tour.get("title")),
                 "homeScore": home if outcome != "pending" else None,
                 "awayScore": away if outcome != "pending" else None,
                 "outcome": outcome,
