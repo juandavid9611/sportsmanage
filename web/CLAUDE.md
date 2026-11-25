@@ -60,3 +60,4 @@ This app is built on **Minimal UI Kit v6.0.1** — always use its components, ne
 | `VITE_AWS_AMPLIFY_USER_POOL_WEB_CLIENT_ID` | Cognito web client ID |
 | `VITE_AWS_AMPLIFY_REGION` | AWS region |
 | `VITE_MAGICBELL_API_KEY` | In-app notifications |
+| `VITE_EVENTS_READS` | `on` \| `off` (default `off` until Phase D, then `on`): the overview next-events card reads `GET /events` instead of `GET /calendar` (falls back to `/calendar` on any error). Per-browser override: `localStorage['sm:events-reads']` = `on`/`off` |
