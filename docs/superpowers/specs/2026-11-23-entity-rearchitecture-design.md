@@ -72,7 +72,7 @@ The goal is a model that is simple to reason about and that makes **pillar insig
 
 - `Order` stops keeping its own payment block and creates a `Charge` only.
 - A person's debt is computed from unpaid charges.
-- `FinanceTournament` disappears, merged into `Competition` plus `Budget`.
+- **ON HOLD (2026-11-25): `FinanceTournament` is NOT merged into `Competition`.** Daniel decided that a finance tournament's budget must not depend on the club's tournaments (Torneos del Club), and the merge would contradict that. It was never built: the shipped charge `subject` keeps `finance_tournament#<id>` independent, and `competition#<id>` is only an additional, optional subject kind. Do not start this merge without the owner and Daniel agreeing on the model first (options: keep them separate; or an optional link from a finance tournament to a competition).
 - The `tournament_id_index` shipped for issue #15 is superseded by a `subject` index and needs a backfill of the existing charges (2,466 rows at the time of writing).
 
 ### 4.5 Pillar read layer
