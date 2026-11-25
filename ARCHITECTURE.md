@@ -116,8 +116,13 @@ top-level field on old rows (dry run by default, `--execute` to write).
 - `RequireProduct(product, soft=False)` answers 403 when the current account
   runs the other product. `api/app.py` attaches soft guards per router
   (`CLUB_ONLY`, `TOURNAMENT_ONLY`). A soft guard honours
-  `PRODUCT_ENFORCEMENT`: in `warn` (the default) it logs `product mismatch`
-  and lets the request through; in `enforce` it answers 403. Warn mode lets
+  `PRODUCT_ENFORCEMENT`: in `enforce` (the default, also for an unset, empty
+  or mistyped value, which also alerts) it answers 403; in `warn` it logs
+  `product mismatch` and lets the request through. `PRODUCT_ENFORCEMENT=warn`
+  is the documented way back. Changing a Lambda environment variable with
+  `aws lambda update-function-configuration --environment` REPLACES the whole
+  variable map: read the current map, merge and write it back, or use the
+  console. Warn mode lets
   through only a known product that differs from the route's: a missing
   account, an unknown product value, and the hard guard are always 403 (an
   account with no product at all resolves to `club`, see above).

@@ -286,16 +286,17 @@ def _safe_alert(title: str, detail_fields: dict, suppress_sec: int = _PRODUCT_AL
 
 
 def product_enforcement() -> str:
-    """'warn' logs a request that reaches the other product's route and lets it through; 'enforce' answers 403.
-    Only the router-level guards (soft) honour this switch; ClubAccountChecker always enforces.
-    Any other non-empty value is treated as 'warn' but is reported loudly (log + Slack)."""
+    """'enforce' (the default) answers 403 to a request that reaches the other product's route; 'warn' logs it
+    and lets it through. Only the router-level guards (soft) honour this switch; ClubAccountChecker always enforces.
+    Unset or empty means 'enforce'; 'warn' (any case) is the explicit way back. Any other non-empty value fails
+    closed to 'enforce' and is reported loudly (log + Slack)."""
     raw = os.environ.get("PRODUCT_ENFORCEMENT", "").strip().lower()
-    if raw == "enforce":
-        return "enforce"
-    if raw and raw != "warn":
-        logger.warning("PRODUCT_ENFORCEMENT has an unknown value %r; running in warn mode", raw)
-        _safe_alert("PRODUCT_ENFORCEMENT has an unknown value", {"value": raw, "effective_mode": "warn"})
-    return "warn"
+    if raw == "warn":
+        return "warn"
+    if raw and raw != "enforce":
+        logger.warning("PRODUCT_ENFORCEMENT has an unknown value %r; running in enforce mode", raw)
+        _safe_alert("PRODUCT_ENFORCEMENT has an unknown value", {"value": raw, "effective_mode": "enforce"})
+    return "enforce"
 
 
 def _alert_product(outcome: str, account_id: str, actual: str, expected: str, mode: str, request) -> None:
@@ -326,8 +327,8 @@ def _alert_product(outcome: str, account_id: str, actual: str, expected: str, mo
 class RequireProduct:
     """Allow the request only when the current account runs `product` (club or tournament).
 
-    `soft=True` is for the router-level guards added in app.py: a mismatch is logged and let through until
-    PRODUCT_ENFORCEMENT=enforce. A missing account is always 403."""
+    `soft=True` is for the router-level guards added in app.py: a mismatch is answered 403 unless
+    PRODUCT_ENFORCEMENT=warn, which logs it and lets it through. A missing account is always 403."""
 
     def __init__(self, product: str, *, soft: bool = False) -> None:
         self.product = product
