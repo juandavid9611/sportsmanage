@@ -328,3 +328,25 @@ def test_every_old_route_logs_its_template_and_the_account_only(legacy, caplog):
     messages = [r.getMessage() for r in caplog.records if "deprecated route used" in r.getMessage()]
     assert messages == ["deprecated route used: POST /calendar/{calendar_event_id}/participate (account acc-golden)"]
     assert ADMIN["name"] not in messages[0]
+
+
+def test_delete_tour_of_a_competition_match_is_409_and_keeps_it(legacy):
+    client, svc, _ = legacy
+    migrated(svc)
+    res = client.delete("/tours/tour_old", params=W)
+    assert res.status_code == 409 and "torneo" in res.json()["detail"]
+    assert svc.repo.get("tour_old", ACC) is not None
+    svc.repo.create({"id": "plain", "account_id": ACC, "workspace_id": WS, "type": "training", "title": "x",
+                     "start_at": "2025-11-24T16:00:00+00:00"})
+    assert client.delete("/tours/plain", params=W).status_code == 200 and svc.repo.get("plain", ACC) is None
+
+
+def test_put_calendar_with_another_group_moves_the_event_like_the_old_route(legacy):
+    client, svc, _ = legacy
+    migrated(svc)
+    body = {"id": "c2", "title": "Cuota", "start": 1764518400000, "end": 1764522000000, "description": None,
+            "category": "money", "group": "ws-other"}
+    assert client.put("/calendar", params=W, json=body).status_code == 200
+    assert svc.repo.get("cal_c2", ACC)["workspace_id"] == "ws-other"
+    with pytest.raises(Exception):
+        svc.update("cal_c2", ACC, {"workspace_id": "ws-third"})  # the /events path still refuses a move

@@ -26,6 +26,7 @@ from di import get_club_event_service
 logger = logging.getLogger(__name__)
 
 ACCOUNT_MEMBERS = PermissionChecker(required_permissions=["admin", "user"])
+MATCH_DELETE_DETAIL = "Este evento es un partido de un torneo: elimínalo desde el torneo."
 MATCH_READERS = WorkspacePermissionChecker(required_permissions=["user", "team_owner"])  # club_tournaments.ALL_ROLES
 
 
@@ -108,10 +109,12 @@ async def update_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
     if put.clubMatchId is not None and (put.clubMatchId or None) != event.get("club_match_id"):
         raise HTTPException(status_code=409, detail=D8_LINK_DETAIL)  # D8: a match is an event, no linking
     body = calendar_body(put, only_set=True)
+    # The old update stored the body's group as the event's workspace (it could move the event): kept, explicitly.
+    move_to = body.pop("workspace_id", None)
     if is_match(event) and body.get("title"):
         body["opponent"] = body["title"]  # the old update copied the title onto the linked match's rival
     with event_errors():
-        svc.update(event["id"], account_id, body)
+        svc.update(event["id"], account_id, body, move_to_workspace=move_to)
     return {"updated_event_id": put.id}
 
 
@@ -197,6 +200,8 @@ async def delete_tour(tour_id: str, workspace_id: str = Query(...), account_id: 
                       svc=Depends(get_club_event_service)):
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
+    if is_match(event):
+        raise HTTPException(status_code=409, detail=MATCH_DELETE_DETAIL)
     with event_errors():
         svc.delete(event["id"], account_id)
     return {"deleted_tour_id": tour_id}

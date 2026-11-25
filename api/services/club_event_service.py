@@ -175,15 +175,21 @@ class ClubEventService:
         return item
 
     def update(self, event_id: str, account_id: str, body: dict[str, Any], *,
-               internal: dict[str, Any] | None = None) -> dict[str, Any] | None:
+               internal: dict[str, Any] | None = None,
+               move_to_workspace: str | None = None) -> dict[str, Any] | None:
         """Apply an update body (validated by the core) plus `internal` fields set by this code only (legacy id
-        pointers; None = remove). Returns the stored event after the write, None when it does not exist."""
+        pointers; None = remove). Returns the stored event after the write, None when it does not exist.
+
+        `move_to_workspace` is for the legacy PUT /calendar adapter ONLY (the old route moved an event to the
+        workspace in its body); the /events routes never pass it and refuse a workspace change."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
         fields = update_fields(body, existing)
         fields.update(internal or {})
+        if move_to_workspace and move_to_workspace != existing.get("workspace_id"):
+            fields["workspace_id"] = move_to_workspace
         merged = {**existing, **fields}
         if "competition_id" in fields:
             self._check_competition(fields["competition_id"], existing.get("workspace_id"), account_id)
