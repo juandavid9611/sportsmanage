@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 
 import { paths } from 'src/routes/paths';
+import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
@@ -18,6 +19,8 @@ import { Label } from 'src/components/label';
 import { Image } from 'src/components/image';
 import { Iconify } from 'src/components/iconify';
 
+import { isCombo } from './combo-logic';
+import { ComboIncludes } from './product-combo-form';
 import { useCheckoutContext } from '../checkout/context';
 
 // ----------------------------------------------------------------------
@@ -25,6 +28,7 @@ import { useCheckoutContext } from '../checkout/context';
 export function ProductItem({ product }) {
   const { t } = useTranslation();
   const checkout = useCheckoutContext();
+  const router = useRouter();
 
   const { id, name, coverUrl, price, available, newLabel, saleLabel } = product;
 
@@ -35,8 +39,14 @@ export function ProductItem({ product }) {
   const livePrice = getLivePrice(product);
 
   const linkTo = paths.dashboard.shop.details(id);
+  const combo = isCombo(product) ? product.combo : null;
 
   const handleAddCart = async () => {
+    // A combo needs its sizes, name and number: it is chosen in the product page.
+    if (combo) {
+      router.push(linkTo);
+      return;
+    }
     const newProduct = {
       id,
       name,
@@ -54,7 +64,7 @@ export function ProductItem({ product }) {
     }
   };
 
-  const renderLabels = (newLabel?.enabled || saleLabel?.enabled) && (
+  const renderLabels = (combo || newLabel?.enabled || saleLabel?.enabled) && (
     <Stack
       direction="row"
       alignItems="center"
@@ -66,6 +76,11 @@ export function ProductItem({ product }) {
         right: 16,
       }}
     >
+      {combo && (
+        <Label variant="filled" color="primary">
+          {t('label_combo')}
+        </Label>
+      )}
       {newLabel?.enabled && (
         <Label variant="filled" color="info">
           {newLabel.content}
@@ -120,6 +135,8 @@ export function ProductItem({ product }) {
       <Link component={RouterLink} href={linkTo} color="inherit" variant="subtitle2" noWrap>
         {name}
       </Link>
+
+      {combo && <ComboIncludes combo={combo} />}
 
       <Stack direction="row" alignItems="center" justifyContent="space-between">
         <Stack direction="row" spacing={0.5}>

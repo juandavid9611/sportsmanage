@@ -1,6 +1,6 @@
 import { useForm } from 'react-hook-form';
-import { useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -19,10 +19,20 @@ import { fCurrency, fShortenNumber } from 'src/utils/format-number';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
 
 import { Label } from 'src/components/label';
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
 import { IncrementerButton } from './components/incrementer-button';
+import { ComboIncludes, ProductComboForm } from './product-combo-form';
+import {
+  isCombo,
+  comboLineId,
+  emptySelections,
+  selectionErrors,
+  selectionSummary,
+  selectionsPayload,
+} from './combo-logic';
 
 // ----------------------------------------------------------------------
 
@@ -63,12 +73,19 @@ export function ProductDetailsSummary({
 
   const onSale = hasSalePrice(product);
   const livePrice = getLivePrice(product);
+  const combo = isCombo(product) ? product.combo : null;
+
+  // Combos: each one is its own cart line with its own sizes, name and number (quantity 1).
+  const [selections, setSelections] = useState(() => emptySelections(combo));
+  const [showComboErrors, setShowComboErrors] = useState(false);
+  const comboErrors = combo ? selectionErrors(combo, selections) : {};
 
   const existProduct = !!items?.length && items.map((item) => item.id).includes(id);
 
-  const isMaxQuantity =
-    !!items?.length &&
-    items.filter((item) => item.id === id).map((item) => item.quantity)[0] >= available;
+  const inCart = (items || []).filter((item) => item.id === id);
+  const isMaxQuantity = combo
+    ? inCart.length >= available
+    : !!inCart.length && inCart[0].quantity >= available;
 
   const defaultValues = {
     id,
@@ -91,11 +108,41 @@ export function ProductDetailsSummary({
   useEffect(() => {
     if (product) {
       reset(defaultValues);
+      setSelections(emptySelections(isCombo(product) ? product.combo : null));
+      setShowComboErrors(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
 
+  // Combo line for the cart, or null when something is missing (errors are then shown).
+  const buildComboLine = (data) => {
+    if (Object.keys(comboErrors).length) {
+      setShowComboErrors(true);
+      toast.error(t('label_combo_fill_all'));
+      return null;
+    }
+    const payload = selectionsPayload(combo, selections);
+    return {
+      ...data,
+      quantity: 1,
+      colors: [],
+      size: '',
+      subtotal: data.price,
+      lineId: comboLineId(id, payload),
+      comboSelections: payload,
+      comboSummary: selectionSummary(combo, payload),
+    };
+  };
+
   const onSubmit = handleSubmit(async (data) => {
+    if (combo) {
+      const line = buildComboLine(data);
+      if (!line) return;
+      if (!(items || []).some((item) => item.lineId === line.lineId)) onAddCart?.(line);
+      onGotoStep?.(0);
+      router.push(paths.dashboard.shop.checkout);
+      return;
+    }
     try {
       if (!existProduct) {
         onAddCart?.({
@@ -112,6 +159,19 @@ export function ProductDetailsSummary({
   });
 
   const handleAddCart = useCallback(() => {
+    if (combo) {
+      const line = buildComboLine(values);
+      if (!line) return;
+      if ((items || []).some((item) => item.lineId === line.lineId)) {
+        toast.info(t('label_combo_already_in_cart'));
+        return;
+      }
+      onAddCart?.(line);
+      toast.success(t('label_combo_added'));
+      setSelections(emptySelections(combo));
+      setShowComboErrors(false);
+      return;
+    }
     try {
       onAddCart?.({
         ...values,
@@ -121,7 +181,8 @@ export function ProductDetailsSummary({
     } catch (error) {
       console.error(error);
     }
-  }, [onAddCart, values]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onAddCart, values, combo, selections, comboErrors, items]);
 
   const renderPrice = (
     <Box sx={{ typography: 'h5' }}>
@@ -306,13 +367,25 @@ export function ProductDetailsSummary({
           {renderSubDescription}
         </Stack>
 
+        {combo && <ComboIncludes combo={combo} />}
+
         <Divider sx={{ borderStyle: 'dashed' }} />
 
-        {renderColorOptions}
+        {combo && (
+          <ProductComboForm
+            combo={combo}
+            selections={selections}
+            onChange={setSelections}
+            errors={comboErrors}
+            showErrors={showComboErrors}
+          />
+        )}
 
-        {renderSizeOptions}
+        {!combo && renderColorOptions}
 
-        {renderQuantity}
+        {!combo && renderSizeOptions}
+
+        {!combo && renderQuantity}
 
         <Divider sx={{ borderStyle: 'dashed' }} />
 

@@ -15,6 +15,8 @@ import { toast } from 'src/components/snackbar';
 import { Form } from 'src/components/hook-form';
 import { Iconify } from 'src/components/iconify';
 
+import { orderLine } from 'src/sections/product/combo-logic';
+
 import { useAuthContext } from 'src/auth/hooks';
 
 import { useCheckoutContext } from './context';
@@ -123,12 +125,8 @@ export function CheckoutPayment() {
       // `discount` is always 0.
       const orderData = {
         workspaceId: selectedWorkspace?.id,
-        items: checkout.items.map((item) => ({
-          productId: item.id,
-          quantity: item.quantity,
-          ...(item.colors?.[0] && { color: item.colors[0] }),
-          ...(item.size && { size: item.size }),
-        })),
+        // A combo line also carries what the buyer filled in (sizes, name, number); quantity 1.
+        items: checkout.items.map(orderLine),
         shipping: deliveryOption?.value ?? 0,
         discount: 0, // no client-controlled discounts: price reductions come from product.priceSale
         customer: {

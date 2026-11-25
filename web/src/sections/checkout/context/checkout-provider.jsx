@@ -9,6 +9,8 @@ import { PRODUCT_CHECKOUT_STEPS } from 'src/_mock/_product';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
+import { cartKey } from 'src/sections/product/combo-logic';
+
 // ----------------------------------------------------------------------
 
 export const CheckoutContext = createContext(undefined);
@@ -95,10 +97,19 @@ function Container({ children }) {
     [router]
   );
 
+  // Lines are keyed by cartKey: a normal product by its id (repeated adds add quantity), a combo
+  // by its lineId (each combo has its own sizes, name and number, quantity 1).
   const onAddToCart = useCallback(
     (newItem) => {
+      const key = cartKey(newItem);
+      if (newItem.lineId) {
+        if (!state.items.some((item) => cartKey(item) === key)) {
+          setField('items', [...state.items, newItem]);
+        }
+        return;
+      }
       const updatedItems = state.items.map((item) => {
-        if (item.id === newItem.id) {
+        if (cartKey(item) === key) {
           const colorsAdded = [...(item.colors ?? []), ...(newItem.colors ?? [])];
 
           const colors = colorsAdded.filter((color, index) => colorsAdded.indexOf(color) === index);
@@ -114,7 +125,7 @@ function Container({ children }) {
         return item;
       });
 
-      if (!updatedItems.some((item) => item.id === newItem.id)) {
+      if (!updatedItems.some((item) => cartKey(item) === key)) {
         updatedItems.push(newItem);
       }
 
@@ -125,7 +136,7 @@ function Container({ children }) {
 
   const onDeleteCart = useCallback(
     (itemId) => {
-      const updatedItems = state.items.filter((item) => item.id !== itemId);
+      const updatedItems = state.items.filter((item) => cartKey(item) !== itemId);
 
       setField('items', updatedItems);
     },
@@ -135,7 +146,7 @@ function Container({ children }) {
   const onIncreaseQuantity = useCallback(
     (itemId) => {
       const updatedItems = state.items.map((item) => {
-        if (item.id === itemId) {
+        if (cartKey(item) === itemId && !item.lineId) {
           return { ...item, quantity: item.quantity + 1 };
         }
         return item;
@@ -149,7 +160,7 @@ function Container({ children }) {
   const onDecreaseQuantity = useCallback(
     (itemId) => {
       const updatedItems = state.items.map((item) => {
-        if (item.id === itemId) {
+        if (cartKey(item) === itemId && !item.lineId) {
           return { ...item, quantity: item.quantity - 1 };
         }
         return item;

@@ -25,6 +25,9 @@ import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { usePopover, CustomPopover } from 'src/components/custom-popover';
 
+import { orderComboSummary } from 'src/sections/product/combo-logic';
+import { ComboSelectionsSummary } from 'src/sections/product/product-combo-form';
+
 import { ORDER_STATUS_OPTIONS } from './order-status';
 
 // ----------------------------------------------------------------------
@@ -153,9 +156,9 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
           sx={{ bgcolor: 'background.neutral' }}
         >
           <Paper sx={{ m: 1.5 }}>
-            {row.items.map((item) => (
+            {row.items.map((item, index) => (
               <Stack
-                key={item.id}
+                key={`${item.id}-${index}`}
                 direction="row"
                 alignItems="center"
                 sx={{
@@ -173,7 +176,13 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
 
                 <ListItemText
                   primary={item.name}
-                  secondary={item.sku}
+                  secondary={
+                    item.combo?.length ? (
+                      <ComboSelectionsSummary summary={orderComboSummary(item)} />
+                    ) : (
+                      item.sku
+                    )
+                  }
                   primaryTypographyProps={{ typography: 'body2' }}
                   secondaryTypographyProps={{
                     component: 'span',

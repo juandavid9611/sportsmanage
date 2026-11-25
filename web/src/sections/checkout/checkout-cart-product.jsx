@@ -14,6 +14,7 @@ import { fCurrency } from 'src/utils/format-number';
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
+import { ComboSelectionsSummary } from '../product/product-combo-form';
 import { IncrementerButton } from '../product/components/incrementer-button';
 
 // ----------------------------------------------------------------------
@@ -56,6 +57,8 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
                 </>
               )}
             </Stack>
+
+            {!!row.comboSummary && <ComboSelectionsSummary summary={row.comboSummary} />}
           </Stack>
         </Stack>
       </TableCell>
@@ -64,12 +67,13 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
 
       <TableCell>
         <Box sx={{ width: 88, textAlign: 'right' }}>
+          {/* A combo is one line per combo (own sizes and name): its quantity is always 1. */}
           <IncrementerButton
             quantity={row.quantity}
             onDecrease={onDecrease}
             onIncrease={onIncrease}
-            disabledDecrease={row.quantity <= 1}
-            disabledIncrease={row.quantity >= row.available}
+            disabledDecrease={row.quantity <= 1 || !!row.lineId}
+            disabledIncrease={row.quantity >= row.available || !!row.lineId}
           />
 
           <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>

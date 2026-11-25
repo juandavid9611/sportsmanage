@@ -37,6 +37,15 @@ import {
 import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { ProductComboEditor } from './product-combo-editor';
+import {
+  isCombo,
+  newEditorItem,
+  comboToEditor,
+  editorToCombo,
+  comboEditorError,
+} from './combo-logic';
+
 // ----------------------------------------------------------------------
 
 // "colors" is kept as the field/payload key for API compatibility, but for this club store
@@ -65,14 +74,10 @@ export function getNewProductSchema(t) {
         .number()
         .int()
         .min(0, { message: t('label_quantity_not_negative') }),
-      colors: zod
-        .string()
-        .array()
-        .nonempty({ message: t('label_choose_at_least_one_option') }),
-      sizes: zod
-        .string()
-        .array()
-        .nonempty({ message: t('label_choose_at_least_one_option') }),
+      // A combo takes the sizes of each of its items (combo editor), not of the product.
+      isCombo: zod.boolean(),
+      colors: zod.string().array(),
+      sizes: zod.string().array(),
       gender: zod
         .string()
         .array()
@@ -86,6 +91,17 @@ export function getNewProductSchema(t) {
       isPublished: zod.boolean(),
     })
     .superRefine((data, ctx) => {
+      if (!data.isCombo) {
+        ['colors', 'sizes'].forEach((field) => {
+          if (!data[field].length) {
+            ctx.addIssue({
+              code: zod.ZodIssueCode.custom,
+              path: [field],
+              message: t('label_choose_at_least_one_option'),
+            });
+          }
+        });
+      }
       if (data.priceSale > 0 && data.priceSale >= data.price) {
         ctx.addIssue({
           code: zod.ZodIssueCode.custom,
@@ -100,7 +116,7 @@ export function getNewProductSchema(t) {
 // create); `priceSale` is sent only when it is a real discount, and cleared with an explicit
 // null on edit when the product had one and the field was emptied. The sale label is derived
 // by the API from priceSale, so it is not sent.
-function buildProductPayload(data, currentProduct) {
+function buildProductPayload(data, currentProduct, comboEditor) {
   const payload = {
     name: data.name.trim(),
     category: data.category,
@@ -123,6 +139,14 @@ function buildProductPayload(data, currentProduct) {
     images: data.images,
   };
 
+  if (data.isCombo) {
+    payload.combo = editorToCombo(comboEditor);
+    payload.colors = [];
+    payload.sizes = [];
+  } else if (currentProduct?.combo) {
+    payload.combo = null; // no longer a combo
+  }
+
   if (data.priceSale > 0) {
     payload.priceSale = data.priceSale;
   } else if (currentProduct?.priceSale != null) {
@@ -130,6 +154,17 @@ function buildProductPayload(data, currentProduct) {
   }
 
   return payload;
+}
+
+// A new combo starts with what every pretemporada combo has: registration + uniform.
+function initialComboEditor(product) {
+  if (isCombo(product)) return comboToEditor(product.combo);
+  const editor = comboToEditor(null);
+  editor.items = [
+    { ...newEditorItem('included'), name: 'Inscripción' },
+    { ...newEditorItem('uniform'), name: 'Uniforme' },
+  ];
+  return editor;
 }
 
 // ----------------------------------------------------------------------
@@ -142,6 +177,7 @@ export function ProductNewEditForm({ currentProduct }) {
   // Set when the product was created but its images failed to upload (create is not atomic).
   const [orphan, setOrphan] = useState(null);
   const [orphanBusy, setOrphanBusy] = useState(false);
+  const [comboEditor, setComboEditor] = useState(() => initialComboEditor(currentProduct));
 
   const defaultValues = useMemo(
     () => ({
@@ -161,6 +197,7 @@ export function ProductNewEditForm({ currentProduct }) {
       category: currentProduct?.category || PRODUCT_CATEGORY_OPTIONS_ES[0],
       colors: currentProduct?.colors || [],
       sizes: currentProduct?.sizes || [],
+      isCombo: isCombo(currentProduct),
     }),
     [currentProduct]
   );
@@ -185,6 +222,7 @@ export function ProductNewEditForm({ currentProduct }) {
   useEffect(() => {
     if (currentProduct) {
       reset(defaultValues);
+      setComboEditor(initialComboEditor(currentProduct));
     }
   }, [currentProduct, defaultValues, reset]);
 
@@ -197,7 +235,14 @@ export function ProductNewEditForm({ currentProduct }) {
   }, [currentProduct?.taxes, includeTaxes, setValue]);
 
   const onSubmit = handleSubmit(async (data) => {
-    const payload = buildProductPayload(data, currentProduct);
+    if (data.isCombo) {
+      const problem = comboEditorError(comboEditor);
+      if (problem) {
+        toast.error(t(problem.key, problem.values));
+        return;
+      }
+    }
+    const payload = buildProductPayload(data, currentProduct, comboEditor);
 
     try {
       if (currentProduct) {
@@ -348,19 +393,23 @@ export function ProductNewEditForm({ currentProduct }) {
             ))}
           </Field.Select>
 
-          <Field.MultiSelect
-            checkbox
-            name="colors"
-            label={t('label_jersey_location')}
-            options={JERSEY_LOCATION_OPTIONS}
-          />
+          {!values.isCombo && (
+            <Field.MultiSelect
+              checkbox
+              name="colors"
+              label={t('label_jersey_location')}
+              options={JERSEY_LOCATION_OPTIONS}
+            />
+          )}
 
-          <Field.MultiSelect
-            checkbox
-            name="sizes"
-            label={t('label_sizes')}
-            options={PRODUCT_SIZE_OPTIONS}
-          />
+          {!values.isCombo && (
+            <Field.MultiSelect
+              checkbox
+              name="sizes"
+              label={t('label_sizes')}
+              options={PRODUCT_SIZE_OPTIONS}
+            />
+          )}
         </Box>
 
         <Stack spacing={1}>
@@ -368,6 +417,26 @@ export function ProductNewEditForm({ currentProduct }) {
           <Field.MultiCheckbox row name="gender" options={PRODUCT_GENDER_OPTIONS} sx={{ gap: 2 }} />
         </Stack>
       </Stack>
+    </Card>
+  );
+
+  const renderCombo = (
+    <Card>
+      <CardHeader
+        title={t('label_combo')}
+        subheader={t('label_combo_subheader')}
+        action={<Field.Switch name="isCombo" label={t('label_combo_is_combo')} />}
+        sx={{ mb: 3 }}
+      />
+
+      {values.isCombo && (
+        <>
+          <Divider />
+          <Box sx={{ p: 3 }}>
+            <ProductComboEditor value={comboEditor} onChange={setComboEditor} />
+          </Box>
+        </>
+      )}
     </Card>
   );
 
@@ -501,6 +570,8 @@ export function ProductNewEditForm({ currentProduct }) {
         {renderDetails}
 
         {renderProperties}
+
+        {renderCombo}
 
         {renderPricing}
 

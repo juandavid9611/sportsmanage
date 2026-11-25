@@ -13,6 +13,9 @@ import { fCurrency } from 'src/utils/format-number';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 
+import { orderComboSummary } from 'src/sections/product/combo-logic';
+import { ComboSelectionsSummary } from 'src/sections/product/product-combo-form';
+
 // ----------------------------------------------------------------------
 
 export function OrderDetailsItems({
@@ -69,9 +72,10 @@ export function OrderDetailsItems({
       />
 
       <Scrollbar>
-        {items.map((item) => (
+        {items.map((item, index) => (
           <Stack
-            key={item.id}
+            // two combos of the same product share the id: the position keeps the key unique
+            key={`${item.id}-${index}`}
             direction="row"
             alignItems="center"
             sx={{
@@ -84,7 +88,13 @@ export function OrderDetailsItems({
 
             <ListItemText
               primary={item.name}
-              secondary={item.sku}
+              secondary={
+                item.combo?.length ? (
+                  <ComboSelectionsSummary summary={orderComboSummary(item)} />
+                ) : (
+                  item.sku
+                )
+              }
               primaryTypographyProps={{ typography: 'body2' }}
               secondaryTypographyProps={{
                 component: 'span',

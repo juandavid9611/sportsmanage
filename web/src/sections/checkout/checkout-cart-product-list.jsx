@@ -4,6 +4,8 @@ import TableBody from '@mui/material/TableBody';
 import { Scrollbar } from 'src/components/scrollbar';
 import { TableHeadCustom } from 'src/components/table';
 
+import { cartKey } from 'src/sections/product/combo-logic';
+
 import { CheckoutCartProduct } from './checkout-cart-product';
 
 // ----------------------------------------------------------------------
@@ -33,11 +35,11 @@ export function CheckoutCartProductList({
         <TableBody>
           {products.map((row) => (
             <CheckoutCartProduct
-              key={row.id}
+              key={cartKey(row)}
               row={row}
-              onDelete={() => onDelete(row.id)}
-              onDecrease={() => onDecreaseQuantity(row.id)}
-              onIncrease={() => onIncreaseQuantity(row.id)}
+              onDelete={() => onDelete(cartKey(row))}
+              onDecrease={() => onDecreaseQuantity(cartKey(row))}
+              onIncrease={() => onIncreaseQuantity(cartKey(row))}
             />
           ))}
         </TableBody>
