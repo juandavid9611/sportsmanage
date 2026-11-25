@@ -131,6 +131,11 @@ def event_table():
     return dynamodb.Table(os.getenv("EVENT_TABLE_NAME"))
 
 
+def club_event_table():
+    """The canonical club Event (plan remove-tour-term): what Tour, Calendar and ClubMatch held."""
+    return dynamodb.Table(os.getenv("CLUB_EVENT_TABLE_NAME"))
+
+
 def finance_tournament_table():
     endpoint = os.getenv("FINANCE_TOURNAMENT_DDB_ENDPOINT")
     resource = local_dynamodb(endpoint) if endpoint else dynamodb
