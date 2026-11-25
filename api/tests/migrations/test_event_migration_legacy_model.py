@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from migrations.event_migration.legacy_model import (
+    BUILD_VERSION, _canonical, migration_notes,
     DROPPED, Sources, build_event, digest, event_id_for, group_all, invert, link_anomalies, match_paired, origin,
     same_environment, tour_paired, unknown_attributes,
 )
@@ -102,9 +103,10 @@ def test_link_anomalies_report_every_paired_field_the_event_cannot_keep_twice():
              event_location="A", user_group="ws1")],
         [tour(tour_name="Tour", event_location="B", user_group="ws2")],
         [match(date="2025-11-30", workspace_id="ws3")])
-    for key in ("divergent_start", "divergent_end", "divergent_type", "divergent_title", "divergent_location",
+    for key in ("divergent_start", "divergent_end", "divergent_type", "divergent_location",
                 "divergent_workspace", "divergent_match_date", "divergent_match_workspace"):
         assert report[key] == ["c1"], key
+    assert report["divergent_title"] == []  # the calendar says training: its title is generated
 
 
 def test_a_paired_match_on_the_bogota_date_of_the_calendar_start_is_not_divergent():
@@ -175,13 +177,14 @@ def test_a_match_only_event_is_an_all_day_match_at_midnight_bogota():
 def test_a_calendar_only_event_is_prefixed_and_keeps_its_legacy_id():
     item = build_event(Sources(calendar=cal(category="money", tour_id=None, club_match_id=None)), NOW)
     assert item["id"] == "cal_c1" and item["calendar_event_id"] == "c1"
-    assert item["type"] == "other" and item["category"] == "money"
+    assert item["type"] == "other" and item["category"] == "other"  # money is other now
 
 
 def test_absent_values_are_omitted_never_none_and_index_keys_never_empty():
     item = build_event(Sources(tour={"id": "t9", "account_id": "acc1", "user_group": "", "available": {
         "startDate": "garbage"}, "content": None, "bookers": "malformed"}), NOW)
-    assert item == {"id": "t9", "account_id": "acc1", "type": "other", "all_day": False, "has_details": True,
+    assert item == {"id": "t9", "account_id": "acc1", "type": "other", "category": "other", "all_day": False,
+                    "has_details": True,
                     "created_at": NOW,
                     "updated_at": NOW, "migrated_at": NOW, "migration_digest": item["migration_digest"]}
     assert None not in item.values()
@@ -228,7 +231,20 @@ def comparable(kind, item, group):
     return json.loads(json.dumps(out, default=lambda d: int(d) if d == int(d) else float(d)))
 
 
+# What the owner decisions of 2026-11-26 change on purpose: a training's title is generated (its calendar title may
+# move to the description), and money and unknown categories become other.
+def decided(group):
+    category = (group.calendar or {}).get("category") or (group.tour or {}).get("event_type")
+    skip = ()
+    if category == "training":
+        skip += ("title", "tour_name", "description")
+    if category not in (None, "match", "training", "friendly", "other"):
+        skip += ("category", "event_type")
+    return skip
+
+
 def assert_round_trip(group, skip=()):
+    skip = tuple(skip) + decided(group)
     back = invert(build_event(group, NOW))
     for kind, item in group.items().items():
         got = back.items()[kind]
@@ -268,14 +284,13 @@ def golden_groups():
 def test_the_golden_sources_round_trip_except_what_the_dry_run_reports_as_divergent():
     stored = json.loads(GOLDEN.read_text(encoding="utf-8"))
     report = link_anomalies(stored["calendar"], stored["tour"], stored["club_match"])
-    # The old CalendarService names every training tour "Entrenamiento <fecha>" while the calendar keeps the typed
-    # title: the Event keeps the calendar title (D12) and the dry run lists it.
-    assert report["divergent_title"] == ["gold0006"]
+    # The old CalendarService named every training's details "Entrenamiento <fecha>" while the calendar kept the
+    # typed title: the title of a training is now always generated (owner decision 1), so it never diverges.
+    assert report["divergent_title"] == []
     groups = golden_groups()
     assert sorted(origin(g) for g in groups) == ["calendar", "calendar", "calendar", "detail_only", "match_only"]
     for group in groups:
-        skip = ("tour_name",) if (group.calendar or {}).get("id") in report["divergent_title"] else ()
-        assert_round_trip(group, skip=skip)
+        assert_round_trip(group)
 
 
 def test_invert_of_an_app_created_event_rebuilds_a_paired_calendar_tour_and_match():
@@ -314,3 +329,74 @@ def test_invert_of_a_migrated_detail_only_event_has_no_calendar():
     back = invert(event)
     assert back.calendar is None and back.match is None and back.tour["id"] == "t1"
     assert "calendar_event_id" not in back.tour
+
+
+# ── owner decisions of 2026-11-26: generated training titles, four categories, build version ──
+
+TRAINING_START_MS = 1764172800000  # 2025-11-26 11:00 Bogota
+GENERATED = "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
+
+
+def training_group(title="Entreno", description=None):
+    return Sources(cal(id="c4", tour_id="t9", club_match_id=None, category="training", title=title,
+                       event_start=TRAINING_START_MS, event_end=None, description=description),
+                   tour(id="t9", calendar_event_id="c4", event_type="training", tour_name=GENERATED,
+                        available={"startDate": TRAINING_START_MS}))
+
+
+def test_a_training_title_is_generated_and_a_typed_one_moves_to_an_empty_description():
+    item = build_event(training_group(), NOW)
+    assert item["title"] == GENERATED and item["description"] == "Entreno"
+    assert migration_notes(training_group(), item) == ["description_from_title"]
+
+
+def test_a_generic_or_already_generated_typed_title_is_not_copied():
+    for typed in ("Entrenamiento", "  entrenamiento ", GENERATED):
+        item = build_event(training_group(title=typed), NOW)
+        assert item["title"] == GENERATED and "description" not in item, typed
+        assert migration_notes(training_group(title=typed), item) == []
+
+
+def test_a_typed_title_is_not_preserved_when_the_description_is_taken():
+    group = training_group(description="Traer peto")
+    item = build_event(group, NOW)
+    assert item["description"] == "Traer peto" and migration_notes(group, item) == ["title_not_preserved"]
+
+
+def test_a_match_titled_amistoso_becomes_a_friendly_and_a_training_is_only_listed():
+    group = Sources(cal(title="Amistoso vs Rojos"), tour(tour_name="Amistoso vs Rojos"), match())
+    item = build_event(group, NOW)
+    assert (item["category"], item["type"], item["title"]) == ("friendly", "match", "Amistoso vs Rojos")
+    assert migration_notes(group, item) == ["friendly_reclassified"]
+    training = training_group(title="Amistoso interno")
+    item = build_event(training, NOW)
+    assert item["category"] == "training" and "amistoso_in_training" in migration_notes(training, item)
+
+
+def test_money_and_unknown_categories_become_other():
+    for raw in ("money", "fiesta"):
+        group = Sources(calendar=cal(category=raw, tour_id=None, club_match_id=None))
+        item = build_event(group, NOW)
+        assert item["category"] == "other" and "category_mapped" in migration_notes(group, item)
+
+
+def test_divergent_title_is_not_reported_for_trainings():
+    group = training_group()
+    report = link_anomalies([group.calendar], [group.tour], [])
+    assert report["divergent_title"] == []
+    report = link_anomalies([cal(title="Cal")], [tour(tour_name="Tour")], [match()])
+    assert report["divergent_title"] == ["c1"]
+
+
+def test_the_digest_covers_the_build_version():
+    group = Sources(cal(), tour(), match())
+    payload = json.dumps(_canonical(group.items()), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    import hashlib
+    assert digest(group) != hashlib.sha256(payload.encode()).hexdigest()  # a version-1 copy reads as changed
+    assert BUILD_VERSION == 2
+
+
+def test_invert_writes_what_the_old_code_understands():
+    item = build_event(Sources(cal(title="Amistoso vs Rojos"), tour(tour_name="Amistoso vs Rojos"), match()), NOW)
+    back = invert(item)
+    assert back.calendar["category"] == "match" and back.tour["event_type"] == "match"

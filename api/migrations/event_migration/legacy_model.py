@@ -21,7 +21,12 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Iterable
 
-from core.events import BOGOTA, event_type, to_utc_iso
+from core.events import BOGOTA, CATEGORIES, event_type, to_utc_iso, training_title
+
+# Bump when build_event changes what it builds: the digest covers it, so --refresh rewrites the copies of an older
+# version (that have no app write). 2 = the owner decisions of 2026-11-26 (generated training titles, four
+# categories with friendly, money -> other).
+BUILD_VERSION = 2
 
 CAL_PREFIX = "cal_"
 MATCH_PREFIX = "cm_"
@@ -176,7 +181,8 @@ def link_anomalies(calendars: Iterable[dict], tours: Iterable[dict], matches: It
                 out["divergent_workspace"].append(cal["id"])
             if event_type(cal.get("category")) != event_type(tour.get("event_type")):
                 out["divergent_type"].append(cal["id"])
-            if _first(cal.get("title")) != _first(tour.get("tour_name")):
+            # A training's title is generated from its start (owner decision 1): its titles never diverge.
+            if event_type(cal.get("category")) != "training" and _first(cal.get("title")) != _first(tour.get("tour_name")):
                 out["divergent_title"].append(cal["id"])
             if _first(cal.get("event_location")) != _first(tour.get("event_location")):
                 out["divergent_location"].append(cal["id"])
@@ -236,6 +242,52 @@ def _earliest(*values: Any) -> Any:
     return min(present, key=_instant) if present else None
 
 
+def _blank(value: Any) -> bool:
+    return not (isinstance(value, str) and value.strip())
+
+
+def classify(sources: Sources) -> tuple[str, str | None, Any, list[str]]:
+    """(category, title, description, notes) of a group under the owner decisions of 2026-11-26:
+    - the category is one of match, training, friendly, other: `money` and unknown values become other
+      (`category_mapped`); a match whose typed title says "amistoso" becomes a friendly (`friendly_reclassified`);
+      a training that says it is only listed (`amistoso_in_training`);
+    - a training's title is generated from its start; the calendar's typed title, when not generic ("Entrenamiento")
+      and not the generated one, moves to an empty description (`description_from_title`), else it is lost and
+      listed (`title_not_preserved`)."""
+    c, t, m = sources.calendar or {}, sources.tour or {}, sources.match or {}
+    available = t.get("available") if isinstance(t.get("available"), dict) else {}
+    notes: list[str] = []
+    raw = _first(c.get("category"), t.get("event_type"), "match" if m else None)
+    category = raw if raw in CATEGORIES else "other"
+    if raw is not None and raw != category:
+        notes.append("category_mapped")
+    typed = _first(c.get("title"), t.get("tour_name"), m.get("rival"))
+    description = c.get("description")
+    amistoso = isinstance(typed, str) and "amistoso" in typed.lower()
+    if category == "match" and amistoso:
+        category = "friendly"
+        notes.append("friendly_reclassified")
+    if category != "training":
+        return category, typed, description, notes
+    if amistoso:
+        notes.append("amistoso_in_training")
+    title = training_title(_first(c.get("event_start"), available.get("startDate"), m.get("date")))
+    calendar_title = c.get("title")
+    if (isinstance(calendar_title, str) and calendar_title.strip().lower() not in ("entrenamiento", "")
+            and calendar_title.strip() != title):
+        if _blank(description):
+            description = calendar_title.strip()
+            notes.append("description_from_title")
+        else:
+            notes.append("title_not_preserved")
+    return category, title, description, notes
+
+
+def migration_notes(sources: Sources, event: dict[str, Any] | None = None) -> list[str]:
+    """What the build decided for this group that the owner sees in the dry run (keys of `classify`)."""
+    return classify(sources)[3]
+
+
 def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
     """The canonical Event item of one group of paired sources (None when the group is empty)."""
     event_id = event_id_for(sources)
@@ -243,19 +295,19 @@ def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
         return None
     c, t, m = sources.calendar or {}, sources.tour or {}, sources.match or {}
     available = t.get("available") if isinstance(t.get("available"), dict) else {}
-    category = _first(c.get("category"), t.get("event_type"), "match" if m else None)
+    category, title, description, _ = classify(sources)
     item = {
         "id": event_id,
         "account_id": (c or t or m)["account_id"],
         "workspace_id": _first(c.get("user_group"), t.get("user_group"), m.get("workspace_id")),
         "type": event_type(category),
         "category": category,
-        "title": _first(c.get("title"), t.get("tour_name"), m.get("rival")),
+        "title": title,
         "start_at": to_utc_iso(_first(c.get("event_start"), available.get("startDate"), m.get("date"))),
         "end_at": to_utc_iso(_first(c.get("event_end"), available.get("endDate"))),
         "all_day": bool(c.get("all_day")) if c else not t,  # a match-only event has a date, no time
         "location": _first(c.get("event_location"), t.get("event_location")),
-        "description": c.get("description"),
+        "description": description,
         "color": c.get("color"),
         "participants": _if(c.get("participants"), dict),
         "bookers": _if(t.get("bookers"), dict),
@@ -301,7 +353,8 @@ def _canonical(value: Any) -> Any:
 def digest(sources: Sources) -> str:
     """sha256 of the canonical JSON of the group's source items (stable across reads: Decimal and int compare
     equal, keys sorted). Guards the delta refresh: an unchanged group has the same digest."""
-    payload = json.dumps(_canonical(sources.items()), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    payload = json.dumps({"build_version": BUILD_VERSION, "sources": _canonical(sources.items())}, sort_keys=True,
+                         separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -321,6 +374,11 @@ def _local_date(iso: Any) -> str | None:
 
 def _clean(item: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in item.items() if v is not None}
+
+
+def _old_category(event: dict[str, Any]) -> Any:
+    """The old model has no friendly: it was a match."""
+    return "match" if event.get("category") == "friendly" else event.get("category")
 
 
 def invert(event: dict[str, Any]) -> Sources:
@@ -347,7 +405,7 @@ def invert(event: dict[str, Any]) -> Sources:
         "event_end": end_ms,
         "all_day": bool(event.get("all_day")),
         "event_location": event.get("location"),
-        "category": event.get("category"),
+        "category": _old_category(event),
         "color": event.get("color"),
         "description": event.get("description"),
         "participants": event.get("participants"),
@@ -374,7 +432,7 @@ def invert(event: dict[str, Any]) -> Sources:
         "scores": event.get("scores"),
         "created_at": event.get("created_at"),
         "calendar_event_id": calendar_id,
-        "event_type": event.get("category"),
+        "event_type": _old_category(event),
         "user_group": event.get("workspace_id"),
     }) if tour_id else None
 
