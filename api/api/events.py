@@ -110,7 +110,9 @@ async def delete_event(event_id: str, workspace_id: str = Query(...),
     svc = _service(svc)
     item = _in_workspace(svc, event_id, account_id, workspace_id)
     with event_errors():
-        svc.delete(item["id"], account_id)
+        deleted = svc.delete(item["id"], account_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
     return {"deleted_event_id": item["id"]}
 
 

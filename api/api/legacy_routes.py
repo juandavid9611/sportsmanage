@@ -202,7 +202,8 @@ async def create_tour(put_tour: PutTour, workspace_id: str = Query(...), account
         raise HTTPException(status_code=400, detail="Tour group must match workspace_id")
     with event_errors():
         # A client-sent id is ignored: the old code honoured it, a fresh uuid can never collide or be guessed.
-        event = svc.create(tour_body(put_tour, only_set=False), account_id, on_calendar=False, notify=False)
+        event = svc.create(tour_body(put_tour, only_set=False), account_id, on_calendar=False, notify=False,
+                           allow_bookers=True)
     return to_tour_item(event, _images(svc))
 
 
@@ -218,7 +219,7 @@ async def update_tour(tour_id: str, put_tour: PutTour, workspace_id: str = Query
     svc = _service(svc)
     event = _tour(svc, tour_id, account_id, workspace_id)
     with event_errors():
-        svc.update(event["id"], account_id, tour_body(put_tour, only_set=True))
+        svc.update(event["id"], account_id, tour_body(put_tour, only_set=True), allow_bookers=True)
     return {"updated_tour_id": tour_id}
 
 

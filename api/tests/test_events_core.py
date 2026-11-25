@@ -133,9 +133,24 @@ def test_dates_are_stored_as_utc_iso_and_must_be_readable_and_ordered():
 def test_field_types_are_checked():
     for bad in ({"title": 3}, {"all_day": "yes"}, {"tags": ["a", 1]}, {"staff": "u1"},
                 {"scores": {"home": -1, "away": 0}}, {"scores": {"home": 1.5}}, {"scores": {"home": True}},
-                {"scores": {"home": 1, "extra": 2}}, {"bookers": {"u1": "Ana"}}):
+                {"scores": {"home": 1, "extra": 2}}):
         with pytest.raises(EventValidationError):
             new_event(body(**bad), event_id="e", account_id="a", now=NOW)
+
+
+def test_bookers_are_not_an_events_body_field_but_the_legacy_details_body_may_set_them():
+    with pytest.raises(EventValidationError, match="Unknown"):
+        new_event(body(bookers={}), event_id="e", account_id="a", now=NOW)
+    with pytest.raises(EventValidationError, match="Unknown"):
+        update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS)
+    item = new_event(body(bookers={"u1": {"goals": 1}}), event_id="e", account_id="a", now=NOW, allow_bookers=True)
+    assert item["bookers"] == {"u1": {"goals": 1}}
+    assert update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS, allow_bookers=True) == {"bookers": {}}
+    with pytest.raises(EventValidationError):
+        new_event(body(bookers={"u1": "Ana"}), event_id="e", account_id="a", now=NOW, allow_bookers=True)
+
+
+EXISTING_FOR_BOOKERS = {"id": "e1", "workspace_id": "ws1", "start_at": "2025-11-24T16:00:00+00:00"}
 
 
 def test_blank_index_keys_and_none_values_are_never_stored():

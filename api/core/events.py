@@ -100,7 +100,7 @@ _TEXT_FIELDS = ("category", "title", "location", "description", "color", "conten
                 "competition_id")
 _STR_LIST_FIELDS = ("images", "services", "tags", "staff")
 BODY_FIELDS = frozenset(
-    _TEXT_FIELDS + _STR_LIST_FIELDS + ("workspace_id", "type", "start_at", "end_at", "all_day", "scores", "bookers"))
+    _TEXT_FIELDS + _STR_LIST_FIELDS + ("workspace_id", "type", "start_at", "end_at", "all_day", "scores"))
 # Removable on update with "" (index keys cannot hold an empty string).
 _REMOVABLE_WITH_BLANK = ("competition_id", "end_at")
 
@@ -126,9 +126,10 @@ def _bookers(value: Any) -> dict[str, dict]:
     return value
 
 
-def _validate_fields(body: dict[str, Any]) -> dict[str, Any]:
-    """The stored form of the given (non-None) body fields."""
-    unknown = sorted(set(body) - BODY_FIELDS)
+def _validate_fields(body: dict[str, Any], *, allow_bookers: bool = False) -> dict[str, Any]:
+    """The stored form of the given (non-None) body fields. `bookers` is only accepted for the legacy details body
+    (the old details update replaced the whole map); on /events the bookers change through RSVP and the booker patch."""
+    unknown = sorted(set(body) - BODY_FIELDS - ({"bookers"} if allow_bookers else set()))
     if unknown:
         raise EventValidationError(f"Unknown event fields: {', '.join(unknown)}.")
     out: dict[str, Any] = {}
@@ -189,10 +190,10 @@ def _dedup(values: Iterable[str | None]) -> list[str]:
 
 
 def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
-              has_details: bool = True) -> dict[str, Any]:
+              has_details: bool = True, allow_bookers: bool = False) -> dict[str, Any]:
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
     event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
-    fields = _validate_fields(body)
+    fields = _validate_fields(body, allow_bookers=allow_bookers)
     for required in ("workspace_id", "title", "start_at"):
         if not fields.get(required):
             raise EventValidationError(f"{required} is required.")
@@ -225,11 +226,11 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
     return {k: v for k, v in item.items() if v is not None}
 
 
-def update_fields(body: dict[str, Any], existing: dict[str, Any]) -> dict[str, Any]:
+def update_fields(body: dict[str, Any], existing: dict[str, Any], *, allow_bookers: bool = False) -> dict[str, Any]:
     """The changes an update body makes to `existing`: {attribute: value}, where None means REMOVE. A None in the
     body leaves the attribute as is (the old PUT semantics); "" removes `end_at` or `competition_id`. The workspace
     of an event never changes."""
-    fields = _validate_fields(body)
+    fields = _validate_fields(body, allow_bookers=allow_bookers)
     workspace = fields.pop("workspace_id", None)
     if workspace is not None and workspace != existing.get("workspace_id"):
         raise EventValidationError("An event cannot move to another workspace.")

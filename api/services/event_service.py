@@ -153,14 +153,15 @@ class EventService:
             raise EventValidationError("Competition not found in this workspace")
 
     def create(self, body: dict[str, Any], account_id: str, *, on_calendar: bool = True, notify: bool = True,
-               event_id: str | None = None, has_details: bool = True) -> dict[str, Any]:
+               event_id: str | None = None, has_details: bool = True,
+               allow_bookers: bool = False) -> dict[str, Any]:
         """Create an event. `on_calendar` gives it a calendar id (its own id: the legacy /calendar lists it); a
         match in a competition gets its own id as `club_match_id` (D4). `notify` sends the in-app notice the old
         calendar create sent."""
         self.writes.check()
         now = self._clock()
         item = new_event(body, event_id=event_id or self._new_id(), account_id=account_id, now=now,
-                         has_details=has_details)
+                         has_details=has_details, allow_bookers=allow_bookers)
         self._check_competition(item.get("competition_id"), item["workspace_id"], account_id)
         if on_calendar:
             item["calendar_event_id"] = item["id"]
@@ -175,7 +176,7 @@ class EventService:
 
     def update(self, event_id: str, account_id: str, body: dict[str, Any], *,
                internal: dict[str, Any] | None = None,
-               move_to_workspace: str | None = None) -> dict[str, Any] | None:
+               move_to_workspace: str | None = None, allow_bookers: bool = False) -> dict[str, Any] | None:
         """Apply an update body (validated by the core) plus `internal` fields set by this code only (legacy id
         pointers; None = remove). Returns the stored event after the write, None when it does not exist.
 
@@ -185,7 +186,7 @@ class EventService:
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        fields = update_fields(body, existing)
+        fields = update_fields(body, existing, allow_bookers=allow_bookers)
         fields.update(internal or {})
         if move_to_workspace and move_to_workspace != existing.get("workspace_id"):
             fields["workspace_id"] = move_to_workspace
@@ -267,7 +268,7 @@ class EventService:
                 return None
             after = stored
         if ops:
-            self._mirror(existing, after)
+            self._mirror(existing, after, lineup=False)
         return after
 
     def patch_booker(self, event_id: str, account_id: str, user_id: str, name: str, value: Any) -> dict | None:
@@ -281,7 +282,7 @@ class EventService:
         after = self.repo.set_map_entry(existing["id"], account_id, "bookers", user_id, booker, now=self._clock())
         if after is None:
             return None
-        self._mirror(existing, after)
+        self._mirror(existing, after, lineup=False)
         return after.get("bookers", {})
 
     def presign_images(self, event_id: str, account_id: str, files: Iterable[Any]) -> dict[str, str] | None:
@@ -348,13 +349,14 @@ class EventService:
 
     # ── best-effort side effects ──
 
-    def _mirror(self, before: dict[str, Any] | None, after: dict[str, Any] | None) -> None:
+    def _mirror(self, before: dict[str, Any] | None, after: dict[str, Any] | None, *, lineup: bool = True) -> None:
+        """`lineup=False` for map-only writes (RSVP, booker patch): they cannot change a lineup."""
         if self._participation_sync is not None:
             try:
                 self._participation_sync.sync(before, after)
             except Exception:  # noqa: BLE001 - the mirror must never break the request
                 logger.warning("participation mirror failed", exc_info=True)
-        if self._lineup_sync is not None:
+        if lineup and self._lineup_sync is not None:
             try:
                 self._lineup_sync.sync(before, after)
             except Exception:  # noqa: BLE001

@@ -197,6 +197,25 @@ def test_participate_of_a_missing_or_foreign_event_is_none(env):
     assert svc.repo.get("ev1", ACC)["participants"] == {}
 
 
+class RecordingLineups:
+    def __init__(self):
+        self.calls = []
+
+    def sync(self, before, after):
+        self.calls.append((before or {}).get("id") or (after or {}).get("id"))
+
+
+def test_map_only_writes_skip_the_lineup_mirror(env):
+    svc, _, _ = env
+    svc.create(body(competition_id="ct1"), ACC)
+    lineups = svc._lineup_sync = RecordingLineups()
+    svc.participate("ev1", ACC, ANA, True)
+    svc.patch_booker("ev1", ACC, "u1", "goals", "1")
+    assert lineups.calls == []
+    svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r1", "called_up": True}])
+    assert lineups.calls == ["ev1"]
+
+
 # ── bookers ──
 
 def test_patch_booker_sets_one_field_and_mirrors_it(env):

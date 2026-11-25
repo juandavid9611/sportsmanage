@@ -140,6 +140,21 @@ def test_create_takes_the_workspace_of_the_query_and_answers_the_wire(world):
     assert c.post("/events", params=W, json={"title": "x", "start_at": START, "id": "mine"}).status_code == 400
 
 
+def test_bookers_cannot_be_written_through_the_events_bodies(world):
+    client, repo = world
+    c = client([member("admin")])
+    assert c.post("/events", params=W, json={"title": "x", "start_at": START, "bookers": {}}).status_code == 400
+    assert c.put("/events/ev1", params=W, json={"bookers": {}}).status_code == 400
+    assert "u-player" in repo.get("ev1", ACC)["bookers"]
+
+
+def test_delete_answers_404_when_the_event_is_gone_in_between(world, monkeypatch):
+    client, repo = world
+    from services.event_service import EventService
+    monkeypatch.setattr(EventService, "delete", lambda self, event_id, account_id: False)
+    assert client([member("admin")]).delete("/events/ev1", params=W).status_code == 404
+
+
 def test_participate_answers_the_event_with_the_new_participant(world):
     client, _ = world
     res = client([member("user")], sub="u7", name="Siete").post("/events/ev1/participate", params=W,
