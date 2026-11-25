@@ -4,6 +4,7 @@ import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
+import Switch from '@mui/material/Switch';
 import ListItemText from '@mui/material/ListItemText';
 import LinearProgress from '@mui/material/LinearProgress';
 
@@ -32,12 +33,24 @@ export function RenderCellPrice({ params }) {
 
 // ----------------------------------------------------------------------
 
-export function RenderCellPublish({ params }) {
+// Published / draft, switchable from the list (a draft is not shown in the shop).
+export function RenderCellPublish({ params, onToggle, busy = false }) {
   const { t } = useTranslation();
+  const published = params.row.publish === 'published';
   return (
-    <Label variant="soft" color={(params.row.publish === 'published' && 'info') || 'default'}>
-      {t(PUBLISH_LABEL[params.row.publish] || params.row.publish)}
-    </Label>
+    <Stack direction="row" alignItems="center" spacing={0.5}>
+      <Switch
+        size="small"
+        checked={published}
+        disabled={busy || !onToggle}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => onToggle?.(params.row, event.target.checked)}
+        inputProps={{ 'aria-label': t('label_publish') }}
+      />
+      <Label variant="soft" color={(published && 'info') || 'default'}>
+        {t(PUBLISH_LABEL[params.row.publish] || params.row.publish)}
+      </Label>
+    </Stack>
   );
 }
 

@@ -2440,5 +2440,7 @@
   "label_combo_field_sleeve": "Manga",
   "label_product_category_required": "Escribe o elige una categoría",
   "label_product_category_help": "Elige una o escribe una nueva (p. ej. Pretemporada 2027).",
-  "label_combo_images_help": "Opcional: si no subes imágenes, el combo muestra las de sus productos."
+  "label_combo_images_help": "Opcional: si no subes imágenes, el combo muestra las de sus productos.",
+  "label_product_published_toast": "Producto publicado: ya se ve en la tienda",
+  "label_product_unpublished_toast": "Producto en borrador: ya no se ve en la tienda"
 }

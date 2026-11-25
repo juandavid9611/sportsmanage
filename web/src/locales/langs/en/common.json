@@ -2440,5 +2440,7 @@
   "label_combo_field_sleeve": "Sleeve",
   "label_product_category_required": "Type or choose a category",
   "label_product_category_help": "Choose one or type a new one (e.g. Preseason 2027).",
-  "label_combo_images_help": "Optional: without images, the combo shows those of its products."
+  "label_combo_images_help": "Optional: without images, the combo shows those of its products.",
+  "label_product_published_toast": "Product published: it shows in the shop",
+  "label_product_unpublished_toast": "Product set to draft: it no longer shows in the shop"
 }
