@@ -79,7 +79,7 @@ class PaymentRequestsRepo:
         if self._subject_reads is None:
             return legacy()
         return self._subject_reads.read(
-            "finance_tournament", account_id, legacy,
+            "finance_tournament", account_id, tournament_id, legacy,
             lambda: self.list_by_subject(account_id, "finance_tournament", tournament_id))
 
     def _list_by_tournament_legacy(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:

@@ -2,8 +2,10 @@
 compared (shadow). CHARGE_SUBJECT_READS = off | shadow | on (unset or anything else = shadow).
   off     legacy only
   shadow  read both, SERVE legacy, alert Slack when the id sets disagree twice in a row (GSIs are eventually
-          consistent, so one mismatch right after a write is expected); at most one comparison per (label, account)
-          per 120 s per warm container; alerts carry id counts only, never names or amounts
+          consistent, so one mismatch right after a write is expected); at most one comparison per (label, account,
+          subject id) per 120 s per warm container; alerts carry id counts only, never names or amounts
+          The Slack alert is synchronous (up to ~5 s on the request thread), bounded by the dedupe windows
+          (3600 s per mismatch, 900 s per error); an alert that raises is swallowed.
   on      serve subject_index, fall back to legacy (and alert) if it fails
 """
 import logging
@@ -33,10 +35,10 @@ class ChargeSubjectReads:
     def __init__(self, clock: Callable[[], float] = time.monotonic, alert=alert_with_stack):
         self._clock = clock
         self._alert = alert
-        self._last_compare: dict[tuple[str, str], float] = {}
-        self._suspect: set[tuple[str, str]] = set()
+        self._last_compare: dict[tuple[str, str, str], float] = {}
+        self._suspect: set[tuple[str, str, str]] = set()
 
-    def read(self, label: str, account_id: str, legacy: Callable[[], Rows], subject: Callable[[], Rows]) -> Rows:
+    def read(self, label: str, account_id: str, subject_id: str, legacy: Callable[[], Rows], subject: Callable[[], Rows]) -> Rows:
         mode = reads_mode()
         if mode == "off":
             return legacy()
@@ -47,7 +49,7 @@ class ChargeSubjectReads:
                 self._error(label, account_id)
                 return legacy()
         rows = legacy()
-        key = (label, account_id)
+        key = (label, account_id, subject_id)
         now = self._clock()
         last = self._last_compare.get(key)
         if last is not None and now - last < _COMPARE_EVERY_SEC:

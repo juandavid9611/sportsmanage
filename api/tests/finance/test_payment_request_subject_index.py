@@ -87,3 +87,11 @@ def test_shadow_serves_the_legacy_rows(finance_db, monkeypatch):
     monkeypatch.setattr(repo._table, "query", lambda **kw: seen.append(kw["IndexName"]) or real(**kw))
     assert _ids(repo.list_by_tournament(ACC, "ftn_a")) == ["a1"]
     assert seen == ["tournament_id_index", "subject_index"]
+
+
+def test_shadow_ignores_extra_rows_of_the_subject_index(finance_db, monkeypatch):
+    monkeypatch.setenv("CHARGE_SUBJECT_READS", "shadow")
+    _link("a1", "ftn_a")
+    _subject("extra", "finance_tournament", "ftn_a")  # only in subject_index: no tournament_id
+    repo = PaymentRequestsRepo(subject_reads=ChargeSubjectReads(alert=lambda *a, **k: None))
+    assert _ids(repo.list_by_tournament(ACC, "ftn_a")) == ["a1"]
