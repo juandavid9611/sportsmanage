@@ -25,7 +25,8 @@ def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
 
 class PaymentRequestsRepo:
     """DynamoDB-backed repository for payment requests table. No business rules here."""
-    def __init__(self):
+    def __init__(self, subject_reads=None):
+        self._subject_reads = subject_reads
         self._table = payment_request_table()
         self._user_gsi = os.getenv("PAYMENT_REQUEST_USER_GSI", "user_index")
         self._status_gsi = os.getenv("PAYMENT_REQUEST_STATUS_GSI", "status_index")
@@ -72,6 +73,16 @@ class PaymentRequestsRepo:
             )
 
     def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
+        """Charges linked to a finance tournament: `tournament_id_index` or, per CHARGE_SUBJECT_READS, the
+        `subject_index` (finance_tournament#<id>). Same rows either way once the backfill is done."""
+        legacy = lambda: self._list_by_tournament_legacy(account_id, tournament_id)  # noqa: E731
+        if self._subject_reads is None:
+            return legacy()
+        return self._subject_reads.read(
+            "finance_tournament", account_id, legacy,
+            lambda: self.list_by_subject(account_id, "finance_tournament", tournament_id))
+
+    def _list_by_tournament_legacy(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
         """The payment requests linked to a finance tournament, read from the sparse `tournament_id_index`
         (only that tournament's rows, not the club's whole history). The tenant is still checked on every row.
         While the index does not exist yet (infra deploy pending / GSI backfilling) it falls back to the
