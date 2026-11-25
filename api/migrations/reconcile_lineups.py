@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
-Script: Reconcile the lineup rows of Participation with ClubMatch.lineup
+Script: Reconcile the lineup rows of Participation with the lineups of the match Events (ClubEvent)
 
-Rebuilds the expected lineup rows of every club match from fresh scans (event ids derived like the Event mirror) and
-compares them with the stored lineup rows: missing, extra and different. It also reports the stat conflicts between a
+Rebuilds the expected lineup rows of every match event from fresh scans (event_id = the event id) and compares them with the stored lineup rows: missing, extra and different. It also reports the stat conflicts between a
 called-up user's lineup row and their booker row of the same event (the two copies a linked match has today); those
-are REPORT ONLY. Read-only by default; with --repair it re-syncs every drifted match through LineupSync (fresh reads),
+are REPORT ONLY. Read-only by default; with --repair it re-syncs every drifted match through EventLineupSync (fresh reads),
 writing only lineup rows of Participation.
 
 Exit codes: 0 clean (or clean after a repair), 1 drift found and not repaired / drift remains / a match failed,
@@ -24,12 +23,12 @@ from dotenv import load_dotenv
 load_dotenv()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.events import same_environment  # noqa: E402
 from core.lineups import stat_conflicts  # noqa: E402
+from utils.env_utils import same_environment  # noqa: E402
+from repositories.club_event_repo_ddb import ClubEventRepo  # noqa: E402
 from repositories.club_roster_repo_ddb import ClubRosterRepo  # noqa: E402
-from repositories.event_repo_ddb import EventSources  # noqa: E402
 from repositories.participation_repo_ddb import ParticipationRepo  # noqa: E402
-from services.lineup_sync import LineupSync  # noqa: E402
+from services.event_lineup_sync import EventLineupSync  # noqa: E402
 from migrations.backfill_lineups import load_plan, tables  # noqa: E402
 
 SHOWN = 20
@@ -37,7 +36,7 @@ SHOWN = 20
 
 def load(named):
     planned, stored, rows, drift, matches = load_plan(named)
-    print(f"{len(matches)} club matches, {len(planned)} expected lineup rows, {len(stored)} stored lineup rows")
+    print(f"{len(matches)} match events, {len(planned)} expected lineup rows, {len(stored)} stored lineup rows")
     return planned, stored, rows, drift
 
 
@@ -76,8 +75,9 @@ def run(do_repair: bool) -> int:
     by_id.update({r["id"]: r for r in planned})
     drifted = set(drift["missing"]) | set(drift["extra"]) | {rid for rid, _ in drift["different"]}
     failures: list[str] = []
-    sync = LineupSync(ParticipationRepo(), EventSources(), ClubRosterRepo(),
-                      alert=lambda **kw: failures.append(str(kw.get("detail_fields"))))
+    sync = EventLineupSync(ParticipationRepo(), ClubRosterRepo(),
+                           alert=lambda **kw: failures.append(str(kw.get("detail_fields"))))
+    events = ClubEventRepo()
     per_account: dict[str, set[str]] = {}
     for rid in drifted:
         row = by_id[rid]
@@ -86,7 +86,13 @@ def run(do_repair: bool) -> int:
             continue
         per_account.setdefault(row["account_id"], set()).add(row.get("club_match_id") or rid.split("#")[1])
     for account_id, match_ids in sorted(per_account.items()):
-        sync.sync_matches(account_id, match_ids)
+        for match_id in sorted(match_ids):
+            # The match event, read fresh (resolve: event id, then the legacy match id); gone = its rows go.
+            event = events.resolve(match_id, account_id)
+            if event and event.get("club_match_id") == match_id:
+                sync.sync(None, event)
+            else:
+                sync.sync({"club_match_id": match_id, "account_id": account_id}, None)
     for failure in failures:
         print(f"  FAILED {failure}")
     print("Re-checking with fresh scans:")
@@ -99,7 +105,7 @@ def run(do_repair: bool) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Compare lineup rows of Participation with ClubMatch.lineup")
+    parser = argparse.ArgumentParser(description="Compare lineup rows of Participation with the match events")
     parser.add_argument("--repair", action="store_true", help="Re-sync the drifted matches")
     sys.exit(run(parser.parse_args().repair))
 

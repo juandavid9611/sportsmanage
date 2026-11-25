@@ -21,6 +21,12 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def match_view(event: dict[str, Any], match_id: str | None = None) -> dict[str, Any]:
+    """The match-shaped input of core.lineups.plan_lineup_rows for a match Event."""
+    return {"id": match_id or event.get("club_match_id"), "account_id": event.get("account_id"),
+            "lineup": event.get("lineup"), "tournament_id": event.get("competition_id")}
+
+
 class EventLineupSync:
     def __init__(self, participation_repo, roster_repo, *, alert: Callable[..., Any] = alert_with_stack,
                  clock: Callable[[], str] = _utc_now) -> None:
@@ -49,9 +55,8 @@ class EventLineupSync:
         stored = [r for r in self._repo.list_by_match(match_id, account_id) if r.get("source") == LINEUP_SOURCE]
         planned = []
         if event:
-            match = {"id": match_id, "account_id": account_id, "lineup": event.get("lineup"),
-                     "tournament_id": event.get("competition_id")}
-            planned = plan_lineup_rows(match, self._roster_of(event, account_id), event["id"], self._clock())
+            planned = plan_lineup_rows(match_view(event, match_id), self._roster_of(event, account_id), event["id"],
+                                       self._clock())
         drift = lineup_drift(planned, stored)
         write = set(drift["missing"]) | {row_id for row_id, _ in drift["different"]}
         for row in planned:

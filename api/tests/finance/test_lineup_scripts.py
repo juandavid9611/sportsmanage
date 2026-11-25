@@ -4,7 +4,7 @@ from unittest import mock
 
 import pytest
 
-from repositories.ddb_session import club_match_table, club_roster_table, participation_table
+from repositories.ddb_session import club_event_table, club_roster_table, participation_table
 
 with mock.patch("dotenv.load_dotenv"):  # never read a developer's real api/.env
     backfill = importlib.import_module("migrations.backfill_lineups")
@@ -14,8 +14,9 @@ with mock.patch("dotenv.load_dotenv"):  # never read a developer's real api/.env
 @pytest.fixture
 def sources(finance_db):
     club_roster_table().put_item(Item={"id": "r1", "account_id": "acc1", "tournament_id": "ct1", "user_id": "u1"})
-    club_match_table().put_item(Item={"id": "m1", "account_id": "acc1", "workspace_id": "ws1", "tournament_id": "ct1",
-                                      "date": "2025-11-24", "lineup": {"entries": [
+    club_event_table().put_item(Item={"id": "cm_m1", "club_match_id": "m1", "account_id": "acc1",
+                                      "workspace_id": "ws1", "competition_id": "ct1", "type": "match",
+                                      "start_at": "2025-11-24T05:00:00+00:00", "lineup": {"entries": [
                                           {"roster_entry_id": "r1", "called_up": True, "status": "titular",
                                            "minutes": 90, "goals": 1}]}})
     participation_table().put_item(Item={"id": "t1#u1", "account_id": "acc1", "event_id": "t1", "user_id": "u1"})
@@ -60,8 +61,8 @@ def test_dry_run_reports_how_many_rows_would_be_created_and_deleted(sources, cap
 
 
 def test_rows_without_an_account_are_skipped_and_reported_not_raised(sources, capsys):
-    club_match_table().put_item(Item={"id": "m_bad", "tournament_id": "ct1", "lineup": {"entries": [
-        {"roster_entry_id": "r1", "called_up": True}]}})
+    club_event_table().put_item(Item={"id": "m_bad", "club_match_id": "m_bad", "competition_id": "ct1",
+                                      "lineup": {"entries": [{"roster_entry_id": "r1", "called_up": True}]}})
     participation_table().put_item(Item={"id": "lineup#m1#orphan", "source": "lineup", "club_match_id": "m1"})
     assert backfill.run(execute=False) == 0
     assert "m_bad" in capsys.readouterr().out
@@ -71,3 +72,11 @@ def test_rows_without_an_account_are_skipped_and_reported_not_raised(sources, ca
     assert "m_bad" in out and "lineup#m1#orphan" in out
     assert reconcile.run(do_repair=True) == 1  # skipped (reported), never raised: it stays
     assert "lineup#m1#orphan" in lineup_rows()
+
+
+def test_reconcile_deletes_the_rows_of_a_match_event_that_is_gone(sources):
+    backfill.run(execute=True)
+    club_event_table().delete_item(Key={"id": "cm_m1"})
+    assert reconcile.run(do_repair=False) == 1
+    assert reconcile.run(do_repair=True) == 0
+    assert lineup_rows() == {}

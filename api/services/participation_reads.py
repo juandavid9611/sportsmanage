@@ -1,9 +1,9 @@
-"""Where per-person attendance and stats are read from: `Tour.bookers`, `Participation`, or both compared (shadow).
+"""Where per-person attendance and stats are read from: the event bookers (`Event.bookers`), `Participation`, or both compared (shadow).
 
 PARTICIPATION_READS = off | shadow | on (unset or anything else means on).
-  off     read Tour.bookers only (Participation untouched)
-  shadow  compute from both, SERVE Tour.bookers, alert Slack when they persistently disagree
-  on      serve Participation (falls back to Tour.bookers if that path fails)
+  off     read Event.bookers only (Participation untouched)
+  shadow  compute from both, SERVE Event.bookers, alert Slack when they persistently disagree
+  on      serve Participation (falls back to Event.bookers if that path fails)
 The computation is always the reader's own, unchanged; only the source of `bookers` differs.
 """
 import json
