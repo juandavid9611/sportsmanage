@@ -65,7 +65,11 @@ export function getNewProductSchema(t) {
       description: schemaHelper.editor({
         message: { required_error: t('description_required') },
       }),
-      images: schemaHelper.files({ message: { required_error: t('label_images_required') } }),
+      // One image is enough (the shared helper asks for 2 by default).
+      images: schemaHelper.files({
+        minFiles: 1,
+        message: { required_error: t('label_images_required') },
+      }),
       code: zod.string().min(1, { message: t('label_product_code_required') }),
       quantity: zod
         .number({ invalid_type_error: t('label_quantity_required') })
