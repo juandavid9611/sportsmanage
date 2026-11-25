@@ -7,7 +7,7 @@ from api.schemas.files import FileSpec
 from services.product_rules import (
     effective_price, matches_query, normalize_price_sale, to_decimal, validate_price_sale,
 )
-from services.combo_rules import check_combo_products, normalize_combo, wire_combo
+from services.combo_rules import check_combo_products, inherited_image_keys, normalize_combo, wire_combo
 from services.search_token import decode_token, encode_token, fingerprint
 
 logger = logging.getLogger(__name__)
@@ -240,6 +240,9 @@ class ProductService:
         
         # Convert S3 keys to public URLs if requested
         images = item.get("images", [])
+        if not images and item.get("combo"):
+            # A combo without its own photos shows those of its products.
+            images = inherited_image_keys(item["combo"], lookup or self._lookup(item.get("account_id", "")))
         if get_presigned_url and images:
             images = [self.s3.get_s3_public_url(key=image) for image in images]
         

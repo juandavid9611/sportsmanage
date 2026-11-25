@@ -12,7 +12,7 @@ from services.order_rules import (
     RESTOCK_STATUSES, ShopError, aggregate_quantities, can_transition, compute_totals, money,
 )
 from services.payment_request_service import PaymentRequestService
-from services.combo_rules import ComboError, installment_settings, validate_selections
+from services.combo_rules import ComboError, inherited_image_keys, installment_settings, validate_selections
 from services.product_rules import effective_price
 from api.schemas.orders import Order, OrderCreate, OrderUpdate, OrderCheckUpdate
 from api.schemas.payments import BulkPutPaymentRequest
@@ -206,6 +206,8 @@ class OrderService:
                 raise ShopError("invalid", f"Talla invalida para {p['name']}")
             unit = effective_price(p["price"], p.get("price_sale"))
             cover = p.get("cover_url") or ((p.get("images") or [None])[0])
+            if not cover and p.get("combo"):  # a combo without its own photos: the first of its products
+                cover = (inherited_image_keys(p["combo"], lookup) or [None])[0]
             order_items.append({
                 "id": p["id"],
                 "sku": p.get("sku") or p["id"],

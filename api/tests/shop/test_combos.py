@@ -239,6 +239,15 @@ class TestProductService(unittest.TestCase):
         self.assertNotIn("insc", listed)  # the registration is not sold alone
         self.assertEqual(listed["full"].combo.items[0].products[0].name, "Inscripción 2027")
 
+    def test_a_combo_without_photos_shows_those_of_its_products(self):
+        out = self.create()
+        self.assertEqual(len(out.images), 5)  # one per product, in combo order
+        self.assertTrue(out.images[0].endswith("k/insc.png"))
+        self.assertEqual(out.cover_url, out.images[0])
+        own = self.create(images=["k/full.png"])
+        self.assertEqual(len(own.images), 1)  # its own photos win
+        self.assertTrue(own.images[0].endswith("k/full.png"))
+
     def test_personalization_flag_roundtrip(self):
         self.assertTrue(self.svc.get_product("unif", "acc").personalization)
         self.assertFalse(self.svc.get_product("chaq", "acc").personalization)
@@ -279,6 +288,7 @@ class CatalogProducts:
 
 def combo_product(**kw):
     kw.setdefault("combo", normalize_combo(full_combo()))
+    kw.setdefault("images", [])  # no photos of its own: it inherits those of its products
     return product(id="full", name="FULL", price=Decimal("402000"), price_sale=None, available=50, colors=[],
                    sizes=[], **kw)
 
@@ -311,6 +321,7 @@ class TestOrderWithCombos(unittest.TestCase):
         self.assertTrue(charge.allowInstallments)
         self.assertEqual(charge.maxInstallments, 3)
         self.assertEqual(charge.dueDate, "2027-01-31T23:59:59")
+        self.assertEqual(item.cover_url, "https://img/k/insc.png")  # inherited from its first product
         wire = order.model_dump(by_alias=True)["items"][0]["combo"][3]
         self.assertEqual((wire["itemName"], wire["productName"]), ("Chaqueta o saco", "Saco"))
 

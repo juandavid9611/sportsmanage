@@ -135,6 +135,20 @@ def check_combo_products(combo: dict, lookup: Callable[[str], Optional[dict]], s
                 raise ComboError(f"{item['name']}: {product.get('name')} es un combo; elige productos sueltos")
 
 
+def inherited_image_keys(combo: Optional[dict], lookup: Callable[[str], Optional[dict]]) -> list[str]:
+    """Image keys of a combo without its own photos: those of its products, in combo order, cover first, no repeats
+    (the admin no longer has to upload the same photos again for each combo)."""
+    keys: list[str] = []
+    for pid in combo_product_ids(combo):
+        product = lookup(pid)
+        if not product:
+            continue
+        for key in [product.get("cover_url"), *(product.get("images") or [])]:
+            if key and key not in keys:
+                keys.append(key)
+    return keys
+
+
 def component_view(product: dict, public_url: Callable[[str], str]) -> dict:
     """What the shop needs of a component to let the buyer choose it."""
     cover = product.get("cover_url") or ((product.get("images") or [None])[0])

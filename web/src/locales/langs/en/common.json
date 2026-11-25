@@ -2439,5 +2439,6 @@
   "label_product_personalization_help": "Inside a combo, the buyer types the name and number to print (e.g. the uniform).",
   "label_combo_field_sleeve": "Sleeve",
   "label_product_category_required": "Type or choose a category",
-  "label_product_category_help": "Choose one or type a new one (e.g. Preseason 2027)."
+  "label_product_category_help": "Choose one or type a new one (e.g. Preseason 2027).",
+  "label_combo_images_help": "Optional: without images, the combo shows those of its products."
 }

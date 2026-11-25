@@ -72,10 +72,8 @@ export function getNewProductSchema(t) {
         message: { required_error: t('description_required') },
       }),
       // One image is enough (the shared helper asks for 2 by default).
-      images: schemaHelper.files({
-        minFiles: 1,
-        message: { required_error: t('label_images_required') },
-      }),
+      // At least one image, except for a combo: without its own it shows those of its products.
+      images: zod.array(zod.custom()),
       code: zod.string().min(1, { message: t('label_product_code_required') }),
       quantity: zod
         .number({ invalid_type_error: t('label_quantity_required') })
@@ -107,6 +105,13 @@ export function getNewProductSchema(t) {
       isPublished: zod.boolean(),
     })
     .superRefine((data, ctx) => {
+      if (!data.isCombo && !data.images.length) {
+        ctx.addIssue({
+          code: zod.ZodIssueCode.custom,
+          path: ['images'],
+          message: t('label_images_required'),
+        });
+      }
       if (data.priceSale > 0 && data.priceSale >= data.price) {
         ctx.addIssue({
           code: zod.ZodIssueCode.custom,
@@ -337,6 +342,11 @@ export function ProductNewEditForm({ currentProduct }) {
 
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('images')}</Typography>
+          {values.isCombo && (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              {t('label_combo_images_help')}
+            </Typography>
+          )}
           <Field.Upload
             multiple
             thumbnail

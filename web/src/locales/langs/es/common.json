@@ -2439,5 +2439,6 @@
   "label_product_personalization_help": "Dentro de un combo, quien compra escribe el nombre y el número para estampar (p. ej. el uniforme).",
   "label_combo_field_sleeve": "Manga",
   "label_product_category_required": "Escribe o elige una categoría",
-  "label_product_category_help": "Elige una o escribe una nueva (p. ej. Pretemporada 2027)."
+  "label_product_category_help": "Elige una o escribe una nueva (p. ej. Pretemporada 2027).",
+  "label_combo_images_help": "Opcional: si no subes imágenes, el combo muestra las de sus productos."
 }
