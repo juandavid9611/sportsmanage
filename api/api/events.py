@@ -1,6 +1,6 @@
 """/events: the club's events (the canonical Event, table ClubEvent): list, item CRUD, RSVP, bookers, images, lineup.
 
-The old routes of the retired model are served from the same Event by api/legacy_routes.py (until R4)."""
+The retired model's routes (calendar, details, club-tournament matches) were removed in R4."""
 from contextlib import contextmanager
 from typing import Any
 
@@ -94,7 +94,7 @@ async def create_event(body: dict[str, Any] = Body(...), workspace_id: str = Que
     if competition_only and not body.get("competition_id"):
         raise HTTPException(status_code=400, detail="competition_only needs a competition_id")
     with event_errors():
-        if competition_only:  # the same call as the legacy POST /club-tournaments/{id}/matches
+        if competition_only:  # what the old POST /club-tournaments/{id}/matches did
             item = svc.create({**body, "workspace_id": workspace_id}, account_id,
                               on_calendar=False, notify=False, has_details=False)
         else:

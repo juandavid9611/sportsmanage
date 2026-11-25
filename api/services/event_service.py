@@ -129,7 +129,7 @@ class EventService:
              type: str | None = None, competition_id: str | None = None, limit: int = 100,
              cursor: str | None = None) -> dict[str, Any]:
         """A workspace's events, oldest start first, one page at a time. With `competition_id`, the matches of that
-        competition (newest first, one page). Events without a start are only in the competition and legacy lists."""
+        competition (newest first, one page). Events without a start are only in the competition list and list_all_of_workspace."""
         if competition_id:
             items = [e for e in self.repo.list_by_competition(competition_id, account_id)
                      if e.get("workspace_id") == workspace_id and (not type or e.get("type") == type)]
@@ -154,15 +154,14 @@ class EventService:
             raise EventValidationError("Competition not found in this workspace")
 
     def create(self, body: dict[str, Any], account_id: str, *, on_calendar: bool = True, notify: bool = True,
-               event_id: str | None = None, has_details: bool = True,
-               allow_bookers: bool = False) -> dict[str, Any]:
-        """Create an event. `on_calendar` gives it a calendar id (its own id: the legacy /calendar lists it); a
+               event_id: str | None = None, has_details: bool = True) -> dict[str, Any]:
+        """Create an event. `on_calendar` gives it a calendar id (its own id: the calendar lists it); a
         match in a competition gets its own id as `club_match_id` (D4). `notify` sends the in-app notice the old
         calendar create sent."""
         self.writes.check()
         now = self._clock()
         item = new_event(body, event_id=event_id or self._new_id(), account_id=account_id, now=now,
-                         has_details=has_details, allow_bookers=allow_bookers)
+                         has_details=has_details)
         self._check_competition(item.get("competition_id"), item["workspace_id"], account_id)
         if on_calendar:
             item["calendar_event_id"] = item["id"]
@@ -176,21 +175,16 @@ class EventService:
         return item
 
     def update(self, event_id: str, account_id: str, body: dict[str, Any], *,
-               internal: dict[str, Any] | None = None,
-               move_to_workspace: str | None = None, allow_bookers: bool = False) -> dict[str, Any] | None:
+               internal: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Apply an update body (validated by the core) plus `internal` fields set by this code only (legacy id
-        pointers; None = remove). Returns the stored event after the write, None when it does not exist.
-
-        `move_to_workspace` is for the legacy PUT /calendar adapter ONLY (the old route moved an event to the
-        workspace in its body); the /events routes never pass it and refuse a workspace change."""
+        pointers; None = remove). Returns the stored event after the write, None when it does not exist. The
+        workspace of an event never changes (the core refuses it)."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        fields = update_fields(body, existing, allow_bookers=allow_bookers)
+        fields = update_fields(body, existing)
         fields.update(internal or {})
-        if move_to_workspace and move_to_workspace != existing.get("workspace_id"):
-            fields["workspace_id"] = move_to_workspace
         merged = {**existing, **fields}
         if "competition_id" in fields:
             self._check_competition(fields["competition_id"], existing.get("workspace_id"), account_id)

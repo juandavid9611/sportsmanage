@@ -9,7 +9,7 @@ from core.events import (
     CATEGORIES, training_title,
     EVENT_ATTRIBUTES, INTERNAL_ATTRIBUTES, WIRE_FIELDS, EventValidationError, apply_map_ops, apply_rsvp, booker_field,
     event_type, has_details, lineup_entry_index, new_booker, new_event, parse_lineup_stat, public_view, to_utc_iso,
-    update_fields, validate_lineup, validate_match_date,
+    update_fields, validate_lineup,
 )
 
 NOW = "2026-11-24T10:00:00+00:00"
@@ -221,16 +221,11 @@ def test_field_types_are_checked():
             new_event(body(**bad), event_id="e", account_id="a", now=NOW)
 
 
-def test_bookers_are_not_an_events_body_field_but_the_legacy_details_body_may_set_them():
+def test_bookers_are_not_a_body_field():
     with pytest.raises(EventValidationError, match="Unknown"):
         new_event(body(bookers={}), event_id="e", account_id="a", now=NOW)
     with pytest.raises(EventValidationError, match="Unknown"):
         update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS)
-    item = new_event(body(bookers={"u1": {"goals": 1}}), event_id="e", account_id="a", now=NOW, allow_bookers=True)
-    assert item["bookers"] == {"u1": {"goals": 1}}
-    assert update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS, allow_bookers=True) == {"bookers": {}}
-    with pytest.raises(EventValidationError):
-        new_event(body(bookers={"u1": "Ana"}), event_id="e", account_id="a", now=NOW, allow_bookers=True)
 
 
 EXISTING_FOR_BOOKERS = {"id": "e1", "workspace_id": "ws1", "start_at": "2025-11-24T16:00:00+00:00"}
@@ -438,8 +433,3 @@ def test_lineup_entry_index_needs_a_called_up_player():
     with pytest.raises(EventValidationError):
         lineup_entry_index({"lineup": None}, "r2")
 
-
-def test_validate_match_date():
-    assert validate_match_date("2026-10-07") == "2026-10-07"
-    with pytest.raises(EventValidationError):
-        validate_match_date("2026-02-31")

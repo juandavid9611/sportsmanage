@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """HTTP verification of the event migration (remove-tour-term, M-prod steps 2, 9 and 11).
 
-  --snapshot before.json   read what the screens read and save it (old code or new code, read-only):
-                           GET /calendar, GET /tours?tour_type=match|training, the club-tournament matches, the
+  --snapshot before.json   read what the screens read and save it (read-only): the club competitions, the
                            public overview, the votation preview, the insights, the users analytics, and with
                            --events also GET /events (every page) and 20 sampled GET /events/{id}.
+                           R4 removed the legacy routes (/calendar, /tours, /club-tournaments/{id}/matches*), so
+                           their reads are no longer taken; a before.json saved earlier with them still compares:
+                           a read missing on one side is skipped (see compare).
   --compare before.json    take the same reads again and compare them, ignoring the documented differences
                            (D11 dates as instants, D12 titles of the dry run's divergent_title ids given with
                            --divergent-titles, D13 image key paths, createdAt, createTour; D14 generated training
@@ -14,7 +16,8 @@
                            Prints the differing keys and paths only, never values. Exit 0 only when equal.
   --write-checks           in --workspace (a TEST workspace): create an event, RSVP yes and no, patch a booker stat,
                            set a score, save a one-entry lineup on a test match of a test competition; read every
-                           change back through /events/{id} and the legacy routes; delete everything it created.
+                           change back through /events (the legacy routes are gone since R4); delete everything
+                           it created.
 
 The admin id token comes from env SM_ID_TOKEN and is never printed or logged.
 
@@ -110,15 +113,9 @@ def snapshot(api: Api, workspaces: list[str], *, month: str, events: bool = Fals
     read("public_overview", f"/public/clubs/{api.account_id}/overview")
     for ws in workspaces:
         p = {"workspace_id": ws}
-        read(f"calendar:{ws}", "/calendar", p)
-        for kind in ("match", "training"):
-            read(f"tours:{ws}:{kind}", "/tours", {**p, "tour_type": kind})
         competitions = read(f"competitions:{ws}", "/club-tournaments", p)
         if reads[f"competitions:{ws}"]["status"] != 200 or not isinstance(competitions, list):
             competitions = []  # a failed list is reported by failed_reads; never iterate an error body
-        for comp in competitions:
-            if isinstance(comp, dict) and comp.get("id"):
-                read(f"matches:{ws}:{comp['id']}", f"/club-tournaments/{comp['id']}/matches", p)
         read(f"votation_preview:{ws}", "/votations/preview", {**p, "month": month, "min_pct": 0})
         for pillar in ("competitive", "training"):
             read(f"insights:{ws}:{pillar}", f"/insights/{pillar}", p)
@@ -230,7 +227,7 @@ def compare(before: dict, after: dict, divergent_titles: set | frozenset = froze
     problems = []
     for key in sorted(before):
         if key not in after:
-            continue  # e.g. /events reads only taken after R2
+            continue  # e.g. /events reads only taken after R2, legacy reads no longer taken after R4
         b, a = before[key], after[key]
         if b["status"] != a["status"]:
             problems.append(f"{key}: status {b['status']} != {a['status']}")
@@ -267,14 +264,14 @@ def write_checks(api: Api, workspace: str, user_id: str, *, insights: bool = Tru
         created_events.append(event_id)
         status, after = api.call("POST", f"/events/{event_id}/participate", w, {"value": True})
         check("rsvp yes", status == 200 and user_id in (after.get("participants") or {}))
-        _, calendar = api.call("GET", "/calendar", w)
-        check("legacy /calendar shows it", any(i.get("id") == event_id for i in calendar or []))
+        _, listed = api.call("GET", "/events", {**w, "since": start})
+        check("/events lists it", any(i.get("id") == event_id for i in (listed or {}).get("items") or []))
         status, _ = api.call("PATCH", f"/events/{event_id}/bookers/{user_id}", w, {"name": "goals", "value": "1"})
         _, read_back = api.call("GET", f"/events/{event_id}")
         check("booker stat", status == 200 and read_back["bookers"][user_id]["goals"] == 1)
         status, _ = api.call("PUT", f"/events/{event_id}", w, {"scores": {"home": 2, "away": 1}})
-        _, tour = api.call("GET", f"/tours/{event_id}")
-        check("score (and legacy /tours)", status == 200 and (tour or {}).get("scores") == {"home": 2, "away": 1})
+        _, read_back = api.call("GET", f"/events/{event_id}")
+        check("score", status == 200 and (read_back or {}).get("scores") == {"home": 2, "away": 1})
         status, after = api.call("POST", f"/events/{event_id}/participate", w, {"value": False})
         check("rsvp no keeps the booker with a stat", status == 200 and user_id in (after.get("bookers") or {})
               and user_id not in (after.get("participants") or {}))
@@ -296,9 +293,9 @@ def write_checks(api: Api, workspace: str, user_id: str, *, insights: bool = Tru
                 status, saved = api.call("PUT", f"/events/{match['id']}/lineup", w,
                                          {"entries": [{"rosterEntryId": entry["id"], "calledUp": True}]})
                 check("lineup", status == 200 and len(saved["lineup"]["entries"]) == 1)
-                _, matches = api.call("GET", f"/club-tournaments/{competition['id']}/matches", w)
-                check("legacy matches show the lineup",
-                      any(m.get("id") == match["id"] and m.get("lineup") for m in matches or []))
+                _, matches = api.call("GET", "/events", {**w, "competition_id": competition["id"]})
+                check("the competition's matches show the lineup",
+                      any(m.get("id") == match["id"] and m.get("lineup") for m in (matches or {}).get("items") or []))
     finally:
         for event_id in created_events:
             status, _ = api.call("DELETE", f"/events/{event_id}", w)

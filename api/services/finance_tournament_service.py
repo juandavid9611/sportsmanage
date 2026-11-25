@@ -280,9 +280,9 @@ class FinanceTournamentService:
 
     def list_tournaments(self, account_id: str, workspace_id: str | None = None) -> list[dict[str, Any]]:
         """Every tournament of the club (newest start first, then newest created), each with its `totals`
-        (expected income/costs/profit and collected/spent) for the list screen: one
-        `tournament_id_index` query per listed tournament for the charges and for the expenses (each reads only
-        its own rows, never the club's whole history)."""
+        (expected income/costs/profit and collected/spent) for the list screen: one sparse-index query per listed
+        tournament for the charges (`subject_index`) and for the expenses (`tournament_id_index`); each reads only
+        its own rows, never the club's whole history."""
         items = self.tournaments.list_by_account(account_id)
         if workspace_id:
             items = [i for i in items if i.get("workspace_id") == workspace_id]

@@ -205,7 +205,7 @@ _charge_subject_reads = None
 
 
 def get_charge_subject_reads():
-    """One shared ChargeSubjectReads so the throttle and mismatch state survive across requests."""
+    """One shared (stateless) ChargeSubjectReads, so the repo and the services read through the same instance."""
     global _charge_subject_reads
     if _charge_subject_reads is None:
         from services.charge_subject_reads import ChargeSubjectReads

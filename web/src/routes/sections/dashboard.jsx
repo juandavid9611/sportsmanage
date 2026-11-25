@@ -1,8 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 
-import { legacyEventRoutes } from 'src/routes/legacy-paths';
-
 import { CONFIG } from 'src/config-global';
 import { DashboardLayout } from 'src/layouts/dashboard';
 
@@ -161,7 +159,6 @@ export const dashboardRoutes = [
           { path: ':id/edit', element: <ClubEventEditPage /> },
         ],
       },
-      ...legacyEventRoutes,
       {
         path: 'product',
         element: (

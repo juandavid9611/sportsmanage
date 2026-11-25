@@ -12,15 +12,9 @@ STOP = re.compile(r"[Tt]our_?[Pp]references|tour-preferences|tourPrefs|[Ss]een(I
                   r"|tourKey|tour_invoice_|tour-seen|[Tt]ourHelpers|handleTourCallback|test_no_tour_term\.py")
 # path prefix -> until when it may still say the term
 ALLOWED = {
-    "api/legacy_routes.py": "R4 (the legacy /tours routes)",
-    "core/legacy_wire.py": "R4 (the old wire shapes)",
-    "tests/test_legacy_routes.py": "R4",
-    "tests/test_legacy_wire.py": "R4",
-    "tests/finance/test_legacy_routes_auth.py": "R4",
-    "tests/finance/legacy_wire_capture.py": "R4 (golden capture helpers)",
-    "tests/fixtures/legacy_wire/": "R4 (golden fixtures of the old routes)",
     "migrations/event_migration/": "R5 (reads the old tables and attribute names)",
     "tests/migrations/": "R5",
+    "tests/fixtures/event_migration/": "R5 (stored rows of the old tables, for the migration tests)",
     "migrations/archive/": "R5 (historical one-offs)",
     "docs/": "forever (historical docs, D10)",
     "tests/test_no_tour_term.py": "forever (this guard)",
