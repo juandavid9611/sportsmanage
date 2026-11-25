@@ -273,7 +273,7 @@ export const _bookings = [...Array(5)].map((_, index) => {
   };
 
   const destination = [...Array(5)].map((__, _index) => ({
-    name: _mock.tourName(_index + 1),
+    name: _mock.tripName(_index + 1),
     coverUrl: _mock.image.travel(_index + 1),
   }))[index];
 

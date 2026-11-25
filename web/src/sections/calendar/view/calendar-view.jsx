@@ -9,6 +9,7 @@ import timelinePlugin from '@fullcalendar/timeline';
 import interactionPlugin from '@fullcalendar/interaction';
 
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -19,13 +20,19 @@ import DialogTitle from '@mui/material/DialogTitle';
 import { useBoolean } from 'src/hooks/use-boolean';
 import { useSetState } from 'src/hooks/use-set-state';
 
+import { toMoveBody } from 'src/utils/club-event-view';
 import { fDate, fIsAfter, fIsBetween } from 'src/utils/format-time';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { CALENDAR_COLOR_OPTIONS } from 'src/_mock/_calendar';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { updateEvent, useGetEvents } from 'src/actions/calendar';
+import {
+  updateClubEvent,
+  useGetCalendarItems,
+  revalidateClubEvents,
+} from 'src/actions/club-events';
 
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
 import { useAuthContext } from 'src/auth/hooks';
@@ -50,7 +57,9 @@ export function CalendarView() {
 
   const openFilters = useBoolean();
 
-  const { events, eventsLoading } = useGetEvents(selectedWorkspace);
+  const { events, eventsLoading, eventsForbidden } = useGetCalendarItems({
+    workspaceId: selectedWorkspace?.id,
+  });
 
   const filters = useSetState({
     colors: [],
@@ -94,12 +103,18 @@ export function CalendarView() {
     openForm
   );
 
-  // Wrapper to include workspace_id when updating events via drag/resize
+  // Drag/resize: the new start/end of the event (a training's title follows its start, server-side).
   const updateEventWithWorkspace = useCallback(
-    async (eventData) => {
-      await updateEvent(eventData, selectedWorkspace?.id);
+    async ({ id, allDay, start, end }) => {
+      try {
+        await updateClubEvent(id, toMoveBody({ allDay, start, end }), selectedWorkspace?.id);
+      } catch (error) {
+        console.error(error);
+        toast.error(error.message || t('label_event_save_error'));
+        revalidateClubEvents(); // puts the event back where it is stored
+      }
     },
-    [selectedWorkspace?.id]
+    [selectedWorkspace?.id, t]
   );
 
   useEffect(() => {
@@ -143,6 +158,12 @@ export function CalendarView() {
         </Stack>
 
         {canReset && renderResults}
+
+        {eventsForbidden && (
+          <Alert severity="info" sx={{ mb: 3 }}>
+            {t('label_events_forbidden')}
+          </Alert>
+        )}
 
         <Card sx={{ ...flexProps, minHeight: '50vh' }}>
           <StyledCalendar sx={{ ...flexProps, '.fc.fc-media-screen': { flex: '1 1 auto' } }}>

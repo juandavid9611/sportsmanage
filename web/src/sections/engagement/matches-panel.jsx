@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { useTranslation } from 'react-i18next';
 import { useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -20,25 +21,25 @@ import DialogActions from '@mui/material/DialogActions';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 
-import { useGetTour } from 'src/actions/tours';
-import { useGetEvents } from 'src/actions/calendar';
 import {
-  saveEngagementLineup,
-  createEngagementMatch,
-  deleteEngagementMatch,
-  setEngagementCalledUp,
-} from 'src/actions/engagement';
+  toLineup,
+  calledUpSyncPlan,
+  competitionRemovalMessageKey,
+} from 'src/utils/club-event-view';
+
+import {
+  saveLineup,
+  setCalledUp,
+  removeFromCompetition,
+  createCompetitionMatch,
+} from 'src/actions/club-events';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
-// A player's real sign-up/withdrawal on the linked calendar event lives on
-// a backend Tour (the same system that powers Entrenamientos attendance),
-// so "Convocado" is driven live from the linked Tour. The rest of this module
-// is API-backed (club tournaments, roster, matches, lineups).
-// Polling this (rather than only refetching on focus) is what makes the
-// "Convocado" column pick up a sign-up/withdrawal without anyone reloading.
-const TOUR_POLL_MS = 12_000;
+// A match IS a club event (`/events`, with `competition_id`): a player's real
+// sign-up/withdrawal is a booker of the match itself (the same system that
+// powers Entrenamientos attendance), so "Convocado" follows `match.bookers`.
 
 // ----------------------------------------------------------------------
 
@@ -56,12 +57,13 @@ function fmtFecha(dateStr) {
 export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
   const [newMatchDialog, setNewMatchDialog] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
-  const { events } = useGetEvents({ id: workspaceId });
+  const { t } = useTranslation();
 
-  const handleDelete = async (matchId) => {
+  // The server decides: a match on the calendar or with details only leaves the competition.
+  const handleDelete = async (match) => {
     try {
-      await deleteEngagementMatch(tournamentId, matchId, workspaceId);
-      toast.success('Partido eliminado');
+      const { outcome } = (await removeFromCompetition(match, workspaceId)) || {};
+      toast.success(t(competitionRemovalMessageKey(outcome)));
     } catch (error) {
       toast.error(error.message || 'Error al eliminar');
     }
@@ -118,9 +120,8 @@ export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
               roster={roster}
               expanded={expandedId === m.id}
               onToggle={() => setExpandedId((prev) => (prev === m.id ? null : m.id))}
-              onDelete={() => handleDelete(m.id)}
+              onDelete={() => handleDelete(m)}
               workspaceId={workspaceId}
-              events={events}
             />
           ))}
         </Stack>
@@ -136,19 +137,9 @@ export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
   );
 }
 
-function MatchRow({ match, roster, expanded, onToggle, onDelete, workspaceId, events }) {
+function MatchRow({ match, roster, expanded, onToggle, onDelete, workspaceId }) {
   const { lineup } = match;
   const registrado = !!lineup;
-
-  // The calendar event this match is linked to (if any) carries a real,
-  // backend-backed Tour — that's where "who's actually signed up" lives.
-  // The link itself is server-side (match.calendar_event_id). A match whose
-  // event has no Tour just keeps a fully coach-managed "Convocado".
-  const linkedEvent = events?.find((e) => e.id === match.calendar_event_id);
-  const { tour } = useGetTour(linkedEvent?.tourId, {
-    refreshInterval: TOUR_POLL_MS,
-    revalidateOnFocus: true,
-  });
 
   return (
     <Box
@@ -204,7 +195,7 @@ function MatchRow({ match, roster, expanded, onToggle, onDelete, workspaceId, ev
       </Stack>
       <Collapse in={expanded}>
         <Box sx={{ p: { xs: 1.5, sm: 2 }, bgcolor: 'background.neutral' }}>
-          <LineupForm match={match} roster={roster} workspaceId={workspaceId} tour={tour} />
+          <LineupForm match={match} roster={roster} workspaceId={workspaceId} />
         </Box>
       </Collapse>
     </Box>
@@ -234,8 +225,8 @@ function EmptyState({ icon, title, description, action }) {
   );
 }
 
-function LineupForm({ match, roster, workspaceId, tour }) {
-  const { id: matchId, tournament_id: tournamentId, lineup: savedLineup } = match;
+function LineupForm({ match, roster, workspaceId }) {
+  const { id: matchId, lineup: savedLineup, bookers } = match;
   const [rows, setRows] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Re-seed `rows` from the server every time `savedLineup` changes (e.g. a
@@ -248,35 +239,43 @@ function LineupForm({ match, roster, workspaceId, tour }) {
   const prevMatchIdRef = useRef(matchId);
 
   // Keep the persisted lineup's "called up" in sync with who's *really*
-  // signed up on the linked calendar event's Tour (backend-backed, so this
-  // is true regardless of which device the player or the coach are on).
-  // Only touches players with a real account tied to a Tour booker — a
-  // guest roster entry, or a real player who never touched the calendar
-  // for this event, stays fully coach-managed via the toggle below.
-  const syncingRef = useRef(false);
+  // signed up on the match event (its bookers: backend-backed, so this is
+  // true regardless of which device the player or the coach are on).
+  // Only touches players with a real account who have a booker — a guest
+  // roster entry, or a real player who never signed up for this event,
+  // stays fully coach-managed via the toggle below.
+  // A refetch can still carry the lineup from before our own write (index lag): the plan compares against the
+  // lineup we just wrote until the cache catches up, and stops after a few writes that did not settle.
+  const syncRef = useRef({ inFlight: false, attempts: 0, written: null });
   useEffect(() => {
-    if (!tour?.bookers || syncingRef.current) return;
+    const sync = syncRef.current;
+    if (!bookers || sync.inFlight) return;
+    const plan = calledUpSyncPlan({
+      roster,
+      bookers,
+      savedLineup,
+      written: sync.written,
+      attempts: sync.attempts,
+    });
+    sync.written = plan.written;
+    if (!plan.changes.length) {
+      if (!plan.capped) sync.attempts = 0;
+      return;
+    }
     // One write for every player that changed: separate concurrent writes
     // would each replace the whole lineup and overwrite one another.
-    const changes = [];
-    roster.forEach((p) => {
-      if (!p.user_id) return;
-      const booker = tour.bookers[p.user_id];
-      if (!booker) return; // never touched the calendar event: the coach's toggle is the source of truth
-      const approved = booker.approved === true;
-      const saved = savedLineup?.entries?.find((e) => e.roster_entry_id === p.id);
-      if ((saved?.called_up ?? false) !== approved) {
-        changes.push({ rosterEntryId: p.id, calledUp: approved });
-      }
-    });
-    if (!changes.length) return;
-    syncingRef.current = true;
-    setEngagementCalledUp(match, changes, workspaceId)
+    sync.inFlight = true;
+    sync.attempts += 1;
+    setCalledUp({ ...match, lineup: plan.base }, plan.changes, workspaceId)
+      .then((saved) => {
+        sync.written = toLineup(saved?.lineup);
+      })
       .catch((error) => console.error(error))
       .finally(() => {
-        syncingRef.current = false;
+        // setCalledUp resolves after the first revalidation of the cached lists.
+        sync.inFlight = false;
       });
-  }, [tour, roster, savedLineup, match, workspaceId]);
+  }, [bookers, roster, savedLineup, match, workspaceId]);
 
   useEffect(() => {
     if (prevMatchIdRef.current !== matchId) {
@@ -313,7 +312,7 @@ function LineupForm({ match, roster, workspaceId, tour }) {
     }
     try {
       setIsSubmitting(true);
-      await saveEngagementLineup(tournamentId, matchId, values, workspaceId);
+      await saveLineup(matchId, values, workspaceId);
       dirtyRef.current = new Set();
       toast.success('Convocatoria guardada');
     } catch (error) {
@@ -434,7 +433,7 @@ function NewMatchDialog({ open, onClose, tournamentId, workspaceId }) {
     }
     try {
       setIsSubmitting(true);
-      await createEngagementMatch({ tournament_id: tournamentId, date, rival: rival.trim() }, workspaceId);
+      await createCompetitionMatch({ competitionId: tournamentId, date, rival }, workspaceId);
       toast.success('Partido creado');
       handleClose();
     } catch (error) {
