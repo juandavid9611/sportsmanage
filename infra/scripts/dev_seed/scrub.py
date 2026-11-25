@@ -165,6 +165,18 @@ RULES: dict[str, list[tuple[str, str]]] = {
     "club_tournament": [],
     "club_roster": [("guest_name", "name")],
     "club_match": [],
+    # Canonical event (remove-tour-term): union of calendar + tour + club_match. The lineup holds roster ids only, no names.
+    "club_event": [
+        ("description", "text"),
+        ("participants", "name_by_key"),
+        ("participants", "map_keys"),
+        ("bookers.*", "person"),
+        ("bookers.*.id", "user_id"),
+        ("bookers", "map_keys"),
+        ("images", "drop"),
+        ("content", "text_placeholder"),
+        ("staff.*", "id_or_name"),
+    ],
 }
 
 # Esquema de claves primarias (para overwrite_by_pkeys y validacion).

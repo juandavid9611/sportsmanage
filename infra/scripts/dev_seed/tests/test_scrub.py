@@ -214,6 +214,22 @@ class OtherTableTests(unittest.TestCase):
             "votes": {UID2: UID}, "winner_id": UID, "created_by": UID2})
         assert_no_raw(self, vot)
 
+    def test_club_event(self):
+        ev = self.s.scrub_item("club_event", {
+            "id": "e", "title": "Entreno", "description": "REALNAME", "participants": {UID: "REALNAME"},
+            "bookers": {UID: {"id": UID, "name": "REALNAME", "avatarUrl": "https://b.s3.amazonaws.com/x?X-Amz-Signature=1", "goals": 2}},
+            "images": ["prod/accounts/a/tours/t/i.png"], "staff": [UID2, "REALNAME"], "content": "REALNAME",
+            "opponent": "Rival FC", "lineup": {"entries": [{"roster_entry_id": "r1", "minutes": 90}]}})
+        assert_no_raw(self, ev)
+        self.assertEqual(ev["title"], "Entreno")
+        self.assertEqual(ev["opponent"], "Rival FC")
+        self.assertEqual(ev["images"], [])
+        self.assertEqual(ev["lineup"]["entries"][0]["minutes"], 90)
+        self.assertEqual(list(ev["bookers"]), [self.s.fake_user_id(UID)])
+        self.assertEqual(list(ev["participants"]), [self.s.fake_user_id(UID)])
+        self.assertEqual(ev["bookers"][self.s.fake_user_id(UID)]["goals"], 2)
+        self.assertEqual(list(ev["participants"].values()), [ev["bookers"][self.s.fake_user_id(UID)]["name"]])
+
     def test_file_roster(self):
         f = self.s.scrub_item("file", {"id": "f", "name": "REALNAME-cedula.pdf", "url": "prod/accounts/a/files/f/c.pdf", "tags": ["REALNAME"], "size": 3})
         assert_no_raw(self, f)
