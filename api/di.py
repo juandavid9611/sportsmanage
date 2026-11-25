@@ -122,7 +122,7 @@ def _bank_adjustment_repo():
 
 def get_payment_request_service() -> PaymentRequestService:
     return PaymentRequestService(
-        PaymentRequestsRepo(),
+        PaymentRequestsRepo(subject_reads=get_charge_subject_reads()),
         S3Adapter(),
         get_notification_orchestator(),
         order_repo=_Lazy(OrderRepo),
@@ -244,6 +244,18 @@ def get_participation_reads():
             logging.getLogger(__name__).warning("participation reads disabled: could not be built", exc_info=True)
             return None
     return _participation_reads
+
+
+_charge_subject_reads = None
+
+
+def get_charge_subject_reads():
+    """One shared ChargeSubjectReads so the throttle and mismatch state survive across requests."""
+    global _charge_subject_reads
+    if _charge_subject_reads is None:
+        from services.charge_subject_reads import ChargeSubjectReads
+        _charge_subject_reads = ChargeSubjectReads()
+    return _charge_subject_reads
 
 
 def _reset_participation_reads_for_tests() -> None:
