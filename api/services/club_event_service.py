@@ -212,6 +212,44 @@ class ClubEventService:
         self._mirror(existing, None)
         return True
 
+    def remove_from_competition(self, event_id: str, account_id: str) -> bool:
+        """A match leaves its competition (the old "delete a club match"): an event on the calendar stays as a plain
+        event (its competition, club match id, opponent and lineup go, and so do its lineup rows); a match that was
+        never on the calendar is deleted. False when the event does not exist."""
+        self.writes.check()
+        existing = self.repo.resolve(event_id, account_id)
+        if not existing:
+            return False
+        if existing.get("calendar_event_id"):
+            return self.update(existing["id"], account_id, {}, internal={
+                "competition_id": None, "club_match_id": None, "opponent": None, "lineup": None}) is not None
+        return self.delete(existing["id"], account_id)
+
+    def strip_roster_entry(self, competition_id: str, roster_entry_id: str, account_id: str) -> list[str]:
+        """Remove a roster entry from every saved lineup of a competition's matches (so stats don't count a ghost);
+        returns the ids of the events changed. Each event is written (and mirrored) on its own."""
+        self.writes.check()
+        changed = []
+        for event in self.repo.list_by_competition(competition_id, account_id):
+            lineup = event.get("lineup")
+            if lineup and any(e.get("roster_entry_id") == roster_entry_id for e in lineup.get("entries") or []):
+                lineup = {**lineup, "entries": [e for e in lineup["entries"]
+                                                if e.get("roster_entry_id") != roster_entry_id]}
+                if self.update(event["id"], account_id, {}, internal={"lineup": lineup}) is not None:
+                    changed.append(event["id"])
+        return changed
+
+    def resync_lineups_of_entry(self, competition_id: str, roster_entry_id: str, account_id: str) -> None:
+        """Re-mirror the lineup rows of the competition's matches that contain this roster entry (a guest rename).
+        Best-effort, like every mirror."""
+        try:
+            for event in self.repo.list_by_competition(competition_id, account_id):
+                entries = (event.get("lineup") or {}).get("entries") or []
+                if any(e.get("roster_entry_id") == roster_entry_id for e in entries):
+                    self._mirror(event, event)
+        except Exception:  # noqa: BLE001 - the mirror must never break the request
+            logger.warning("lineup mirror failed", exc_info=True)
+
     def participate(self, event_id: str, account_id: str, user: dict[str, Any], value: bool) -> dict | None:
         """RSVP yes/no (core.event_model.apply_rsvp rules), each map key written atomically."""
         self.writes.check()

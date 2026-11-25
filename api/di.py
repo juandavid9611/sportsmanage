@@ -467,14 +467,7 @@ def get_training_session_service() -> TrainingSessionService:
 
 
 def get_club_tournament_service() -> ClubTournamentService:
-    return ClubTournamentService(
-        ClubTournamentRepo(),
-        ClubRosterRepo(),
-        ClubMatchRepo(),
-        calendar_repo=CalendarRepo(),
-        event_sync=get_event_sync(),
-        lineup_sync=get_lineup_sync(),
-    )
+    return ClubTournamentService(ClubTournamentRepo(), ClubRosterRepo(), events=get_club_event_service())
 
 
 def get_club_event_repo():

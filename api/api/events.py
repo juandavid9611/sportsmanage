@@ -1,10 +1,6 @@
-"""/events: the club's events.
+"""/events: the club's events (the canonical Event, table ClubEvent): list, item CRUD, RSVP, bookers, images, lineup.
 
-Two routers while remove-tour-term R2 is being built:
-- `router` is today's GET /events on the Event read model (what app.py serves; contract unchanged).
-- `club_events_router` is the canonical `/events` family on the ClubEvent table (list, item CRUD, RSVP, bookers,
-  images, lineup). It is not included in app.py yet; Part 3 includes it in place of `router`.
-"""
+The old /calendar, /tours and club match routes are served from the same model by api/legacy_routes.py."""
 from contextlib import contextmanager
 from typing import Any
 
@@ -15,31 +11,10 @@ from api.schemas.club_tournaments import LineupEntryStatPatch, LineupIn
 from api.schemas.files import FileSpec
 from api.schemas.tours import PatchProperty
 from auth import PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
-from di import get_club_event_service, get_event_list_service
-from services.event_list_service import EventListService, InvalidQuery
+from di import get_club_event_service
 
-router = APIRouter(prefix="/events", tags=["events"])
 # Any member of the workspace (user, coach, admin). team_owner is a tournament role and is refused.
 MEMBERS = WorkspacePermissionChecker(required_permissions=["user"])
-
-
-@router.get("", dependencies=[Depends(MEMBERS)])
-async def list_events(
-    workspace_id: str = Query(...),
-    since: str = Query(..., description="ISO-8601 date or instant (date-only = midnight America/Bogota): events starting at or after it"),
-    until: str | None = Query(None, description="ISO-8601 instant; default and maximum: since + 366 days. "
-                                                "A date-only value means midnight America/Bogota (that day excluded)."),
-    limit: int = Query(100, ge=1, le=200),
-    cursor: str | None = Query(None),
-    account_id: str = Depends(get_account_id),
-    svc: EventListService | None = Depends(get_event_list_service),
-):
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Events are not available.")
-    try:
-        return svc.list_workspace(account_id, workspace_id, since=since, until=until, limit=limit, cursor=cursor)
-    except InvalidQuery as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # ── The canonical /events family (ClubEvent) ──

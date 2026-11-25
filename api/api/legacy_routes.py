@@ -296,12 +296,8 @@ async def delete_match(tournament_id: str, match_id: str, workspace_id: str = Qu
     svc = _service(svc)
     event = _match(svc, tournament_id, match_id, workspace_id, account_id)
     with event_errors():
-        if on_calendar(event):
-            # As before: the calendar event (and its tour) stays; it is no longer a match of the competition.
-            svc.update(event["id"], account_id, {}, internal={"competition_id": None, "club_match_id": None,
-                                                              "opponent": None, "lineup": None})
-        else:
-            svc.delete(event["id"], account_id)
+        # As before: a calendar event (and its tour) stays, no longer a match of the competition.
+        svc.remove_from_competition(event["id"], account_id)
     return {"deleted_match_id": match_id}
 
 
