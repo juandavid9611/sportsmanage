@@ -15,7 +15,7 @@ import Checkbox from '@mui/material/Checkbox';
 import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
 
-import { patchBooker } from 'src/actions/tours';
+import { patchBooker } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Iconify } from 'src/components/iconify';

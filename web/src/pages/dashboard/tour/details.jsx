@@ -1,10 +1,13 @@
+import { useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 
 import { useParams } from 'src/routes/hooks';
 
+import { toClubEventView } from 'src/utils/club-event-view';
+
 import { CONFIG } from 'src/config-global';
-import { useGetTour } from 'src/actions/tours';
+import { useGetClubEvent } from 'src/actions/club-events';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
@@ -20,7 +23,8 @@ export default function Page() {
 
   const { id = '' } = useParams();
 
-  const { tour, tourLoading } = useGetTour(id);
+  const { clubEvent, clubEventLoading } = useGetClubEvent(id);
+  const tour = useMemo(() => toClubEventView(clubEvent), [clubEvent]);
 
   return (
     <>
@@ -28,7 +32,7 @@ export default function Page() {
         <title> {metadata.title}</title>
       </Helmet>
 
-      {tourLoading ? <SplashScreen /> : <TourDetailsView tour={tour} />}
+      {clubEventLoading ? <SplashScreen /> : <TourDetailsView tour={tour} />}
     </>
   );
 }

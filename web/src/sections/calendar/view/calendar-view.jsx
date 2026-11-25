@@ -24,8 +24,13 @@ import { fDate, fIsAfter, fIsBetween } from 'src/utils/format-time';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { CALENDAR_COLOR_OPTIONS } from 'src/_mock/_calendar';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { updateEvent, useGetEvents } from 'src/actions/calendar';
+import {
+  updateClubEvent,
+  useGetCalendarItems,
+  revalidateClubEvents,
+} from 'src/actions/club-events';
 
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
 import { useAuthContext } from 'src/auth/hooks';
@@ -50,7 +55,7 @@ export function CalendarView() {
 
   const openFilters = useBoolean();
 
-  const { events, eventsLoading } = useGetEvents(selectedWorkspace);
+  const { events, eventsLoading } = useGetCalendarItems({ workspaceId: selectedWorkspace?.id });
 
   const filters = useSetState({
     colors: [],
@@ -94,12 +99,22 @@ export function CalendarView() {
     openForm
   );
 
-  // Wrapper to include workspace_id when updating events via drag/resize
+  // Drag/resize: the new start/end of the event (a training's title follows its start, server-side).
   const updateEventWithWorkspace = useCallback(
-    async (eventData) => {
-      await updateEvent(eventData, selectedWorkspace?.id);
+    async ({ id, allDay, start, end }) => {
+      try {
+        await updateClubEvent(
+          id,
+          { all_day: !!allDay, start_at: start, ...(end && { end_at: end }) },
+          selectedWorkspace?.id
+        );
+      } catch (error) {
+        console.error(error);
+        toast.error(error.message || t('label_event_save_error'));
+        revalidateClubEvents(); // puts the event back where it is stored
+      }
     },
-    [selectedWorkspace?.id]
+    [selectedWorkspace?.id, t]
   );
 
   useEffect(() => {

@@ -25,8 +25,8 @@ import { orderBy } from 'src/utils/helper';
 import { fDate } from 'src/utils/format-time';
 
 import { DashboardContent } from 'src/layouts/dashboard';
-import { patchBooker, useGetTours } from 'src/actions/tours';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { patchBooker, useGetClubEventViews } from 'src/actions/club-events';
 
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
@@ -136,7 +136,10 @@ export function AttendanceView() {
   const navigate = useNavigate();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   const { user } = useAuthContext();
-  const { tours, toursLoading } = useGetTours(selectedWorkspace?.id, 'training');
+  const { clubEvents: tours, clubEventsLoading: toursLoading } = useGetClubEventViews({
+    workspaceId: selectedWorkspace?.id,
+    type: 'training',
+  });
   const isAdminOrCoach = workspaceRole === 'admin' || workspaceRole === 'coach';
 
   const [selectedMonth, setSelectedMonth] = useState(null);

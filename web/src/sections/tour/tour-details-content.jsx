@@ -15,7 +15,9 @@ import Typography from '@mui/material/Typography';
 
 import { fDateTime } from 'src/utils/format-time';
 
+import { useGetUsers } from 'src/actions/user';
 import { TOUR_SERVICE_OPTIONS } from 'src/_mock';
+import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Image } from 'src/components/image';
 import { Iconify } from 'src/components/iconify';
@@ -136,6 +138,11 @@ function computeAIInsights(tour, bookers, t) {
 export function TourDetailsContent({ tour }) {
   const { t } = useTranslation();
   const [notesOpen, setNotesOpen] = useState(false);
+
+  const { selectedWorkspace } = useWorkspace();
+  const { users } = useGetUsers(selectedWorkspace);
+  // Coaching staff: user ids (names re-derived from the workspace users; an unknown value is shown as is).
+  const staffNames = (tour?.staff || []).map((id) => users.find((u) => u.id === id)?.name || id);
 
   const slides = tour?.images?.map((s) => ({ src: s })) || [];
   const bookers = useMemo(() => Object.values(tour?.bookers || {}), [tour?.bookers]);
@@ -331,11 +338,11 @@ export function TourDetailsContent({ tour }) {
         </Stack>
 
         {/* Technical staff */}
-        {tour?.tourGuides?.length > 0 && (
+        {staffNames.length > 0 && (
           <Stack direction="row" alignItems="center" justifyContent="center" spacing={1}>
             <Iconify icon="solar:flag-bold" width={14} sx={{ color: 'rgba(255,255,255,0.3)' }} />
             <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.4)' }}>
-              {t('label_technical_staff_colon')} {tour.tourGuides.map((g) => g.name).join(', ')}
+              {t('label_technical_staff_colon')} {staffNames.join(', ')}
             </Typography>
           </Stack>
         )}

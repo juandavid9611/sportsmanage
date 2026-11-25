@@ -47,7 +47,7 @@ export function TourDetailsView({ tour }) {
         bookers={Object.values(tour?.bookers || {})}
       />
 
-      <TourDetailsManualBookers tourId={tour?.id} />
+      <TourDetailsManualBookers clubEvent={tour} />
     </DashboardContent>
   );
 }

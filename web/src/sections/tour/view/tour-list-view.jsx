@@ -6,8 +6,8 @@ import Tabs from '@mui/material/Tabs';
 
 import { orderBy } from 'src/utils/helper';
 
-import { useGetTours } from 'src/actions/tours';
 import { DashboardContent } from 'src/layouts/dashboard';
+import { useGetClubEventViews } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Label } from 'src/components/label';
@@ -47,7 +47,10 @@ function getTs(tour) {
 export function TourListView() {
   const { t } = useTranslation();
   const { selectedWorkspace } = useWorkspace();
-  const { tours } = useGetTours(selectedWorkspace?.id, 'match');
+  const { clubEvents: tours } = useGetClubEventViews({
+    workspaceId: selectedWorkspace?.id,
+    type: 'match',
+  });
 
   // Derive available months from tours, sorted newest first
   const months = useMemo(() => {

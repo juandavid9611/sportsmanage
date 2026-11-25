@@ -8,10 +8,11 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
 import { orderBy } from 'src/utils/helper';
+import { startOfLocalDayIso } from 'src/utils/club-event-view';
 
 import { useTranslate } from 'src/locales';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useGetUpcomingEvents } from 'src/actions/events';
+import { useGetCalendarItems } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetPaymentRequestsByUser } from 'src/actions/paymentRequest';
 import {
@@ -53,7 +54,11 @@ export function OverviewAppView() {
   const { paymentRequests } = useGetPaymentRequestsByUser(user.id);
   const { stadistics } =
     useGetUserAssistsStats(isTournamentAccount ? null : selectedWorkspace) || [];
-  const { events } = useGetUpcomingEvents(isTournamentAccount ? null : selectedWorkspace);
+  // Upcoming events: from local midnight today.
+  const { events } = useGetCalendarItems({
+    workspaceId: isTournamentAccount ? null : selectedWorkspace?.id,
+    since: startOfLocalDayIso(new Date()),
+  });
   const { topGoalsAndAssists } =
     useGetTopGoalsAndAssists(isTournamentAccount ? null : selectedWorkspace) || [];
 

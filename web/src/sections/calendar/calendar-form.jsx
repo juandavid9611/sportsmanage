@@ -1,10 +1,8 @@
-import dayjs from 'dayjs';
-import { mutate } from 'swr';
 import { z as zod } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, Controller } from 'react-hook-form';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -19,18 +17,17 @@ import { Switch, MenuItem, FormControlLabel } from '@mui/material';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { uuidv4 } from 'src/utils/uuidv4';
-import { endpoints } from 'src/utils/axios';
 import { fIsAfter, fTimestamp } from 'src/utils/format-time';
+import { toEventBody, isMatchCategory } from 'src/utils/club-event-view';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { createEvent, updateEvent, deleteEvent, participateEvent } from 'src/actions/calendar';
+import { useGetEngagementTournaments } from 'src/actions/engagement';
 import {
-  createEngagementMatch,
-  deleteEngagementMatch,
-  useGetCalendarEventLink,
-  useGetEngagementTournaments,
-} from 'src/actions/engagement';
+  createClubEvent,
+  updateClubEvent,
+  deleteClubEvent,
+  participateClubEvent,
+} from 'src/actions/club-events';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -39,11 +36,6 @@ import { Form, Field } from 'src/components/hook-form';
 import { ColorPicker } from 'src/components/color-utils';
 
 import { useAuthContext } from 'src/auth/hooks';
-
-// The server sets calendarEventId and syncs date/rival on the linked match
-// after the match was cached, so club data must be refetched after event writes.
-const revalidateClub = () =>
-  mutate((key) => typeof key === 'string' && key.startsWith(endpoints.clubTournaments));
 
 // ----------------------------------------------------------------------
 
@@ -58,7 +50,6 @@ export function getEventSchema(t) {
     // Not required
     color: zod.string(),
     allDay: zod.boolean(),
-    createTour: zod.boolean(),
     start: zod.union([zod.string(), zod.number()]),
     end: zod.union([zod.string(), zod.number()]),
     category: zod.string().min(1, { message: t('category_required') }),
@@ -79,17 +70,9 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
   );
   const EventSchema = useMemo(() => getEventSchema(t), [t]);
 
+  // A match IS an event: its competition is a field of the event (`competition_id`).
   const { tournaments } = useGetEngagementTournaments(selectedWorkspace?.id);
-  const { link: existingLink } = useGetCalendarEventLink(
-    currentEvent?.clubMatchId,
-    tournaments,
-    selectedWorkspace?.id
-  );
-  const [torneoId, setTorneoId] = useState('');
-
-  useEffect(() => {
-    setTorneoId(existingLink?.tournament_id || '');
-  }, [existingLink]);
+  const [torneoId, setTorneoId] = useState(currentEvent?.competitionId || '');
 
   const methods = useForm({
     mode: 'all',
@@ -110,99 +93,32 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
   const dateError = fIsAfter(values.start, values.end);
 
   const onSubmit = handleSubmit(async (data) => {
-    const start_time_stamp = fTimestamp(data?.start);
-    const end_time_stamp = fTimestamp(data?.end);
-    const eventData = {
-      id: currentEvent?.id ? currentEvent?.id : uuidv4(),
-      color: data?.color,
-      title: data?.title,
-      allDay: data?.allDay,
-      createTour: data?.createTour || false,
-      location: data?.location,
-      description: data?.description,
-      end: end_time_stamp,
-      start: start_time_stamp,
-      category: data?.category,
-      group: data?.group,
-    };
-
     if (dateError) return;
 
-    // The event <-> match link is owned by the event (`clubMatchId`): the API
-    // keeps the match's date/rival in sync and clears the link when either
-    // side is deleted. "" unlinks; omitted leaves it as is.
-    const wantsLink = isAdminOrCoach && data?.category === 'match' && !!torneoId;
-    const hadLink = !!currentEvent?.clubMatchId;
-    let newMatchId = null;
-    let clubMatchId; // undefined => untouched
-
-    if (wantsLink && existingLink?.tournament_id === torneoId) {
-      ({ clubMatchId } = currentEvent);
-    } else if (wantsLink) {
-      // New link, or the tournament changed: a match must exist before the event can point at it.
-      try {
-        const match = await createEngagementMatch(
-          {
-            tournament_id: torneoId,
-            date: dayjs(data.start).format('YYYY-MM-DD'),
-            rival: eventData.title,
-          },
-          selectedWorkspace?.id
-        );
-        const { id: createdMatchId } = match;
-        newMatchId = createdMatchId;
-        clubMatchId = createdMatchId;
-      } catch (error) {
-        // The event itself still saves; only the tournament link is skipped.
-        console.error(error);
-        toast.error(t('label_tournament_link_error'));
-      }
-    } else if (hadLink && existingLink) {
-      clubMatchId = '';
-    }
+    const body = toEventBody(
+      {
+        ...data,
+        start: fTimestamp(data?.start),
+        end: fTimestamp(data?.end),
+        competitionId: isAdminOrCoach && isMatchCategory(data?.category) ? torneoId : '',
+      },
+      currentEvent?.id ? currentEvent : undefined
+    );
 
     try {
       if (currentEvent?.id) {
-        await updateEvent(
-          clubMatchId === undefined ? eventData : { ...eventData, clubMatchId },
-          selectedWorkspace?.id
-        );
+        await updateClubEvent(currentEvent.id, body, selectedWorkspace?.id);
         toast.success(t('update_success'));
       } else {
-        // Event ids are server-assigned: nothing may rely on eventData.id after this.
-        await createEvent(
-          clubMatchId === undefined ? eventData : { ...eventData, clubMatchId },
-          selectedWorkspace?.id
-        );
+        await createClubEvent(body, selectedWorkspace?.id);
         toast.success(t('create_success'));
       }
     } catch (error) {
       console.error(error);
       toast.error(error.message || t('label_event_save_error'));
-      // don't leave a match nobody points at
-      if (newMatchId) {
-        deleteEngagementMatch(torneoId, newMatchId, selectedWorkspace?.id).catch(console.error);
-      }
       return;
     }
 
-    // The tournament changed: the match auto-created for this event under the old tournament is orphaned now.
-    // Keep it if it already has a saved lineup (that data would be lost).
-    if (
-      newMatchId &&
-      existingLink &&
-      existingLink.tournament_id !== torneoId &&
-      !existingLink.has_lineup
-    ) {
-      deleteEngagementMatch(existingLink.tournament_id, existingLink.match_id, selectedWorkspace?.id).catch(
-        (error) => {
-          console.error(error);
-          toast.error(t('label_tournament_link_error'));
-        }
-      );
-    }
-
-    revalidateClub();
     onClose();
     reset();
   });
@@ -212,23 +128,22 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
       const { checked } = event.target;
       try {
         setIsParticipating(checked);
-        await participateEvent(`${currentEvent?.id}`, checked, selectedWorkspace?.id);
+        await participateClubEvent(`${currentEvent?.id}`, checked, selectedWorkspace?.id, user);
         toast.success(t('label_participate_success'));
-        // Whether this shows up as "called up" on the linked match's
-        // lineup is derived live from this event's real participants list
-        // (see MatchesPanel / LineupForm) — no local copy to keep in sync.
+        // Whether this shows up as "called up" on the match's lineup is
+        // derived live from this event's bookers (see MatchesPanel /
+        // LineupForm) — no local copy to keep in sync.
       } catch (error) {
+        setIsParticipating(!checked);
         console.error(error);
       }
     },
-    [currentEvent?.id, setIsParticipating, selectedWorkspace?.id, t]
+    [currentEvent?.id, setIsParticipating, selectedWorkspace?.id, t, user]
   );
 
   const onDelete = useCallback(async () => {
     try {
-      // The API clears the linked match's calendarEventId on delete.
-      await deleteEvent(`${currentEvent?.id}`, selectedWorkspace?.id);
-      revalidateClub();
+      await deleteClubEvent(`${currentEvent?.id}`, selectedWorkspace?.id);
       toast.success(t('delete_success'));
       onClose();
     } catch (error) {
@@ -259,7 +174,7 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
               InputLabelProps={{ shrink: true }}
               disabled={!isAdminOrCoach}
             >
-              {['match', 'training', 'money', 'other'].map((option) => (
+              {['match', 'training', 'other'].map((option) => (
                 <MenuItem key={option} value={option} sx={{ textTransform: 'capitalize' }}>
                   {t(option)}
                 </MenuItem>
@@ -267,7 +182,7 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
             </Field.Select>
             {currentEvent?.id && (
               <FormControlLabel
-                disabled={values.category === 'money' || values.category === 'other'}
+                disabled={values.category === 'other'}
                 control={
                   <Switch checked={isParticipating} onChange={handleChangeIsParticipating} />
                 }
@@ -310,21 +225,12 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
               </MenuItem>
             </Field.Select>
 
-            {!currentEvent?.createTour && isAdminOrCoach && (
-              <Field.Switch
-                name="createTour"
-                label={t('label_create_post')}
-                disabled={!isAdminOrCoach}
-              />
-            )}
-            {currentEvent?.createTour && currentEvent?.tourId && (
+            {currentEvent?.id && currentEvent?.hasDetails && (
               <Button
                 size="medium"
                 color="inherit"
                 endIcon={<Iconify icon="eva:arrow-ios-forward-fill" width={18} sx={{ ml: -0.5 }} />}
-                onClick={() =>
-                  router.push(paths.dashboard.admin.tour.details(currentEvent?.tourId))
-                }
+                onClick={() => router.push(paths.dashboard.admin.tour.details(currentEvent.id))}
               >
                 {t('label_go_to_post')}
               </Button>

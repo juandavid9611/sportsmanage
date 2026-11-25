@@ -18,11 +18,8 @@ import { fDate } from 'src/utils/format-time';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import {
-  getLineupsByMatch,
-  useGetEngagementMatches,
-  useGetEngagementTournamentsForUser,
-} from 'src/actions/engagement';
+import { useGetCompetitionMatches } from 'src/actions/club-events';
+import { getLineupsByMatch, useGetEngagementTournamentsForUser } from 'src/actions/engagement';
 
 import { EmptyContent } from 'src/components/empty-content';
 
@@ -55,7 +52,7 @@ function matchStatusLabel(lineup, rosterEntryId) {
 }
 
 function MyTournamentDetail({ rosterEntryId, tournament, workspaceId }) {
-  const { matches } = useGetEngagementMatches(tournament.id, workspaceId);
+  const { matches } = useGetCompetitionMatches(tournament.id, workspaceId);
   const lineupsByMatch = useMemo(() => getLineupsByMatch(matches), [matches]);
 
   const stats = useMemo(() => {

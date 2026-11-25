@@ -23,7 +23,7 @@ import { paths } from 'src/routes/paths';
 
 import { fIsAfter } from 'src/utils/format-time';
 
-import { useGetTours } from 'src/actions/tours';
+import { useGetClubEventViews } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { createVotation, previewCandidates as apiPreviewCandidates } from 'src/actions/votation';
 
@@ -121,7 +121,10 @@ export function VotationWizard() {
   const theme = useTheme();
   const navigate = useNavigate();
   const { selectedWorkspace } = useWorkspace();
-  const { tours } = useGetTours(selectedWorkspace?.id, 'training');
+  const { clubEvents: tours } = useGetClubEventViews({
+    workspaceId: selectedWorkspace?.id,
+    type: 'training',
+  });
 
   const [activeStep, setActiveStep] = useState(0);
   const [loadingPreview, setLoadingPreview] = useState(false);
