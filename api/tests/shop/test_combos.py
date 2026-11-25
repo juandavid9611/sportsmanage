@@ -39,10 +39,11 @@ def catalog():
 
 
 def full_combo(**overrides):
-    """The FULL combo of the image: Inscripción + Uniforme* + Medias y gemeleras + Chaqueta o saco."""
+    """The FULL combo of the image: Inscripción + Uniforme* + Medias y gemeleras + Chaqueta o saco. The registration
+    is an item of the combo only (no product in the shop)."""
     combo = {
         "items": [
-            {"key": "inscripcion", "name": "Inscripción", "productIds": ["insc"]},
+            {"key": "inscripcion", "name": "Inscripción", "productIds": []},
             {"key": "uniforme", "name": "Uniforme", "productIds": ["unif"]},
             {"key": "medias", "name": "Medias y gemeleras", "productIds": ["medias"]},
             {"key": "chaqueta_saco", "name": "Chaqueta o saco", "productIds": ["chaq", "saco"]},
@@ -72,7 +73,8 @@ class TestNormalizeCombo(unittest.TestCase):
                                              "product_ids": ["chaq", "saco"]})
         self.assertEqual((combo["allow_installments"], combo["max_installments"], combo["payment_due_date"]),
                          (True, 3, "2027-01-31"))
-        self.assertEqual(combo_product_ids(combo), ["insc", "unif", "medias", "chaq", "saco"])
+        self.assertEqual(combo["items"][0]["product_ids"], [])  # only in the combo
+        self.assertEqual(combo_product_ids(combo), ["unif", "medias", "chaq", "saco"])
         self.assertIsNone(normalize_combo(None))
 
     def test_without_installments_the_maximum_is_dropped(self):
@@ -87,7 +89,6 @@ class TestNormalizeCombo(unittest.TestCase):
             full_combo(items=[{"key": "a", "name": "A", "productIds": ["x"]},
                               {"key": "a", "name": "B", "productIds": ["y"]}]),
             full_combo(items=[{"key": "a", "name": "  ", "productIds": ["x"]}]),
-            full_combo(items=[{"key": "a", "name": "A", "productIds": []}]),
             full_combo(items=[{"key": "a", "name": "A", "productIds": ["x", "x"]}]),
             full_combo(items=[{"key": "a", "name": "A", "productIds": ["1", "2", "3", "4", "5", "6"]}]),
             full_combo(maxInstallments=1),
@@ -135,7 +136,7 @@ class TestSelections(unittest.TestCase):
         out = self.check(full_selections())
         self.assertEqual([i["item_name"] for i in out],
                          ["Inscripción", "Uniforme", "Medias y gemeleras", "Chaqueta o saco"])
-        self.assertEqual((out[0]["product_id"], out[0]["values"]), ("insc", []))
+        self.assertEqual((out[0]["product_id"], out[0]["values"]), (None, []))
         self.assertEqual({v["field_key"]: v["value"] for v in out[1]["values"]},
                          {"size": "M", "sleeve": "Manga larga", "name": "Dani", "number": 10})
         self.assertEqual(out[3]["product_name"], "Saco")
@@ -158,7 +159,7 @@ class TestSelections(unittest.TestCase):
             "number out of range": full_selections(uniforme={**uni, "number": 100}),
             "number not integer": full_selections(uniforme={**uni, "number": "7.5"}),
             "name on a product without personalization": full_selections(medias={"size": "Única", "name": "X"}),
-            "size on a product without sizes": {**full_selections(), "inscripcion": {"size": "M"}},
+            "choice on an item of the combo only": {**full_selections(), "inscripcion": {"size": "M"}},
             "unknown item": {**full_selections(), "pantalon": {"size": "M"}},
             "unknown data": full_selections(medias={"size": "Única", "color": "rojo"}),
         }
@@ -236,13 +237,14 @@ class TestProductService(unittest.TestCase):
     def test_draft_components_show_in_the_public_list_inside_the_combo(self):
         self.create()
         listed = {p.id: p for p in self.svc.list_products("acc", include_drafts=False)}
-        self.assertNotIn("insc", listed)  # the registration is not sold alone
-        self.assertEqual(listed["full"].combo.items[0].products[0].name, "Inscripción 2027")
+        self.assertNotIn("unif", listed)  # a draft product is not sold alone
+        self.assertEqual(listed["full"].combo.items[1].products[0].name, "Uniforme")
+        self.assertEqual(listed["full"].combo.items[0].products, [])  # the registration: combo only
 
     def test_a_combo_without_photos_shows_those_of_its_products(self):
         out = self.create()
-        self.assertEqual(len(out.images), 5)  # one per product, in combo order
-        self.assertTrue(out.images[0].endswith("k/insc.png"))
+        self.assertEqual(len(out.images), 4)  # one per product, in combo order (the registration has none)
+        self.assertTrue(out.images[0].endswith("k/unif.png"))
         self.assertEqual(out.cover_url, out.images[0])
         own = self.create(images=["k/full.png"])
         self.assertEqual(len(own.images), 1)  # its own photos win
@@ -321,7 +323,7 @@ class TestOrderWithCombos(unittest.TestCase):
         self.assertTrue(charge.allowInstallments)
         self.assertEqual(charge.maxInstallments, 3)
         self.assertEqual(charge.dueDate, "2027-01-31T23:59:59")
-        self.assertEqual(item.cover_url, "https://img/k/insc.png")  # inherited from its first product
+        self.assertEqual(item.cover_url, "https://img/k/unif.png")  # inherited from its first product
         wire = order.model_dump(by_alias=True)["items"][0]["combo"][3]
         self.assertEqual((wire["itemName"], wire["productName"]), ("Chaqueta o saco", "Saco"))
 

@@ -3,7 +3,8 @@
 // Primero se crean los productos (Inscripción 2027, Uniforme, Medias, Chaqueta, Saco, Pantalón) con sus tallas;
 // después el combo se arma con esos productos:
 //   combo: { items: [{ key, name, productIds }], allowInstallments, maxInstallments, paymentDueDate }
-// Un ítem con un producto se incluye; con varios, quien compra elige uno (p. ej. Chaqueta o saco). La API devuelve
+// Un ítem sin productos existe solo en el combo (p. ej. la inscripción, que no se vende sola); con uno se
+// incluye; con varios, quien compra elige uno (p. ej. Chaqueta o saco). La API devuelve
 // en cada ítem `products: [{ id, name, sizes, colors, personalization, coverUrl }]` (`colors` = manga corta /
 // larga en esta tienda). Al comprar, por ítem se envía { productId?, size?, color?, name?, number? }: el producto si hay varios, la talla si el producto tiene tallas, y nombre y
 // número si el producto los lleva (`personalization`, p. ej. el uniforme). La API valida lo mismo
@@ -116,9 +117,8 @@ export function comboEditorError(editor) {
     if (names.has(name.toLowerCase()))
       return { key: 'label_combo_error_item_repeated', values: { name } };
     names.add(name.toLowerCase());
-    if (!(item.productIds || []).length)
-      return { key: 'label_combo_error_item_products', values: { name } };
-    if (item.productIds.length > MAX_PRODUCTS_PER_ITEM)
+    // No products = an item of the combo only (e.g. the registration, not sold alone).
+    if ((item.productIds || []).length > MAX_PRODUCTS_PER_ITEM)
       return {
         key: 'label_combo_error_item_too_many_products',
         values: { name, max: MAX_PRODUCTS_PER_ITEM },
@@ -197,6 +197,7 @@ export function chooseProduct(selections, item, productId) {
 export function selectionErrors(combo, selections) {
   const errors = {};
   (combo?.items || []).forEach((item) => {
+    if (!(item.products || []).length) return; // combo only (e.g. the registration): nothing to choose
     const sel = selections?.[item.key] || {};
     const product = itemProduct(item, sel);
     if (!product) {

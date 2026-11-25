@@ -8,7 +8,8 @@ sizes of a garment live in ONE place. A component product may be a draft (not so
 Stored on the combo product (camelCase on the wire, snake_case in DynamoDB like the rest of the product):
 
     combo: {
-      items: [{key, name, product_ids: [...]}],   # one product = included; several = the buyer picks one
+      items: [{key, name, product_ids: [...]}],   # none = only in the combo (e.g. the registration, not sold
+                                                   # alone); one = included; several = the buyer picks one
       allow_installments: bool, max_installments: int | None, payment_due_date: "YYYY-MM-DD" | None,
     }
 
@@ -81,9 +82,10 @@ def normalize_combo(raw: Optional[dict]) -> Optional[dict]:
             raise ComboError(f"{where}: la clave {key!r} está repetida")
         keys.add(key)
         name = _text(item.get("name"), f"{where}.name", MAX_NAME_LEN)
+        # No products = an item that only exists in the combo (e.g. the registration: not sold alone).
         ids = item.get("product_ids", item.get("productIds")) or []
-        if not isinstance(ids, list) or not ids:
-            raise ComboError(f"{where} ({name}): elige al menos un producto")
+        if not isinstance(ids, list):
+            raise ComboError(f"{where} ({name}): productos inválidos")
         if len(ids) > MAX_PRODUCTS_PER_ITEM:
             raise ComboError(f"{where} ({name}): máximo {MAX_PRODUCTS_PER_ITEM} productos para elegir")
         if any(not isinstance(i, str) or not i.strip() for i in ids) or len(set(ids)) != len(ids):
@@ -205,6 +207,12 @@ def validate_selections(combo: dict, selections: Any, lookup: Callable[[str], Op
         if extra:
             raise ComboError(f"{label}: dato desconocido {sorted(extra)[0]!r}")
         ids = item["product_ids"]
+        if not ids:  # an item of the combo only (e.g. the registration): nothing to choose
+            if any(v not in (None, "") for v in chosen.values()):
+                raise ComboError(f"{label}: no tiene nada para elegir")
+            out.append({"item_key": item["key"], "item_name": item["name"], "product_id": None,
+                        "product_name": None, "values": []})
+            continue
         product_id = chosen.get("product_id", chosen.get("productId"))
         if len(ids) > 1:
             if product_id not in ids:

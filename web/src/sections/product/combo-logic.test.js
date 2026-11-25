@@ -45,7 +45,7 @@ const byId = (id) => CATALOG.find((p) => p.id === id);
 // The FULL combo as the API returns it (each item with its products).
 const FULL = {
   items: [
-    { key: 'inscripcion', name: 'Inscripción', productIds: ['insc'] },
+    { key: 'inscripcion', name: 'Inscripción', productIds: [] },
     { key: 'uniforme', name: 'Uniforme', productIds: ['unif'] },
     { key: 'medias', name: 'Medias y gemeleras', productIds: ['medias'] },
     { key: 'chaqueta_saco', name: 'Chaqueta o saco', productIds: ['chaq', 'saco'] },
@@ -95,10 +95,8 @@ test('admin: editor validation', () => {
     comboEditorError({ items: [newEditorItem(['insc'], ' ')] }).key,
     'label_combo_error_item_name'
   );
-  assert.equal(
-    comboEditorError({ items: [newEditorItem([], 'Chaqueta')] }).key,
-    'label_combo_error_item_products'
-  );
+  // an item without products is allowed: it only exists in the combo (the registration)
+  assert.equal(comboEditorError({ items: [newEditorItem([], 'Inscripción')] }), null);
   assert.equal(
     comboEditorError({ items: [newEditorItem(['a'], 'X'), newEditorItem(['b'], 'x')] }).key,
     'label_combo_error_item_repeated'
@@ -171,7 +169,7 @@ test('buyer: validation like the API, payload and summary', () => {
   assert.equal(summary.length, 4);
   assert.deepEqual(summary[0], {
     itemName: 'Inscripción',
-    productName: 'Inscripción 2027',
+    productName: '',
     values: [],
   });
   assert.deepEqual(
