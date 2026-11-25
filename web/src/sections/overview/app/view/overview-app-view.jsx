@@ -10,8 +10,8 @@ import { useRouter } from 'src/routes/hooks';
 import { orderBy } from 'src/utils/helper';
 
 import { useTranslate } from 'src/locales';
-import { useGetEvents } from 'src/actions/calendar';
 import { DashboardContent } from 'src/layouts/dashboard';
+import { useGetUpcomingEvents } from 'src/actions/events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetPaymentRequestsByUser } from 'src/actions/paymentRequest';
 import {
@@ -53,7 +53,7 @@ export function OverviewAppView() {
   const { paymentRequests } = useGetPaymentRequestsByUser(user.id);
   const { stadistics } =
     useGetUserAssistsStats(isTournamentAccount ? null : selectedWorkspace) || [];
-  const { events } = useGetEvents(isTournamentAccount ? null : selectedWorkspace);
+  const { events } = useGetUpcomingEvents(isTournamentAccount ? null : selectedWorkspace);
   const { topGoalsAndAssists } =
     useGetTopGoalsAndAssists(isTournamentAccount ? null : selectedWorkspace) || [];
 
