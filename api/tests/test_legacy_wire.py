@@ -1,6 +1,6 @@
 """core/legacy_wire.py: the old item shapes rendered from an Event and the old bodies parsed (pure)."""
 from core.legacy_wire import (
-    PutCalendarEvent, PutTour,    calendar_body, has_tour, match_create_body, match_update_body, on_calendar, to_calendar_item, to_match_item,
+    PutCalendarEvent, PutTour, legacy_category, calendar_body, has_tour, match_create_body, match_update_body, on_calendar, to_calendar_item, to_match_item,
     to_tour_item, tour_body,
 )
 
@@ -61,3 +61,13 @@ def test_match_bodies():
         "opponent": "Rojos", "start_at": "2025-12-05T11:00:00-05:00", "end_at": "2025-12-05T18:00:00+00:00"}
     assert match_update_body({"id": "e1", "all_day": True, "start_at": START}, "2025-12-05", "Rojos") == {
         "opponent": "Rojos", "title": "Rojos", "start_at": "2025-12-05"}
+
+
+def test_legacy_inputs_map_money_to_other_and_outputs_render_a_friendly_as_a_match():
+    put = PutCalendarEvent(id="c1", title="Cuota", start=1, end=2, description=None, category="money", group="ws1")
+    assert calendar_body(put, only_set=False)["category"] == "other"
+    assert tour_body(PutTour(name="n", eventType="money"), only_set=True)["category"] == "other"
+    friendly = {"id": "e1", "category": "friendly", "type": "match", "has_details": True, "calendar_event_id": "e1"}
+    assert to_calendar_item(friendly)["category"] == "match"
+    assert to_tour_item(friendly, lambda k: k)["eventType"] == "match"
+    assert legacy_category({"category": "friendly"}) == "match" and legacy_category({"category": "other"}) == "other"

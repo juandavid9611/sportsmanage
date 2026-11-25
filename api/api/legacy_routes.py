@@ -16,7 +16,7 @@ from api.schemas.files import FileSpec
 from auth import ClubAccountChecker, PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
 from core.events import details_defaults, validate_match_date
 from core.legacy_wire import (
-    D8_LINK_DETAIL, ParticipationRequest, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
+    D8_LINK_DETAIL, ParticipationRequest, legacy_category, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
     to_calendar_item, to_match_item, to_tour_item, tour_body,
 )
 from di import get_event_service
@@ -190,7 +190,7 @@ async def list_tours(workspace_id: str | None = None, tour_type: str | None = No
     events = (svc.repo.list_all_of_workspace(workspace_id, account_id) if workspace_id
               else svc.repo.list_by_account(account_id))
     return [to_tour_item(e, _images(svc)) for e in events
-            if has_tour(e) and (not tour_type or e.get("category") == tour_type)]
+            if has_tour(e) and (not tour_type or legacy_category(e) == tour_type)]
 
 
 @tours_router.post("", dependencies=[Depends(EDITORS)])

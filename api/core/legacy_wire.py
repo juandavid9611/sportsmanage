@@ -96,6 +96,22 @@ def on_calendar(event: dict[str, Any]) -> bool:
     return bool(event.get("calendar_event_id"))
 
 
+# Old category values the old web bundle may still send, and how the Event stores them.
+_LEGACY_CATEGORY_IN = {"money": "other"}
+
+
+def legacy_category(event: dict[str, Any]) -> Any:
+    """The category the old web bundle understands: it has no `friendly`, so a friendly renders as a match."""
+    category = event.get("category")
+    return "match" if category == "friendly" else category
+
+
+def _category_in(body: dict[str, Any]) -> dict[str, Any]:
+    if body.get("category") in _LEGACY_CATEGORY_IN:
+        body["category"] = _LEGACY_CATEGORY_IN[body["category"]]
+    return body
+
+
 def has_tour(event: dict[str, Any]) -> bool:
     """Whether the old model had a details record for this event: the stored `has_details` marker."""
     return has_details(event)
@@ -113,7 +129,7 @@ def to_calendar_item(event: dict[str, Any]) -> dict[str, Any]:
         "id": event.get("calendar_event_id") or event["id"],
         "account_id": event.get("account_id"),
         "title": event.get("title"),
-        "category": event.get("category"),
+        "category": legacy_category(event),
         "start": epoch_ms(event.get("start_at")),
         "end": epoch_ms(event.get("end_at")),
         "allDay": bool(event.get("all_day")),
@@ -147,7 +163,7 @@ def to_tour_item(event: dict[str, Any], image_url: Callable[[str], str]) -> dict
         "scores": event.get("scores"),
         "createdAt": event.get("created_at"),
         "calendarEventId": event.get("calendar_event_id"),
-        "eventType": event.get("category"),
+        "eventType": legacy_category(event),
         "group": event.get("workspace_id"),
     })
 
@@ -196,7 +212,7 @@ def calendar_body(put, *, only_set: bool) -> dict[str, Any]:
     """A PutCalendarEvent as an Event body. `id`, `participants`, `createTour`, `tourId` and `clubMatchId` are not
     event fields (the link is handled by the route). `only_set` keeps only what the client sent (the old update)."""
     data = put.model_dump(exclude_unset=only_set, exclude_none=True)
-    return {target: data[source] for source, target in _CALENDAR_FIELDS.items() if source in data}
+    return _category_in({target: data[source] for source, target in _CALENDAR_FIELDS.items() if source in data})
 
 
 def tour_body(put, *, only_set: bool) -> dict[str, Any]:
@@ -208,7 +224,7 @@ def tour_body(put, *, only_set: bool) -> dict[str, Any]:
     for source, target in (("startDate", "start_at"), ("endDate", "end_at")):
         if available.get(source) is not None:
             body[target] = available[source]
-    return body
+    return _category_in(body)
 
 
 def match_create_body(workspace_id: str, competition_id: str, match_date: str, rival: str) -> dict[str, Any]:
