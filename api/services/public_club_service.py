@@ -2,7 +2,7 @@
 
 PRIVACY (hard rule): nothing person-level may leave this module. The response is
 assembled from scratch out of counters and a few allowlisted scalar fields. Raw
-tours (which hold bookers with names, avatars, attendance, goals), memberships,
+events (which hold bookers with names, avatars, attendance, goals), memberships,
 users and account items are only ever read to be counted or summed, never copied.
 """
 
@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.account_type import is_club
+from core.events import has_details, to_utc_iso
 
 CACHE_TTL_SECONDS = 60
 CACHE_MAX_ENTRIES = 256
@@ -19,7 +20,7 @@ MAX_RECENT_MATCHES = 8
 MAX_UPCOMING_MATCHES = 5
 MAX_TOURNAMENTS = 20
 MAX_CATEGORIES = 30
-MAX_TOURS_SCANNED = 5000
+MAX_EVENTS_SCANNED = 5000
 MAX_TITLE_LEN = 80
 PLAYER_ROLE = "user"
 
@@ -41,24 +42,9 @@ def _to_int(value: Any) -> int | None:
 
 
 def _parse_start(value: Any) -> datetime | None:
-    """available.startDate is a unix timestamp (s or ms) or an ISO string."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        if isinstance(value, str):
-            text = value.strip()
-            try:
-                number = float(text)
-            except ValueError:
-                dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-        else:
-            number = float(value)
-        if number > 10**10:
-            number /= 1000.0
-        return datetime.fromtimestamp(number, tz=timezone.utc)
-    except (ValueError, OverflowError, OSError):
-        return None
+    """An event's start_at (ISO-8601 UTC; any form core.events.to_utc_iso reads)."""
+    instant = to_utc_iso(value)
+    return datetime.fromisoformat(instant) if instant else None
 
 
 def _iso(dt: datetime) -> str:
@@ -81,7 +67,7 @@ class PublicClubService:
         account_repo,
         membership_repo,
         workspace_repo,
-        tour_repo,
+        event_repo,
         tournament_repo,
         tournament_service=None,
         s3=None,
@@ -91,7 +77,7 @@ class PublicClubService:
         self.account_repo = account_repo
         self.membership_repo = membership_repo
         self.workspace_repo = workspace_repo
-        self.tour_repo = tour_repo
+        self.event_repo = event_repo
         self.tournament_repo = tournament_repo
         self.tournament_service = tournament_service
         self.s3 = s3
@@ -126,13 +112,15 @@ class PublicClubService:
             return None
 
         now = datetime.fromtimestamp(now_ts, tz=timezone.utc)
-        tours = self.tour_repo.list_for_public_overview(account_id, MAX_TOURS_SCANNED)
+        # Events with details only (migrated calendar-only and match-only events had no details: never counted).
+        events = [e for e in self.event_repo.list_for_public_overview(account_id, MAX_EVENTS_SCANNED)
+                 if has_details(e)]
         if self._participation_reads is None:
-            match_stats = self._tour_stats(tours, now)
+            match_stats = self._event_stats(events, now)
         else:
             # Counters only: the Participation rows stay in memory, nothing person-level leaves this module.
             match_stats = self._participation_reads.read(
-                "public_tour_stats", account_id, tours, lambda t: self._tour_stats(t, now)
+                "public_event_stats", account_id, events, lambda t: self._event_stats(t, now)
             )
         active_players, categories = self._players_and_categories(account_id)
 
@@ -198,29 +186,29 @@ class PublicClubService:
         ]
         return len(everyone), categories
 
-    # ── Tours -> aggregates ──────────────────────────────────────────
+    # ── Events -> aggregates ──────────────────────────────────────────
 
-    def _tour_stats(self, tours: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    def _event_stats(self, events: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
         wins = draws = losses = goals_for = goals_against = trainings = 0
         approved_total = bookers_total = 0
         past_matches: list[tuple[datetime, dict[str, Any]]] = []
         upcoming: list[tuple[datetime, dict[str, Any]]] = []
 
-        for tour in tours:
-            kind = tour.get("event_type")
+        for event in events:
+            kind = event.get("type")
             if kind not in ("match", "training"):
                 continue
-            start = _parse_start((tour.get("available") or {}).get("startDate"))
+            start = _parse_start(event.get("start_at"))
             if start is None:
                 continue
 
             if start > now:
                 if kind == "match":
-                    upcoming.append((start, {"date": _iso(start), "title": _clean_text(tour.get("tour_name"))}))
+                    upcoming.append((start, {"date": _iso(start), "title": _clean_text(event.get("title"))}))
                 continue
 
             # Past event: aggregate attendance as bare counts (no booker is read by name).
-            bookers = tour.get("bookers") or {}
+            bookers = event.get("bookers") or {}
             if isinstance(bookers, dict) and bookers:
                 bookers_total += len(bookers)
                 approved_total += sum(
@@ -231,7 +219,7 @@ class PublicClubService:
                 trainings += 1
                 continue
 
-            scores = tour.get("scores") or {}
+            scores = event.get("scores") or {}
             home, away = _to_int(scores.get("home")), _to_int(scores.get("away"))
             outcome = _outcome(home, away)
             if outcome == "win":
@@ -245,7 +233,7 @@ class PublicClubService:
                 goals_against += away
             past_matches.append((start, {
                 "date": _iso(start),
-                "title": _clean_text(tour.get("tour_name")),
+                "title": _clean_text(event.get("title")),
                 "homeScore": home if outcome != "pending" else None,
                 "awayScore": away if outcome != "pending" else None,
                 "outcome": outcome,

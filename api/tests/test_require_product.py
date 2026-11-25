@@ -102,8 +102,8 @@ def test_soft_warning_names_the_route(monkeypatch, caplog):
     from types import SimpleNamespace
 
     monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
-    request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/tours/42"))
+    request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/events/42"))
     checker = RequireProduct(CLUB, soft=True)
     with caplog.at_level(logging.WARNING):
         assert checker(account_id="a1", account_svc=FakeAccountSvc({"id": "a1", "product": TOURNAMENT}), request=request) is True
-    assert "GET /tours/42" in caplog.text
+    assert "GET /events/42" in caplog.text

@@ -1,48 +1,43 @@
+"""core/events.py: the canonical Event rules, one test per rule, ported from the tests of the old sources
+(test_events_core, services/test_calendar_participate, the old participation hook tests,
+services/test_club_tournament_service)."""
 from decimal import Decimal
 
+import pytest
+
 from core.events import (
-    EVENT_FIELDS, Sources, build_event, calendar_view, candidate_ids, compare, diff_by_id, event_id_for, event_type,
-    group_all, link_anomalies, match_paired, next_events_projection, public_event, resolve, source_ids, to_utc_iso,
-    tour_paired,
+    CATEGORIES, training_title,
+    EVENT_ATTRIBUTES, INTERNAL_ATTRIBUTES, WIRE_FIELDS, EventValidationError, apply_map_ops, apply_rsvp, booker_field,
+    event_type, has_details, lineup_entry_index, new_booker, new_event, parse_lineup_stat, public_view, to_utc_iso,
+    update_fields, validate_lineup, validate_match_date,
 )
 
 NOW = "2026-11-24T10:00:00+00:00"
-START_MS, END_MS = 1764000000000, 1764007200000  # 2025-11-24 16:00 and 18:00 UTC
+START_MS, END_MS = 1764000000000, 1764007200000
 START, END = "2025-11-24T16:00:00+00:00", "2025-11-24T18:00:00+00:00"
+USER = {"sub": "user-1", "name": "Franco Test"}
 
 
-def cal(**over):
-    base = {"id": "c1", "account_id": "acc1", "title": "vs Rojos", "category": "match", "event_start": START_MS,
-            "event_end": END_MS, "user_group": "ws1", "event_location": "Cancha 1", "all_day": False,
-            "tour_id": "t1", "club_match_id": "m1", "participants": {}}
-    base.update(over)
-    return base
+# ── attributes and wire ──
+
+def test_the_wire_is_d7_and_never_carries_internal_attributes():
+    assert WIRE_FIELDS == (
+        "id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
+        "description", "color", "participants", "bookers", "scores", "images", "services", "content", "tags",
+        "publish", "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id",
+        "has_details", "created_at", "updated_at")
+    assert set(EVENT_ATTRIBUTES) == set(WIRE_FIELDS) | set(INTERNAL_ATTRIBUTES)
 
 
-def tour(**over):
-    base = {"id": "t1", "account_id": "acc1", "tour_name": "vs Rojos", "event_type": "match", "user_group": "ws1",
-            "available": {"startDate": START_MS, "endDate": END_MS}, "scores": {"home": Decimal("2"), "away": Decimal("1")},
-            "event_location": "Cancha 1", "calendar_event_id": "c1", "bookers": {}}
-    base.update(over)
-    return base
+def test_public_view_drops_tenant_markers_and_foreign_attributes_and_turns_decimals_into_numbers():
+    item = {"id": "e1", "account_id": "acc1", "migrated_at": NOW, "migration_digest": "x", "app_written_at": NOW,
+            "archived": True, "title": "vs Rojos", "scores": {"home": Decimal("2"), "away": Decimal("1.5")},
+            "bookers": {"u1": {"goals": Decimal("3")}}, "images": ["k"], "location": None}
+    assert public_view(item) == {"id": "e1", "title": "vs Rojos", "scores": {"home": 2, "away": 1.5},
+                                 "bookers": {"u1": {"goals": 3}}, "images": ["k"]}
 
 
-def match(**over):
-    base = {"id": "m1", "account_id": "acc1", "workspace_id": "ws1", "tournament_id": "ct1", "date": "2025-11-24",
-            "rival": "vs Rojos", "calendar_event_id": "c1", "lineup": None}
-    base.update(over)
-    return base
-
-
-def getter(*items_by_kind):
-    store = {}
-    for kind, items in items_by_kind:
-        for item in items:
-            store[(kind, item["id"])] = item
-    return lambda kind, item_id: store.get((kind, item_id))
-
-
-# ── to_utc_iso ───────────────────────────────────────────────────────
+# ── dates and type (ported from test_events_core) ──
 
 def test_to_utc_iso_reads_every_stored_form():
     assert to_utc_iso(START_MS) == START
@@ -56,272 +51,395 @@ def test_to_utc_iso_reads_every_stored_form():
     assert to_utc_iso("2025-11-24") == "2025-11-24T05:00:00+00:00"  # midnight Bogota
 
 
-def test_to_utc_iso_is_none_for_absent_or_garbage():
-    for raw in (None, "", True, "garbage", "nan", float("inf"), {"x": 1}):
+def test_to_utc_iso_is_none_for_absent_garbage_or_unrepresentable():
+    for raw in (None, "", True, "garbage", "nan", float("inf"), {"x": 1}, "9999-12-31T23:00:00",
+                "0001-01-01T00:00:00+14:00"):
         assert to_utc_iso(raw) is None
 
 
-def test_event_type_keeps_training_and_match_only():
-    assert [event_type(c) for c in ("training", "match", "money", "other", None)] == [
-        "training", "match", "other", "other", "other"]
+def test_event_type_keeps_training_and_match_and_a_friendly_is_a_match():
+    assert [event_type(c) for c in ("training", "match", "friendly", "money", "other", None)] == [
+        "training", "match", "match", "other", "other", "other"]
 
 
-# ── pairing and identity ─────────────────────────────────────────────
-
-def test_pairing_needs_both_pointers_and_the_same_account():
-    assert tour_paired(cal(), tour()) and match_paired(cal(), match())
-    assert not tour_paired(cal(), tour(calendar_event_id="other"))
-    assert not tour_paired(cal(tour_id="other"), tour())
-    assert not tour_paired(cal(), tour(account_id="acc2"))
-    assert not match_paired(cal(), match(calendar_event_id=None))
-    assert not tour_paired(None, tour()) and not match_paired(cal(), None)
-
-
-def test_event_id_prefers_the_tour_then_the_calendar_then_the_match():
-    assert event_id_for(Sources(cal(), tour(), match())) == "t1"
-    assert event_id_for(Sources(calendar=cal())) == "cal_c1"
-    assert event_id_for(Sources(match=match())) == "cm_m1"
-    assert event_id_for(Sources()) is None
+def test_the_categories_are_exactly_match_training_friendly_other():
+    assert CATEGORIES == ("match", "training", "friendly", "other")
+    for category in CATEGORIES:
+        assert new_event(body(category=category), event_id="e", account_id="a", now=NOW)["category"] == category
+    for bad in ("money", "Partido", "amistoso", ""):
+        with pytest.raises(EventValidationError, match="category"):
+            new_event(body(category=bad), event_id="e", account_id="a", now=NOW)
+    with pytest.raises(EventValidationError, match="category"):
+        update_fields({"category": "money"}, EXISTING)
 
 
-def test_candidate_ids_cover_every_form_and_skip_empty():
-    assert candidate_ids(calendar_ids=["c1", None], tour_ids=["t1", ""], match_ids=["m1"]) == {"t1", "cal_c1", "cm_m1"}
+def test_an_event_without_a_category_is_of_type_other_and_stores_no_category():
+    item = new_event(body(category=None), event_id="e", account_id="a", now=NOW)
+    assert item["type"] == "other" and "category" not in item and item["services"] == []
 
 
-# ── build_event ──────────────────────────────────────────────────────
-
-def test_a_full_group_merges_the_three_sources():
-    assert build_event(Sources(cal(), tour(), match()), NOW) == {
-        "id": "t1", "account_id": "acc1", "origin": "calendar", "type": "match", "category": "match",
-        "title": "vs Rojos", "start_at": START, "end_at": END, "all_day": False, "workspace_id": "ws1",
-        "location": "Cancha 1", "scores": {"home": 2, "away": 1}, "opponent": "vs Rojos", "competition_id": "ct1",
-        "tour_id": "t1", "calendar_event_id": "c1", "club_match_id": "m1", "synced_at": NOW,
-    }
+def test_a_friendly_gets_the_match_service_default():
+    assert new_event(body(category="friendly"), event_id="e", account_id="a", now=NOW)["services"] == ["match"]
 
 
-def test_the_calendar_wins_for_scheduling_and_the_tour_fills_gaps():
-    item = build_event(Sources(cal(title="Calendario", event_location=""), tour(tour_name="Tour",
-                                                                                 event_location="Sede")), NOW)
-    assert item["title"] == "Calendario" and item["location"] == "Sede"
-    assert "opponent" not in item and "competition_id" not in item and "club_match_id" not in item
+TRAINING_TITLE = "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"  # the old details name, byte for byte
 
 
-def test_a_tour_only_event():
-    item = build_event(Sources(tour=tour(calendar_event_id=None)), NOW)
-    assert item["id"] == "t1" and item["origin"] == "tour_only" and item["all_day"] is False
-    assert item["start_at"] == START and item["scores"] == {"home": 2, "away": 1}
-    assert "calendar_event_id" not in item
+def test_the_training_title_is_the_old_generated_name():
+    assert training_title("2025-11-26T16:00:00+00:00") == TRAINING_TITLE
+    assert training_title(1764172800000) == TRAINING_TITLE
+    assert training_title("2025-11-26T23:30:00+00:00") == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 6:30 PM"
+    assert training_title(None) == "Entrenamiento"
 
 
-def test_a_match_only_event_is_an_all_day_match_without_scores():
-    item = build_event(Sources(match=match(calendar_event_id=None)), NOW)
+def test_a_training_title_is_always_generated_and_a_typed_one_is_ignored():
+    item = new_event(body(category="training", title="Entreno", start_at=1764172800000, end_at=None),
+                     event_id="e", account_id="a", now=NOW)
+    assert item["title"] == TRAINING_TITLE
+    item = new_event(body(category="training", title=None, start_at=1764172800000, end_at=None),
+                     event_id="e", account_id="a", now=NOW)
+    assert item["title"] == TRAINING_TITLE  # no title needed for a training
+
+
+def test_a_training_title_follows_its_start_and_a_new_training_gets_one():
+    training = {"id": "e1", "workspace_id": "ws1", "type": "training", "category": "training",
+                "title": TRAINING_TITLE, "start_at": "2025-11-26T16:00:00+00:00"}
+    moved = update_fields({"start_at": "2025-11-26T23:30:00+00:00", "title": "Entreno"}, training)
+    assert moved["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 6:30 PM"
+    assert update_fields({"title": "Entreno"}, training) == {}  # a typed title for a training is ignored
+    match = {**training, "type": "match", "category": "match", "title": "vs Rojos"}
+    assert update_fields({"category": "training"}, match)["title"] == TRAINING_TITLE
+    assert update_fields({"category": "match", "title": "vs Azules"}, training)["title"] == "vs Azules"
+
+
+def test_the_generated_title_at_noon_midnight_and_for_an_all_day_date():
+    assert training_title("2025-11-26T17:00:00+00:00") == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 12:00 PM"
+    assert training_title("2025-11-27T05:00:00+00:00") == "Entrenamiento Jueves 27 de Noviembre de 2025 - 12:00 AM"
+    assert training_title("2025-11-27") == "Entrenamiento Jueves 27 de Noviembre de 2025 - 12:00 AM"
+
+
+def test_every_write_of_a_training_normalizes_a_typed_title_and_a_legacy_category():
+    typed = {"id": "e1", "workspace_id": "ws1", "type": "training", "category": "training", "title": "Entreno",
+             "start_at": "2025-11-26T16:00:00+00:00"}
+    assert update_fields({}, typed) == {"title": TRAINING_TITLE}  # an empty edit normalizes it
+    assert update_fields({"location": "Sede"}, typed) == {"location": "Sede", "title": TRAINING_TITLE}
+    money = {"id": "e2", "workspace_id": "ws1", "type": "other", "category": "money", "title": "Cuota"}
+    assert update_fields({}, money) == {"category": "other", "type": "other"}
+    unknown = {**money, "category": "fiesta"}
+    assert update_fields({"location": "x"}, unknown) == {"location": "x", "category": "other", "type": "other"}
+
+
+def test_an_empty_edit_leaves_a_match_title_and_a_training_turned_match_keeps_its_title():
+    match = {"id": "e1", "workspace_id": "ws1", "type": "match", "category": "match", "title": "vs Rojos",
+             "start_at": "2025-11-26T16:00:00+00:00"}
+    assert update_fields({}, match) == {}
+    training = {**match, "type": "training", "category": "training", "title": TRAINING_TITLE}
+    assert update_fields({"category": "match"}, training) == {"category": "match", "type": "match"}
+
+
+def test_matches_friendlies_and_others_need_their_typed_title():
+    for category in ("match", "friendly", "other"):
+        with pytest.raises(EventValidationError, match="title"):
+            new_event(body(category=category, title=None), event_id="e", account_id="a", now=NOW)
+
+
+def test_details_come_from_the_stored_marker_never_from_the_id():
+    assert has_details({"id": "cm_m1", "has_details": True}) and has_details({"id": "a1b2", "has_details": True})
+    for item in ({"id": "event_1"}, {"id": "a1b2", "has_details": False}, {"id": "x", "has_details": "yes"}):
+        assert not has_details(item)
+
+
+def test_a_new_event_has_details_unless_told_otherwise_and_the_body_cannot_set_it():
+    assert new_event(body(), event_id="e", account_id="a", now=NOW)["has_details"] is True
+    assert new_event(body(), event_id="e", account_id="a", now=NOW, has_details=False)["has_details"] is False
+    with pytest.raises(EventValidationError, match="Unknown"):
+        new_event(body(has_details=False), event_id="e", account_id="a", now=NOW)
+
+
+# ── create ──
+
+def body(**over):
+    base = {"workspace_id": "ws1", "title": "vs Rojos", "category": "match", "start_at": START_MS, "end_at": END_MS,
+            "location": "Cancha 1"}
+    base.update(over)
+    return base
+
+
+def test_a_new_event_gets_the_old_defaults_and_the_write_markers():
+    item = new_event(body(), event_id="e1", account_id="acc1", now=NOW)
     assert item == {
-        "id": "cm_m1", "account_id": "acc1", "origin": "match_only", "type": "match", "category": "match",
-        "title": "vs Rojos", "start_at": "2025-11-24T05:00:00+00:00", "all_day": True, "workspace_id": "ws1",
-        "opponent": "vs Rojos", "competition_id": "ct1", "club_match_id": "m1", "synced_at": NOW,
-    }
+        "id": "e1", "account_id": "acc1", "workspace_id": "ws1", "type": "match", "category": "match",
+        "title": "vs Rojos", "start_at": START, "end_at": END, "all_day": False, "location": "Cancha 1",
+        "participants": {}, "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "services": ["match"],
+        "content": "", "tags": [], "publish": "draft", "staff": [], "created_at": NOW, "updated_at": NOW,
+        "app_written_at": NOW, "has_details": True}
 
 
-def test_a_money_calendar_event_is_other_and_keeps_its_category():
-    item = build_event(Sources(calendar=cal(category="money", tour_id=None, club_match_id=None)), NOW)
-    assert item["type"] == "other" and item["category"] == "money" and item["id"] == "cal_c1"
+def test_services_default_from_the_group_and_the_category_like_the_old_builder():
+    assert new_event(body(workspace_id="male"), event_id="e", account_id="a", now=NOW)["services"] == [
+        "Vittoria Masculino", "match"]
+    assert new_event(body(category=None), event_id="e", account_id="a", now=NOW)["services"] == []
 
 
-def test_absent_values_are_omitted_never_none():
-    item = build_event(Sources(tour={"id": "t9", "account_id": "acc1"}), NOW)
-    assert item == {"id": "t9", "account_id": "acc1", "origin": "tour_only", "type": "other", "all_day": False,
-                    "tour_id": "t9", "synced_at": NOW}
-    assert build_event(Sources(), NOW) is None
+def test_create_needs_a_workspace_a_title_and_a_start():
+    for missing in ("workspace_id", "title", "start_at"):
+        with pytest.raises(EventValidationError, match=missing):
+            new_event(body(**{missing: None}), event_id="e", account_id="a", now=NOW)
 
 
-# ── grouping ─────────────────────────────────────────────────────────
-
-CALS = [cal(), cal(id="c2", tour_id="t2", club_match_id=None), cal(id="c3", tour_id="t3", club_match_id="m3")]
-TOURS = [tour(), tour(id="t2", calendar_event_id="c2"), tour(id="t3", calendar_event_id="cX"),
-         tour(id="t4", calendar_event_id=None)]
-MATCHES = [match(), match(id="m3", calendar_event_id="c3"), match(id="m5", calendar_event_id=None)]
+def test_create_rejects_unknown_fields_so_a_body_never_writes_ids_or_maps_it_does_not_own():
+    for field in ("id", "account_id", "participants", "lineup", "app_written_at", "calendar_event_id"):
+        with pytest.raises(EventValidationError, match="Unknown"):
+            new_event(body(**{field: "x"}), event_id="e", account_id="a", now=NOW)
 
 
-def test_group_all_puts_every_source_in_exactly_one_group():
-    groups = {event_id_for(g): g for g in group_all(CALS, TOURS, MATCHES)}
-    assert sorted(groups) == ["cal_c3", "cm_m5", "t1", "t2", "t3", "t4"]
-    assert groups["t1"].match["id"] == "m1"
-    assert groups["cal_c3"].tour is None and groups["cal_c3"].match["id"] == "m3"  # t3 points elsewhere
-    assert groups["t3"].calendar is None
+def test_type_is_derived_from_the_category_and_a_given_type_must_agree():
+    assert new_event(body(category="other"), event_id="e", account_id="a", now=NOW)["type"] == "other"
+    assert new_event(body(category="friendly"), event_id="e", account_id="a", now=NOW)["type"] == "match"
+    item = new_event(body(category=None, type="training"), event_id="e", account_id="a", now=NOW)
+    assert item["type"] == "training" and item["category"] == "training"
+    with pytest.raises(EventValidationError):
+        new_event(body(type="training"), event_id="e", account_id="a", now=NOW)
+    with pytest.raises(EventValidationError):
+        new_event(body(type="money"), event_id="e", account_id="a", now=NOW)
 
 
-def test_resolve_from_any_source_finds_the_same_group_as_group_all():
-    get = getter(("calendar", CALS), ("tour", TOURS), ("match", MATCHES))
-    expected = {event_id_for(g): g for g in group_all(CALS, TOURS, MATCHES)}
-    starts = [{"calendar_id": c["id"]} for c in CALS] + [{"tour_id": t["id"]} for t in TOURS] + \
-             [{"match_id": m["id"]} for m in MATCHES]
-    for start in starts:
-        found = resolve(get, **start)
-        assert found == expected[event_id_for(found)], start
+def test_dates_are_stored_as_utc_iso_and_must_be_readable_and_ordered():
+    assert new_event(body(start_at="2025-11-24T11:00:00-05:00", end_at=None), event_id="e", account_id="a",
+                     now=NOW)["start_at"] == START
+    with pytest.raises(EventValidationError):
+        new_event(body(start_at="garbage"), event_id="e", account_id="a", now=NOW)
+    with pytest.raises(EventValidationError, match="before"):
+        new_event(body(start_at=END_MS, end_at=START_MS), event_id="e", account_id="a", now=NOW)
 
 
-def test_resolve_of_a_missing_source_is_empty():
-    get = getter(("calendar", []), ("tour", []), ("match", []))
-    assert resolve(get, tour_id="nope") == Sources() == resolve(get, calendar_id="x") == resolve(get, match_id="y")
-    assert resolve(get) == Sources()
+def test_field_types_are_checked():
+    for bad in ({"title": 3}, {"all_day": "yes"}, {"tags": ["a", 1]}, {"staff": "u1"},
+                {"scores": {"home": -1, "away": 0}}, {"scores": {"home": 1.5}}, {"scores": {"home": True}},
+                {"scores": {"home": 1, "extra": 2}}):
+        with pytest.raises(EventValidationError):
+            new_event(body(**bad), event_id="e", account_id="a", now=NOW)
 
 
-def test_resolve_never_pairs_across_accounts():
-    get = getter(("calendar", [cal()]), ("tour", [tour(account_id="acc2")]), ("match", []))
-    assert resolve(get, calendar_id="c1") == Sources(calendar=cal())
+def test_bookers_are_not_an_events_body_field_but_the_legacy_details_body_may_set_them():
+    with pytest.raises(EventValidationError, match="Unknown"):
+        new_event(body(bookers={}), event_id="e", account_id="a", now=NOW)
+    with pytest.raises(EventValidationError, match="Unknown"):
+        update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS)
+    item = new_event(body(bookers={"u1": {"goals": 1}}), event_id="e", account_id="a", now=NOW, allow_bookers=True)
+    assert item["bookers"] == {"u1": {"goals": 1}}
+    assert update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS, allow_bookers=True) == {"bookers": {}}
+    with pytest.raises(EventValidationError):
+        new_event(body(bookers={"u1": "Ana"}), event_id="e", account_id="a", now=NOW, allow_bookers=True)
 
 
-# ── reconcile helpers ────────────────────────────────────────────────
-
-def test_compare_reports_missing_extra_and_different_ignoring_decimal_and_sync_time():
-    expected = [build_event(Sources(cal(), tour(), match()), NOW), build_event(Sources(tour=tour(id="t4")), NOW)]
-    stored = [dict(expected[0], synced_at="older", scores={"home": Decimal("2"), "away": Decimal("1")}),
-              {"id": "cm_gone", "account_id": "acc1"}]
-    assert compare(expected, stored) == {"missing": ["t4"], "extra": ["cm_gone"], "different": []}
-    stored[0]["title"] = "Otro"
-    assert compare(expected, stored)["different"] == [("t1", {"title": ("vs Rojos", "Otro")})]
+EXISTING_FOR_BOOKERS = {"id": "e1", "workspace_id": "ws1", "start_at": "2025-11-24T16:00:00+00:00"}
 
 
-def test_event_fields_do_not_include_sync_time():
-    assert "synced_at" not in EVENT_FIELDS and "id" not in EVENT_FIELDS
+def test_blank_index_keys_and_none_values_are_never_stored():
+    item = new_event(body(end_at="", competition_id="", color=None), event_id="e", account_id="a", now=NOW)
+    assert not {"end_at", "competition_id", "color"} & item.keys()
+    assert None not in item.values()
 
 
-def test_source_ids_include_the_id_encoded_source():
-    assert source_ids({"id": "cal_c1"}) == {"calendar_ids": ["c1"], "tour_ids": [], "match_ids": []}
-    assert source_ids({"id": "cm_m1", "calendar_event_id": "c9"}) == {
-        "calendar_ids": ["c9"], "tour_ids": [], "match_ids": ["m1"]}
-    assert source_ids({"id": "t1", "tour_id": "t1", "club_match_id": "m1"}) == {
-        "calendar_ids": [], "tour_ids": ["t1"], "match_ids": ["m1"]}
+# ── update ──
+
+EXISTING = {"id": "e1", "account_id": "acc1", "workspace_id": "ws1", "start_at": START, "end_at": END,
+            "competition_id": "ct1", "title": "vs Rojos"}
 
 
-def test_link_anomalies_list_every_broken_or_one_sided_link():
-    cals = CALS + [cal(id="c6", tour_id="gone", club_match_id="gone"), cal(id="c7", tour_id=None, club_match_id=None)]
-    tours = TOURS + [tour(id="t8", calendar_event_id="missing")]
-    report = link_anomalies(cals, tours, MATCHES + [match(id="m9", calendar_event_id="missing")])
-    assert report["tour_without_calendar"] == ["t4"]
-    assert report["tour_dangling_calendar"] == ["t3", "t8"]
-    assert report["calendar_tour_one_sided"] == ["c3"]
-    assert report["calendar_dangling_tour"] == ["c6"] and report["calendar_dangling_match"] == ["c6"]
-    assert report["calendar_without_tour"] == ["c7"]
-    assert report["match_dangling_calendar"] == ["m9"]
-    assert report["divergent_start"] == [] and report["divergent_type"] == []
+def test_update_returns_only_the_given_fields_and_none_leaves_an_attribute_as_is():
+    assert update_fields({"title": "Final", "location": None, "scores": {"home": 2, "away": 1}}, EXISTING) == {
+        "title": "Final", "scores": {"home": 2, "away": 1}}
 
 
-def test_link_anomalies_report_paired_sources_that_disagree():
-    report = link_anomalies([cal(event_start=START_MS + 3_600_000, category="training")], [tour()], [match()])
-    assert report["divergent_start"] == ["c1"] and report["divergent_type"] == ["c1"]
-    assert report["divergent_workspace"] == []
+def test_update_removes_end_and_competition_with_blank():
+    assert update_fields({"end_at": "", "competition_id": ""}, EXISTING) == {"end_at": None, "competition_id": None}
 
 
-def test_derive_all_builds_one_event_per_group():
-    from core.events import derive_all
-    assert sorted(e["id"] for e in derive_all(CALS, TOURS, MATCHES, NOW)) == ["cal_c3", "cm_m5", "t1", "t2", "t3", "t4"]
+def test_update_never_moves_an_event_to_another_workspace():
+    assert update_fields({"workspace_id": "ws1"}, EXISTING) == {}
+    with pytest.raises(EventValidationError):
+        update_fields({"workspace_id": "ws2"}, EXISTING)
 
 
-def test_same_environment_needs_every_table_in_the_same_stack():
-    from core.events import same_environment
-    assert same_environment("jmanage-dev-Tour", "jmanage-dev-Event", "jmanage-dev-Calendar")
-    assert same_environment("jmanage-Tour", "jmanage-Event")
-    assert not same_environment("jmanage-dev-Tour", "jmanage-Event")
+def test_update_checks_the_window_against_the_stored_dates_and_refuses_an_empty_title():
+    with pytest.raises(EventValidationError):
+        update_fields({"end_at": "2025-11-24T10:00:00+00:00"}, EXISTING)
+    with pytest.raises(EventValidationError):
+        update_fields({"start_at": ""}, EXISTING)
+    with pytest.raises(EventValidationError):
+        update_fields({"title": "  "}, EXISTING)
+    assert update_fields({"category": "training"}, EXISTING) == {
+        "category": "training", "type": "training", "title": "Entrenamiento Lunes 24 de Noviembre de 2025 - 11:00 AM"}
 
 
-# ── step 2 web reads: description, color, RSVP list (Calendar only) ──
+# ── RSVP (ported from services/test_calendar_participate and the old participation hook tests) ──
 
-def test_description_color_and_participants_come_from_the_calendar_only():
-    item = build_event(Sources(cal(description="Traer peto", color="#00AB55", participants={"u1": "Ana", "u2": "Luis"}),
-                               tour(description="tour text", color="#FF0000"), match()), NOW)
-    assert item["description"] == "Traer peto" and item["color"] == "#00AB55"
-    assert item["participants"] == {"u1": "Ana", "u2": "Luis"}
+def event(participants=None, bookers=None, event_id="e1"):
+    return {"id": event_id, "participants": participants or {}, "bookers": bookers or {}, "has_details": True}
 
 
-def test_empty_or_malformed_participants_and_blank_texts_are_omitted():
-    for raw in ({}, None, ["u1"], "u1"):
-        item = build_event(Sources(cal(participants=raw, description="", color=None)), NOW)
-        assert not {"participants", "description", "color"} & item.keys()
+def booker(**over):
+    base = new_booker("user-1", "Franco Test")
+    base.update(over)
+    return base
 
 
-def test_participant_names_are_kept_as_strings():
-    item = build_event(Sources(cal(participants={"u1": None, "u2": "Luis"})), NOW)
-    assert item["participants"] == {"u1": "", "u2": "Luis"}
+def rsvp(item, value):
+    return apply_map_ops(item, apply_rsvp(item, USER, value))
 
 
-def test_tour_only_and_match_only_events_have_no_rsvp_fields():
-    for sources in (Sources(tour=tour(calendar_event_id=None)), Sources(match=match(calendar_event_id=None))):
-        assert not {"participants", "description", "color"} & build_event(sources, NOW).keys()
+def test_sign_up_adds_the_participant_and_a_default_booker():
+    after = rsvp(event(), True)
+    assert after["participants"] == {"user-1": "Franco Test"}
+    assert after["bookers"]["user-1"] == {"id": "user-1", "name": "Franco Test", "avatarUrl": None, "guests": 1,
+                                          "approved": True, "late": False, "yellowCard": False, "redCard": False,
+                                          "mvp": False, "goals": 0, "assists": 0}
 
 
-def test_the_new_fields_are_compared_by_the_reconcile():
-    assert {"description", "color", "participants"} <= set(EVENT_FIELDS)
-    expected = [build_event(Sources(cal(participants={"u1": "Ana"})), NOW)]
-    stored = [build_event(Sources(cal(participants={})), NOW)]
-    assert compare(expected, stored)["different"] == [("cal_c1", {"participants": ({"u1": "Ana"}, None)})]
+def test_signing_up_twice_does_not_duplicate_or_reset_stats():
+    item = event({"user-1": "Franco Test"}, {"user-1": booker(goals=2, assists=1, mvp=True)})
+    assert apply_rsvp(item, USER, True) == []
 
 
-def test_non_string_participant_names_and_non_string_texts_are_dropped():
-    item = build_event(Sources(cal(participants={"u1": {"x": 1}, "u2": Decimal("3"), "u3": "Luis"},
-                                   description={"a": 1}, color=Decimal("5"))), NOW)
-    assert item["participants"] == {"u3": "Luis"}
-    assert "description" not in item and "color" not in item
+def test_a_migrated_match_with_the_marker_gets_bookers_whatever_its_id():
+    assert ("bookers", "user-1", new_booker("user-1", "Franco Test")) in apply_rsvp(
+        {"id": "cm_m1", "participants": {}, "has_details": True}, USER, True)
 
 
-def test_blank_whitespace_texts_are_omitted():
-    item = build_event(Sources(cal(description="   ", color="\n")), NOW)
-    assert "description" not in item and "color" not in item
+def test_an_event_without_details_only_records_the_participant():
+    item = {"id": "cal_c1", "participants": {}}
+    assert apply_rsvp(item, USER, True) == [("participants", "user-1", "Franco Test")]
+    assert apply_rsvp({"id": "cal_c1", "participants": {"user-1": "x"}}, USER, False) == [
+        ("participants", "user-1", None)]
 
 
-# ── GET /events views ────────────────────────────────────────────────
-
-def test_public_event_hides_the_tenant_sync_fields_and_foreign_attributes():
-    item = {**build_event(Sources(cal(participants={"u1": "Ana"}), tour(), match()), NOW),
-            "created_at": NOW, "archived": True}
-    out = public_event(item)
-    assert not {"account_id", "synced_at", "created_at", "archived"} & out.keys()
-    assert out["id"] == "t1" and out["calendar_event_id"] == "c1" and out["participants"] == {"u1": "Ana"}
+def test_a_participant_without_a_booker_gets_one_on_sign_up():
+    assert apply_rsvp(event({"user-1": "Franco Test"}), USER, True) == [
+        ("bookers", "user-1", new_booker("user-1", "Franco Test"))]
 
 
-def test_public_event_turns_decimals_into_numbers():
-    out = public_event({"id": "t1", "scores": {"home": Decimal("2"), "away": Decimal("0")}})
-    assert out == {"id": "t1", "scores": {"home": 2, "away": 0}}
+def test_a_user_without_id_or_name_is_rejected():
+    for user in ({"sub": "user-1"}, {"name": "x"}, {}, None):
+        with pytest.raises(EventValidationError):
+            apply_rsvp(event(), user, True)
 
 
-def test_an_event_and_its_calendar_item_project_the_same_for_next_events():
-    calendar_item = {"id": "c1", "title": "vs Rojos", "start": Decimal(START_MS), "end": Decimal(END_MS),
-                     "location": "Cancha 1", "description": "Traer peto", "color": "#00AB55",
-                     "participants": {"u1": "Ana"}, "group": "ws1", "tourId": "t1"}
-    event = build_event(Sources(cal(description="Traer peto", color="#00AB55", participants={"u1": "Ana"}),
-                                tour(), match()), NOW)
-    assert next_events_projection([calendar_item]) == next_events_projection([calendar_view(event)])
+def test_withdrawing_removes_an_untouched_booker():
+    after = rsvp(event({"user-1": "Franco Test", "user-2": "Otro"},
+                       {"user-1": booker(), "user-2": booker(id="user-2")}), False)
+    assert after["participants"] == {"user-2": "Otro"} and list(after["bookers"]) == ["user-2"]
 
 
-def test_calendar_view_carries_only_paired_ids():
-    view = calendar_view(build_event(Sources(cal()), NOW))  # cal() points at t1/m1, which are not paired here
-    assert view["id"] == "c1" and view["tourId"] is None and view["clubMatchId"] is None
-    assert view["participants"] == {}
+@pytest.mark.parametrize("field,value", [("goals", 1), ("assists", 3), ("yellowCard", True), ("redCard", True),
+                                         ("mvp", True), ("late", True)])
+def test_a_withdrawn_user_keeps_a_booker_with_recorded_data(field, value):
+    after = rsvp(event({"user-1": "Franco Test"}, {"user-1": booker(**{field: value})}), False)
+    assert "user-1" not in after["participants"] and after["bookers"]["user-1"][field] == value
 
 
-def test_next_events_projection_normalizes_blanks_and_drops_items_without_a_start():
-    rows = next_events_projection([{"id": "c1", "start": "2025-11-24T11:00:00", "description": "", "participants": None},
-                                   {"id": "c2", "start": None}])
-    assert rows == [{"id": "c1", "title": None, "start": "2025-11-24T16:00:00+00:00", "location": None,
-                     "description": None, "color": None, "participants": {}}]
+def test_withdrawing_when_not_signed_up_changes_nothing():
+    assert apply_rsvp(event({}, {"user-2": booker(id="user-2")}), USER, False) == []
 
 
-def test_diff_by_id_reports_ids_and_field_names_only():
-    left = [{"id": "a", "title": "x", "color": "1"}, {"id": "b", "title": "y"}]
-    right = [{"id": "a", "title": "x", "color": "2"}, {"id": "c", "title": "z"}]
-    assert diff_by_id(left, right) == {"missing": ["b"], "extra": ["c"], "different": [("a", ["color"])]}
+def test_signing_up_again_after_a_kept_withdrawal_keeps_the_stats():
+    after = rsvp(rsvp(event({"user-1": "Franco Test"}, {"user-1": booker(goals=4)}), False), True)
+    assert after["participants"]["user-1"] == "Franco Test" and after["bookers"]["user-1"]["goals"] == 4
 
 
-def test_to_utc_iso_is_none_for_instants_outside_the_representable_range():
-    for raw in ("9999-12-31T23:00:00", "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59"):
-        assert to_utc_iso(raw) is None
+def test_missing_or_malformed_maps_count_as_empty_and_the_input_is_not_changed():
+    item = {"id": "e1", "participants": "broken", "has_details": True}
+    after = rsvp(item, True)
+    assert after["participants"] == {"user-1": "Franco Test"} and "user-1" in after["bookers"]
+    assert item == {"id": "e1", "participants": "broken", "has_details": True}
 
 
-def test_next_events_projection_normalizes_like_build_event():
-    row = {"id": "c1", "start": START_MS, "title": "vs Rojos", "location": "Cancha 1", "description": "   ", "color": " \n",
-           "participants": {"u1": "Ana", "u2": 5, "u3": None}}
-    out = next_events_projection([row])[0]
-    assert out["description"] is None and out["color"] is None
-    assert out["participants"] == {"u1": "Ana", "u3": ""}
-    event = build_event(Sources(cal(description="   ", color=" \n", participants=row["participants"])), NOW)
-    assert next_events_projection([row]) == next_events_projection([calendar_view(event)])
+# ── booker fields (ported from the old booker patch) ──
+
+def test_booker_flags_are_parsed_leniently_like_the_old_patch():
+    item = event(bookers={"u1": booker()})
+    assert booker_field(item, "u1", "yellowCard", "true") == ("yellowCard", True)
+    assert booker_field(item, "u1", "late", "Yes") == ("late", True)
+    assert booker_field(item, "u1", "mvp", "0") == ("mvp", False)
+    assert booker_field(item, "u1", "approved", "nope") == ("approved", False)
+
+
+def test_booker_counters_must_be_integers():
+    item = event(bookers={"u1": booker()})
+    assert booker_field(item, "u1", "goals", "2") == ("goals", 2)
+    with pytest.raises(EventValidationError):
+        booker_field(item, "u1", "assists", "dos")
+
+
+def test_a_booker_patch_needs_an_existing_booker_and_a_known_property():
+    item = event(bookers={"u1": booker()})
+    with pytest.raises(EventValidationError, match="not found"):
+        booker_field(item, "u2", "goals", "1")
+    with pytest.raises(EventValidationError, match="Property"):
+        booker_field(item, "u1", "name", "x")
+
+
+# ── lineup (ported from services/test_club_tournament_service) ──
+
+ROSTER = {"r1", "r2", "r3"}
+
+
+def test_validate_lineup_normalizes_entries():
+    out = validate_lineup([{"roster_entry_id": "r1", "called_up": True, "status": "titular", "minutes": 90},
+                           {"roster_entry_id": "r2", "called_up": False}], ROSTER)
+    assert out == [{"roster_entry_id": "r1", "called_up": True, "status": "titular", "minutes": 90},
+                   {"roster_entry_id": "r2", "called_up": False, "status": "", "minutes": 0}]
+    assert validate_lineup([], ROSTER) == []
+
+
+def test_validate_lineup_rejects_unknown_duplicate_and_bad_status():
+    for entries in ([{"roster_entry_id": "zzz", "called_up": True}],
+                    [{"roster_entry_id": "r1", "called_up": True}, {"roster_entry_id": "r1", "called_up": True}],
+                    [{"roster_entry_id": "r1", "called_up": True, "status": "capitan"}]):
+        with pytest.raises(EventValidationError):
+            validate_lineup(entries, ROSTER)
+
+
+def test_stats_survive_a_lineup_save_and_a_new_entry_gets_none():
+    previous = [{"roster_entry_id": "r1", "called_up": True, "goals": 2, "yellow_card": True}]
+    out = validate_lineup([{"roster_entry_id": "r1", "called_up": True, "status": "titular", "goals": 99,
+                            "assists": 99}, {"roster_entry_id": "r2", "called_up": True}], ROSTER, previous)
+    assert out[0]["goals"] == 2 and out[0]["yellow_card"] is True and "assists" not in out[0]
+    assert set(out[1]) == {"roster_entry_id", "called_up", "status", "minutes"}
+
+
+def test_parse_lineup_stat_counters_and_flags():
+    assert parse_lineup_stat("goals", "3") == ("goals", 3)
+    assert parse_lineup_stat("assists", "0") == ("assists", 0)
+    assert parse_lineup_stat("yellowCard", "true") == ("yellow_card", True)
+    assert parse_lineup_stat("redCard", "False") == ("red_card", False)
+    assert parse_lineup_stat("mvp", "true") == ("mvp", True)
+
+
+def test_parse_lineup_stat_rejects_bad_values_and_properties():
+    for bad in ("-1", "1.5", "", "abc", "100"):
+        with pytest.raises(EventValidationError):
+            parse_lineup_stat("goals", bad)
+    with pytest.raises(EventValidationError):
+        parse_lineup_stat("mvp", "maybe")
+    for name in ("approved", "minutes", "yellow_card", ""):
+        with pytest.raises(EventValidationError):
+            parse_lineup_stat(name, "1")
+
+
+def test_lineup_entry_index_needs_a_called_up_player():
+    item = {"lineup": {"saved_at": "x", "entries": [{"roster_entry_id": "r1", "called_up": False},
+                                                    {"roster_entry_id": "r2", "called_up": True}]}}
+    assert lineup_entry_index(item, "r2") == 1
+    for rid in ("r1", "zzz"):
+        with pytest.raises(EventValidationError):
+            lineup_entry_index(item, rid)
+    with pytest.raises(EventValidationError):
+        lineup_entry_index({"lineup": None}, "r2")
+
+
+def test_validate_match_date():
+    assert validate_match_date("2026-10-07") == "2026-10-07"
+    with pytest.raises(EventValidationError):
+        validate_match_date("2026-02-31")

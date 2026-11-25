@@ -114,7 +114,7 @@ class PaymentRequestService:
         self.s3 = s3
         self.order_repo = order_repo
         #TODO Important! Fix mapping userPrice, user_price, totalAmount
-        #TODO Switch to excluded and custom mapping like in TourService
+        #TODO Switch to excluded and custom mapping like the other services
         self._updateable_fields = {
             "createDate", "dueDate", "concept", "description", "category",
             "userGroup", "userPrice", "overduePrice", "status"

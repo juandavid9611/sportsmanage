@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Callable
 
+from core.events import has_details
 from core.participation import is_booker_row
 from core.insights import (
-    ScopeError, Scope, player_competitive, player_training, resolve_scope, team_competitive, team_training, window_tours,
+    ScopeError, Scope, player_competitive, player_training, resolve_scope, team_competitive, team_training, window_events,
 )
 
 PILLARS = ("competitive", "training")
@@ -30,12 +31,9 @@ def _plain(value: Any) -> Any:
 
 
 class InsightsService:
-    def __init__(self, tour_svc, participation_repo, user_svc, membership_svc,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), *,
-                 event_reads=None, event_repo=None) -> None:
-        self._tours = tour_svc
-        self._event_reads = event_reads
-        self._event_repo = event_repo
+    def __init__(self, event_repo, participation_repo, user_svc, membership_svc,
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
+        self._events = event_repo
         self._participations = participation_repo
         self._users = user_svc
         self._memberships = membership_svc
@@ -47,13 +45,13 @@ class InsightsService:
             raise UnknownPillar(pillar)
         scope = resolve_scope(self._memberships.get_user_account_memberships(user_id, account_id), account_id, workspace_id)
         now = self._clock()
-        tours = self._window_tours(pillar, account_id, now, days, scope)
+        events = self._window_events(pillar, account_id, now, days, scope)
         if scope.kind == "self":
             rows = [r for r in self._participations.list_by_user(user_id, account_id) if is_booker_row(r)]
-            cards = self._self_cards(pillar, user_id, tours, rows)
+            cards = self._self_cards(pillar, user_id, events, rows)
         else:
             rows = [r for r in self._participations.list_by_account(account_id) if is_booker_row(r)]
-            cards = self._team_cards(pillar, tours, rows, account_id, scope)
+            cards = self._team_cards(pillar, events, rows, account_id, scope)
         return _plain({
             "pillar": pillar,
             "scope": {"kind": scope.kind, "workspaceIds": sorted(scope.workspace_ids) if scope.workspace_ids else None},
@@ -62,33 +60,25 @@ class InsightsService:
             "cards": cards,
         })
 
-    def _window_tours(self, pillar: str, account_id: str, now: datetime, days: int, scope: Scope):
-        """The pillar's events in the window, from Tour or (EVENT_READS) from the Event mirror."""
-        def window(tours):
-            return window_tours(tours, now=now, days=days, kind=KIND[pillar], workspace_ids=scope.workspace_ids)
-
-        if self._event_reads is None or self._event_repo is None:
-            return window(self._tours.list_tours(account_id))
+    def _window_events(self, pillar: str, account_id: str, now: datetime, days: int, scope: Scope):
+        """The pillar's events in the window, read from the account's start index. Events with details only:
+        migrated calendar-only and match-only events had no details and never counted."""
         since = (now - timedelta(days=days)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
         until = (now + timedelta(seconds=1)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
-        return self._event_reads.read(
-            f"insights_{pillar}", account_id,
-            load_tours=lambda: self._tours.list_tours(account_id),
-            load_events=lambda: self._event_repo.list_by_account_window(account_id, since, until),
-            compute=window,
-        )
+        events = [e for e in self._events.list_by_account_window(account_id, since, until) if has_details(e)]
+        return window_events(events, now=now, days=days, kind=KIND[pillar], workspace_ids=scope.workspace_ids)
 
     @staticmethod
-    def _self_cards(pillar, user_id, tours, rows):
+    def _self_cards(pillar, user_id, events, rows):
         if pillar == "competitive":
-            return [{"id": "player", "kind": "stats", "stats": player_competitive(user_id, tours, rows)}]
-        return [{"id": "attendance", "kind": "stats", "stats": player_training(user_id, tours, rows)}]
+            return [{"id": "player", "kind": "stats", "stats": player_competitive(user_id, events, rows)}]
+        return [{"id": "attendance", "kind": "stats", "stats": player_training(user_id, events, rows)}]
 
-    def _team_cards(self, pillar, tours, rows, account_id, scope: Scope):
+    def _team_cards(self, pillar, events, rows, account_id, scope: Scope):
         if pillar == "competitive":
-            return team_competitive(tours, rows)
+            return team_competitive(events, rows)
         roster, member_workspaces = self._roster(account_id, scope)
-        return team_training(tours, rows, roster, member_workspaces=member_workspaces)
+        return team_training(events, rows, roster, member_workspaces=member_workspaces)
 
     def _roster(self, account_id: str, scope: Scope) -> tuple[dict[str, str], dict[str, frozenset[str]]]:
         """Active members in scope and the workspaces (within scope) each belongs to.

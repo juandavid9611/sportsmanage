@@ -21,8 +21,8 @@ class RecordingRepo:
         return 0
 
 
-def tour(bookers, **extra):
-    return {"id": "tour_1", "account_id": "acc1", "calendar_event_id": "cal_1", "bookers": bookers, **extra}
+def event(bookers, **extra):
+    return {"id": "event_1", "account_id": "acc1", "calendar_event_id": "cal_1", "bookers": bookers, **extra}
 
 
 def b(user_id="u1", **kw):
@@ -37,34 +37,34 @@ def make(repo=None, alerts=None):
     return ParticipationSync(repo, alert=lambda **kw: alerts.append(kw), clock=lambda: NOW), repo, alerts
 
 
-def test_a_new_tour_mirrors_every_booker():
+def test_a_new_event_mirrors_every_booker():
     sync, repo, _ = make()
-    sync.sync(None, tour({"u1": b("u1"), "u2": b("u2")}))
-    assert [c[:2] for c in repo.calls] == [("upsert", "tour_1#u1"), ("upsert", "tour_1#u2")]
+    sync.sync(None, event({"u1": b("u1"), "u2": b("u2")}))
+    assert [c[:2] for c in repo.calls] == [("upsert", "event_1#u1"), ("upsert", "event_1#u2")]
 
 
 def test_only_changed_bookers_are_written():
     sync, repo, _ = make()
-    sync.sync(tour({"u1": b("u1"), "u2": b("u2")}), tour({"u1": b("u1", goals=2), "u2": b("u2")}))
-    assert repo.calls == [("upsert", "tour_1#u1", {"attended": True, "goals": 2, "late": False})]
+    sync.sync(event({"u1": b("u1"), "u2": b("u2")}), event({"u1": b("u1", goals=2), "u2": b("u2")}))
+    assert repo.calls == [("upsert", "event_1#u1", {"attended": True, "goals": 2, "late": False})]
 
 
 def test_an_update_that_does_not_touch_bookers_writes_nothing():
     sync, repo, _ = make()
-    sync.sync(tour({"u1": b("u1")}, tour_name="A"), tour({"u1": b("u1")}, tour_name="B"))
+    sync.sync(event({"u1": b("u1")}, event_name="A"), event({"u1": b("u1")}, event_name="B"))
     assert repo.calls == []
 
 
 def test_a_removed_booker_deletes_its_participation():
     sync, repo, _ = make()
-    sync.sync(tour({"u1": b("u1"), "u2": b("u2")}), tour({"u1": b("u1")}))
-    assert repo.calls == [("delete", "tour_1#u2", "acc1")]
+    sync.sync(event({"u1": b("u1"), "u2": b("u2")}), event({"u1": b("u1")}))
+    assert repo.calls == [("delete", "event_1#u2", "acc1")]
 
 
-def test_deleting_the_tour_deletes_every_participation_of_the_event():
+def test_deleting_the_event_deletes_every_participation_of_the_event():
     sync, repo, _ = make()
-    sync.sync(tour({"u1": b("u1")}), None)
-    assert repo.calls == [("delete_by_event", "tour_1", "acc1")]
+    sync.sync(event({"u1": b("u1")}), None)
+    assert repo.calls == [("delete_by_event", "event_1", "acc1")]
 
 
 def test_nothing_to_sync_when_both_are_none():
@@ -75,10 +75,10 @@ def test_nothing_to_sync_when_both_are_none():
 
 def test_a_failing_write_never_raises_and_alerts():
     sync, repo, alerts = make(RecordingRepo(fail=True))
-    sync.sync(None, tour({"u1": b("u1")}))  # must not raise
+    sync.sync(None, event({"u1": b("u1")}))  # must not raise
     assert len(alerts) == 1
     assert alerts[0]["title"] == "Participation sync failed"
-    assert alerts[0]["detail_fields"]["tour_id"] == "tour_1"
+    assert alerts[0]["detail_fields"]["event_id"] == "event_1"
     assert alerts[0]["level"] == "error"
     assert alerts[0]["suppress_sec"] == 900
 
@@ -89,21 +89,21 @@ def test_a_failing_alert_never_raises_either():
     def broken_alert(**kw):
         raise RuntimeError("slack is down")
 
-    ParticipationSync(repo, alert=broken_alert, clock=lambda: NOW).sync(None, tour({"u1": b("u1")}))
+    ParticipationSync(repo, alert=broken_alert, clock=lambda: NOW).sync(None, event({"u1": b("u1")}))
 
 
 def test_a_malformed_booker_is_skipped_not_fatal():
     sync, repo, alerts = make()
-    sync.sync(None, tour({"u1": "garbage", "u2": b("u2")}))
-    assert [c[1] for c in repo.calls] == ["tour_1#u2"]
+    sync.sync(None, event({"u1": "garbage", "u2": b("u2")}))
+    assert [c[1] for c in repo.calls] == ["event_1#u2"]
     assert alerts == []
 
 
 def test_a_malformed_booker_is_skipped_with_a_warning(caplog):
     sync, repo, alerts = make()
     with caplog.at_level("WARNING"):
-        sync.sync(None, tour({"u1": b("u1"), "u2": "garbage"}))
-    assert [c[:2] for c in repo.calls] == [("upsert", "tour_1#u1")]
+        sync.sync(None, event({"u1": b("u1"), "u2": "garbage"}))
+    assert [c[:2] for c in repo.calls] == [("upsert", "event_1#u1")]
     assert alerts == []
     messages = [r.getMessage() for r in caplog.records]
-    assert any("tour_1" in m and "u2" in m for m in messages)
+    assert any("event_1" in m and "u2" in m for m in messages)

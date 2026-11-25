@@ -4,13 +4,9 @@ import boto3
 from fastapi import HTTPException
 from repositories.cognito_idp_actions import CognitoIdentityProviderWrapper
 from repositories.workspace_repo_ddb import WorkspaceRepo
-from services.tour_service import TourService
 from services.user_service import UserService
 from repositories.s3_adapter import S3Adapter
-from repositories.tour_repo_ddb import TourRepo
 from repositories.user_repo_ddb import UserRepo
-from services.calendar_service import CalendarService
-from repositories.calendar_repo_ddb import CalendarRepo
 from services.notification_orchestator import Notifications
 from services.payment_request_service import PaymentRequestService
 from repositories.payment_requests_repo_ddb import PaymentRequestsRepo
@@ -57,7 +53,6 @@ from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
-from repositories.club_match_repo_ddb import ClubMatchRepo
 from services.club_tournament_service import ClubTournamentService
 from services.public_club_service import PublicClubService
 from repositories.bank_account_repo_ddb import BankAccountRepo
@@ -159,60 +154,6 @@ def get_team_invitations() -> TeamInvitations | None:
         return None
     return TeamInvitations(platform, TournamentInvitationRepo(), TournamentRepo(), TournamentTeamRepo())
 
-def get_calendar_service() -> CalendarService:
-    repo = CalendarRepo()
-    s3 = S3Adapter()
-    tour_svc = get_tour_service()
-    user_svc = get_user_service()
-    return CalendarService(
-        repo,
-        s3,
-        get_notification_orchestator(),
-        tour_svc=tour_svc,
-        user_svc=user_svc,
-        club_match_repo=ClubMatchRepo() if os.environ.get("CLUB_MATCH_TABLE_NAME") else None,
-        account_svc=get_account_service(),
-        event_sync=get_event_sync(),
-    )
-
-
-def get_lineup_sync():
-    """The lineup mirror (ClubMatch.lineup -> Participation), or None unless LINEUP_MIRROR=on and both the
-    Participation and Event tables are configured."""
-    from services.lineup_sync import lineup_mirror_on
-    if not (lineup_mirror_on() and os.environ.get("PARTICIPATION_TABLE_NAME") and os.environ.get("EVENT_TABLE_NAME")):
-        return None
-    try:
-        from repositories.event_repo_ddb import EventSources
-        from repositories.participation_repo_ddb import ParticipationRepo
-        from services.lineup_sync import LineupSync
-        return LineupSync(ParticipationRepo(), EventSources(), ClubRosterRepo())
-    except Exception:  # noqa: BLE001 - the mirror must never break a request
-        logging.getLogger(__name__).warning("lineup mirror disabled: could not be built", exc_info=True)
-        return None
-
-
-def get_event_sync():
-    """The Event mirror, or None when the table is not configured (the API then behaves as before)."""
-    if not os.environ.get("EVENT_TABLE_NAME"):
-        return None
-    try:
-        from repositories.event_repo_ddb import EventRepo, EventSources
-        from services.event_sync import EventSync
-        return EventSync(EventRepo(), EventSources(), lineup_sync=get_lineup_sync())
-    except Exception:  # noqa: BLE001 - the mirror must never break a request
-        logging.getLogger(__name__).warning("event mirror disabled: could not be built", exc_info=True)
-        try:
-            import traceback
-            from utils.slack_alerts import alert_with_stack
-            alert_with_stack(title="Event mirror disabled", detail_fields={"reason": "could not be built"},
-                             stack=traceback.format_exc(), level="error", suppress_sec=900,
-                             dedupe_key="Event mirror disabled")
-        except Exception:  # noqa: BLE001
-            pass
-        return None
-
-
 def get_participation_sync():
     """The Participation mirror, or None when the table is not configured (the API then behaves as before)."""
     if not os.environ.get("PARTICIPATION_TABLE_NAME"):
@@ -223,6 +164,20 @@ def get_participation_sync():
         return ParticipationSync(ParticipationRepo())
     except Exception:  # noqa: BLE001 - the mirror must never break a request
         logging.getLogger(__name__).warning("participation mirror disabled: could not be built", exc_info=True)
+        return None
+
+
+def get_event_lineup_sync():
+    """The lineup mirror (match Event lineups -> Participation lineup rows), always on when the Participation table
+    is configured (the old lineup mirror switch is gone)."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    try:
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.event_lineup_sync import EventLineupSync
+        return EventLineupSync(ParticipationRepo(), ClubRosterRepo())
+    except Exception:  # noqa: BLE001 - the mirror must never break a request
+        logging.getLogger(__name__).warning("lineup mirror disabled: could not be built", exc_info=True)
         return None
 
 
@@ -263,64 +218,6 @@ def _reset_participation_reads_for_tests() -> None:
     _participation_reads = None
 
 
-_event_reads = None
-
-
-def get_event_reads():
-    """Process-wide event-list reads (shadow by default), or None when the Event table is not configured. One shared
-    instance so the throttle and mismatch state survive across requests."""
-    global _event_reads
-    if not os.environ.get("EVENT_TABLE_NAME"):
-        return None
-    if _event_reads is None:
-        try:
-            from services.event_reads import EventReads
-            _event_reads = EventReads()
-        except Exception:  # noqa: BLE001 - the reads must never break a request
-            logging.getLogger(__name__).warning("event reads disabled: could not be built", exc_info=True)
-            return None
-    return _event_reads
-
-
-def _reset_event_reads_for_tests() -> None:
-    global _event_reads
-    _event_reads = None
-
-
-def _event_repo_or_none():
-    if not os.environ.get("EVENT_TABLE_NAME"):
-        return None
-    try:
-        from repositories.event_repo_ddb import EventRepo
-        return EventRepo()
-    except Exception:  # noqa: BLE001
-        logging.getLogger(__name__).warning("event repo unavailable", exc_info=True)
-        return None
-
-
-def get_event_list_service():
-    """GET /events. None (the route answers 503 and the web falls back to /calendar) when the Event table is not
-    configured or EVENTS_API=off."""
-    if os.environ.get("EVENTS_API", "").strip().lower() == "off":
-        return None
-    repo = _event_repo_or_none()
-    if repo is None:
-        return None
-    from services.event_list_service import EventListService
-    return EventListService(repo)
-
-
-def get_calendar_events_shadow():
-    """The GET /calendar vs Event shadow. None when the Event table is not configured (GET /calendar is then
-    exactly as before)."""
-    reads = get_event_reads()
-    repo = _event_repo_or_none() if reads is not None else None
-    if repo is None:
-        return None
-    from services.calendar_events_shadow import CalendarEventsShadow
-    return CalendarEventsShadow(reads, repo)
-
-
 def get_insights_service():
     """Pillar insights over Participation, or None when the table is not configured or cannot be built."""
     if not os.environ.get("PARTICIPATION_TABLE_NAME"):
@@ -328,24 +225,16 @@ def get_insights_service():
     try:
         from repositories.participation_repo_ddb import ParticipationRepo
         from services.insights_service import InsightsService
-        return InsightsService(get_tour_service(), ParticipationRepo(), get_user_service(), get_membership_service(),
-                               event_reads=get_event_reads(), event_repo=_event_repo_or_none())
+        return InsightsService(get_event_repo(), ParticipationRepo(), get_user_service(), get_membership_service())
     except Exception:  # noqa: BLE001 - insights must never break a request
         logging.getLogger(__name__).warning("insights disabled: could not be built", exc_info=True)
         return None
 
 
-def get_tour_service() -> TourService:
-    repo = TourRepo()
-    s3 = S3Adapter()
-    return TourService(repo, s3, get_notification_orchestator(), participation_sync=get_participation_sync(),
-                       event_sync=get_event_sync())
-
 def get_user_service() -> UserService:
     repo = UserRepo()
     s3 = S3Adapter()
     cog_wrapper = get_cognito_wrapper()
-    tour_svc = get_tour_service()
     membership_svc = get_membership_service()
     # Pass getter function to avoid circular dependency for account_service
     return UserService(
@@ -353,7 +242,7 @@ def get_user_service() -> UserService:
         s3, 
         get_notification_orchestator(), 
         cog_wrapper, 
-        tour_svc=tour_svc, 
+        event_repo=get_event_repo(),
         membership_svc=membership_svc, 
         get_account_svc=get_account_service,
         participation_reads=get_participation_reads(),
@@ -366,8 +255,7 @@ def get_workspace_service() -> WorkspaceService:
         repo,
         membership_svc=membership_svc,
         account_svc=get_account_service(),
-        calendar_repo=CalendarRepo(),
-        tour_repo=TourRepo(),
+        event_repo=get_event_repo(),
     )
 
 
@@ -488,8 +376,7 @@ def get_budget_read_service() -> BudgetReadService:
 
 def get_votation_service() -> VotationService:
     repo = VotationRepo()
-    tour_repo = TourRepo()
-    return VotationService(repo, tour_repo, get_user_service(), get_notification_orchestator(),
+    return VotationService(repo, get_event_repo(), get_user_service(), get_notification_orchestator(),
                            participation_reads=get_participation_reads())
 
 
@@ -506,14 +393,30 @@ def get_training_session_service() -> TrainingSessionService:
 
 
 def get_club_tournament_service() -> ClubTournamentService:
-    return ClubTournamentService(
-        ClubTournamentRepo(),
-        ClubRosterRepo(),
-        ClubMatchRepo(),
-        calendar_repo=CalendarRepo(),
-        event_sync=get_event_sync(),
-        lineup_sync=get_lineup_sync(),
-    )
+    return ClubTournamentService(ClubTournamentRepo(), ClubRosterRepo(), events=get_event_service())
+
+
+def get_event_repo():
+    """The canonical club Event repo (ClubEvent table)."""
+    from repositories.event_repo_ddb import EventRepo
+    return EventRepo()
+
+
+def get_event_writes():
+    from services.event_writes import EventWrites
+    return EventWrites()
+
+
+def get_event_service():
+    """The canonical club Event service (ClubEvent table), or None when CLUB_EVENT_TABLE_NAME is not configured
+    (the /events routes then answer 503)."""
+    if not os.environ.get("CLUB_EVENT_TABLE_NAME"):
+        return None
+    from services.event_service import EventService
+    return EventService(
+        get_event_repo(), writes=get_event_writes(), s3=S3Adapter(), notifier=get_notification_orchestator(),
+        user_svc=get_user_service(), competitions=ClubTournamentRepo(), roster=ClubRosterRepo(),
+        participation_sync=get_participation_sync(), lineup_sync=get_event_lineup_sync())
 
 
 def get_competition_service():
@@ -533,7 +436,7 @@ def get_public_club_service() -> PublicClubService:
             account_repo=AccountRepo(),
             membership_repo=MembershipRepo(),
             workspace_repo=WorkspaceRepo(),
-            tour_repo=TourRepo(),
+            event_repo=get_event_repo(),
             tournament_repo=TournamentRepo(),
             tournament_service=get_tournament_service(),
             s3=S3Adapter(),

@@ -84,11 +84,11 @@ class UsageReport:
         dynamodb = boto3.resource("dynamodb")
 
         user_tn = os.getenv("USER_TABLE_NAME")
-        calendar_tn = os.getenv("CALENDAR_TABLE_NAME")
+        calendar_tn = os.getenv("CLUB_EVENT_TABLE_NAME")  # the club events (their RSVP lists)
         payment_tn = os.getenv("PAYMENT_REQUEST_TABLE_NAME")
 
         if not all([user_tn, calendar_tn, payment_tn]):
-            raise ValueError("USER_TABLE_NAME, CALENDAR_TABLE_NAME, and PAYMENT_REQUEST_TABLE_NAME must be set")
+            raise ValueError("USER_TABLE_NAME, CLUB_EVENT_TABLE_NAME, and PAYMENT_REQUEST_TABLE_NAME must be set")
 
         self.user_table = dynamodb.Table(user_tn)
         self.calendar_table = dynamodb.Table(calendar_tn)
@@ -98,7 +98,8 @@ class UsageReport:
         return _scan_all(self.user_table)
 
     def get_all_calendar_events(self):
-        return _scan_all(self.calendar_table)
+        # The events on the calendar (what the Calendar table held): same counts as before the canonical Event.
+        return [e for e in _scan_all(self.calendar_table) if e.get("calendar_event_id")]
 
     def get_all_payment_requests(self):
         return _scan_all(self.payment_table)

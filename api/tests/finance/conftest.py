@@ -49,7 +49,7 @@ TABLES = {
     ]),
     # Tournaments budgeted in Finanzas (not "Torneos del Club"): payment requests and expenses link them.
     "FinanceTournament": ("FINANCE_TOURNAMENT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
-    # Attendance and match stats per (event, person); step 1 mirrors Tour.bookers into it.
+    # Attendance and match stats per (event, person); the event bookers are mirrored into it.
     "Participation": ("PARTICIPATION_TABLE_NAME", [
         ("account_id_index", "account_id", "id", S),
         ("event_index", "event_id", "user_id", S),
@@ -76,7 +76,7 @@ TABLES = {
         ("workspace_start_index", "workspace_id", "start_at", S),
         ("competition_index", "competition_id", "start_at", S),
     ]),
-    # Canonical club event (R1 of remove-tour-term): what Tour, Calendar and ClubMatch hold; legacy ids resolve via the sparse indexes.
+    # Canonical club event (R1, docs/NAMING.md): one record per club event; legacy ids resolve via the sparse indexes.
     "ClubEvent": ("CLUB_EVENT_TABLE_NAME", [
         ("account_id_index", "account_id", "id", S),
         ("account_start_index", "account_id", "start_at", S),

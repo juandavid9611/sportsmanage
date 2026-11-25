@@ -26,7 +26,12 @@ React 18 + Vite SPA, based on Minimal UI Kit v6.0.1. Auth via AWS Amplify + Cogn
 - `src/workspace/workspace-provider.jsx` — `WorkspaceProvider` context; active workspace persisted in `localStorage`; exposes `useWorkspace()` hook
 - `src/actions/` — SWR-based data fetching and mutation functions, one file per domain
 - `src/utils/axios.js` — centralizes `axiosInstance` (base URL from config) and the `endpoints` map
-- `src/sections/` — feature UI components organized by domain (tour, tournament, calendar, etc.)
+- `src/sections/` — feature UI components organized by domain (tournament, calendar, engagement, etc.)
+
+**Club events:** the API now stores ONE canonical event (`/events`, snake_case). Until R3 the web still calls the
+old calendar, details and club-match routes (served by legacy adapters, deprecated, until R4) and still uses the
+retired term in its folder and identifier names; R3 moves the screens to `/events` and renames them
+(`club-event`, `clubEvent`). See `docs/NAMING.md`.
 - `src/pages/` — thin route-level wrappers that render sections
 - `src/routes/sections/` — route definitions
 - `src/components/` — shared, reusable UI primitives
