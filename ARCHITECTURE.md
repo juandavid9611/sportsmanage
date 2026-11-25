@@ -334,12 +334,15 @@ subject, then `order_id`, then `manual`.
 Three attributes are stored: `subject_type`, `subject_id` and `subject_key`
 (`"{type}#{id}"`, absent for `manual`). The sparse GSI `subject_index` is keyed on
 `subject_key`; `PaymentRequestsRepo.list_by_subject` reads it (tenant checked per
-row). `tournament_id` and `tournament_id_index` are still written and still the
-ones read by the finance tournament screens. `update()` moves `subject_key` in the
-same write as a relink or unlink.
+row). `tournament_id` is still written (the account-GSI fallback and the
+tournaments-list totals filter on it); `tournament_id_index` is no longer read
+(dropped in R5). `update()` moves `subject_key` in the same write as a relink or
+unlink.
 
 `CHARGE_SUBJECT_WRITES=off` stops writing the subject (unset or any other value
-means on); afterwards run `reconcile_charge_subject.py --repair`.
+means on); afterwards run `reconcile_charge_subject.py --repair`. While it is off,
+new finance-tournament charges are missing from the tournament charge list (it reads
+`subject_index` only), so keep it on.
 
 Scripts (`api/migrations/`, both abort with exit 2 when the tables belong to
 different environments):
@@ -361,22 +364,16 @@ reconcile then reports it as different and `--repair` heals it back to
 The subject fields are stored only: `_map_payment_request` removes them, so no
 API response or request schema changes.
 
-`CHARGE_SUBJECT_READS` (`api/services/charge_subject_reads.py`) picks where
-`PaymentRequestsRepo.list_by_tournament` reads: `off` = `tournament_id_index` only;
-`shadow` = serve `tournament_id_index`,
-also read `subject_index` and compare the id sets (at most once per label,
-account and subject per 120 s per warm container; one mismatch is only a suspect because GSIs are
-eventually consistent, two consecutive ones alert Slack with counts only, no
-PII; any error in the subject path is swallowed and alerted, never reaches the
-request); `on` (default, also for unset or unknown values) = serve `subject_index`, falling back to the legacy query (and
-alerting) on error. Way back: set `CHARGE_SUBJECT_READS=shadow` (or `off`); change it from the
-console or merge the whole variable map, because
-`aws lambda update-function-configuration --environment` replaces it. Gate for `on`:
-the reconcile reports no drift and shadow has stayed quiet (the log line
-`charge subject read matches`, no `Charge subject read mismatch`) over real traffic
-for at least a week. The Slack alert is synchronous (up to about 5 s on the
-request thread), bounded by the 900 s / 3600 s dedupe. Only then flip it, and later change `DEFAULT_MODE` so deploys
-keep it.
+**Charge subject reads.** `PaymentRequestsRepo.list_by_tournament` (the finance-tournament charge list and the
+tournaments-list totals) reads the sparse `subject_index` (`finance_tournament#<id>`) only, tenant checked on every
+row. When the index is missing it falls back to the account GSI filtered by `tournament_id` (same rows, same order:
+both indexes sort by id); through the shared `ChargeSubjectReads` (`api/services/charge_subject_reads.py`, wired by
+`di.py`) any failure of the subject read falls back the same way and alerts Slack (deduped 900 s, synchronous, up
+to about 5 s on the request thread, never fails the request). The superseded `tournament_id_index` read path, the
+`CHARGE_SUBJECT_READS` switch (`off` / `shadow`) and `PAYMENT_REQUEST_TOURNAMENT_GSI` were removed in R4 of the
+event-model plan (`docs/NAMING.md`); the index itself is dropped from the stack in R5. Prerequisite (owner check before release):
+`api/migrations/reconcile_charge_subject.py` exits 0, because a tournament-linked charge without subject attributes
+is no longer listed. `Expense.tournament_id_index` is unrelated and stays.
 
 ### Debt from charges
 
