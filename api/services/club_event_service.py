@@ -171,7 +171,7 @@ class ClubEventService:
             raise EventConflict(f"Event {item['id']} already exists")
         self._mirror(None, item)
         if notify:
-            self._notify_created(item, account_id)
+            self.notify_created(item, account_id)
         return item
 
     def update(self, event_id: str, account_id: str, body: dict[str, Any], *,
@@ -317,7 +317,7 @@ class ClubEventService:
             except Exception:  # noqa: BLE001
                 logger.warning("lineup mirror failed", exc_info=True)
 
-    def _notify_created(self, item: dict[str, Any], account_id: str) -> None:
+    def notify_created(self, item: dict[str, Any], account_id: str) -> None:
         if self.notifier is None or self.user_svc is None:
             return
         try:
