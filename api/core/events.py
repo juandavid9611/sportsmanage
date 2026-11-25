@@ -340,3 +340,77 @@ def same_environment(*table_names: str | None) -> bool:
     """All tables belong to the same stack: either every name is dev (`-dev-`) or none is."""
     flags = {"-dev-" in (name or "") for name in table_names}
     return len(flags) <= 1
+
+
+# ── Read views (GET /events, the /calendar shadow, compare_events_api.py) ──
+
+# What GET /events returns of an Event: what the mirror derives minus the tenant. Never the sync timestamps or the
+# attributes the mirror does not own (for example `archived`).
+PUBLIC_FIELDS = ("id",) + tuple(f for f in EVENT_FIELDS if f != "account_id")
+
+# The fields of a calendar item the overview's next-events list reads (web sections/overview/app/next-events.jsx).
+NEXT_EVENTS_FIELDS = ("id", "title", "start", "location", "description", "color", "participants")
+
+
+def public_event(item: dict[str, Any]) -> dict[str, Any]:
+    return {f: _plain(item[f]) for f in PUBLIC_FIELDS if item.get(f) is not None}
+
+
+def calendar_view(event: dict[str, Any]) -> dict[str, Any]:
+    """An Event in the shape of a GET /calendar item (the fields the web list screens read). `tourId` and
+    `clubMatchId` are the PAIRED ids only: a one-sided pointer of the calendar item is not carried."""
+    return {
+        "id": event.get("calendar_event_id"),
+        "title": event.get("title"),
+        "start": event.get("start_at"),
+        "end": event.get("end_at"),
+        "allDay": bool(event.get("all_day")),
+        "group": event.get("workspace_id"),
+        "location": event.get("location"),
+        "description": event.get("description"),
+        "color": event.get("color"),
+        "category": event.get("category"),
+        "tourId": event.get("tour_id"),
+        "clubMatchId": event.get("club_match_id"),
+        "participants": _plain(event.get("participants") or {}),
+    }
+
+
+def _blank(value: Any) -> Any:
+    return None if value is None or value == "" else value
+
+
+def next_events_projection(items: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Calendar-shaped items reduced to what next-events reads, normalized so both sources compare equal: the start
+    as UTC ISO with whole seconds, blank texts as None, participants as a plain map of strings. Items with no
+    readable start are left out (the Event index does not hold them and next-events never shows them)."""
+    out = []
+    for item in items:
+        start = to_utc_iso(item.get("start"))
+        if start is None:
+            continue
+        raw = item.get("participants")
+        out.append({
+            "id": item.get("id"),
+            "title": _blank(item.get("title")),
+            "start": start,
+            "location": _blank(item.get("location")),
+            "description": _blank(item.get("description")),
+            "color": _blank(item.get("color")),
+            "participants": {str(k): "" if v is None else str(v) for k, v in raw.items()}
+            if isinstance(raw, dict) else {},
+        })
+    return sorted(out, key=lambda row: (row["start"], str(row["id"])))
+
+
+def diff_by_id(left: Iterable[dict[str, Any]], right: Iterable[dict[str, Any]]) -> dict[str, list]:
+    """Rows keyed by `id`: missing on the right, extra on the right, and the FIELD NAMES that differ (never values)."""
+    a = {row["id"]: row for row in left}
+    b = {row["id"]: row for row in right}
+    different = []
+    for row_id in sorted(a.keys() & b.keys(), key=str):
+        fields = sorted(f for f in a[row_id].keys() | b[row_id].keys() if a[row_id].get(f) != b[row_id].get(f))
+        if fields:
+            different.append((row_id, fields))
+    return {"missing": sorted(a.keys() - b.keys(), key=str), "extra": sorted(b.keys() - a.keys(), key=str),
+            "different": different}

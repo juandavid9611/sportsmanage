@@ -1,8 +1,9 @@
 from decimal import Decimal
 
 from core.events import (
-    EVENT_FIELDS, Sources, build_event, candidate_ids, compare, event_id_for, event_type, group_all, link_anomalies,
-    match_paired, resolve, source_ids, to_utc_iso, tour_paired,
+    EVENT_FIELDS, Sources, build_event, calendar_view, candidate_ids, compare, diff_by_id, event_id_for, event_type,
+    group_all, link_anomalies, match_paired, next_events_projection, public_event, resolve, source_ids, to_utc_iso,
+    tour_paired,
 )
 
 NOW = "2026-11-24T10:00:00+00:00"
@@ -266,3 +267,46 @@ def test_non_string_participant_names_and_non_string_texts_are_dropped():
 def test_blank_whitespace_texts_are_omitted():
     item = build_event(Sources(cal(description="   ", color="\n")), NOW)
     assert "description" not in item and "color" not in item
+
+
+# ── GET /events views ────────────────────────────────────────────────
+
+def test_public_event_hides_the_tenant_sync_fields_and_foreign_attributes():
+    item = {**build_event(Sources(cal(participants={"u1": "Ana"}), tour(), match()), NOW),
+            "created_at": NOW, "archived": True}
+    out = public_event(item)
+    assert not {"account_id", "synced_at", "created_at", "archived"} & out.keys()
+    assert out["id"] == "t1" and out["calendar_event_id"] == "c1" and out["participants"] == {"u1": "Ana"}
+
+
+def test_public_event_turns_decimals_into_numbers():
+    out = public_event({"id": "t1", "scores": {"home": Decimal("2"), "away": Decimal("0")}})
+    assert out == {"id": "t1", "scores": {"home": 2, "away": 0}}
+
+
+def test_an_event_and_its_calendar_item_project_the_same_for_next_events():
+    calendar_item = {"id": "c1", "title": "vs Rojos", "start": Decimal(START_MS), "end": Decimal(END_MS),
+                     "location": "Cancha 1", "description": "Traer peto", "color": "#00AB55",
+                     "participants": {"u1": "Ana"}, "group": "ws1", "tourId": "t1"}
+    event = build_event(Sources(cal(description="Traer peto", color="#00AB55", participants={"u1": "Ana"}),
+                                tour(), match()), NOW)
+    assert next_events_projection([calendar_item]) == next_events_projection([calendar_view(event)])
+
+
+def test_calendar_view_carries_only_paired_ids():
+    view = calendar_view(build_event(Sources(cal()), NOW))  # cal() points at t1/m1, which are not paired here
+    assert view["id"] == "c1" and view["tourId"] is None and view["clubMatchId"] is None
+    assert view["participants"] == {}
+
+
+def test_next_events_projection_normalizes_blanks_and_drops_items_without_a_start():
+    rows = next_events_projection([{"id": "c1", "start": "2025-11-24T11:00:00", "description": "", "participants": None},
+                                   {"id": "c2", "start": None}])
+    assert rows == [{"id": "c1", "title": None, "start": "2025-11-24T16:00:00+00:00", "location": None,
+                     "description": None, "color": None, "participants": {}}]
+
+
+def test_diff_by_id_reports_ids_and_field_names_only():
+    left = [{"id": "a", "title": "x", "color": "1"}, {"id": "b", "title": "y"}]
+    right = [{"id": "a", "title": "x", "color": "2"}, {"id": "c", "title": "z"}]
+    assert diff_by_id(left, right) == {"missing": ["b"], "extra": ["c"], "different": [("a", ["color"])]}
