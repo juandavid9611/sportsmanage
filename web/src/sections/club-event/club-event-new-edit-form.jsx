@@ -56,9 +56,9 @@ export function getNewClubEventSchema(t) {
           message: { required_error: t('label_end_date_required') },
         }),
       }),
-      location: schemaHelper.objectOrNull({
-        message: { required_error: t('label_location_required') },
-      }),
+      // Optional: the location is edited on the calendar (a competition match may have none, and the field is
+      // read-only here when editing).
+      location: zod.string().nullable().optional(),
       services: zod
         .string()
         .array()
