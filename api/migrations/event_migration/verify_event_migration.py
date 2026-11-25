@@ -7,7 +7,9 @@
                            --events also GET /events (every page) and 20 sampled GET /events/{id}.
   --compare before.json    take the same reads again and compare them, ignoring the documented differences
                            (D11 dates as instants, D12 titles of the dry run's divergent_title ids given with
-                           --divergent-titles, D13 image key paths, createdAt, createTour). A non-200 /events read
+                           --divergent-titles, D13 image key paths, createdAt, createTour; D14 generated training
+                           titles and a typed title moved to a blank description; D15 money seen as other and a
+                           friendly as a match). A non-200 /events read
                            is a failure.
                            Prints the differing keys and paths only, never values. Exit 0 only when equal.
   --write-checks           in --workspace (a TEST workspace): create an event, RSVP yes and no, patch a booker stat,
@@ -34,7 +36,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from core.events import to_utc_iso  # noqa: E402
+from core.events import to_utc_iso, training_title  # noqa: E402
 
 SAMPLED_EVENTS = 20
 DATE_KEYS = ("start", "end", "startDate", "endDate", "start_at", "end_at")
@@ -123,6 +125,42 @@ def failed_reads(reads: dict) -> list[str]:
     return sorted(k for k, v in reads.items() if k.startswith(("events:", "event:")) and v.get("status") != 200)
 
 
+# D15: the old bundle sees money as other and a friendly as a match (applied to both sides).
+_CATEGORY_SEEN = {"money": "other", "friendly": "match"}
+_GENERATED = "<generated training title>"
+
+
+def _blank(value: Any) -> bool:
+    return not (isinstance(value, str) and value.strip())
+
+
+def align_decisions(before: Any, after: Any) -> None:
+    """D14, pair by pair (normalized bodies, items paired by id): the title of a training on the calendar and the
+    details name of a training are accepted when the AFTER side is exactly the generated title for its start; a
+    description that was blank before and now holds the typed calendar title (description_from_title) is accepted.
+    Everything else stays strict. Changes the bodies in place."""
+    if isinstance(before, list) and isinstance(after, list):
+        if all(isinstance(v, dict) and "id" in v for v in before + after):
+            by_id = {v["id"]: v for v in before}
+            for item in after:
+                if item["id"] in by_id:
+                    align_decisions(by_id[item["id"]], item)
+        return
+    if not (isinstance(before, dict) and isinstance(after, dict)):
+        return
+    if after.get("category") == "training" and "tourId" in after and "title" in after:  # a /calendar item
+        if after["title"] == training_title(after.get("start")):
+            if _blank(before.get("description")) and after.get("description") == before.get("title"):
+                after["description"] = before.get("description")
+            before["title"] = after["title"] = _GENERATED
+    if after.get("eventType") == "training" and "name" in after:  # a /tours item
+        if after["name"] == training_title((after.get("available") or {}).get("startDate")):
+            before["name"] = after["name"] = _GENERATED
+    for key in before.keys() & after.keys():
+        if isinstance(before[key], (list, dict)):
+            align_decisions(before[key], after[key])
+
+
 def normalize(value: Any, divergent_titles: frozenset = frozenset()) -> Any:
     """The documented differences, applied the same way to both sides. D12 masks the title only for the calendar
     ids the dry run listed as divergent_title; D13 rewrites the image path segment only."""
@@ -143,6 +181,8 @@ def normalize(value: Any, divergent_titles: frozenset = frozenset()) -> Any:
             out[key] = to_utc_iso(v) or v                                     # D11
         elif key == "available" and isinstance(v, dict):
             out[key] = {k: to_utc_iso(x) if x is not None else None for k, x in v.items()}
+        elif key in ("category", "eventType") and isinstance(v, str):
+            out[key] = _CATEGORY_SEEN.get(v, v)                                # D15
         else:
             out[key] = normalize(v, divergent_titles)
     if "name" in out and out.get("calendarEventId") in divergent_titles:        # D12
@@ -176,7 +216,9 @@ def compare(before: dict, after: dict, divergent_titles: set | frozenset = froze
             problems.append(f"{key}: status {b['status']} != {a['status']}")
             continue
         titles = frozenset(divergent_titles)
-        problems += [f"{key}: {p}" for p in diff_paths(normalize(b["body"], titles), normalize(a["body"], titles))]
+        b_body, a_body = normalize(b["body"], titles), normalize(a["body"], titles)
+        align_decisions(b_body, a_body)
+        problems += [f"{key}: {p}" for p in diff_paths(b_body, a_body)]
     return problems
 
 

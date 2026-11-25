@@ -129,3 +129,43 @@ def test_snapshot_reads_every_screen_and_the_events(api):
         assert key in reads, key
     assert reads["calendar:ws1"]["status"] == 200 and len(reads["events:ws1"]["body"]) == 1
     assert any(k.startswith("event:") for k in reads)
+
+
+GEN = "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
+
+
+def test_compare_accepts_exactly_the_d14_d15_changes():
+    before = {"cal": {"status": 200, "body": [
+        {"id": "c4", "title": "Entreno de porteros", "description": None, "category": "training",
+         "start": 1764172800000, "tourId": "t4", "allDay": False},
+        {"id": "c5", "title": "Cuota", "description": "x", "category": "money", "start": 1764172800000,
+         "tourId": None, "allDay": False},
+        {"id": "c6", "title": "vs Rojos", "description": None, "category": "match", "start": 1764172800000,
+         "tourId": "t6", "allDay": False}]},
+        "tours": {"status": 200, "body": [
+            {"id": "t4", "name": GEN, "eventType": "training", "available": {"startDate": 1764172800000}},
+            {"id": "t7", "name": "Cuota", "eventType": "money", "available": {"startDate": 1764172800000}}]}}
+    after = {"cal": {"status": 200, "body": [
+        {"id": "c4", "title": GEN, "description": "Entreno de porteros", "category": "training",
+         "start": "2025-11-26T16:00:00+00:00", "tourId": "t4", "allDay": False},
+        {"id": "c5", "title": "Cuota", "description": "x", "category": "other", "start": "2025-11-26T16:00:00+00:00",
+         "tourId": None, "allDay": False},
+        {"id": "c6", "title": "vs Rojos", "description": None, "category": "match",
+         "start": "2025-11-26T16:00:00+00:00", "tourId": "t6", "allDay": False}]},
+        "tours": {"status": 200, "body": [
+            {"id": "t4", "name": GEN, "eventType": "training", "available": {"startDate": "2025-11-26T16:00:00+00:00"}},
+            {"id": "t7", "name": "Cuota", "eventType": "other", "available": {"startDate": "2025-11-26T16:00:00+00:00"}}]}}
+    assert verify.compare(before, after) == []
+    after["cal"]["body"][0]["title"] = "Entreno"  # a training title that is not the generated one
+    after["cal"]["body"][2]["title"] = "vs Azules"  # a match title change is still a difference
+    after["tours"]["body"][0]["name"] = "Entrenamiento"
+    after["cal"]["body"][1]["description"] = "y"
+    # (the moved description is accepted only together with a generated title)
+    assert verify.compare(before, after) == ["cal: [0]/description", "cal: [0]/title", "cal: [1]/description",
+                                             "cal: [2]/title", "tours: [0]/name"]
+
+
+def test_a_friendly_rendered_as_a_match_is_no_difference():
+    before = {"k": {"status": 200, "body": [{"id": "c1", "category": "match", "tourId": "c1", "title": "x"}]}}
+    after = {"k": {"status": 200, "body": [{"id": "c1", "category": "friendly", "tourId": "c1", "title": "x"}]}}
+    assert verify.compare(before, after) == []
