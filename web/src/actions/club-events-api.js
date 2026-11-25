@@ -119,6 +119,12 @@ export function createClubEventsApi({
     return res.data;
   }
 
+  // The create screen (/dashboard/events/new): a normal event (on the calendar, with details) that notifies nobody,
+  // as the old standalone create; with `competition_id` in the body it is a match of that competition.
+  async function createStandaloneEvent(body, workspaceId) {
+    return createClubEvent(body, workspaceId, { notify: false });
+  }
+
   // A match of a competition, all day on `date` ("YYYY-MM-DD"), exactly like the old match create: off the
   // calendar, without details, no notice.
   async function createCompetitionMatch({ competitionId, date, rival }, workspaceId) {
@@ -174,6 +180,7 @@ export function createClubEventsApi({
     patchBooker,
     presignClubEventImages,
     addClubEventImages,
+    createStandaloneEvent,
     createCompetitionMatch,
     saveLineup,
     patchLineupEntryStat,

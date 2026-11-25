@@ -28,9 +28,9 @@ import { _tags, CLUB_EVENT_SERVICE_OPTIONS } from 'src/_mock';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetEngagementTournaments } from 'src/actions/engagement';
 import {
-  createClubEvent,
   updateClubEvent,
   addClubEventImages,
+  createStandaloneEvent,
   presignClubEventImages,
 } from 'src/actions/club-events';
 
@@ -42,13 +42,11 @@ import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-// `requireCompetition`: the create screen makes a competition match (it needs its competition).
-export function getNewClubEventSchema(t, { requireCompetition = false } = {}) {
+export function getNewClubEventSchema(t) {
   return zod
     .object({
-      competitionId: requireCompetition
-        ? zod.string().min(1, { message: t('label_tournament_required') })
-        : zod.string().optional(),
+      // Optional: with a tournament the new event is a match of that competition.
+      competitionId: zod.string().optional(),
       name: zod.string().min(1, { message: t('name_required') }),
       content: schemaHelper.editor({
         message: { required_error: t('description_required') },
@@ -113,10 +111,7 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
     [currentClubEvent]
   );
 
-  const NewClubEventSchema = useMemo(
-    () => getNewClubEventSchema(t, { requireCompetition: !isEdit }),
-    [t, isEdit]
-  );
+  const NewClubEventSchema = useMemo(() => getNewClubEventSchema(t), [t]);
 
   const methods = useForm({
     mode: 'all',
@@ -148,25 +143,25 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
         reset();
         router.push(eventListPath(currentClubEvent, EVENT_LIST_ROUTES));
       } else {
-        // A competition match, as the old create did: off the calendar, without details, no notice (it shows in the
-        // match list once it has details). Title, dates and location are edited on the calendar afterwards.
-        await createClubEvent(
+        // A normal match (on the calendar, with details: it shows in Partidos) that notifies nobody, as the old
+        // standalone create; with a tournament it is a match of that competition. Title, dates and location are
+        // edited on the calendar afterwards.
+        await createStandaloneEvent(
           {
             category: 'match',
             title: data.name,
             opponent: data.name,
-            competition_id: data.competitionId,
+            competition_id: data.competitionId || undefined,
             start_at: fTimestamp(data.available.startDate),
             end_at: fTimestamp(data.available.endDate) ?? undefined,
             location: data.location || undefined,
             ...toDetailsBody(data),
           },
-          selectedWorkspace?.id,
-          { competitionOnly: true }
+          selectedWorkspace?.id
         );
         toast.success(t('create_success'));
         reset();
-        router.push(paths.dashboard.clubTournaments);
+        router.push(paths.dashboard.events.root);
       }
     } catch (error) {
       console.error(error);
@@ -329,7 +324,8 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
         {!isEdit && (
           <Stack spacing={1.5}>
             <Typography variant="subtitle2">{t('tournament')}</Typography>
-            <Field.Select name="competitionId" label={t('tournament')}>
+            <Field.Select name="competitionId" label={t('label_tournament_optional')}>
+              <MenuItem value="">{t('label_tournament_none')}</MenuItem>
               {tournaments.map((tournament) => (
                 <MenuItem key={tournament.id} value={tournament.id}>
                   {tournament.name}

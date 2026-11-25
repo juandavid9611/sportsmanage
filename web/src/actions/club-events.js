@@ -62,6 +62,7 @@ export const {
   patchBooker, // one booker field: goals | assists | approved | late | yellowCard | redCard | mvp -> { bookers }
   presignClubEventImages, // File[] -> { urls: { [file name]: presigned PUT url } }
   addClubEventImages, // sets the event's images to these uploaded files -> { images }
+  createStandaloneEvent, // the create screen: notify=false, on the calendar, with details
   createCompetitionMatch, // off the calendar, no details, no notice (competition_only)
   saveLineup, // entries: [{ roster_entry_id, called_up, status, minutes }] -> the event
   patchLineupEntryStat, // goals|assists|mvp|late|yellowCard|redCard, one at a time -> the event

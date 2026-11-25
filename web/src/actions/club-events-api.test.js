@@ -233,3 +233,13 @@ test('image presign: the file type, else from the extension, else octet-stream',
   assert.equal(calls[0].url, '/events/e1/images/presign?workspace_id=ws1');
   assert.deepEqual(calls[0].body, [{ file_name: 'foto.jpg', content_type: 'image/jpeg' }]);
 });
+
+test('the create screen makes a normal event without a notice; Torneos del Club stays competition-only', async () => {
+  const { api, calls } = apiWith(() => ({ id: 'e1' }));
+  await api.createStandaloneEvent({ category: 'match', title: 'x', competition_id: 'c1' }, 'ws1');
+  await api.createCompetitionMatch({ competitionId: 'c1', date: '2026-03-01', rival: 'Rojos' }, 'ws1');
+  assert.equal(calls[0].url, '/events?workspace_id=ws1&notify=false');
+  assert.equal(calls[0].url.includes('competition_only'), false);
+  assert.equal(calls[0].body.competition_id, 'c1');
+  assert.equal(calls[1].url, '/events?workspace_id=ws1&competition_only=true');
+});

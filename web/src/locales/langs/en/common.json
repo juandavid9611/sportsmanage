@@ -153,8 +153,6 @@
   "label_training_title_generated": "The title of a training is generated from its date and time.",
   "label_events_forbidden": "Only members of this workspace see its events.",
   "label_delete_event_confirm": "The event is deleted with its sign-ups, results and images; a match also leaves its tournament and its lineup is lost.",
-  "label_tournament_required": "Pick a tournament",
-  "label_match_deleted": "Match deleted",
   "label_match_removed_from_competition": "Match removed from the tournament",
   "participate": "Participate",
   "add_event": "Add Event",
