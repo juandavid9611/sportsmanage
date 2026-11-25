@@ -52,7 +52,8 @@ def club_events(db):
 
 
 def frozen(_function):
-    return "frozen"
+    """The API Lambda's env (read-only get_function_configuration in production)."""
+    return {"EVENT_WRITES": "frozen", "CLUB_EVENT_TABLE_NAME": "test-ClubEvent"}
 
 
 # ── guards ──
@@ -111,10 +112,59 @@ def test_the_copy_never_writes_the_old_tables(db):
 # ── refresh ──
 
 def test_refresh_needs_the_freeze(db, capsys):
-    assert migrate_events.run("prod", execute=True, refresh=True, read_event_writes=lambda f: "on") == 4
-    assert migrate_events.run("prod", execute=True, refresh=True, read_event_writes=lambda f: None) == 4
-    assert migrate_events.run("prod", refresh=True, read_event_writes=frozen) == 2  # --refresh without --execute
+    on = {"EVENT_WRITES": "on", "CLUB_EVENT_TABLE_NAME": "test-ClubEvent"}
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=lambda f: on) == 4
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=lambda f: {}) == 4
     assert club_events(db) == {}
+
+
+def test_refresh_refuses_a_lambda_that_serves_another_club_event_table(db, capsys):
+    other = {"EVENT_WRITES": "frozen", "CLUB_EVENT_TABLE_NAME": "JmanageInfraStack-ClubEventXYZ"}
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=lambda f: other) == 2
+    assert "serves another ClubEvent table" in capsys.readouterr().out and club_events(db) == {}
+
+
+def test_refresh_without_execute_previews_the_plan_and_writes_nothing(db, capsys):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Tour").update_item(Key={"id": "t2"}, UpdateExpression="SET tour_name = :n",
+                                      ExpressionAttributeValues={":n": "Amistoso 2"})
+    before = club_events(db)
+    capsys.readouterr()
+    assert migrate_events.run("prod", refresh=True, now=LATER) == 0
+    out = capsys.readouterr().out
+    assert "refresh plan" in out and "overwrite: 1" in out and "t2" in out and "[DRY RUN]" in out
+    assert club_events(db) == before
+
+
+def test_refresh_never_deletes_an_event_whose_sources_still_exist(db, capsys):
+    """Old code paired a new tour with a calendar-only event between the copy and the refresh: the event's id
+    would change (cal_c3 -> t7). Reported as a conflict; nothing is deleted or duplicated."""
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Calendar").update_item(Key={"id": "c3"}, UpdateExpression="SET tour_id = :t",
+                                          ExpressionAttributeValues={":t": "t7"})
+    db.Table("test-Tour").put_item(Item={"id": "t7", "account_id": "acc1", "tour_name": "Sin fecha",
+                                         "event_type": "money", "calendar_event_id": "c3", "user_group": "ws1"})
+    capsys.readouterr()
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
+    out = capsys.readouterr().out
+    stored = club_events(db)
+    assert "cal_c3" in stored and "t7" not in stored
+    assert "cal_c3" in out and "t7" in out
+
+
+def test_missing_accounts_duplicates_and_malformed_values_are_reported_not_raised(db, capsys):
+    db.Table("test-Tour").put_item(Item={"id": "t-noacc", "tour_name": "x"})
+    db.Table("test-Tour").put_item(Item={"id": "cal_c9", "account_id": "acc1", "tour_name": "dup"})
+    db.Table("test-Calendar").put_item(Item={"id": "c9", "account_id": "acc1", "title": "dup", "user_group": "ws1"})
+    db.Table("test-Tour").put_item(Item={"id": "t-bad", "account_id": "acc1", "tour_name": "x",
+                                         "bookers": "oops", "images": "a.jpg", "created_at": 5})
+    assert migrate_events.run("prod", now=NOW) == 0
+    out = capsys.readouterr().out
+    assert "no_account: 1" in out and "t-noacc" in out
+    assert "duplicate_id: 1" in out and "cal_c9" in out
+    assert "tour.bookers" in out and "tour.images" in out and "tour.created_at" in out and "t-bad" in out
+    assert migrate_events.run("prod", execute=True, now=NOW) == 0
+    assert "t-noacc" not in club_events(db)
 
 
 def test_refresh_rules(db):
@@ -131,7 +181,7 @@ def test_refresh_rules(db):
     # an app-created event (no digest) -> never touched
     t("test-ClubEvent").put_item(Item={"id": "app1", "account_id": "acc1", "title": "app", "app_written_at": NOW})
     unchanged = club_events(db)["t1"]
-    assert migrate_events.run("prod", execute=True, refresh=True, read_event_writes=frozen, now=LATER) == 0
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 0
     stored = club_events(db)
     assert stored["t1"] == unchanged
     assert stored["t2"]["title"] == "Amistoso 2" and stored["t2"]["migrated_at"] == LATER
@@ -148,7 +198,7 @@ def test_refresh_reports_app_written_events_as_conflicts(db, capsys):
                                            ExpressionAttributeValues={":w": LATER})
     db.Table("test-ClubMatch").delete_item(Key={"id": "m2"})
     capsys.readouterr()
-    assert migrate_events.run("prod", execute=True, refresh=True, read_event_writes=frozen, now=LATER) == 1
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
     out = capsys.readouterr().out
     assert "conflict: 2" in out and "t2" in out and "cm_m2" in out
     stored = club_events(db)

@@ -80,13 +80,13 @@ def scan_all(name: str) -> list[dict[str, Any]]:
             return items
 
 
-def lambda_event_writes(function_name: str | None) -> str | None:
-    """EVENT_WRITES on the API Lambda's environment (read-only `get_function_configuration`)."""
+def lambda_environment(function_name: str | None) -> dict | None:
+    """The API Lambda's environment variables (read-only `get_function_configuration`); None without a name."""
     if not function_name:
         return None
     import boto3
     config = boto3.client("lambda").get_function_configuration(FunctionName=function_name)
-    return ((config.get("Environment") or {}).get("Variables") or {}).get("EVENT_WRITES")
+    return (config.get("Environment") or {}).get("Variables") or {}
 
 
 def show(label: str, ids: list[str], limit: int = 50) -> None:

@@ -7,11 +7,13 @@ start (no_start) and the unmapped attribute names. Ids and field names only, nev
 
   (default)              dry run: writes nothing.
   --execute              create-only (attribute_not_exists(id)); a rerun creates 0.
-  --execute --refresh    the delta of M-prod step 7, ONLY while the API Lambda has EVENT_WRITES=frozen (read with
-                         --function, refused otherwise, exit 4): creates missing events; overwrites an event only
-                         when its stored migration_digest differs from the fresh one AND it has no app_written_at;
-                         deletes an event only when it has a migration_digest, no app_written_at and its sources are
-                         gone. Anything else is a conflict (exit 1).
+  --refresh              preview of the delta: prints the refresh plan (creates, overwrites, deletes, conflicts).
+  --execute --refresh    the delta of M-prod step 7, ONLY while the API Lambda given with --function has
+                         EVENT_WRITES=frozen (exit 4 otherwise) and serves this ClubEvent table (exit 2 otherwise):
+                         creates missing events; overwrites an event only when its stored migration_digest differs
+                         from the fresh one AND it has no app_written_at; deletes a copied event only when it has no
+                         app_written_at and ALL its legacy sources are gone from the live old tables. Anything else
+                         (app writes, an event that would change id) is a conflict (exit 1).
 Exit codes: 0 ok, 1 conflicts, 2 environment mismatch, 3 PITR not enabled, 4 not frozen.
 
 Usage:
@@ -36,16 +38,45 @@ from migrations.event_migration.legacy_model import (  # noqa: E402
 )
 
 
+_TYPES = {"calendar": {"participants": dict}, "tour": {"bookers": dict, "scores": dict, "images": list,
+                                                       "services": list, "tags": list, "tour_guides": list},
+          "match": {"lineup": dict}}
+
+
+def malformed(group) -> list[str]:
+    """`<kind>.<attribute>` of the values the Event cannot keep as they are (wrong type): reported, never guessed."""
+    out = []
+    for kind, item in group.items().items():
+        for attr, kind_type in _TYPES[kind].items():
+            if item and item.get(attr) is not None and not isinstance(item[attr], kind_type):
+                out.append(f"{kind}.{attr}")
+        if item and item.get("created_at") is not None and not isinstance(item["created_at"], str):
+            out.append(f"{kind}.created_at")
+    return out
+
+
 def load(names: dict[str, str], now: str):
-    """Fresh scans -> (built events by id, groups by id, anomalies)."""
+    """Fresh scans -> (built events by id, groups by id, anomalies, live source ids). A group without an account id
+    and a second group that builds an id already built are skipped and reported (no KeyError, no overwrite)."""
     calendars, tours, matches = (common.scan_all(names[label]) for label in ("Calendar", "Tour", "ClubMatch"))
-    groups = group_all(calendars, tours, matches)
+    anomalies = link_anomalies(calendars, tours, matches)
+    anomalies.update({"no_account": [], "duplicate_id": [], "malformed": []})
     built, by_id = {}, {}
-    for group in groups:
+    for group in group_all(calendars, tours, matches):
+        source = group.calendar or group.tour or group.match
+        if not source.get("account_id"):
+            anomalies["no_account"].append(source.get("id"))
+            continue
         event = build_event(group, now)
+        if event["id"] in built:
+            anomalies["duplicate_id"].append(event["id"])
+            continue
         built[event["id"]] = event
         by_id[event["id"]] = group
-    return built, by_id, link_anomalies(calendars, tours, matches)
+        anomalies["malformed"] += [f"{event['id']} {field}" for field in malformed(group)]
+    live = {"calendar": {c["id"] for c in calendars if c.get("id")}, "tour": {t["id"] for t in tours if t.get("id")},
+            "match": {m["id"] for m in matches if m.get("id")}}
+    return built, by_id, {k: sorted(v) for k, v in anomalies.items()}, live
 
 
 def report(built: dict, groups: dict, anomalies: dict, now: str | None = None) -> None:
@@ -70,24 +101,49 @@ def report(built: dict, groups: dict, anomalies: dict, now: str | None = None) -
             print(f"  {name}: {count}")
 
 
-def plan_refresh(built: dict[str, dict], stored: dict[str, dict]) -> dict[str, list[str]]:
-    """What the delta refresh does with every id (pure)."""
+def _sources_alive(event: dict, live: dict[str, set]) -> bool:
+    """Whether any legacy source of a stored event still exists in the live old tables."""
+    return bool((event.get("calendar_event_id") in live["calendar"])
+                or (event.get("club_match_id") in live["match"])
+                or (event["id"] in live["tour"]))
+
+
+def plan_refresh(built: dict[str, dict], stored: dict[str, dict], live: dict[str, set] | None = None
+                 ) -> dict[str, list[str]]:
+    """What the delta refresh does with every id (pure). A stored copy is deleted only when ALL its legacy sources
+    are gone from the live old tables; a new event whose legacy calendar or match id is already held by another
+    stored event is the same event under a new id (the old code re-paired it): both are conflicts."""
+    live = live or {"calendar": set(), "tour": set(), "match": set()}
     plan: dict[str, list[str]] = {"create": [], "overwrite": [], "delete": [], "unchanged": [], "conflict": []}
+    held = {}
+    for event_id, current in stored.items():
+        for key in ("calendar_event_id", "club_match_id"):
+            if current.get(key):
+                held[(key, current[key])] = event_id
     for event_id, event in built.items():
         current = stored.get(event_id)
         if current is None:
-            plan["create"].append(event_id)
+            owners = {held.get((k, event.get(k))) for k in ("calendar_event_id", "club_match_id") if event.get(k)}
+            owners.discard(None)
+            if owners:
+                plan["conflict"] += [event_id, *owners]
+            else:
+                plan["create"].append(event_id)
         elif current.get("migration_digest") == event["migration_digest"]:
             plan["unchanged"].append(event_id)
         elif current.get("app_written_at") or "migration_digest" not in current:
             plan["conflict"].append(event_id)  # the app wrote it (or created it) and its sources changed too
         else:
             plan["overwrite"].append(event_id)
+    conflicting = set(plan["conflict"])
     for event_id, current in stored.items():
-        if event_id in built or "migration_digest" not in current:
+        if event_id in built or event_id in conflicting or "migration_digest" not in current:
             continue  # an event created by the app after the migration is never the copy's business
-        plan["conflict" if current.get("app_written_at") else "delete"].append(event_id)
-    return {key: sorted(ids) for key, ids in plan.items()}
+        if current.get("app_written_at") or _sources_alive(current, live):
+            plan["conflict"].append(event_id)
+        else:
+            plan["delete"].append(event_id)
+    return {key: sorted(set(ids)) for key, ids in plan.items()}
 
 
 def _conditional(write: Callable[[], Any]) -> bool:
@@ -100,8 +156,19 @@ def _conditional(write: Callable[[], Any]) -> bool:
         raise
 
 
+def _check_frozen(env: dict | None, table_name: str) -> int:
+    env = env or {}
+    if (env.get("EVENT_WRITES") or "").strip().lower() != "frozen":
+        print(f"ABORT: --execute --refresh needs EVENT_WRITES=frozen on the API Lambda (got {env.get('EVENT_WRITES')!r}).")
+        return common.EXIT_NOT_FROZEN
+    if env.get("CLUB_EVENT_TABLE_NAME") != table_name:
+        print("ABORT: that Lambda serves another ClubEvent table than the one being refreshed.")
+        return common.EXIT_ENV
+    return common.EXIT_OK
+
+
 def run(env: str, *, execute: bool = False, refresh: bool = False, function: str | None = None,
-        read_event_writes: Callable[[str | None], str | None] = common.lambda_event_writes,
+        read_lambda_env: Callable[[str | None], dict | None] = common.lambda_environment,
         now: str | None = None) -> int:
     names = {**common.table_names(common.SOURCE_TABLES), **common.table_names(common.CLUB_EVENT)}
     code = common.check_environment(names, env)
@@ -110,19 +177,15 @@ def run(env: str, *, execute: bool = False, refresh: bool = False, function: str
     code = common.check_pitr(names.values())
     if code:
         return code
-    if refresh:
-        if not execute:
-            print("ABORT: --refresh is only valid with --execute.")
-            return common.EXIT_ENV
-        mode = read_event_writes(function)
-        if (mode or "").strip().lower() != "frozen":
-            print(f"ABORT: --refresh needs EVENT_WRITES=frozen on the API Lambda (got {mode!r}).")
-            return common.EXIT_NOT_FROZEN
+    if refresh and execute:
+        code = _check_frozen(read_lambda_env(function), names["ClubEvent"])
+        if code:
+            return code
     now = now or datetime.now(timezone.utc).isoformat()
-    built, groups, anomalies = load(names, now)
+    built, groups, anomalies, live = load(names, now)
     report(built, groups, anomalies, now)
     stored = {item["id"]: item for item in common.scan_all(names["ClubEvent"])}
-    plan = plan_refresh(built, stored)
+    plan = plan_refresh(built, stored, live)
     target = common.table(names["ClubEvent"])
     if not refresh:
         print(f"create-only: {len(plan['create'])} to create, {len(built) - len(plan['create'])} already exist")
@@ -134,6 +197,13 @@ def run(env: str, *, execute: bool = False, refresh: bool = False, function: str
         print(f"created {created}, already existed {len(built) - created}")
         return common.EXIT_OK
 
+    print("refresh plan:")
+    for key in ("create", "overwrite", "delete", "conflict"):
+        common.show(key, plan[key])
+    print(f"  unchanged: {len(plan['unchanged'])}")
+    if not execute:
+        print("[DRY RUN] Nothing written. Run with --execute --refresh (while frozen) to apply.")
+        return common.EXIT_DRIFT if plan["conflict"] else common.EXIT_OK
     conflicts = list(plan["conflict"])
     done = Counter()
     for event_id in plan["create"]:

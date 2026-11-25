@@ -66,7 +66,7 @@ def run(env: str) -> int:
     code = common.check_environment(names, env)
     if code:
         return code
-    built, _, _ = load(names, datetime.now(timezone.utc).isoformat())
+    built, _, _, _ = load(names, datetime.now(timezone.utc).isoformat())
     stored = {item["id"]: item for item in common.scan_all(names["ClubEvent"])}
     result = compare(built, stored)
     print(f"{len(built)} events expected, {len(stored)} stored")
