@@ -73,8 +73,8 @@ class ClubTournamentService:
         return self.get_tournament(tournament_id, workspace_id, account_id)
 
     def delete_tournament(self, tournament_id: str, workspace_id: str, account_id: str) -> bool:
-        """Cascade: the matches leave the competition (a match on the calendar stays as an event, the others are
-        deleted) and the roster goes first, the tournament last so a retry still works."""
+        """Cascade: the matches leave the competition (a match on the calendar or with details stays as an event,
+        the others are deleted) and the roster goes first, the tournament last so a retry still works."""
         if not self._tournament(tournament_id, workspace_id, account_id):
             return False
         if self.events is not None:

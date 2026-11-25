@@ -506,3 +506,28 @@ def test_a_match_with_details_survives_losing_its_calendar_entry_and_its_competi
     assert match["id"] in {t["id"] for t in client.get("/tours", params=W).json()}
     from repositories.participation_repo_ddb import ParticipationRepo
     assert f"{match['id']}#u-admin" in {r["id"] for r in ParticipationRepo().list_by_event(match["id"], ACC)}
+
+
+def test_putting_a_match_on_the_calendar_uses_the_group_service_and_keeps_existing_details(legacy):
+    client, svc, _ = legacy
+    svc.repo.create({"id": "e-male", "account_id": ACC, "workspace_id": "male", "type": "match", "category": "match",
+                     "title": "Rojos", "opponent": "Rojos", "start_at": "2025-11-20T05:00:00+00:00", "all_day": True,
+                     "competition_id": "ct-golden", "club_match_id": "e-male", "has_details": False})
+    res = client.post("/calendar", params={"workspace_id": "male"},
+                      json={"id": "x", "title": "vs Rojos", "category": "match", "start": 1763650000000,
+                            "end": 1763657200000, "description": None, "group": "male", "clubMatchId": "e-male"})
+    assert res.status_code == 200
+    assert svc.repo.get("e-male", ACC)["services"] == ["Vittoria Masculino", "match"]
+    svc.repo.create({"id": "e-det", "account_id": ACC, "workspace_id": WS, "type": "match", "category": "match",
+                     "title": "Azules", "start_at": "2025-11-20T05:00:00+00:00", "club_match_id": "m-det",
+                     "competition_id": "ct-golden", "has_details": True, "scores": {"home": 2, "away": 1},
+                     "services": ["Liga"], "publish": "published", "images": ["k/1.jpg"], "staff": ["u9"],
+                     "bookers": {"u1": {"id": "u1", "goals": 1}}})
+    res = client.post("/calendar", params=W, json={"id": "x", "title": "vs Azules", "category": "match",
+                                                   "start": 1763650000000, "end": 1763657200000,
+                                                   "description": None, "group": WS, "clubMatchId": "m-det"})
+    assert res.status_code == 200
+    stored = svc.repo.get("e-det", ACC)
+    assert stored["scores"] == {"home": 2, "away": 1} and stored["services"] == ["Liga"]
+    assert stored["publish"] == "published" and stored["images"] == ["k/1.jpg"] and stored["staff"] == ["u9"]
+    assert stored["bookers"] == {"u1": {"id": "u1", "goals": 1}}
