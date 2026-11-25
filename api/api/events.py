@@ -15,8 +15,9 @@ MEMBERS = WorkspacePermissionChecker(required_permissions=["user"])
 @router.get("", dependencies=[Depends(MEMBERS)])
 async def list_events(
     workspace_id: str = Query(...),
-    since: str = Query(..., description="ISO-8601 date or instant: events starting at or after it"),
-    until: str | None = Query(None, description="ISO-8601 instant; default and maximum: since + 366 days"),
+    since: str = Query(..., description="ISO-8601 date or instant (date-only = midnight America/Bogota): events starting at or after it"),
+    until: str | None = Query(None, description="ISO-8601 instant; default and maximum: since + 366 days. "
+                                                "A date-only value means midnight America/Bogota (that day excluded)."),
     limit: int = Query(100, ge=1, le=200),
     cursor: str | None = Query(None),
     account_id: str = Depends(get_account_id),
