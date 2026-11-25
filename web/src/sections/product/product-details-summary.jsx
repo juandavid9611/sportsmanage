@@ -370,7 +370,7 @@ export function ProductDetailsSummary({
           {renderSubDescription}
         </Stack>
 
-        {combo && <ComboIncludes combo={combo} />}
+        {combo && <ComboIncludes combo={combo} size="medium" />}
 
         <Divider sx={{ borderStyle: 'dashed' }} />
 

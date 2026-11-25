@@ -1,12 +1,14 @@
 import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
+import { alpha } from '@mui/material/styles';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+
+import { Iconify } from 'src/components/iconify';
 
 import {
   itemProduct,
@@ -20,11 +22,35 @@ import {
 // ----------------------------------------------------------------------
 // Qué incluye el combo (chips, como en el afiche de la pretemporada).
 
+// One light-blue block per item, one below the other, with the full name (long names wrap).
 export function ComboIncludes({ combo, size = 'small' }) {
   return (
-    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+    <Stack spacing={0.75} sx={{ width: 1 }}>
       {(combo?.items || []).map((item) => (
-        <Chip key={item.key} label={item.name} size={size} color="primary" variant="soft" />
+        <Stack
+          key={item.key}
+          direction="row"
+          alignItems="center"
+          spacing={1}
+          sx={{
+            px: 1.25,
+            py: size === 'small' ? 0.5 : 0.75,
+            borderRadius: 1,
+            color: 'primary.dark',
+            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
+            typography: size === 'small' ? 'caption' : 'body2',
+            fontWeight: 'fontWeightSemiBold',
+          }}
+        >
+          <Iconify
+            icon="eva:checkmark-fill"
+            width={size === 'small' ? 14 : 16}
+            sx={{ flexShrink: 0 }}
+          />
+          <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            {item.name}
+          </Box>
+        </Stack>
       ))}
     </Stack>
   );
