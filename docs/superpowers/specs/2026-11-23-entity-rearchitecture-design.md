@@ -128,7 +128,7 @@ The navigation change to pillars can start after step 1.
 
 ## 8. Open questions (none block step 0 or 1)
 
-1. `Donation` table (12 rows, no code uses it): export and drop, or keep on purpose.
+1. ~~`Donation` table~~: dropped 2026-11-25 (exported first).
 2. Orphan tours with no event: import as events or archive.
 3. Threshold for adding stored snapshots, if a pillar gets slow.
 4. Public player page for tournament players (non-goal today).
