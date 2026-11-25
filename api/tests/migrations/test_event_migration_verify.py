@@ -1,0 +1,114 @@
+"""verify_event_migration.py: the documented differences are ignored and nothing else; the write checks pass
+against the real routes on moto and clean up after themselves; the token is never printed."""
+import base64
+import json
+from unittest import mock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from migrations.event_migration import verify_event_migration as verify
+from tests.finance.conftest import finance_db  # noqa: F401
+
+ACC, WS, ME = "acc1", "ws1", "u-admin"
+
+
+def test_normalize_ignores_exactly_the_documented_differences():
+    before = {"status": 200, "body": [
+        {"id": "t1", "eventType": "training", "name": "Entrenamiento Lunes", "createdAt": "2026-11-20T09:00:00",
+         "available": {"startDate": 1764000000000, "endDate": None}, "images": ["https://b/dev/tours/t1/a.jpg"]},
+        {"id": "c1", "start": 1764000000000, "createTour": True}]}
+    after = {"status": 200, "body": [
+        {"id": "c1", "start": "2025-11-24T16:00:00+00:00"},
+        {"id": "t1", "eventType": "training", "name": "Entreno", "createdAt": "2026-11-20T14:00:00+00:00",
+         "available": {"startDate": "2025-11-24T16:00:00+00:00", "endDate": None},
+         "images": ["https://b/dev/events/t1/a.jpg"]}]}
+    assert verify.compare({"k": before}, {"k": after}) == []
+    after["body"][1]["bookers"] = {"u1": {"goals": 1}}
+    after["body"][0]["title"] = "secret value"
+    problems = verify.compare({"k": before}, {"k": after})
+    assert problems == ["k: [0]/title (only in after)", "k: [1]/bookers (only in after)"]
+    assert "secret" not in " ".join(problems)
+
+
+def test_status_changes_and_missing_reads_are_reported_and_new_reads_skipped():
+    before = {"a": {"status": 200, "body": {}}, "b": {"status": 200, "body": {}}}
+    after = {"a": {"status": 503, "body": {}}, "b": {"status": 200, "body": {}}, "events:ws1": {"status": 200}}
+    assert verify.compare(before, after) == ["a: status 200 != 503"]
+
+
+def test_token_subject_reads_the_sub_claim_without_verifying():
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": "u9"}).encode()).decode().rstrip("=")
+    assert verify.token_subject(f"h.{payload}.s") == "u9" and verify.token_subject("garbage") is None
+
+
+@pytest.fixture
+def api(finance_db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("ENV", "dev")
+    monkeypatch.delenv("EVENT_WRITES", raising=False)
+    with mock.patch("requests.get") as fake_get:
+        fake_get.return_value.json.return_value = {"keys": []}
+        import auth
+        import di
+        from api import club_tournaments, events, legacy_routes
+    from repositories.club_roster_repo_ddb import ClubRosterRepo
+    from repositories.club_tournament_repo_ddb import ClubTournamentRepo
+    from repositories.event_repo_ddb import EventRepo
+    from repositories.s3_adapter import S3Adapter
+    from services.club_tournament_service import ClubTournamentService
+    from services.event_service import EventService
+    from services.event_writes import EventWrites
+
+    svc = EventService(EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
+                       roster=ClubRosterRepo())
+    app = FastAPI()
+    for router in (events.router, legacy_routes.calendar_router, legacy_routes.tours_router,
+                   legacy_routes.matches_router, club_tournaments.router):
+        app.include_router(router)
+
+    class Accounts:
+        def get(self, account_id):
+            return {"id": account_id, "product": "club"}
+
+    app.dependency_overrides.update({
+        di.get_event_service: lambda: svc,
+        di.get_club_tournament_service: lambda: ClubTournamentService(ClubTournamentRepo(), ClubRosterRepo(),
+                                                                      events=svc),
+        di.get_account_service: Accounts,
+        auth.get_current_user: lambda: {"sub": ME, "name": "Admin"},
+        auth.get_account_id: lambda: ACC,
+        auth.get_account_role: lambda: "admin",
+        auth.get_workspace_role: lambda: "admin",
+    })
+    return verify.Api("", ACC, "secret-token", session=TestClient(app)), svc
+
+
+def test_write_checks_pass_on_the_real_routes_and_clean_up(api, capsys):
+    client, svc = api
+    assert verify.write_checks(client, WS, ME, insights=False) == []
+    out = capsys.readouterr().out
+    assert "FAIL" not in out and "secret-token" not in out
+    assert svc.repo.list_by_account(ACC) == []
+    assert ClubTournamentRepoList(ACC) == []
+
+
+def ClubTournamentRepoList(account_id):
+    from repositories.club_tournament_repo_ddb import ClubTournamentRepo
+    return ClubTournamentRepo().list_by_account(account_id)
+
+
+def test_write_checks_report_a_failure(api, monkeypatch):
+    client, svc = api
+    monkeypatch.setenv("EVENT_WRITES", "frozen")
+    assert verify.write_checks(client, WS, ME, insights=False) == ["create event"]
+
+
+def test_snapshot_reads_every_screen_and_the_events(api):
+    client, svc = api
+    svc.create({"workspace_id": WS, "title": "x", "start_at": "2026-12-01T15:00:00+00:00"}, ACC, notify=False)
+    reads = verify.snapshot(client, [WS], month="2026-12", events=True)
+    for key in ("calendar:ws1", "tours:ws1:match", "tours:ws1:training", "competitions:ws1", "events:ws1"):
+        assert key in reads, key
+    assert reads["calendar:ws1"]["status"] == 200 and len(reads["events:ws1"]["body"]) == 1
+    assert any(k.startswith("event:") for k in reads)

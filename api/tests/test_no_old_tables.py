@@ -10,7 +10,7 @@ API = pathlib.Path(__file__).resolve().parent.parent
 OLD_NAMES = re.compile(
     r"(?<![A-Z_])(TOUR_TABLE_NAME|CALENDAR_TABLE_NAME|CLUB_MATCH_TABLE_NAME|EVENT_TABLE_NAME"
     r"|EVENTS_API_SHADOW|EVENTS_API|EVENT_READS|LINEUP_MIRROR)(?![A-Z_])")
-ALLOWED_DIRS = ("migrations/event_migration/", "migrations/archive/", "docs/")
+ALLOWED_DIRS = ("migrations/event_migration/", "migrations/archive/", "tests/migrations/", "docs/")
 ALLOWED_FILES = {"tests/finance/conftest.py", "tests/test_no_old_tables.py"}
 
 
