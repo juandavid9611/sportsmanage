@@ -34,20 +34,20 @@ const RESULT_CONFIG = {
 
 // ----------------------------------------------------------------------
 
-function MatchTourRow({ tour }) {
+function MatchRow({ clubEvent }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { user } = useAuthContext();
 
-  const result = resultOf(tour.scores);
+  const result = resultOf(clubEvent.scores);
   const cfg = result ? RESULT_CONFIG[result] : null;
-  const bookerCount = Object.keys(tour.bookers || {}).length;
-  const userBooked = user?.sub && Object.keys(tour.bookers || {}).includes(user.sub);
-  const startDate = tour.available?.startDate;
+  const bookerCount = Object.keys(clubEvent.bookers || {}).length;
+  const userBooked = user?.sub && Object.keys(clubEvent.bookers || {}).includes(user.sub);
+  const startDate = clubEvent.available?.startDate;
 
   return (
     <Card
-      onClick={() => router.push(paths.dashboard.admin.tour.details(tour.id))}
+      onClick={() => router.push(paths.dashboard.events.details(clubEvent.id))}
       sx={{
         px: 2.5,
         py: 1.75,
@@ -72,9 +72,9 @@ function MatchTourRow({ tour }) {
         {/* Match name + location */}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="subtitle2" fontWeight={600} noWrap>
-            {tour.name}
+            {clubEvent.name}
           </Typography>
-          {tour.location && (
+          {clubEvent.location && (
             <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.25 }}>
               <Iconify
                 icon="mingcute:location-fill"
@@ -82,7 +82,7 @@ function MatchTourRow({ tour }) {
                 sx={{ color: 'text.disabled', flexShrink: 0 }}
               />
               <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
-                {tour.location}
+                {clubEvent.location}
               </Typography>
             </Stack>
           )}
@@ -92,7 +92,7 @@ function MatchTourRow({ tour }) {
         {result ? (
           <Stack alignItems="center" spacing={0.5} sx={{ flexShrink: 0 }}>
             <Chip
-              label={`${tour.scores.home} — ${tour.scores.away}`}
+              label={`${clubEvent.scores.home} — ${clubEvent.scores.away}`}
               size="small"
               sx={{
                 fontWeight: 700,
@@ -165,13 +165,13 @@ function MatchTourRow({ tour }) {
 
 // ----------------------------------------------------------------------
 
-export function TourList({ tours }) {
-  if (!tours.length) return null;
+export function ClubEventList({ clubEvents }) {
+  if (!clubEvents.length) return null;
 
   return (
     <Stack spacing={1}>
-      {tours.map((tour) => (
-        <MatchTourRow key={tour.id} tour={tour} />
+      {clubEvents.map((clubEvent) => (
+        <MatchRow key={clubEvent.id} clubEvent={clubEvent} />
       ))}
     </Stack>
   );

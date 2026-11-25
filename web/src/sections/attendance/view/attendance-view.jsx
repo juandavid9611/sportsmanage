@@ -25,8 +25,8 @@ import { orderBy } from 'src/utils/helper';
 import { fDate } from 'src/utils/format-time';
 
 import { DashboardContent } from 'src/layouts/dashboard';
-import { patchBooker, useGetTours } from 'src/actions/tours';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { patchBooker, useGetClubEventViews } from 'src/actions/club-events';
 
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
@@ -136,7 +136,14 @@ export function AttendanceView() {
   const navigate = useNavigate();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   const { user } = useAuthContext();
-  const { tours, toursLoading } = useGetTours(selectedWorkspace?.id, 'training');
+  const {
+    clubEvents,
+    clubEventsLoading,
+    clubEventsForbidden,
+  } = useGetClubEventViews({
+    workspaceId: selectedWorkspace?.id,
+    type: 'training',
+  });
   const isAdminOrCoach = workspaceRole === 'admin' || workspaceRole === 'coach';
 
   const [selectedMonth, setSelectedMonth] = useState(null);
@@ -144,10 +151,10 @@ export function AttendanceView() {
   const [sortBy, setSortBy] = useState('name');
   const [localSessions, setLocalSessions] = useState(null);
 
-  const sourceTours = localSessions ?? tours;
+  const sourceClubEvents = localSessions ?? clubEvents;
 
   const allSessions = orderBy(
-    sourceTours.filter((tour) => getDateParts(tour.available?.startDate)?.year === YEAR),
+    sourceClubEvents.filter((clubEvent) => getDateParts(clubEvent.available?.startDate)?.year === YEAR),
     ['available.startDate'],
     ['asc']
   );
@@ -156,12 +163,12 @@ export function AttendanceView() {
     selectedMonth === null
       ? allSessions
       : allSessions.filter(
-          (tour) => getDateParts(tour.available?.startDate)?.month === selectedMonth
+          (clubEvent) => getDateParts(clubEvent.available?.startDate)?.month === selectedMonth
         );
 
   const monthCounts = {};
-  allSessions.forEach((tour) => {
-    const m = getDateParts(tour.available?.startDate)?.month;
+  allSessions.forEach((clubEvent) => {
+    const m = getDateParts(clubEvent.available?.startDate)?.month;
     if (m != null) monthCounts[m] = (monthCounts[m] || 0) + 1;
   });
   const availableMonths = Object.keys(monthCounts)
@@ -212,7 +219,7 @@ export function AttendanceView() {
     return (a.name || '').localeCompare(b.name || '');
   });
 
-  const isEmpty = !toursLoading && allSessions.length === 0;
+  const isEmpty = !clubEventsLoading && allSessions.length === 0;
   const sortConfig = SORT_OPTIONS.find((o) => o.value === sortBy);
   const nextSort =
     SORT_OPTIONS[(SORT_OPTIONS.findIndex((o) => o.value === sortBy) + 1) % SORT_OPTIONS.length];
@@ -223,7 +230,7 @@ export function AttendanceView() {
       if (!entry) return;
 
       const newApproved = !entry.approved;
-      const base = localSessions ?? tours;
+      const base = localSessions ?? clubEvents;
 
       setLocalSessions(
         base.map((s) =>
@@ -245,7 +252,7 @@ export function AttendanceView() {
         toast.error(t('label_error_updating_attendance'));
       }
     },
-    [localSessions, tours, selectedWorkspace?.id, t]
+    [localSessions, clubEvents, selectedWorkspace?.id, t]
   );
 
   return (
@@ -340,7 +347,7 @@ export function AttendanceView() {
                 startIcon={<Iconify icon="solar:cup-star-bold" />}
                 onClick={() =>
                   navigate(paths.dashboard.votaciones.new, {
-                    state: { tours: sourceTours },
+                    state: { clubEvents: sourceClubEvents },
                   })
                 }
                 sx={{ flexShrink: 0, mr: 0.5 }}
@@ -353,7 +360,14 @@ export function AttendanceView() {
       </Card>
 
       {isEmpty && (
-        <EmptyContent title={`${t('label_no_training_sessions_in')} ${YEAR}`} sx={{ py: 8 }} />
+        <EmptyContent
+          title={
+            clubEventsForbidden
+              ? t('label_events_forbidden')
+              : `${t('label_no_training_sessions_in')} ${YEAR}`
+          }
+          sx={{ py: 8 }}
+        />
       )}
 
       {!isEmpty && sessions.length > 0 && (

@@ -17,29 +17,23 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { useGetEvents } from 'src/actions/calendar';
+import { patchLineupEntryStat } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import {
-  useGetEngagementRoster,
-  useGetCalendarEventLink,
-  useGetEngagementMatches,
-  useGetEngagementTournaments,
-  patchEngagementLineupEntryStat,
-} from 'src/actions/engagement';
+import { useGetEngagementRoster, useGetEngagementTournaments } from 'src/actions/engagement';
 
 import { Iconify } from 'src/components/iconify';
 
 import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------------
-// A Tour's own "bookers" are strictly real-user entries (tour.bookers is a
-// dict keyed by user id — see src/actions/tours.js). A coach can only call
-// up a player with no account yet through "Torneos del Club" (src/actions/
-// engagement.js), when this match's calendar event is linked to a club
-// tournament (event.clubMatchId). This surfaces those guest call-ups here
-// too, with the same goals/assists/incidents controls tour.bookers gets, so
-// this screen stops under-reporting who was actually convocado — the
-// roster/lineup themselves still live and get edited over there.
+// An event's own "bookers" are strictly real-user entries (a dict keyed by
+// user id). A coach can only call up a player with no account yet through
+// "Torneos del Club" (src/actions/engagement.js), when this event is a match
+// of a club competition (its `competitionId` and `lineup`). This surfaces
+// those guest call-ups here too, with the same goals/assists/incidents
+// controls the bookers get, so this screen stops under-reporting who was
+// actually convocado — the roster/lineup themselves still get edited over
+// there.
 
 const STATUS_LABEL_KEY = { titular: 'label_starter', suplente: 'label_substitute' };
 
@@ -51,7 +45,8 @@ const MAX_STAT_VALUE = 20;
 // guestCalled memo below) on every render.
 const NO_USERS = [];
 
-export function TourDetailsManualBookers({ tourId }) {
+// `clubEvent`: the details view model (toClubEventView).
+export function ClubEventDetailsManualBookers({ clubEvent }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
@@ -60,30 +55,27 @@ export function TourDetailsManualBookers({ tourId }) {
   // reaches this page would otherwise see live stat controls that 403.
   const canEdit = workspaceRole === 'admin' || workspaceRole === 'coach';
 
-  const { events } = useGetEvents({ id: workspaceId });
-  const linkedEvent = events?.find((event) => event.tourId === tourId);
-  const clubMatchId = linkedEvent?.clubMatchId;
+  const eventId = clubEvent?.id;
+  const competitionId = clubEvent?.competitionId || null;
+  const lineup = clubEvent?.lineup;
 
-  const { tournaments } = useGetEngagementTournaments(workspaceId);
-  const { link } = useGetCalendarEventLink(clubMatchId, tournaments, workspaceId);
+  const { tournaments } = useGetEngagementTournaments(competitionId ? workspaceId : null);
 
   // No real players needed to join here — only guest entries are shown.
-  const { roster } = useGetEngagementRoster(link?.tournament_id, NO_USERS, workspaceId);
-  const { matches } = useGetEngagementMatches(link?.tournament_id, workspaceId);
-  const match = matches.find((item) => item.id === link?.match_id);
-  const tournament = tournaments.find((item) => item.id === link?.tournament_id);
+  const { roster } = useGetEngagementRoster(competitionId, NO_USERS, workspaceId);
+  const tournament = tournaments.find((item) => item.id === competitionId);
 
   const [localEntries, setLocalEntries] = useState({});
   const [savingIds, setSavingIds] = useState({});
 
   const guestCalled = useMemo(() => {
-    if (!match?.lineup) return [];
-    const entriesById = new Map(match.lineup.entries.map((entry) => [entry.roster_entry_id, entry]));
+    if (!lineup) return [];
+    const entriesById = new Map(lineup.entries.map((entry) => [entry.roster_entry_id, entry]));
     return roster
       .filter((player) => player.isGuest)
       .map((player) => ({ player, entry: entriesById.get(player.id) }))
       .filter(({ entry }) => entry?.called_up);
-  }, [roster, match]);
+  }, [roster, lineup]);
 
   // Clears a single field's local override, letting the row fall back to
   // whatever the server/SWR cache has for it — used both to drop a stale
@@ -105,15 +97,8 @@ export function TourDetailsManualBookers({ tourId }) {
       }));
       setSavingIds((prev) => ({ ...prev, [player.id]: true }));
       try {
-        await patchEngagementLineupEntryStat(
-          link.tournament_id,
-          link.match_id,
-          player.id,
-          field,
-          newValue,
-          workspaceId
-        );
-        // The patch already revalidated the club cache, so the real value
+        await patchLineupEntryStat(eventId, player.id, field, newValue, workspaceId);
+        // The patch already revalidated the event cache, so the real value
         // is on its way in — drop the optimistic override instead of
         // leaving it to shadow a change someone else makes afterwards.
         clearLocalField(player.id, field);
@@ -129,10 +114,10 @@ export function TourDetailsManualBookers({ tourId }) {
         });
       }
     },
-    [link, workspaceId, t, clearLocalField]
+    [eventId, workspaceId, t, clearLocalField]
   );
 
-  if (!clubMatchId || guestCalled.length === 0) return null;
+  if (!competitionId || guestCalled.length === 0) return null;
 
   return (
     <Card sx={{ mt: 3 }}>

@@ -21,9 +21,9 @@ import DialogActions from '@mui/material/DialogActions';
 import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { useGetCompetitionMatches } from 'src/actions/club-events';
 import {
   useGetEngagementRoster,
-  useGetEngagementMatches,
   createEngagementTournament,
   deleteEngagementTournament,
   useGetEngagementTournaments,
@@ -59,7 +59,7 @@ export function CompromisoAnalyticsView() {
   const tournament = tournaments.find((t) => t.id === tournamentId);
 
   const { roster } = useGetEngagementRoster(tournamentId, users, workspaceId);
-  const { matches } = useGetEngagementMatches(tournamentId, workspaceId);
+  const { matches } = useGetCompetitionMatches(tournamentId, workspaceId);
 
   const handleDeleteTournament = async () => {
     if (!tournament) return;

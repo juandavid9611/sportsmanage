@@ -10,6 +10,7 @@ import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
 import Switch from '@mui/material/Switch';
 import Divider from '@mui/material/Divider';
+import MenuItem from '@mui/material/MenuItem';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
@@ -18,35 +19,40 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { fIsAfter } from 'src/utils/format-time';
+import { fIsAfter, fTimestamp } from 'src/utils/format-time';
+import { toDetailsBody, eventListPath } from 'src/utils/club-event-view';
 
+import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
+import { _tags, CLUB_EVENT_SERVICE_OPTIONS } from 'src/_mock';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { _tags, _tourGuides, TOUR_SERVICE_OPTIONS } from 'src/_mock';
-import { addImages, createTour, updateTour, generatePresignedUrls } from 'src/actions/tours';
+import { useGetEngagementTournaments } from 'src/actions/engagement';
+import {
+  updateClubEvent,
+  addClubEventImages,
+  createStandaloneEvent,
+  presignClubEventImages,
+} from 'src/actions/club-events';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { EVENT_LIST_ROUTES } from './event-list-routes';
 import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-export function getNewTourSchema(t) {
+export function getNewClubEventSchema(t) {
   return zod
     .object({
+      // Optional: with a tournament the new event is a match of that competition.
+      competitionId: zod.string().optional(),
       name: zod.string().min(1, { message: t('name_required') }),
       content: schemaHelper.editor({
         message: { required_error: t('description_required') },
       }),
-      tourGuides: zod.array(
-        zod.object({
-          id: zod.string(),
-          name: zod.string(),
-          avatarUrl: zod.string(),
-          phoneNumber: zod.string(),
-        })
-      ),
+      // Coaching staff: user ids of the workspace.
+      staff: zod.array(zod.string()),
       available: zod.object({
         startDate: schemaHelper.date({
           message: { required_error: t('label_start_date_required') },
@@ -55,9 +61,9 @@ export function getNewTourSchema(t) {
           message: { required_error: t('label_end_date_required') },
         }),
       }),
-      location: schemaHelper.objectOrNull({
-        message: { required_error: t('label_location_required') },
-      }),
+      // Optional: the location is edited on the calendar (a competition match may have none, and the field is
+      // read-only here when editing).
+      location: zod.string().nullable().optional(),
       services: zod
         .string()
         .array()
@@ -74,37 +80,42 @@ export function getNewTourSchema(t) {
     });
 }
 
-export function TourNewEditForm({ currentTour }) {
+export function ClubEventNewEditForm({ currentClubEvent }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { selectedWorkspace } = useWorkspace();
+  const { users } = useGetUsers(selectedWorkspace);
+  const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
+  const isEdit = !!currentClubEvent?.id;
+  const { tournaments } = useGetEngagementTournaments(isEdit ? null : selectedWorkspace?.id);
 
   const defaultValues = useMemo(
     () => ({
-      name: currentTour?.name || '',
-      content: currentTour?.content || '',
-      images: currentTour?.images || [],
-      tourGuides: currentTour?.tourGuides || [],
+      competitionId: currentClubEvent?.competitionId || '',
+      name: currentClubEvent?.name || '',
+      content: currentClubEvent?.content || '',
+      images: currentClubEvent?.images || [],
+      staff: currentClubEvent?.staff || [],
       available: {
-        startDate: currentTour?.available.startDate || null,
-        endDate: currentTour?.available.endDate || null,
+        startDate: currentClubEvent?.available?.startDate || null,
+        endDate: currentClubEvent?.available?.endDate || null,
       },
-      location: currentTour?.location || '',
-      services: currentTour?.services || [],
-      tags: currentTour?.tags || [],
+      location: currentClubEvent?.location || '',
+      services: currentClubEvent?.services || [],
+      tags: currentClubEvent?.tags || [],
       scores: {
-        home: currentTour?.scores?.home || 0,
-        away: currentTour?.scores?.away || 0,
+        home: currentClubEvent?.scores?.home || 0,
+        away: currentClubEvent?.scores?.away || 0,
       },
     }),
-    [currentTour]
+    [currentClubEvent]
   );
 
-  const NewTourSchema = useMemo(() => getNewTourSchema(t), [t]);
+  const NewClubEventSchema = useMemo(() => getNewClubEventSchema(t), [t]);
 
   const methods = useForm({
     mode: 'all',
-    resolver: zodResolver(NewTourSchema),
+    resolver: zodResolver(NewClubEventSchema),
     defaultValues,
   });
 
@@ -119,58 +130,67 @@ export function TourNewEditForm({ currentTour }) {
   const values = watch();
 
   useEffect(() => {
-    if (currentTour) {
+    if (currentClubEvent) {
       reset(defaultValues);
     }
-  }, [currentTour, defaultValues, reset]);
+  }, [currentClubEvent, defaultValues, reset]);
 
   const onSubmit = handleSubmit(async (data) => {
     try {
-      if (currentTour?.id) {
-        await updateTour(currentTour.id, data, selectedWorkspace?.id);
+      if (isEdit) {
+        await updateClubEvent(currentClubEvent.id, toDetailsBody(data), selectedWorkspace?.id);
         toast.success(t('update_success'));
+        reset();
+        router.push(eventListPath(currentClubEvent, EVENT_LIST_ROUTES));
       } else {
-        await createTour(data, selectedWorkspace?.id);
+        // A normal match (on the calendar, with details: it shows in Partidos) that notifies nobody, as the old
+        // standalone create; with a tournament it is a match of that competition. Title, dates and location are
+        // edited on the calendar afterwards.
+        await createStandaloneEvent(
+          {
+            category: 'match',
+            title: data.name,
+            opponent: data.name,
+            competition_id: data.competitionId || undefined,
+            start_at: fTimestamp(data.available.startDate),
+            end_at: fTimestamp(data.available.endDate) ?? undefined,
+            location: data.location || undefined,
+            ...toDetailsBody(data),
+          },
+          selectedWorkspace?.id
+        );
         toast.success(t('create_success'));
+        reset();
+        router.push(paths.dashboard.events.root);
       }
-      reset();
-      router.push(paths.dashboard.admin.tour.root);
-      console.info('DATA', data);
     } catch (error) {
       console.error(error);
+      toast.error(error.message || t('label_event_save_error'));
     }
   });
 
-  const handleUploadFiles = useCallback(
-    async (event) => {
-      // Step 4: Wait for all uploads to complete
-      try {
-        // Step 2: Request pre-signed URLs for each file from the backend
-        const response = await generatePresignedUrls(
-          currentTour.id,
-          values.images,
-          selectedWorkspace?.id
-        );
-
-        // Step 3: Upload each file to its respective pre-signed URL
-        const uploadPromises = values.images.map((file) => {
-          const presignedUrl = response.urls[file.name];
-          return uploadFileToS3(file, presignedUrl);
-        });
-        const file_names = values.images.map((file) => file.name);
-        const allPromises = Promise.all(uploadPromises);
-        toast.promise(allPromises, {
-          loading: t('label_loading_ellipsis'),
-          success: () => t('label_all_files_uploaded'),
-          error: t('label_file_upload_error'),
-        });
-        await addImages(currentTour.id, file_names, selectedWorkspace?.id);
-      } catch (error) {
-        console.error('File upload failed', error);
-      }
-    },
-    [currentTour.id, values.images, selectedWorkspace?.id, t]
-  );
+  // Uploads the newly added files and sets them as the event's images (the API replaces the list).
+  const handleUploadFiles = useCallback(async () => {
+    const files = (values.images || []).filter((file) => typeof file !== 'string');
+    if (!currentClubEvent?.id || !files.length) return;
+    try {
+      const response = await presignClubEventImages(currentClubEvent.id, files, selectedWorkspace?.id);
+      const uploads = Promise.all(files.map((file) => uploadFileToS3(file, response.urls[file.name])));
+      toast.promise(uploads, {
+        loading: t('label_loading_ellipsis'),
+        success: () => t('label_all_files_uploaded'),
+        error: t('label_file_upload_error'),
+      });
+      await uploads;
+      await addClubEventImages(
+        currentClubEvent.id,
+        files.map((file) => file.name),
+        selectedWorkspace?.id
+      );
+    } catch (error) {
+      console.error('File upload failed', error);
+    }
+  }, [currentClubEvent?.id, values.images, selectedWorkspace?.id, t]);
 
   const handleRemoveFile = useCallback(
     (inputFile) => {
@@ -198,7 +218,7 @@ export function TourNewEditForm({ currentTour }) {
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
           <Stack spacing={1.5} sx={{ flex: 1 }}>
             <Typography variant="subtitle2">{t('name')}</Typography>
-            <Field.Text name="name" disabled />
+            <Field.Text name="name" disabled={isEdit} />
           </Stack>
           <Stack spacing={1.5}>
             <Typography variant="subtitle2">{t('label_scoreboard')}</Typography>
@@ -245,7 +265,7 @@ export function TourNewEditForm({ currentTour }) {
             maxSize={10145728}
             onRemove={handleRemoveFile}
             onRemoveAll={handleRemoveAllFiles}
-            onUpload={handleUploadFiles}
+            onUpload={isEdit ? handleUploadFiles : undefined}
           />
         </Stack>
       </Stack>
@@ -265,62 +285,87 @@ export function TourNewEditForm({ currentTour }) {
       <Stack spacing={3} sx={{ p: 3 }}>
         <div>
           <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-            {t('label_tour_guide')}
+            {t('label_staff')}
           </Typography>
 
           <Field.Autocomplete
             multiple
-            name="tourGuides"
-            placeholder={t('label_plus_tour_guides')}
+            name="staff"
+            placeholder={t('label_plus_staff')}
             disableCloseOnSelect
-            options={_tourGuides}
-            getOptionLabel={(option) => option.name}
-            isOptionEqualToValue={(option, value) => option.id === value.id}
-            renderOption={(props, tourGuide) => (
-              <li {...props} key={tourGuide.id}>
+            options={users.map((user) => user.id)}
+            getOptionLabel={(id) => usersById.get(id)?.name || id}
+            renderOption={(props, id) => (
+              <li {...props} key={id}>
                 <Avatar
-                  key={tourGuide.id}
-                  alt={tourGuide.avatarUrl}
-                  src={tourGuide.avatarUrl}
+                  alt={usersById.get(id)?.name}
+                  src={usersById.get(id)?.avatarUrl}
                   sx={{ mr: 1, width: 24, height: 24, flexShrink: 0 }}
                 />
 
-                {tourGuide.name}
+                {usersById.get(id)?.name || id}
               </li>
             )}
             renderTags={(selected, getTagProps) =>
-              selected.map((tourGuide, index) => (
+              selected.map((id, index) => (
                 <Chip
                   {...getTagProps({ index })}
-                  key={tourGuide.id}
+                  key={id}
                   size="small"
                   variant="soft"
-                  label={tourGuide.name}
-                  avatar={<Avatar alt={tourGuide.name} src={tourGuide.avatarUrl} />}
+                  label={usersById.get(id)?.name || id}
+                  avatar={<Avatar alt={usersById.get(id)?.name} src={usersById.get(id)?.avatarUrl} />}
                 />
               ))
             }
           />
         </div>
 
+        {!isEdit && (
+          <Stack spacing={1.5}>
+            <Typography variant="subtitle2">{t('tournament')}</Typography>
+            <Field.Select name="competitionId" label={t('label_tournament_optional')}>
+              <MenuItem value="">{t('label_tournament_none')}</MenuItem>
+              {tournaments.map((tournament) => (
+                <MenuItem key={tournament.id} value={tournament.id}>
+                  {tournament.name}
+                </MenuItem>
+              ))}
+            </Field.Select>
+          </Stack>
+        )}
+
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('label_dates')}</Typography>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-            <Field.DatePicker name="available.startDate" label={t('start_date')} disabled />
-            <Field.DatePicker name="available.endDate" label={t('end_date')} disabled />
+            <Field.MobileDateTimePicker
+              name="available.startDate"
+              label={t('start_date')}
+              disabled={isEdit}
+            />
+            <Field.MobileDateTimePicker
+              name="available.endDate"
+              label={t('end_date')}
+              disabled={isEdit}
+            />
           </Stack>
         </Stack>
 
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('label_location')}</Typography>
-          <Field.Text fullWidth name="location" placeholder={t('label_location')} disabled />
+          <Field.Text
+            fullWidth
+            name="location"
+            placeholder={t('label_location')}
+            disabled={isEdit}
+          />
         </Stack>
 
         <Stack spacing={1}>
           <Typography variant="subtitle2">{t('label_services')}</Typography>
           <Field.MultiCheckbox
             name="services"
-            options={TOUR_SERVICE_OPTIONS}
+            options={CLUB_EVENT_SERVICE_OPTIONS}
             sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' }}
           />
         </Stack>
@@ -373,7 +418,7 @@ export function TourNewEditForm({ currentTour }) {
         loading={isSubmitting}
         sx={{ ml: 2 }}
       >
-        {!currentTour ? t('label_create_tour') : t('save_changes')}
+        {!isEdit ? t('label_create_event') : t('save_changes')}
       </LoadingButton>
     </Stack>
   );

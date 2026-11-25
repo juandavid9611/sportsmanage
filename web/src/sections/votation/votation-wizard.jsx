@@ -23,7 +23,7 @@ import { paths } from 'src/routes/paths';
 
 import { fIsAfter } from 'src/utils/format-time';
 
-import { useGetTours } from 'src/actions/tours';
+import { useGetClubEventViews } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { createVotation, previewCandidates as apiPreviewCandidates } from 'src/actions/votation';
 
@@ -121,7 +121,10 @@ export function VotationWizard() {
   const theme = useTheme();
   const navigate = useNavigate();
   const { selectedWorkspace } = useWorkspace();
-  const { tours } = useGetTours(selectedWorkspace?.id, 'training');
+  const { clubEvents } = useGetClubEventViews({
+    workspaceId: selectedWorkspace?.id,
+    type: 'training',
+  });
 
   const [activeStep, setActiveStep] = useState(0);
   const [loadingPreview, setLoadingPreview] = useState(false);
@@ -130,8 +133,8 @@ export function VotationWizard() {
   const monthOptions = useMemo(() => {
     const seen = new Set();
     const options = [];
-    tours.forEach((tour) => {
-      const d = tour.available?.startDate ? new Date(tour.available.startDate) : null;
+    clubEvents.forEach((clubEvent) => {
+      const d = clubEvent.available?.startDate ? new Date(clubEvent.available.startDate) : null;
       if (!d) return;
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       if (!seen.has(key)) {
@@ -140,7 +143,7 @@ export function VotationWizard() {
       }
     });
     return options.sort((a, b) => a.value.localeCompare(b.value));
-  }, [tours, t]);
+  }, [clubEvents, t]);
 
   const WizardSchema = useMemo(() => getWizardSchema(t), [t]);
 

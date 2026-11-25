@@ -41,6 +41,13 @@ export const paths = {
     },
     clubTournaments: `${ROOTS.DASHBOARD}/club-tournaments`,
     calendar: `${ROOTS.DASHBOARD}/calendar`,
+    // Club events (trainings, matches, other): the list shows the matches; details and edit any event.
+    events: {
+      root: `${ROOTS.DASHBOARD}/events`,
+      new: `${ROOTS.DASHBOARD}/events/new`,
+      details: (id) => `${ROOTS.DASHBOARD}/events/${id}`,
+      edit: (id) => `${ROOTS.DASHBOARD}/events/${id}/edit`,
+    },
     admin: {
       user: {
         list: `${ROOTS.DASHBOARD}/user`,
@@ -50,12 +57,6 @@ export const paths = {
         root: `${ROOTS.DASHBOARD}/invoice`,
         new: `${ROOTS.DASHBOARD}/invoice/new`,
         edit: (id) => `${ROOTS.DASHBOARD}/invoice/${id}/edit`,
-      },
-      tour: {
-        root: `${ROOTS.DASHBOARD}/tour`,
-        new: `${ROOTS.DASHBOARD}/tour/new`,
-        details: (id) => `${ROOTS.DASHBOARD}/tour/${id}`,
-        edit: (id) => `${ROOTS.DASHBOARD}/tour/${id}/edit`,
       },
     },
     user: {

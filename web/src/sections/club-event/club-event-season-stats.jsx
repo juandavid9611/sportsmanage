@@ -16,7 +16,7 @@ import { orderBy } from 'src/utils/helper';
 import { Iconify } from 'src/components/iconify';
 import { Chart, useChart } from 'src/components/chart';
 
-// ── Seeded mock helper (deterministic per tour) ────────────────────────
+// ── Seeded mock helper (deterministic per event) ────────────────────────
 
 function seed(str) {
   let h = 5381;
@@ -31,7 +31,7 @@ function seededVal(str, min, max) {
 
 // ── Core stats ─────────────────────────────────────────────────────────
 
-function computeStats(tours) {
+function computeStats(clubEvents) {
   let wins = 0;
   let draws = 0;
   let losses = 0;
@@ -44,15 +44,15 @@ function computeStats(tours) {
   const scorerMap = {};
   const assistMap = {};
 
-  tours.forEach((tour) => {
-    const { home, away } = tour.scores || { home: 0, away: 0 };
+  clubEvents.forEach((clubEvent) => {
+    const { home, away } = clubEvent.scores || { home: 0, away: 0 };
     if (home > away) wins += 1;
     else if (home === away) draws += 1;
     else losses += 1;
     goalsFor += home;
     goalsAgainst += away;
 
-    Object.values(tour.bookers || {}).forEach((b) => {
+    Object.values(clubEvent.bookers || {}).forEach((b) => {
       if (b.yellowCard) totalYellow += 1;
       if (b.redCard) totalRed += 1;
       if (b.late) totalLate += 1;
@@ -72,7 +72,7 @@ function computeStats(tours) {
     });
   });
 
-  const played = tours.length;
+  const played = clubEvents.length;
   const winRate = played > 0 ? Math.round((wins / played) * 100) : 0;
   const goalDiff = goalsFor - goalsAgainst;
   const totalAssists = Object.values(assistMap).reduce((s, p) => s + p.assists, 0);
@@ -140,10 +140,10 @@ function buildNarrative(stats, last5, t) {
     totalRed,
   } = stats;
   const recentWins = last5.filter(
-    (tour) => (tour.scores?.home ?? 0) > (tour.scores?.away ?? 0)
+    (clubEvent) => (clubEvent.scores?.home ?? 0) > (clubEvent.scores?.away ?? 0)
   ).length;
   const recentLoss = last5.filter(
-    (tour) => (tour.scores?.home ?? 0) < (tour.scores?.away ?? 0)
+    (clubEvent) => (clubEvent.scores?.home ?? 0) < (clubEvent.scores?.away ?? 0)
   ).length;
 
   let opening = '';
@@ -191,7 +191,7 @@ function buildNarrative(stats, last5, t) {
 
 // ── AI Insights generator ──────────────────────────────────────────────
 
-function buildInsights(stats, chronoTours, t) {
+function buildInsights(stats, chronoClubEvents, t) {
   const insights = [];
   const {
     winRate,
@@ -204,9 +204,9 @@ function buildInsights(stats, chronoTours, t) {
     totalLate,
     radar,
   } = stats;
-  const last3 = chronoTours.slice(-3);
-  const last3Goals = last3.reduce((s, tour) => s + (tour.scores?.home ?? 0), 0);
-  const prevGoals = chronoTours.slice(-6, -3).reduce((s, tour) => s + (tour.scores?.home ?? 0), 0);
+  const last3 = chronoClubEvents.slice(-3);
+  const last3Goals = last3.reduce((s, clubEvent) => s + (clubEvent.scores?.home ?? 0), 0);
+  const prevGoals = chronoClubEvents.slice(-6, -3).reduce((s, clubEvent) => s + (clubEvent.scores?.home ?? 0), 0);
 
   // Offensive trend
   if (last3Goals > prevGoals && prevGoals > 0) {
@@ -313,33 +313,33 @@ function buildInsights(stats, chronoTours, t) {
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
-function resultType(tour) {
-  const h = tour.scores?.home ?? 0;
-  const a = tour.scores?.away ?? 0;
+function resultType(clubEvent) {
+  const h = clubEvent.scores?.home ?? 0;
+  const a = clubEvent.scores?.away ?? 0;
   return h > a ? 'W' : h === a ? 'D' : 'L';
 }
 
 // ── Main component ─────────────────────────────────────────────────────
 
-export function TourSeasonStats({ tours = [] }) {
+export function ClubEventSeasonStats({ clubEvents = [] }) {
   const { t } = useTranslation();
   const theme = useTheme();
 
-  const chronoTours = useMemo(() => orderBy(tours, ['available.startDate'], ['asc']), [tours]);
-  const stats = useMemo(() => computeStats(tours), [tours]);
+  const chronoClubEvents = useMemo(() => orderBy(clubEvents, ['available.startDate'], ['asc']), [clubEvents]);
+  const stats = useMemo(() => computeStats(clubEvents), [clubEvents]);
   const narrative = useMemo(
-    () => buildNarrative(stats, chronoTours.slice(-5), t),
-    [stats, chronoTours, t]
+    () => buildNarrative(stats, chronoClubEvents.slice(-5), t),
+    [stats, chronoClubEvents, t]
   );
-  const insights = useMemo(() => buildInsights(stats, chronoTours, t), [stats, chronoTours, t]);
+  const insights = useMemo(() => buildInsights(stats, chronoClubEvents, t), [stats, chronoClubEvents, t]);
 
-  const last8 = chronoTours.slice(-8);
+  const last8 = chronoClubEvents.slice(-8);
 
   // ── Charts ────────────────────────────────────────────────────────
 
-  const trendLabels = chronoTours.map((tour) =>
-    tour.available?.startDate
-      ? new Date(tour.available.startDate).toLocaleDateString('es-ES', {
+  const trendLabels = chronoClubEvents.map((clubEvent) =>
+    clubEvent.available?.startDate
+      ? new Date(clubEvent.available.startDate).toLocaleDateString('es-ES', {
           day: 'numeric',
           month: 'short',
         })
@@ -381,18 +381,18 @@ export function TourSeasonStats({ tours = [] }) {
     plotOptions: { radar: { polygons: { fill: { colors: ['transparent'] } } } },
   });
 
-  // Mock: goals by period (seeded per tour)
+  // Mock: goals by period (seeded per event)
   const goalsByPeriod = useMemo(() => {
     const periods = [0, 0, 0, 0];
-    tours.forEach((tour) => {
-      const g = tour.scores?.home ?? 0;
+    clubEvents.forEach((clubEvent) => {
+      const g = clubEvent.scores?.home ?? 0;
       for (let i = 0; i < g; i += 1) {
-        const p = seededVal(tour.id + String(i), 0, 3);
+        const p = seededVal(clubEvent.id + String(i), 0, 3);
         periods[p] += 1;
       }
     });
     return periods;
-  }, [tours]);
+  }, [clubEvents]);
 
   const periodOptions = useChart({
     colors: [
@@ -448,8 +448,8 @@ export function TourSeasonStats({ tours = [] }) {
   // Player contribution matrix
   const playerMatrix = useMemo(() => {
     const nameMap = {};
-    chronoTours.forEach((tour) => {
-      Object.values(tour.bookers || {}).forEach((b) => {
+    chronoClubEvents.forEach((clubEvent) => {
+      Object.values(clubEvent.bookers || {}).forEach((b) => {
         if (!nameMap[b.name])
           nameMap[b.name] = { name: b.name, avatarUrl: b.avatarUrl, totalScore: 0 };
         nameMap[b.name].totalScore +=
@@ -463,8 +463,8 @@ export function TourSeasonStats({ tours = [] }) {
     const players = orderBy(Object.values(nameMap), ['totalScore'], ['desc']).slice(0, 10);
     return players.map((p) => ({
       ...p,
-      cells: chronoTours.map((tour) => {
-        const b = Object.values(tour.bookers || {}).find((bk) => bk.name === p.name);
+      cells: chronoClubEvents.map((clubEvent) => {
+        const b = Object.values(clubEvent.bookers || {}).find((bk) => bk.name === p.name);
         if (!b) return null;
         const events = [];
         if (b.redCard) events.push('red');
@@ -477,11 +477,11 @@ export function TourSeasonStats({ tours = [] }) {
         return { events, goalCount: b.goals, assistCount: b.assists };
       }),
     }));
-  }, [chronoTours]);
+  }, [chronoClubEvents]);
 
   const [matrixFilter, setMatrixFilter] = useState(null);
 
-  if (tours.length === 0) return null;
+  if (clubEvents.length === 0) return null;
 
   // ── Render ────────────────────────────────────────────────────────
 
@@ -654,13 +654,13 @@ export function TourSeasonStats({ tours = [] }) {
             {t('label_last_n_matches_prefix')} {last8.length} {t('label_last_n_matches_suffix')}
           </Typography>
           <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, flexWrap: 'wrap', gap: 0.75 }}>
-            {last8.map((tour, i) => {
-              const r = resultType(tour);
+            {last8.map((clubEvent, i) => {
+              const r = resultType(clubEvent);
               const col = r === 'W' ? 'success' : r === 'D' ? 'warning' : 'error';
               return (
                 <Tooltip
                   key={i}
-                  title={`${tour.name} · ${tour.scores?.home ?? 0}–${tour.scores?.away ?? 0}`}
+                  title={`${clubEvent.name} · ${clubEvent.scores?.home ?? 0}–${clubEvent.scores?.away ?? 0}`}
                   arrow
                 >
                   <Box
@@ -775,8 +775,8 @@ export function TourSeasonStats({ tours = [] }) {
           <Chart
             type="area"
             series={[
-              { name: t('label_for'), data: chronoTours.map((tour) => tour.scores?.home ?? 0) },
-              { name: t('label_against'), data: chronoTours.map((tour) => tour.scores?.away ?? 0) },
+              { name: t('label_for'), data: chronoClubEvents.map((clubEvent) => clubEvent.scores?.home ?? 0) },
+              { name: t('label_against'), data: chronoClubEvents.map((clubEvent) => clubEvent.scores?.away ?? 0) },
             ]}
             options={trendOptions}
             height={200}
@@ -981,7 +981,7 @@ export function TourSeasonStats({ tours = [] }) {
       </Box>
 
       {/* ── Player contribution matrix ───────────────────────────────── */}
-      {playerMatrix.length > 0 && chronoTours.length > 1 && (
+      {playerMatrix.length > 0 && chronoClubEvents.length > 1 && (
         <Card sx={{ overflow: 'hidden' }}>
           <Box
             sx={{
@@ -1094,8 +1094,8 @@ export function TourSeasonStats({ tours = [] }) {
             {/* Header row: match dates */}
             <Stack direction="row" sx={{ mb: 0.75, minWidth: 'max-content' }}>
               <Box sx={{ width: 120, flexShrink: 0 }} />
-              {chronoTours.map((tour, i) => (
-                <Tooltip key={i} title={tour.name} arrow>
+              {chronoClubEvents.map((clubEvent, i) => (
+                <Tooltip key={i} title={clubEvent.name} arrow>
                   <Box
                     sx={{
                       width: 28,
@@ -1116,7 +1116,7 @@ export function TourSeasonStats({ tours = [] }) {
                         alignItems: 'center',
                         justifyContent: 'center',
                         bgcolor: (() => {
-                          const r = resultType(tour);
+                          const r = resultType(clubEvent);
                           return r === 'W'
                             ? alpha('#22C55E', 0.15)
                             : r === 'D'
@@ -1130,12 +1130,12 @@ export function TourSeasonStats({ tours = [] }) {
                           fontSize: '0.55rem',
                           fontWeight: 900,
                           color: (() => {
-                            const r = resultType(tour);
+                            const r = resultType(clubEvent);
                             return r === 'W' ? '#22C55E' : r === 'D' ? '#FFAB00' : '#FF5630';
                           })(),
                         }}
                       >
-                        {resultType(tour)}
+                        {resultType(clubEvent)}
                       </Typography>
                     </Box>
                   </Box>

@@ -1,26 +1,30 @@
+import { useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 
 import { useParams } from 'src/routes/hooks';
 
+import { toClubEventView } from 'src/utils/club-event-view';
+
 import { CONFIG } from 'src/config-global';
-import { useGetTour } from 'src/actions/tours';
+import { useGetClubEvent } from 'src/actions/club-events';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
-import { TourDetailsView } from 'src/sections/tour/view';
+import { ClubEventEditView } from 'src/sections/club-event/view';
 
 // ----------------------------------------------------------------------
 
 export default function Page() {
   const { t } = useTranslation();
   const metadata = {
-    title: `${t('page_title_tour_details')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
+    title: `${t('page_title_event_edit')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
   };
 
   const { id = '' } = useParams();
 
-  const { tour, tourLoading } = useGetTour(id);
+  const { clubEvent: data, clubEventLoading } = useGetClubEvent(id);
+  const clubEvent = useMemo(() => toClubEventView(data), [data]);
 
   return (
     <>
@@ -28,7 +32,7 @@ export default function Page() {
         <title> {metadata.title}</title>
       </Helmet>
 
-      {tourLoading ? <SplashScreen /> : <TourDetailsView tour={tour} />}
+      {clubEventLoading ? <SplashScreen /> : <ClubEventEditView clubEvent={clubEvent} />}
     </>
   );
 }

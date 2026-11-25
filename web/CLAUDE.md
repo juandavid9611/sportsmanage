@@ -28,10 +28,14 @@ React 18 + Vite SPA, based on Minimal UI Kit v6.0.1. Auth via AWS Amplify + Cogn
 - `src/utils/axios.js` — centralizes `axiosInstance` (base URL from config) and the `endpoints` map
 - `src/sections/` — feature UI components organized by domain (tournament, calendar, engagement, etc.)
 
-**Club events:** the API now stores ONE canonical event (`/events`, snake_case). Until R3 the web still calls the
-old calendar, details and club-match routes (served by legacy adapters, deprecated, until R4) and still uses the
-retired term in its folder and identifier names; R3 moves the screens to `/events` and renames them
-(`club-event`, `clubEvent`). See `docs/NAMING.md`.
+**Club events:** the API stores ONE canonical event (`/events`, snake_case) per training, match or other event;
+the web reads and writes it only through `src/actions/club-events.js` (hooks; the requests live in
+`src/actions/club-events-api.js` with the client injected, `node --test`; lists follow `next_cursor`; every write
+revalidates the cached `/events` keys) and reads it through the pure views of `src/utils/club-event-view.js`
+(calendar item, details view model, engagement match row; `node --test`). A competition match IS an event with
+`competition_id` (created off the calendar with `competition_only=true`, removed with
+`DELETE /events/{id}/competition`). `GET /events` needs workspace membership: an account admin who is not a member gets 403 and the
+lists stay empty. See `docs/NAMING.md`.
 - `src/pages/` — thin route-level wrappers that render sections
 - `src/routes/sections/` — route definitions
 - `src/components/` — shared, reusable UI primitives
@@ -65,4 +69,3 @@ This app is built on **Minimal UI Kit v6.0.1** — always use its components, ne
 | `VITE_AWS_AMPLIFY_USER_POOL_WEB_CLIENT_ID` | Cognito web client ID |
 | `VITE_AWS_AMPLIFY_REGION` | AWS region |
 | `VITE_MAGICBELL_API_KEY` | In-app notifications |
-| `VITE_EVENTS_READS` | `on` \| `off` (default `off` until Phase D, then `on`): the overview next-events card reads `GET /events` instead of `GET /calendar` (falls back to `/calendar` on any error). Per-browser override: `localStorage['sm:events-reads']` = `on`/`off` |

@@ -17,7 +17,7 @@ import { fDateTime } from 'src/utils/format-time';
 import { fPercent } from 'src/utils/format-number';
 
 import { varAlpha } from 'src/theme/styles';
-import { participateEvent } from 'src/actions/calendar';
+import { participateClubEvent } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { toast } from 'src/components/snackbar';
@@ -80,13 +80,13 @@ function Item({ item, sx, ...other }) {
   const { selectedWorkspace } = useWorkspace();
   const [saving, setSaving] = useState(false);
 
-  // The calendar cache is revalidated by participateEvent, so the list (and this button)
+  // participateClubEvent shows the change at once and revalidates the event lists, so the list (and this button)
   // reflect the server state once the request finishes.
   const onToggleParticipation = async () => {
     if (saving) return;
     setSaving(true);
     try {
-      await participateEvent(`${item.id}`, !userParticipates, selectedWorkspace?.id, user);
+      await participateClubEvent(`${item.id}`, !userParticipates, selectedWorkspace?.id, user);
       toast.success(t(userParticipates ? 'label_participate_removed' : 'label_participate_success'));
     } catch (error) {
       console.error(error);

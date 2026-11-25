@@ -61,11 +61,12 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 
 | Until | Paths |
 |---|---|
-| R3 (web release) | the whole web: `web/src/sections/tour/**`, `actions/tours.js`, routes and locale keys (renamed in R3) |
 | R4 (legacy routes removed) | `api/api/legacy_routes.py`, `api/core/legacy_wire.py`, `api/tests/test_legacy_routes.py`, `api/tests/test_legacy_wire.py`, `api/tests/finance/legacy_wire_capture.py`, `api/tests/finance/test_legacy_routes_auth.py`, `api/tests/fixtures/legacy_wire/**`; web `routes/legacy-paths.js`, `ic-tour.svg` |
 | R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
-| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py` |
+| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py`, `web/src/utils/no-tour-term.test.js` |
 
 `api/tests/test_no_tour_term.py` enforces this for the API on every test run: it greps every tracked API file with
 `(?i)(?<!walk)(?<!pho)tour(?!nament)` (so `tournament`, `walktour` and `photoUrl` do not count), skips the
 guided-tour stoplist and fails on any other hit outside the allowlist above. Shrink the allowlist at each release.
+`web/src/utils/no-tour-term.test.js` (`node --test`) does the same for the tracked files of `web/src` (names and
+content; allowlist: `routes/legacy-paths.js` until R4, `components/walktour/**`, itself).

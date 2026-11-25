@@ -12,9 +12,8 @@ import axios, { fetcher, endpoints } from 'src/utils/axios';
 // so the mapping lives here, in one place, and the views stay untouched:
 //   tournament  { id, workspaceId, name, category, created_at }
 //   roster row  { id, tournament_id, user_id, guest_name, number, position }
-//   match       { id, tournament_id, date, rival, calendar_event_id, lineup }
-//   lineup      { entries: [{ roster_entry_id, called_up, status, minutes,
-//                             goals, assists, mvp, late, yellowCard, redCard }], saved_at }
+// The matches of a competition are club events (`/events?competition_id=`):
+// see useGetCompetitionMatches and the lineup writes in src/actions/club-events.js.
 //
 // Player identity still comes from the real Usuarios (src/actions/user.js):
 // pass `users` (from useGetUsers) into useGetEngagementRoster to join names.
@@ -25,8 +24,14 @@ function url(path, workspaceId) {
   return `${CLUB_ENDPOINT}${path}?workspace_id=${workspaceId}`;
 }
 
+// Club writes can change events too (a tournament delete takes its matches out of it, a roster removal strips
+// the entry from their lineups), so the cached /events keys are refreshed with the club ones.
 function revalidateClub() {
-  return mutate((key) => typeof key === 'string' && key.startsWith(CLUB_ENDPOINT));
+  return mutate(
+    (key) =>
+      typeof key === 'string' &&
+      (key.startsWith(CLUB_ENDPOINT) || key.startsWith(`${endpoints.events}?`) || key.startsWith(`${endpoints.events}/`))
+  );
 }
 
 // ── Mapping ───────────────────────────────────────────────────────────
@@ -43,49 +48,6 @@ function fromApiRoster(r) {
     guest_name: r.guestName || null,
     number: r.number,
     position: r.position,
-  };
-}
-
-function fromApiLineup(lineup) {
-  if (!lineup) return null;
-  return {
-    entries: (lineup.entries || []).map((e) => ({
-      roster_entry_id: e.rosterEntryId,
-      called_up: !!e.calledUp,
-      status: e.status || '',
-      minutes: e.minutes ?? 0,
-      goals: e.goals ?? 0,
-      assists: e.assists ?? 0,
-      mvp: !!e.mvp,
-      late: !!e.late,
-      yellowCard: !!e.yellowCard,
-      redCard: !!e.redCard,
-    })),
-    saved_at: lineup.savedAt,
-  };
-}
-
-function toApiLineupEntries(entries) {
-  return entries.map((e) => ({
-    rosterEntryId: e.roster_entry_id,
-    calledUp: !!e.called_up,
-    status: e.called_up ? e.status || '' : '',
-    minutes: e.called_up ? Number(e.minutes) || 0 : 0,
-    // goals/assists/mvp/late/yellowCard/redCard are intentionally NOT sent
-    // here — the bulk lineup PUT only ever touches called-up/status/minutes
-    // server-side now; stats are only ever written through
-    // patchEngagementLineupEntryStat, one field at a time.
-  }));
-}
-
-function fromApiMatch(m) {
-  return {
-    id: m.id,
-    tournament_id: m.tournamentId,
-    date: m.date,
-    rival: m.rival,
-    calendar_event_id: m.calendarEventId || null,
-    lineup: fromApiLineup(m.lineup),
   };
 }
 
@@ -108,7 +70,7 @@ export async function createEngagementTournament({ name, category }, workspaceId
   return fromApiTournament(res.data);
 }
 
-// Cascades roster + matches server-side.
+// Cascades the roster server-side; its matches leave the competition.
 export async function deleteEngagementTournament(id, workspaceId) {
   await axios.delete(url(`/${id}`, workspaceId));
   await revalidateClub();
@@ -202,89 +164,7 @@ export async function removeFromEngagementRoster(tournamentId, entryId, workspac
   await revalidateClub();
 }
 
-// ── Partidos (fecha + rival, con convocatoria embebida) ──────────────
-
-export function useGetEngagementMatches(tournamentId, workspaceId) {
-  const { data, isLoading, error } = useSWR(
-    tournamentId && workspaceId ? url(`/${tournamentId}/matches`, workspaceId) : null,
-    async (key) => (await fetcher(key)).map(fromApiMatch)
-  );
-  const matches = useMemo(
-    () => [...(data || [])].sort((a, b) => new Date(b.date) - new Date(a.date)),
-    [data]
-  );
-  return { matches, matchesLoading: isLoading, matchesError: error };
-}
-
-// entry: { tournament_id, date: 'YYYY-MM-DD', rival }. The calendar link is
-// NOT set here: it is owned by the calendar event (clubMatchId).
-export async function createEngagementMatch(entry, workspaceId) {
-  const res = await axios.post(url(`/${entry.tournament_id}/matches`, workspaceId), {
-    date: entry.date,
-    rival: entry.rival,
-  });
-  await revalidateClub();
-  return fromApiMatch(res.data);
-}
-
-export async function deleteEngagementMatch(tournamentId, matchId, workspaceId) {
-  await axios.delete(url(`/${tournamentId}/matches/${matchId}`, workspaceId));
-  await revalidateClub();
-  // a linked calendar event drops its link server-side
-  await mutate((key) => typeof key === 'string' && key.startsWith(endpoints.calendar));
-}
-
-// ── Convocatoria (embebida en el partido) ────────────────────────────
-
-// entries: [{ roster_entry_id, called_up, status: 'titular'|'suplente'|'', minutes }]
-export async function saveEngagementLineup(tournamentId, matchId, entries, workspaceId) {
-  const res = await axios.put(url(`/${tournamentId}/matches/${matchId}/lineup`, workspaceId), {
-    entries: toApiLineupEntries(entries),
-  });
-  await revalidateClub();
-  return fromApiLineup(res.data?.lineup ?? res.data);
-}
-
-// field: 'goals'|'assists'|'mvp'|'late'|'yellowCard'|'redCard' — same single-
-// field patch shape as tours.js's patchBooker, so a guest call-up's stats can
-// be edited one click at a time instead of resending the whole lineup.
-export async function patchEngagementLineupEntryStat(
-  tournamentId,
-  matchId,
-  rosterEntryId,
-  field,
-  value,
-  workspaceId
-) {
-  const res = await axios.patch(
-    url(`/${tournamentId}/matches/${matchId}/lineup/${rosterEntryId}`, workspaceId),
-    { name: field, value: String(value) }
-  );
-  await revalidateClub();
-  return fromApiLineup(res.data?.lineup ?? res.data);
-}
-
-// Applies several called-up flags to a match's lineup in ONE write without
-// clobbering the rest of it. `changes`: [{ rosterEntryId, calledUp }].
-// "Convocado" is driven live from the real Tour tied to the match's calendar
-// event (see MatchesPanel); this keeps the persisted lineup (used by the
-// Compromiso stats) matching that.
-export async function setEngagementCalledUp(match, changes, workspaceId) {
-  const current = match.lineup?.entries || [];
-  const byId = new Map(current.map((e) => [e.roster_entry_id, e]));
-  changes.forEach(({ rosterEntryId, calledUp }) => {
-    const prev = byId.get(rosterEntryId);
-    byId.set(
-      rosterEntryId,
-      prev
-        ? { ...prev, called_up: calledUp, ...(!calledUp && { status: '', minutes: 0 }) }
-        : { roster_entry_id: rosterEntryId, called_up: calledUp, status: '', minutes: 0 }
-    );
-  });
-  return saveEngagementLineup(match.tournament_id, match.id, [...byId.values()], workspaceId);
-}
-
-// matches (from useGetEngagementMatches) -> { [matchId]: lineup } for the
+// matches (from useGetCompetitionMatches) -> { [matchId]: lineup } for the
 // ones with a saved lineup.
 export function getLineupsByMatch(matches) {
   const map = {};
@@ -330,30 +210,4 @@ export function computeCompromisoStats(roster, lineupsByMatch) {
       minutos,
     };
   });
-}
-
-// ── Vínculo con Calendario ────────────────────────────────────────────
-// The link lives on the calendar event (`clubMatchId`), server-side: the API
-// keeps the match's date/rival in sync with the event and clears the link when
-// either side is deleted. To preselect the tournament in the event form we
-// find which tournament owns the event's match.
-export function useGetCalendarEventLink(clubMatchId, tournaments, workspaceId) {
-  const tournamentIds = (tournaments || []).map((t) => t.id).join(',');
-  const { data, isLoading } = useSWR(
-    clubMatchId && workspaceId && tournamentIds
-      ? `${url('', workspaceId)}&matchLookup=${clubMatchId}&in=${tournamentIds}`
-      : null,
-    async () => {
-      const lists = await Promise.all(
-        tournamentIds
-          .split(',')
-          .map((tid) => fetcher(url(`/${tid}/matches`, workspaceId)).then((ms) => ({ tid, ms })))
-      );
-      const hit = lists.find(({ ms }) => ms.some((m) => m.id === clubMatchId));
-      if (!hit) return null;
-      const match = hit.ms.find((m) => m.id === clubMatchId);
-      return { tournament_id: hit.tid, match_id: clubMatchId, has_lineup: !!match.lineup };
-    }
-  );
-  return { link: data || null, linkLoading: isLoading };
 }

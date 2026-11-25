@@ -386,7 +386,7 @@ export const _productNames = [
 
 // ----------------------------------------------------------------------
 
-export const _tourNames = [
+export const _tripNames = [
   `Majestic Mountain Adventures`,
   `Island Hopping Extravaganza`,
   `Cultural Wonders of Europe`,
@@ -394,7 +394,7 @@ export const _tourNames = [
   `Grand Canyon Explorer`,
   `Historic Cities of Asia`,
   `Tropical Paradise Getaway`,
-  `Alaskan Wilderness Tour`,
+  `Alaskan Wilderness Trek`,
   `Mediterranean Cruise Voyage`,
   `Enchanting Eastern Europe`,
   `Scenic Coastal Road Trip`,
@@ -405,7 +405,7 @@ export const _tourNames = [
   `Royal Castles and Palaces`,
   `Ultimate Beach Retreat`,
   `National Parks Exploration`,
-  `Gastronomic Tour of Italy`,
+  `Gastronomic Journey of Italy`,
   `Hiking Trails of New Zealand`,
   `Art and History of France`,
   `Exotic Temples of India`,

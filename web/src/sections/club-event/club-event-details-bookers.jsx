@@ -15,7 +15,7 @@ import Checkbox from '@mui/material/Checkbox';
 import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
 
-import { patchBooker } from 'src/actions/tours';
+import { patchBooker } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Iconify } from 'src/components/iconify';
@@ -24,7 +24,7 @@ import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-export function TourDetailsBookers({ tourId, bookers: initialBookers }) {
+export function ClubEventDetailsBookers({ clubEventId, bookers: initialBookers }) {
   const { t } = useTranslation();
   const [bookers, setBookers] = useState(initialBookers);
   const { selectedWorkspace } = useWorkspace();
@@ -33,7 +33,7 @@ export function TourDetailsBookers({ tourId, bookers: initialBookers }) {
     async (booker, field, newValue) => {
       try {
         await patchBooker(
-          tourId,
+          clubEventId,
           booker.id,
           { name: field, value: String(newValue) },
           selectedWorkspace?.id
@@ -44,7 +44,7 @@ export function TourDetailsBookers({ tourId, bookers: initialBookers }) {
       }
       setBookers((prev) => prev.map((b) => (b.id === booker.id ? { ...b, [field]: newValue } : b)));
     },
-    [tourId, selectedWorkspace?.id, t]
+    [clubEventId, selectedWorkspace?.id, t]
   );
 
   const maxGoals = Math.max(...bookers.map((b) => b.goals), 1);
