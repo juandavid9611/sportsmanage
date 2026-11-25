@@ -10,6 +10,7 @@ import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
 import Switch from '@mui/material/Switch';
 import Divider from '@mui/material/Divider';
+import MenuItem from '@mui/material/MenuItem';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
@@ -18,13 +19,14 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { toDetailsBody } from 'src/utils/club-event-view';
 import { fIsAfter, fTimestamp } from 'src/utils/format-time';
+import { toDetailsBody, eventListPath } from 'src/utils/club-event-view';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
 import { _tags, CLUB_EVENT_SERVICE_OPTIONS } from 'src/_mock';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { useGetEngagementTournaments } from 'src/actions/engagement';
 import {
   createClubEvent,
   updateClubEvent,
@@ -35,13 +37,18 @@ import {
 import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { EVENT_LIST_ROUTES } from './event-list-routes';
 import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-export function getNewClubEventSchema(t) {
+// `requireCompetition`: the create screen makes a competition match (it needs its competition).
+export function getNewClubEventSchema(t, { requireCompetition = false } = {}) {
   return zod
     .object({
+      competitionId: requireCompetition
+        ? zod.string().min(1, { message: t('label_tournament_required') })
+        : zod.string().optional(),
       name: zod.string().min(1, { message: t('name_required') }),
       content: schemaHelper.editor({
         message: { required_error: t('description_required') },
@@ -82,9 +89,11 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
   const { users } = useGetUsers(selectedWorkspace);
   const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
   const isEdit = !!currentClubEvent?.id;
+  const { tournaments } = useGetEngagementTournaments(isEdit ? null : selectedWorkspace?.id);
 
   const defaultValues = useMemo(
     () => ({
+      competitionId: currentClubEvent?.competitionId || '',
       name: currentClubEvent?.name || '',
       content: currentClubEvent?.content || '',
       images: currentClubEvent?.images || [],
@@ -104,7 +113,10 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
     [currentClubEvent]
   );
 
-  const NewClubEventSchema = useMemo(() => getNewClubEventSchema(t), [t]);
+  const NewClubEventSchema = useMemo(
+    () => getNewClubEventSchema(t, { requireCompetition: !isEdit }),
+    [t, isEdit]
+  );
 
   const methods = useForm({
     mode: 'all',
@@ -133,24 +145,29 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
       if (isEdit) {
         await updateClubEvent(currentClubEvent.id, toDetailsBody(data), selectedWorkspace?.id);
         toast.success(t('update_success'));
+        reset();
+        router.push(eventListPath(currentClubEvent, EVENT_LIST_ROUTES));
       } else {
-        // A new event from this screen is a match (the list it belongs to); title, dates and location are edited
-        // on the calendar afterwards.
+        // A competition match, as the old create did: off the calendar, without details, no notice (it shows in the
+        // match list once it has details). Title, dates and location are edited on the calendar afterwards.
         await createClubEvent(
           {
             category: 'match',
             title: data.name,
+            opponent: data.name,
+            competition_id: data.competitionId,
             start_at: fTimestamp(data.available.startDate),
             end_at: fTimestamp(data.available.endDate) ?? undefined,
             location: data.location || undefined,
             ...toDetailsBody(data),
           },
-          selectedWorkspace?.id
+          selectedWorkspace?.id,
+          { competitionOnly: true }
         );
         toast.success(t('create_success'));
+        reset();
+        router.push(paths.dashboard.clubTournaments);
       }
-      reset();
-      router.push(paths.dashboard.events.root);
     } catch (error) {
       console.error(error);
       toast.error(error.message || t('label_event_save_error'));
@@ -309,15 +326,32 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
           />
         </div>
 
+        {!isEdit && (
+          <Stack spacing={1.5}>
+            <Typography variant="subtitle2">{t('tournament')}</Typography>
+            <Field.Select name="competitionId" label={t('tournament')}>
+              {tournaments.map((tournament) => (
+                <MenuItem key={tournament.id} value={tournament.id}>
+                  {tournament.name}
+                </MenuItem>
+              ))}
+            </Field.Select>
+          </Stack>
+        )}
+
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('label_dates')}</Typography>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-            <Field.DatePicker
+            <Field.MobileDateTimePicker
               name="available.startDate"
               label={t('start_date')}
               disabled={isEdit}
             />
-            <Field.DatePicker name="available.endDate" label={t('end_date')} disabled={isEdit} />
+            <Field.MobileDateTimePicker
+              name="available.endDate"
+              label={t('end_date')}
+              disabled={isEdit}
+            />
           </Stack>
         </Stack>
 

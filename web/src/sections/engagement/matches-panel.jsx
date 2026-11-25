@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { useTranslation } from 'react-i18next';
 import { useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -20,7 +21,11 @@ import DialogActions from '@mui/material/DialogActions';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 
-import { calledUpChanges } from 'src/utils/club-event-view';
+import {
+  toLineup,
+  calledUpSyncPlan,
+  competitionRemovalMessageKey,
+} from 'src/utils/club-event-view';
 
 import {
   saveLineup,
@@ -52,10 +57,13 @@ function fmtFecha(dateStr) {
 export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
   const [newMatchDialog, setNewMatchDialog] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
+  const { t } = useTranslation();
+
+  // The server decides: a match on the calendar or with details only leaves the competition.
   const handleDelete = async (match) => {
     try {
-      await removeFromCompetition(match, workspaceId);
-      toast.success('Partido eliminado');
+      const { outcome } = (await removeFromCompetition(match, workspaceId)) || {};
+      toast.success(t(competitionRemovalMessageKey(outcome)));
     } catch (error) {
       toast.error(error.message || 'Error al eliminar');
     }
@@ -236,18 +244,36 @@ function LineupForm({ match, roster, workspaceId }) {
   // Only touches players with a real account who have a booker — a guest
   // roster entry, or a real player who never signed up for this event,
   // stays fully coach-managed via the toggle below.
-  const syncingRef = useRef(false);
+  // A refetch can still carry the lineup from before our own write (index lag): the plan compares against the
+  // lineup we just wrote until the cache catches up, and stops after a few writes that did not settle.
+  const syncRef = useRef({ inFlight: false, attempts: 0, written: null });
   useEffect(() => {
-    if (!bookers || syncingRef.current) return;
+    const sync = syncRef.current;
+    if (!bookers || sync.inFlight) return;
+    const plan = calledUpSyncPlan({
+      roster,
+      bookers,
+      savedLineup,
+      written: sync.written,
+      attempts: sync.attempts,
+    });
+    sync.written = plan.written;
+    if (!plan.changes.length) {
+      if (!plan.capped) sync.attempts = 0;
+      return;
+    }
     // One write for every player that changed: separate concurrent writes
     // would each replace the whole lineup and overwrite one another.
-    const changes = calledUpChanges(roster, bookers, savedLineup);
-    if (!changes.length) return;
-    syncingRef.current = true;
-    setCalledUp(match, changes, workspaceId)
+    sync.inFlight = true;
+    sync.attempts += 1;
+    setCalledUp({ ...match, lineup: plan.base }, plan.changes, workspaceId)
+      .then((saved) => {
+        sync.written = toLineup(saved?.lineup);
+      })
       .catch((error) => console.error(error))
       .finally(() => {
-        syncingRef.current = false;
+        // setCalledUp resolves after the first revalidation of the cached lists.
+        sync.inFlight = false;
       });
   }, [bookers, roster, savedLineup, match, workspaceId]);
 

@@ -20,6 +20,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import { useBoolean } from 'src/hooks/use-boolean';
 import { useSetState } from 'src/hooks/use-set-state';
 
+import { toMoveBody } from 'src/utils/club-event-view';
 import { fDate, fIsAfter, fIsBetween } from 'src/utils/format-time';
 
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -106,11 +107,7 @@ export function CalendarView() {
   const updateEventWithWorkspace = useCallback(
     async ({ id, allDay, start, end }) => {
       try {
-        await updateClubEvent(
-          id,
-          { all_day: !!allDay, start_at: start, ...(end && { end_at: end }) },
-          selectedWorkspace?.id
-        );
+        await updateClubEvent(id, toMoveBody({ allDay, start, end }), selectedWorkspace?.id);
       } catch (error) {
         console.error(error);
         toast.error(error.message || t('label_event_save_error'));

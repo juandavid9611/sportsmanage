@@ -29,10 +29,12 @@ React 18 + Vite SPA, based on Minimal UI Kit v6.0.1. Auth via AWS Amplify + Cogn
 - `src/sections/` — feature UI components organized by domain (tournament, calendar, engagement, etc.)
 
 **Club events:** the API stores ONE canonical event (`/events`, snake_case) per training, match or other event;
-the web reads and writes it only through `src/actions/club-events.js` (lists follow `next_cursor`; every write
+the web reads and writes it only through `src/actions/club-events.js` (hooks; the requests live in
+`src/actions/club-events-api.js` with the client injected, `node --test`; lists follow `next_cursor`; every write
 revalidates the cached `/events` keys) and reads it through the pure views of `src/utils/club-event-view.js`
 (calendar item, details view model, engagement match row; `node --test`). A competition match IS an event with
-`competition_id`. `GET /events` needs workspace membership: an account admin who is not a member gets 403 and the
+`competition_id` (created off the calendar with `competition_only=true`, removed with
+`DELETE /events/{id}/competition`). `GET /events` needs workspace membership: an account admin who is not a member gets 403 and the
 lists stay empty. See `docs/NAMING.md`.
 - `src/pages/` — thin route-level wrappers that render sections
 - `src/routes/sections/` — route definitions

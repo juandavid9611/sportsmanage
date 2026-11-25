@@ -258,11 +258,61 @@ export function toEventBody(values, existing) {
     all_day: !!values.allDay,
     location: values.location ?? undefined,
     description: values.description ?? undefined,
-    color: values.color || undefined,
+    // No pick sends nothing (the category colour shows); clearing a stored pick sends "".
+    color: values.color || (existing?.pickedColor ? '' : undefined),
     // "" removes the competition / clears the opponent; omitted leaves them as they are.
     competition_id: competitionId || existing?.competitionId ? competitionId : undefined,
     opponent: opponent || existing?.opponent ? opponent : undefined,
   });
+}
+
+// A drag or resize on the calendar (FullCalendar `startStr`/`endStr`). Dropped in the all-day row FullCalendar may
+// give no end: `end_at: ""` removes the stored end (an omitted end would keep the old, now earlier, one).
+export function toMoveBody({ allDay, start, end }) {
+  return { all_day: !!allDay, start_at: start, end_at: end || '' };
+}
+
+// The toast after "delete" in a competition's match list, by the server's outcome.
+export function competitionRemovalMessageKey(outcome) {
+  return outcome === 'deleted' ? 'label_match_deleted' : 'label_match_removed_from_competition';
+}
+
+// The list a details or edit page goes back to: matches -> the match list, trainings -> attendance, the rest ->
+// the calendar. `routes`: { matches, trainings, calendar }.
+export function eventListPath(clubEvent, routes) {
+  const type = clubEvent?.type ?? eventTypeOf(clubEvent?.category);
+  if (type === 'match') return routes.matches;
+  if (type === 'training') return routes.trainings;
+  return routes.calendar;
+}
+
+// The breadcrumb label key of that list.
+export function eventListLabelKey(clubEvent) {
+  const type = clubEvent?.type ?? eventTypeOf(clubEvent?.category);
+  if (type === 'match') return 'nav_matches';
+  if (type === 'training') return 'label_trainings';
+  return 'calendar';
+}
+
+// ── the "Convocado" sync of a match lineup with its sign-ups ──
+
+export const MAX_CALLED_UP_SYNC_ATTEMPTS = 3;
+
+// What the sync should write now. `written`: the lineup the last sync saved (the server copy), kept until the cached
+// lineup is at least as recent (`saved_at`), so a stale refetch never triggers a second write; `attempts`: writes in
+// a row that did not settle (capped). Returns { changes, base, written, capped }: `base` is the lineup to apply the
+// changes to.
+export function calledUpSyncPlan({ roster, bookers, savedLineup, written, attempts = 0 }) {
+  const fresh =
+    !written ||
+    (!!savedLineup?.saved_at && !!written.saved_at && savedLineup.saved_at >= written.saved_at);
+  const base = fresh ? savedLineup : written;
+  const keep = fresh ? null : written;
+  const changes = calledUpChanges(roster, bookers, base);
+  if (!changes.length) return { changes: [], base, written: keep, capped: false };
+  if (attempts >= MAX_CALLED_UP_SYNC_ATTEMPTS)
+    return { changes: [], base, written: keep, capped: true };
+  return { changes, base, written: keep, capped: false };
 }
 
 // The details edit form as an update body (title, dates and location are edited on the calendar).

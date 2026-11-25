@@ -16,17 +16,21 @@ import {
   toLineupBody,
   toDetailsBody,
   categoryColor,
+  eventListPath,
   toCalendarItem,
   calledUpChanges,
   toCalendarItems,
   toClubEventView,
   isMatchCategory,
+  calledUpSyncPlan,
   toEngagementMatch,
+  eventListLabelKey,
   startOfLocalDayIso,
   patchParticipation,
   toEngagementMatches,
   CLUB_EVENT_CATEGORIES,
   shouldRetryEventsError,
+  MAX_CALLED_UP_SYNC_ATTEMPTS,
 } from './club-event-view.js';
 /* eslint-enable import/extensions */
 
@@ -349,4 +353,75 @@ test('retry predicate and the membership 403', () => {
   assert.equal(shouldRetryEventsError(new Error('network')), true);
   assert.equal(isForbidden({ status: 403 }), true);
   assert.equal(isForbidden(undefined), false);
+});
+
+test('a cleared colour sends "" only when a colour was picked before', () => {
+  const values = { category: 'other', title: 'x', start: 1, end: 2, color: '' };
+  assert.equal(toEventBody(values, { pickedColor: '#fff' }).color, '');
+  assert.equal('color' in toEventBody(values, { pickedColor: '' }), false);
+  assert.equal('color' in toEventBody(values), false);
+});
+
+test('details and edit pages go back to the list of their type', () => {
+  const routes = { matches: '/m', trainings: '/t', calendar: '/c' };
+  assert.equal(eventListPath({ type: 'match', category: 'friendly' }, routes), '/m');
+  assert.equal(eventListPath({ type: 'training' }, routes), '/t');
+  assert.equal(eventListPath({ type: 'other' }, routes), '/c');
+  assert.equal(eventListPath(undefined, routes), '/c');
+  assert.equal(eventListLabelKey({ type: 'match' }), 'nav_matches');
+  assert.equal(eventListLabelKey({ type: 'training' }), 'label_trainings');
+  assert.equal(eventListLabelKey({ type: 'other' }), 'calendar');
+});
+
+test('called-up sync: a stale refetch after our own write does not write again', () => {
+  const roster = [{ id: 'r1', user_id: 'u1' }];
+  const bookers = { u1: { approved: true } };
+  const stale = { entries: [], saved_at: '2026-01-01T00:00:00+00:00' };
+  const first = calledUpSyncPlan({
+    roster,
+    bookers,
+    savedLineup: stale,
+    written: null,
+    attempts: 0,
+  });
+  assert.deepEqual(first.changes, [{ rosterEntryId: 'r1', calledUp: true }]);
+  // We wrote this; the cache still shows the stale lineup.
+  const written = {
+    entries: [{ roster_entry_id: 'r1', called_up: true, status: '', minutes: 0 }],
+    saved_at: '2026-01-01T00:01:00+00:00',
+  };
+  const again = calledUpSyncPlan({ roster, bookers, savedLineup: stale, written, attempts: 1 });
+  assert.deepEqual(again.changes, []);
+  assert.equal(again.written, written); // kept until the cache catches up
+  const caughtUp = calledUpSyncPlan({
+    roster,
+    bookers,
+    savedLineup: written,
+    written,
+    attempts: 1,
+  });
+  assert.deepEqual(caughtUp.changes, []);
+  assert.equal(caughtUp.written, null);
+  // A booker change after the write applies on top of what we wrote.
+  const withdrawn = calledUpSyncPlan({
+    roster,
+    bookers: { u1: { approved: false } },
+    savedLineup: stale,
+    written,
+    attempts: 0,
+  });
+  assert.deepEqual(withdrawn.changes, [{ rosterEntryId: 'r1', calledUp: false }]);
+  assert.equal(withdrawn.base, written);
+});
+
+test('called-up sync stops after the attempt cap', () => {
+  const plan = calledUpSyncPlan({
+    roster: [{ id: 'r1', user_id: 'u1' }],
+    bookers: { u1: { approved: true } },
+    savedLineup: null,
+    written: null,
+    attempts: MAX_CALLED_UP_SYNC_ATTEMPTS,
+  });
+  assert.deepEqual(plan.changes, []);
+  assert.equal(plan.capped, true);
 });
