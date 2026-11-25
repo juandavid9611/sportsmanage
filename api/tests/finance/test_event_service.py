@@ -74,7 +74,10 @@ def body(**over):
 
 
 def rows(participations, event_id):
-    return {r["id"]: r for r in participations.list_by_event(event_id, ACC)}
+    """Every stored row of the event, the old mirror's call-up rows included (the repo's reads hide those)."""
+    from repositories.ddb_session import participation_table
+    return {r["id"]: r for r in participation_table().scan()["Items"]
+            if r.get("event_id") == event_id and r.get("account_id") == ACC}
 
 
 # ── create ──

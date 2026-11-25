@@ -44,8 +44,14 @@ def world(finance_db, monkeypatch):
     return svc, events, parts
 
 
+def stored_rows():
+    """Every stored row, the old mirror's call-up rows included (the repo's reads hide those)."""
+    from repositories.ddb_session import participation_table
+    return participation_table().scan()["Items"]
+
+
 def lineup_rows(parts):
-    return sorted(r["id"] for r in parts.list_by_account(ACC) if r.get("source") == "lineup")
+    return sorted(r["id"] for r in stored_rows() if r.get("source") == "lineup")
 
 
 def test_the_lineup_rows_exist_to_start_with(world):
@@ -83,5 +89,5 @@ def test_removing_a_roster_entry_strips_it_from_every_lineup_and_its_rows(world)
 def test_renaming_a_guest_resyncs_its_lineup_rows(world):
     svc, _, parts = world
     svc.update_roster_entry("ct1", "r2", WS, ACC, RosterEntryUpdate(guest_name="Nuevo"))
-    names = {r["id"]: r.get("name") for r in parts.list_by_account(ACC) if r.get("source") == "lineup"}
+    names = {r["id"]: r.get("name") for r in stored_rows() if r.get("source") == "lineup"}
     assert names["lineup#on_cal#r2"] == "Nuevo" and names["lineup#only_match#r2"] == "Nuevo"
