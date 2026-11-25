@@ -7,7 +7,7 @@ import traceback
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from core.participation import booker_changes, from_booker, participation_id
+from core.participation_legacy import booker_changes, from_booker, participation_id
 from utils.slack_alerts import alert_with_stack
 
 logger = logging.getLogger(__name__)

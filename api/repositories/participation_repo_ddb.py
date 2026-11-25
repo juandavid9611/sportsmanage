@@ -4,7 +4,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
-from core.participation import is_booker_row
+from core.participation_legacy import is_booker_row
 from .ddb_session import participation_table
 from .ddb_transactions import query_all
 

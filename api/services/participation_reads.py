@@ -14,7 +14,7 @@ import time
 from decimal import Decimal
 from typing import Any, Callable
 
-from core.participation import with_participation_bookers
+from core.participation_legacy import with_participation_bookers
 from utils.slack_alerts import alert_with_stack
 
 logger = logging.getLogger(__name__)

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from core.participation import (
+from core.participation_legacy import (
     booker_from_participation, bookers_by_event, from_booker, with_participation_bookers,
 )
 

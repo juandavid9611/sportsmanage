@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from core.participation import from_booker
+from core.participation_legacy import from_booker
 from services.participation_reads import ParticipationReads, canonical, reads_mode
 
 NOW = "2026-11-24T10:00:00"

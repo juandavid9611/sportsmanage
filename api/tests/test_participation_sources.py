@@ -1,5 +1,5 @@
 """Rows that are not bookers (the lineup mirror, step 3) are invisible to every booker reader, compare and repair."""
-from core.participation import (
+from core.participation_legacy import (
     bookers_by_event, compare, from_booker, is_booker_row, plan_repair, with_participation_bookers,
 )
 

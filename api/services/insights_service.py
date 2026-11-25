@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from core.events import has_details
-from core.participation import is_booker_row
+from core.participation_legacy import is_booker_row
 from core.insights import (
     ScopeError, Scope, player_competitive, player_training, resolve_scope, team_competitive, team_training, window_events,
 )

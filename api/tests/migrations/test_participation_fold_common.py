@@ -106,7 +106,7 @@ def test_plan_lineup_rows_and_stat_conflicts_golden():
 
 
 def test_the_copies_match_the_originals_while_they_exist():
-    original = pytest.importorskip("core.participation")
+    original = pytest.importorskip("core.participation_legacy")  # moved there by P1.1 until P1.5/P1.6
     lineups = pytest.importorskip("core.lineups")
     if not hasattr(original, "from_booker"):
         pytest.skip("the originals were deleted (P1)")

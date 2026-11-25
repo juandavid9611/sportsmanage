@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 load_dotenv()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.participation import plan_backfill, same_environment  # noqa: E402
+from core.participation_legacy import plan_backfill, same_environment  # noqa: E402
 from repositories.ddb_session import club_event_table, participation_table  # noqa: E402
 from repositories.participation_repo_ddb import ParticipationRepo  # noqa: E402
 

@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from botocore.exceptions import ClientError  # noqa: E402
 
-from core.participation import (  # noqa: E402
+from core.participation_legacy import (  # noqa: E402
     compare,
     delete_still_valid,
     fresh_upsert,

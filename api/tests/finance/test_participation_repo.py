@@ -1,7 +1,7 @@
 import pytest
 from botocore.exceptions import ClientError
 
-from core.participation import from_booker
+from core.participation_legacy import from_booker
 from repositories.participation_repo_ddb import ParticipationRepo
 
 NOW = "2026-11-24T10:00:00"

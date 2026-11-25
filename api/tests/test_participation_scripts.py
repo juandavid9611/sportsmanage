@@ -1,5 +1,5 @@
 """plan_repair: the pure planning behind `migrations/reconcile_participation.py --repair`."""
-from core.participation import compare, plan_repair
+from core.participation_legacy import compare, plan_repair
 
 NOW = "2026-01-01T00:00:00+00:00"
 
@@ -35,7 +35,7 @@ def test_plan_repair_is_empty_when_in_sync_and_skips_malformed():
     assert plan_repair(events, participations, NOW) == ([], [])
 
 
-from core.participation import delete_still_valid, fresh_upsert, same_environment  # noqa: E402
+from core.participation_legacy import delete_still_valid, fresh_upsert, same_environment  # noqa: E402
 
 
 def test_fresh_upsert_uses_fresh_values():

@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from botocore.exceptions import ClientError  # noqa: E402
 
-from core.participation import is_booker_row, participation_id  # noqa: E402
+from core.participation_legacy import is_booker_row, participation_id  # noqa: E402
 from migrations.event_migration import common  # noqa: E402
 
 _MATCH_FIELDS = ("club_match_id", "competition_id", "opponent", "lineup")

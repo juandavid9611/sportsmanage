@@ -7,7 +7,7 @@ import pytest
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
 
-from core.participation import from_booker
+from core.participation_legacy import from_booker
 from services.participation_reads import ParticipationReads
 from services.public_club_service import PublicClubService
 from services.user_service import UserService
