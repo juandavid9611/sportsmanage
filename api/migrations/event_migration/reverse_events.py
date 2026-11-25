@@ -6,7 +6,9 @@ Only events with `app_written_at >= --since` are copied (put_item: the old item 
 never another account's item). PITR must be ENABLED on the three old tables (exit 3); the dry run prints every write
 (table, id and attribute names).
 Events deleted in the app after the cut cannot be reversed (there is no tombstone): their old items stay as they
-were at the copy and are listed by the reconcile. Dry run by default.
+were at the copy and are listed by the reconcile. Likewise it cannot remove a side the event dropped after the cut
+(for example the club match of an event that left its competition, or a calendar event that was deleted): the
+inverted event no longer has that side, so its old item is left as it was. Dry run by default.
 
 Usage:
     python -m migrations.event_migration.reverse_events --env prod --since 2026-12-01T03:00:00+00:00 \

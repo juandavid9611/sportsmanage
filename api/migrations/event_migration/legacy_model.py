@@ -296,6 +296,8 @@ def _canonical(value: Any) -> Any:
     return value
 
 
+# The digest covers the SOURCE items only, not the build logic: after a change to build_event, existing copies keep
+# their digest, so a forced refresh (or a purge and re-copy) is needed to rebuild them.
 def digest(sources: Sources) -> str:
     """sha256 of the canonical JSON of the group's source items (stable across reads: Decimal and int compare
     equal, keys sorted). Guards the delta refresh: an unchanged group has the same digest."""
