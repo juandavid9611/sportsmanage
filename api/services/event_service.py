@@ -153,13 +153,14 @@ class EventService:
             raise EventValidationError("Competition not found in this workspace")
 
     def create(self, body: dict[str, Any], account_id: str, *, on_calendar: bool = True, notify: bool = True,
-               event_id: str | None = None) -> dict[str, Any]:
+               event_id: str | None = None, has_details: bool = True) -> dict[str, Any]:
         """Create an event. `on_calendar` gives it a calendar id (its own id: the legacy /calendar lists it); a
         match in a competition gets its own id as `club_match_id` (D4). `notify` sends the in-app notice the old
         calendar create sent."""
         self.writes.check()
         now = self._clock()
-        item = new_event(body, event_id=event_id or self._new_id(), account_id=account_id, now=now)
+        item = new_event(body, event_id=event_id or self._new_id(), account_id=account_id, now=now,
+                         has_details=has_details)
         self._check_competition(item.get("competition_id"), item["workspace_id"], account_id)
         if on_calendar:
             item["calendar_event_id"] = item["id"]

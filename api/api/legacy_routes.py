@@ -95,7 +95,10 @@ async def create_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
                 raise HTTPException(status_code=400,
                                     detail=f"Club match {put.clubMatchId} not found in this workspace")
             body.pop("workspace_id", None)
-            internal = {} if on_calendar(match) else {"calendar_event_id": match["id"]}
+            # The old code created the details record at this moment: the match now has details (bookers, score).
+            internal = {"has_details": True}
+            if not on_calendar(match):
+                internal["calendar_event_id"] = match["id"]
             event = svc.update(match["id"], account_id, {**body, "opponent": body.get("title")}, internal=internal)
             svc.notify_created(event, account_id)
         else:
@@ -276,8 +279,9 @@ async def create_match(tournament_id: str, body: MatchIn, workspace_id: str = Qu
     _competition(svc, tournament_id, workspace_id, account_id)
     with event_errors():
         validate_match_date(body.date)
+        # A competition match that is not on the calendar had no details record in the old model.
         event = svc.create(match_create_body(workspace_id, tournament_id, body.date, body.rival), account_id,
-                           on_calendar=False, notify=False)
+                           on_calendar=False, notify=False, has_details=False)
     return to_match_item(event)
 
 

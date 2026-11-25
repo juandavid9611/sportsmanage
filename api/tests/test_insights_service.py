@@ -14,8 +14,10 @@ def ms(days_ago):
     return (NOW - timedelta(days=days_ago)).isoformat()
 
 
-def event(tid, kind="match", days_ago=3, group="ws1", scores=None):
+def event(tid, kind="match", days_ago=3, group="ws1", scores=None, details=True):
     t = {"id": tid, "type": kind, "start_at": ms(days_ago), "workspace_id": group}
+    if details:
+        t["has_details"] = True
     if scores is not None:
         t["scores"] = scores
     return t
@@ -109,8 +111,9 @@ def build(memberships, events=None, rows=None, player=False, days_clock=NOW):
 
 
 def test_migrated_events_without_details_never_count():
-    events = [event("m1", scores={"home": 2, "away": 1}), event("cm_m2", scores={"home": 9, "away": 0}),
-             event("cal_c3", scores={"home": 9, "away": 0})]
+    events = [event("m1", scores={"home": 2, "away": 1}), event("cm_m2", scores={"home": 9, "away": 0}, details=False),
+             event("cal_c3", scores={"home": 9, "away": 0}, details=False),
+             event("new_match", scores={"home": 0, "away": 0}, details=False)]  # a competition match, no details
     svc, _, _, _m = build([membership("admin")], events, [])
     cards = {c["id"]: c for c in svc.get("competitive", user_id="a", account_id="acc1")["cards"]}
     assert cards["team_record"]["stats"]["played"] == 1

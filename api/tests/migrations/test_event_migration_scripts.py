@@ -41,7 +41,7 @@ def db(finance_db, monkeypatch):  # noqa: F811
                                        "tournament_id": "ct1", "date": "2025-11-24", "rival": "vs Rojos",
                                        "calendar_event_id": "c1"})
     t("test-ClubMatch").put_item(Item={"id": "m2", "account_id": "acc1", "workspace_id": "ws1",
-                                       "tournament_id": "ct1", "date": "2025-12-01", "rival": "Azules"})
+                                       "tournament_id": "ct1", "date": "2026-12-15", "rival": "Azules"})
     t("test-Calendar").put_item(Item={"id": "c3", "account_id": "acc1", "title": "Sin fecha", "category": "money",
                                       "event_start": "garbage", "user_group": "ws1"})
     return finance_db
@@ -81,6 +81,9 @@ def test_dry_run_reports_and_writes_nothing(db, capsys):
     out = capsys.readouterr().out
     assert "calendar: 2" in out and "detail_only: 1" in out and "match_only: 1" in out
     assert "no_start: 1" in out and "cal_c3" in out
+    # cm_m2 (2026-12-15) is in the future of NOW: a match-only event, no details (no bookers until it is put on the
+    # calendar); the owner sees how many there are.
+    assert "match_only with a future start (no details until put on the calendar): 1" in out
     assert "vs Rojos" not in out  # ids and field names only, never values
     assert club_events(db) == {}
 

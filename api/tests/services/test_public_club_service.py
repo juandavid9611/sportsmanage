@@ -104,7 +104,7 @@ def booker(name, approved=True, **extra):
 
 def match(title, start_days, home=None, away=None, bookers=None):
     t = {
-        "id": f"event_{title}", "type": "match", "title": title, "start_at": iso(start_days),
+        "id": f"event_{title}", "has_details": True, "type": "match", "title": title, "start_at": iso(start_days),
         "bookers": bookers or {},
     }
     if home is not None:
@@ -114,7 +114,7 @@ def match(title, start_days, home=None, away=None, bookers=None):
 
 def training(start_days, bookers=None):
     return {
-        "id": f"event_tr{start_days}", "type": "training", "title": "Entrenamiento",
+        "id": f"event_tr{start_days}", "has_details": True, "type": "training", "title": "Entrenamiento",
         "start_at": iso(start_days), "bookers": bookers or {},
     }
 
@@ -232,10 +232,15 @@ class TestAggregates(unittest.TestCase):
         self.assertEqual(out["recentMatches"][0]["date"][:10], "2027-01-14")
         self.assertEqual(out["recentMatches"][1]["date"][:10], "2027-01-02")
 
-    def test_migrated_events_without_details_are_not_counted(self):
+    def test_events_without_details_are_not_counted(self):
         t = match("X", -1, 5, 0)
-        t["id"] = "cm_m1"
+        t["id"], t["has_details"] = "cm_m1", False
         self.assertEqual(build(events=[t]).get_overview("vittoriacd")["stats"]["matchesPlayed"], 0)
+
+    def test_a_competition_match_created_without_details_is_not_counted(self):
+        t = match("Liga", -1, 0, 0)  # a match created after R2 straight on a competition: no details, no score yet
+        del t["has_details"]
+        self.assertEqual(build(events=[t]).get_overview("vittoriacd")["stats"]["draws"], 0)
 
     def test_other_event_types_ignored(self):
         t = match("X", -1, 5, 0)

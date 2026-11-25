@@ -142,7 +142,8 @@ def test_a_full_group_merges_the_three_sources_with_d12_precedence():
         "bookers": {"u1": {"id": "u1", "goals": 1}}, "scores": {"home": Decimal("2"), "away": Decimal("1")},
         "images": ["k/1.jpg"], "services": ["match"], "content": "<p>x</p>", "tags": ["a"], "publish": "draft",
         "staff": ["u9"], "opponent": "vs Rojos", "competition_id": "ct1", "lineup": {"entries": [], "saved_at": NOW},
-        "calendar_event_id": "c1", "club_match_id": "m1", "created_at": "2026-01-01T10:00:00", "updated_at": NOW,
+        "calendar_event_id": "c1", "club_match_id": "m1", "has_details": True, "created_at": "2026-01-01T10:00:00",
+        "updated_at": NOW,
         "migrated_at": NOW, "migration_digest": item["migration_digest"],
     }
     assert len(item["migration_digest"]) == 64
@@ -180,7 +181,8 @@ def test_a_calendar_only_event_is_prefixed_and_keeps_its_legacy_id():
 def test_absent_values_are_omitted_never_none_and_index_keys_never_empty():
     item = build_event(Sources(tour={"id": "t9", "account_id": "acc1", "user_group": "", "available": {
         "startDate": "garbage"}, "content": None, "bookers": "malformed"}), NOW)
-    assert item == {"id": "t9", "account_id": "acc1", "type": "other", "all_day": False, "created_at": NOW,
+    assert item == {"id": "t9", "account_id": "acc1", "type": "other", "all_day": False, "has_details": True,
+                    "created_at": NOW,
                     "updated_at": NOW, "migrated_at": NOW, "migration_digest": item["migration_digest"]}
     assert None not in item.values()
     assert build_event(Sources(), NOW) is None
@@ -279,13 +281,32 @@ def test_the_golden_sources_round_trip_except_what_the_dry_run_reports_as_diverg
 def test_invert_of_an_app_created_event_rebuilds_a_paired_calendar_tour_and_match():
     event = {"id": "e1", "account_id": "acc1", "workspace_id": "ws1", "type": "match", "category": "match",
              "title": "vs Azules", "start_at": START, "end_at": END, "all_day": False, "opponent": "Azules",
-             "competition_id": "ct1", "club_match_id": "e1", "created_at": NOW, "updated_at": NOW}
+             "competition_id": "ct1", "club_match_id": "e1", "calendar_event_id": "e1", "has_details": True,
+             "created_at": NOW, "updated_at": NOW}
     back = invert(event)
     assert back.calendar["id"] == "e1" and back.tour["id"] == "e1" and back.match["id"] == "e1"
     assert tour_paired(back.calendar, back.tour) and match_paired(back.calendar, back.match)
     assert back.calendar["event_start"] == START_MS and back.tour["available"] == {"startDate": START_MS,
                                                                                     "endDate": END_MS}
     assert back.match["date"] == "2025-11-24" and back.match["rival"] == "Azules"
+
+
+def test_invert_never_invents_items_from_the_id():
+    plain = {"id": "e2", "account_id": "acc1", "title": "x", "start_at": START}
+    assert invert(plain) == Sources()  # an app event with no calendar id, no details, no match
+    match_only = {**plain, "id": "e3", "club_match_id": "e3", "competition_id": "ct1", "opponent": "Azules"}
+    back = invert(match_only)  # a competition match created after R2, never on the calendar
+    assert back.calendar is None and back.tour is None and back.match["id"] == "e3"
+    assert "calendar_event_id" not in back.match
+    linked_cm = {**plain, "id": "cm_m9", "club_match_id": "m9", "calendar_event_id": "cm_m9", "has_details": True}
+    back = invert(linked_cm)  # a migrated match put on the calendar after R2: the old code had all three
+    assert back.calendar["id"] == "cm_m9" and back.tour["id"] == "cm_m9" and back.match["id"] == "m9"
+
+
+def test_migrated_events_carry_the_details_marker():
+    groups = {event_id_for(g): build_event(g, NOW) for g in FIXTURE_GROUPS}
+    assert groups["t1"]["has_details"] is True and groups["t4"]["has_details"] is True
+    assert groups["cm_m5"]["has_details"] is False and groups["cal_c7"]["has_details"] is False
 
 
 def test_invert_of_a_migrated_detail_only_event_has_no_calendar():

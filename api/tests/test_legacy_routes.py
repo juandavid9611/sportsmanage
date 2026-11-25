@@ -245,7 +245,8 @@ def migrated(svc):
     svc.repo.create({"id": "tour_old", "account_id": ACC, "workspace_id": WS, "type": "match", "category": "match",
                      "title": "vs Viejos", "start_at": "2025-11-24T16:00:00+00:00", "all_day": False,
                      "participants": {}, "bookers": {}, "calendar_event_id": "cal-old", "club_match_id": "m-old",
-                     "competition_id": "ct-golden", "opponent": "vs Viejos", "migration_digest": "d"})
+                     "competition_id": "ct-golden", "opponent": "vs Viejos", "migration_digest": "d",
+                     "has_details": True})
     svc.repo.create({"id": "cal_c2", "account_id": ACC, "workspace_id": WS, "type": "other", "category": "money",
                      "title": "Cuota", "start_at": "2025-11-30T16:00:00+00:00", "all_day": True,
                      "participants": {}, "calendar_event_id": "c2", "migration_digest": "d"})
@@ -337,7 +338,7 @@ def test_delete_tour_of_a_competition_match_is_409_and_keeps_it(legacy):
     assert res.status_code == 409 and "torneo" in res.json()["detail"]
     assert svc.repo.get("tour_old", ACC) is not None
     svc.repo.create({"id": "plain", "account_id": ACC, "workspace_id": WS, "type": "training", "title": "x",
-                     "start_at": "2025-11-24T16:00:00+00:00"})
+                     "start_at": "2025-11-24T16:00:00+00:00", "has_details": True})
     assert client.delete("/tours/plain", params=W).status_code == 200 and svc.repo.get("plain", ACC) is None
 
 
@@ -350,3 +351,51 @@ def test_put_calendar_with_another_group_moves_the_event_like_the_old_route(lega
     assert svc.repo.get("cal_c2", ACC)["workspace_id"] == "ws-other"
     with pytest.raises(Exception):
         svc.update("cal_c2", ACC, {"workspace_id": "ws-third"})  # the /events path still refuses a move
+
+
+def test_a_migrated_match_put_on_the_calendar_gets_details_bookers_and_counts(legacy):
+    client, svc, ctx = legacy
+    svc.repo.create({"id": "cm_m7", "account_id": ACC, "workspace_id": WS, "type": "match", "category": "match",
+                     "title": "Rojos", "opponent": "Rojos", "start_at": "2025-11-24T05:00:00+00:00", "all_day": True,
+                     "competition_id": "ct-golden", "club_match_id": "m7", "migration_digest": "d",
+                     "has_details": False})
+    assert client.get("/tours/cm_m7").status_code == 404  # no details record yet, as in the old model
+    res = client.post("/calendar", params=W, json={"id": "x", "title": "vs Rojos", "category": "match",
+                                                   "start": 1764000000000, "end": 1764007200000,
+                                                   "description": None, "group": WS, "clubMatchId": "m7"})
+    assert res.status_code == 200 and res.json()["tourId"] == "cm_m7"
+    assert client.post("/calendar/cm_m7/participate", params=W, json={"value": True}).status_code == 200
+    stored = svc.repo.get("cm_m7", ACC)
+    assert stored["has_details"] is True and "u-admin" in stored["bookers"]
+    from repositories.participation_repo_ddb import ParticipationRepo
+    assert "cm_m7#u-admin" in {r["id"] for r in ParticipationRepo().list_by_event("cm_m7", ACC)}
+    assert client.get("/tours/cm_m7").status_code == 200
+    client.put("/tours/cm_m7", params=W, json={"scores": {"home": 1, "away": 0}})
+    from services.user_service import UserService
+    users = UserService(None, None, None, None, event_repo=svc.repo, membership_svc=None, get_account_svc=None)
+    assert users.get_wins_draws_loses(ACC, WS)["wins"] == 1
+
+
+def test_deleting_the_calendar_entry_keeps_the_details_in_tours(legacy):
+    client, svc, _ = legacy
+    created = client.post("/calendar", params=W, json={"id": "x", "title": "Entreno", "category": "training",
+                                                       "start": 1764000000000, "end": 1764007200000,
+                                                       "description": None, "group": WS}).json()
+    client.post(f"/calendar/{created['id']}/participate", params=W, json={"value": True})
+    assert client.delete(f"/calendar/{created['id']}", params=W).status_code == 200
+    stored = svc.repo.get(created["id"], ACC)
+    assert stored["has_details"] is True and "calendar_event_id" not in stored and "u-admin" in stored["bookers"]
+    assert created["id"] in {t["id"] for t in client.get("/tours", params=W).json()}
+    assert created["id"] not in {c["id"] for c in client.get("/calendar", params=W).json()}
+
+
+def test_a_competition_match_created_after_r2_has_no_details_and_does_not_count(legacy):
+    client, svc, _ = legacy
+    match = client.post("/club-tournaments/ct-golden/matches", params=W,
+                        json={"date": "2025-11-20", "rival": "Azules"}).json()
+    stored = svc.repo.get(match["id"], ACC)
+    assert stored["has_details"] is False
+    assert match["id"] not in {t["id"] for t in client.get("/tours", params=W).json()}
+    from services.user_service import UserService
+    users = UserService(None, None, None, None, event_repo=svc.repo, membership_svc=None, get_account_svc=None)
+    assert users.get_wins_draws_loses(ACC, WS)["draws"] == 0  # an unscored 0-0 would have been a draw

@@ -19,8 +19,8 @@ MATCH_PREFIX = "cm_"
 EVENT_ATTRIBUTES = (
     "id", "account_id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
     "description", "color", "participants", "bookers", "scores", "images", "services", "content", "tags", "publish",
-    "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id", "created_at",
-    "updated_at", "migrated_at", "migration_digest", "app_written_at",
+    "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id", "has_details",
+    "created_at", "updated_at", "migrated_at", "migration_digest", "app_written_at",
 )
 # Stored only: the tenant and the migration/app write markers never leave the API.
 INTERNAL_ATTRIBUTES = ("account_id", "migrated_at", "migration_digest", "app_written_at")
@@ -65,10 +65,13 @@ def event_type(category: Any) -> str:
 
 
 def has_details(item: dict[str, Any]) -> bool:
-    """Whether the event has details (bookers, results, images). Every event has them except a migrated
-    calendar-only ("cal_") or match-only ("cm_") one; the RSVP rule writes bookers only on events that have them,
-    as the old participate wrote bookers only when the calendar event had details."""
-    return not str(item.get("id", "")).startswith((CAL_PREFIX, MATCH_PREFIX))
+    """Whether the event has details (bookers, results, images): the stored `has_details` marker, never the id.
+
+    The copy sets it when the old group had a details record; every event created on the calendar or as details gets
+    it, a competition match created without a calendar entry does not, and putting such a match on the calendar sets
+    it (the old code created the details then). The RSVP rule writes bookers only on events that have it, and the
+    readers count only those events, as the old code counted only the details records."""
+    return item.get("has_details") is True
 
 
 # ── wire view ──
@@ -185,7 +188,8 @@ def _dedup(values: Iterable[str | None]) -> list[str]:
     return out
 
 
-def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str) -> dict[str, Any]:
+def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
+              has_details: bool = True) -> dict[str, Any]:
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
     event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
     fields = _validate_fields(body)
@@ -216,6 +220,7 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str)
         "created_at": now,
         "updated_at": now,
         "app_written_at": now,
+        "has_details": has_details,
     }
     return {k: v for k, v in item.items() if v is not None}
 

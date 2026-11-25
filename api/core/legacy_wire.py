@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel
 
-from core.events import BOGOTA, CAL_PREFIX, MATCH_PREFIX
+from core.events import BOGOTA, has_details
 
 # ── the old request bodies (moved from api/schemas/calendar.py and api/schemas/tours.py, unchanged) ──
 
@@ -97,12 +97,8 @@ def on_calendar(event: dict[str, Any]) -> bool:
 
 
 def has_tour(event: dict[str, Any]) -> bool:
-    """Whether the old model had a Tour for this event: not a migrated calendar-only or match-only event, and not a
-    match created on a competition that was never put on the calendar (the old code created the tour then)."""
-    event_id = str(event.get("id", ""))
-    if event_id.startswith((CAL_PREFIX, MATCH_PREFIX)):
-        return False
-    return not (event.get("club_match_id") == event_id and not on_calendar(event))
+    """Whether the old model had a details record for this event: the stored `has_details` marker."""
+    return has_details(event)
 
 
 def is_match(event: dict[str, Any]) -> bool:

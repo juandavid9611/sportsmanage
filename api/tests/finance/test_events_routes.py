@@ -42,7 +42,7 @@ def world(finance_db, monkeypatch):
     repo.create({"id": "ev1", "account_id": ACC, "workspace_id": "ws1", "type": "match", "category": "match",
                  "title": "vs Rojos", "start_at": START, "all_day": False, "participants": {},
                  "bookers": {"u-player": {"id": "u-player", "name": "Jugador", "goals": 0}},
-                 "competition_id": "ct1", "club_match_id": "ev1", "calendar_event_id": "ev1",
+                 "competition_id": "ct1", "club_match_id": "ev1", "calendar_event_id": "ev1", "has_details": True,
                  "lineup": {"saved_at": START, "entries": [{"roster_entry_id": "r1", "called_up": True}]}})
     repo.create({"id": "foreign", "account_id": OTHER_ACC, "workspace_id": "ws1", "type": "match",
                  "title": "otra cuenta", "start_at": START, "participants": {}, "bookers": {}})

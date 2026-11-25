@@ -48,10 +48,13 @@ def load(names: dict[str, str], now: str):
     return built, by_id, link_anomalies(calendars, tours, matches)
 
 
-def report(built: dict, groups: dict, anomalies: dict) -> None:
+def report(built: dict, groups: dict, anomalies: dict, now: str | None = None) -> None:
     print("Events by origin:")
     for name, count in sorted(Counter(origin(g) for g in groups.values()).items()):
         print(f"  {name}: {count}")
+    future = [i for i, g in groups.items() if origin(g) == "match_only" and now
+              and (built[i].get("start_at") or "") > now]
+    print(f"  match_only with a future start (no details until put on the calendar): {len(future)}")
     print("Anomalies (ids):")
     for key, ids in anomalies.items():
         if ids:
@@ -117,7 +120,7 @@ def run(env: str, *, execute: bool = False, refresh: bool = False, function: str
             return common.EXIT_NOT_FROZEN
     now = now or datetime.now(timezone.utc).isoformat()
     built, groups, anomalies = load(names, now)
-    report(built, groups, anomalies)
+    report(built, groups, anomalies, now)
     stored = {item["id"]: item for item in common.scan_all(names["ClubEvent"])}
     plan = plan_refresh(built, stored)
     target = common.table(names["ClubEvent"])

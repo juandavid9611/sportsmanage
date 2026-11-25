@@ -69,11 +69,11 @@ USERS = [{"id": "u1", "name": "Ana", "avatarUrl": "https://cdn/ana.png"},
          {"id": "u2", "name": "Beto", "avatarUrl": None}]
 
 USER_EVENTS = [
-    {"id": "t1", "account_id": ACC, "type": "match",
+    {"id": "t1", "has_details": True, "account_id": ACC, "type": "match",
      "bookers": {"u1": bk("u1", goals=2, assists=1), "u2": bk("u2", late=True, goals=1)}},
-    {"id": "t2", "account_id": ACC, "type": "training",
+    {"id": "t2", "has_details": True, "account_id": ACC, "type": "training",
      "bookers": {"u1": bk("u1", late=True), "u2": bk("u2", approved=False, assists=2)}},
-    {"id": "t3", "account_id": ACC, "type": "match", "bookers": {}},
+    {"id": "t3", "has_details": True, "account_id": ACC, "type": "match", "bookers": {}},
     # A migrated calendar-only event had no event: never counted (same numbers as before).
     {"id": "cal_c9", "account_id": ACC, "type": "match"},
 ]
@@ -123,10 +123,10 @@ def test_user_reader_on_falls_back_when_the_repo_fails(name):
 
 
 def test_wins_draws_loses_counts_the_match_events_with_details():
-    events = [{"id": "w1", "type": "match", "title": "Vs A", "scores": {"home": 2, "away": 1}},
-              {"id": "w2", "type": "match", "title": "Vs B", "scores": {"home": 1, "away": 1}},
-              {"id": "w3", "type": "match", "title": "Vs C", "scores": {"home": 0, "away": 3}},
-              {"id": "w4", "type": "training", "title": "E", "scores": {"home": 0, "away": 0}},
+    events = [{"id": "w1", "has_details": True, "type": "match", "title": "Vs A", "scores": {"home": 2, "away": 1}},
+              {"id": "w2", "has_details": True, "type": "match", "title": "Vs B", "scores": {"home": 1, "away": 1}},
+              {"id": "w3", "has_details": True, "type": "match", "title": "Vs C", "scores": {"home": 0, "away": 3}},
+              {"id": "w4", "has_details": True, "type": "training", "title": "E", "scores": {"home": 0, "away": 0}},
               {"id": "cm_m1", "type": "match", "title": "sin detalle"}]
     out = user_svc(events).get_wins_draws_loses(ACC, "ws")
     assert (out["wins"], out["draws"], out["loses"]) == (1, 1, 1)
@@ -161,13 +161,13 @@ def vms(day):
 
 
 VOTE_EVENTS = [
-    {"id": "v1", "account_id": ACC, "type": "training", "start_at": vms(3),
+    {"id": "v1", "has_details": True, "account_id": ACC, "type": "training", "start_at": vms(3),
      "bookers": {"u1": bk("u1", goals=1), "u2": bk("u2", approved=False)}},
-    {"id": "v2", "account_id": ACC, "type": "training", "start_at": vms(10),
+    {"id": "v2", "has_details": True, "account_id": ACC, "type": "training", "start_at": vms(10),
      "bookers": {"u1": bk("u1"), "u2": bk("u2")}},
-    {"id": "v3", "account_id": ACC, "type": "match", "start_at": vms(12),
+    {"id": "v3", "has_details": True, "account_id": ACC, "type": "match", "start_at": vms(12),
      "bookers": {"u1": bk("u1", goals=2, assists=1, mvp=True), "u2": bk("u2", goals=1)}},
-    {"id": "v4", "account_id": ACC, "type": "match", "start_at": "2026-08-03T12:00:00+00:00",
+    {"id": "v4", "has_details": True, "account_id": ACC, "type": "match", "start_at": "2026-08-03T12:00:00+00:00",
      "bookers": {"u1": bk("u1", goals=9)}},
     {"id": "cal_v5", "account_id": ACC, "type": "training", "start_at": vms(4)},  # no details: never counted
 ]
@@ -233,10 +233,10 @@ def public_booker(uid, approved=True):
 
 
 PUBLIC_EVENTS = [
-    {"id": "p1", "account_id": ACC, "type": "match", "title": "Vs Rojo", "start_at": iso(-3),
+    {"id": "p1", "has_details": True, "account_id": ACC, "type": "match", "title": "Vs Rojo", "start_at": iso(-3),
      "scores": {"home": 2, "away": 1},
      "bookers": {"id-a": public_booker("a"), "id-b": public_booker("b", approved=False)}},
-    {"id": "p2", "account_id": ACC, "type": "training", "title": "Entreno", "start_at": iso(-1),
+    {"id": "p2", "has_details": True, "account_id": ACC, "type": "training", "title": "Entreno", "start_at": iso(-1),
      "bookers": {"id-a": public_booker("a")}},
     {"id": "cm_p3", "account_id": ACC, "type": "match", "title": "sin detalle", "start_at": iso(-2)},
 ]
@@ -303,7 +303,7 @@ def test_shadow_parity_raises_no_alert():
 
 
 def test_on_mode_empty_name_is_empty_string_not_none():
-    events = [{"id": "t1", "account_id": ACC, "type": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
+    events = [{"id": "t1", "has_details": True, "account_id": ACC, "type": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
     got = USER_READERS["top_goals_and_assists"](user_svc(events, reads("on", Repo(rows_for(events)))))
     assert got[0]["name"] == ""
 

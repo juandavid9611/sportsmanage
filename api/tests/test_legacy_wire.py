@@ -8,15 +8,14 @@ START = "2025-11-24T16:00:00+00:00"  # 11:00 Bogota
 
 
 def test_which_old_views_an_event_has():
-    assert has_tour({"id": "tour_1"}) and not has_tour({"id": "cal_c1"}) and not has_tour({"id": "cm_m1"})
-    assert not has_tour({"id": "e1", "club_match_id": "e1"})  # a competition match never put on the calendar
-    assert has_tour({"id": "e1", "club_match_id": "e1", "calendar_event_id": "e1"})
+    assert has_tour({"id": "cm_m1", "has_details": True}) and not has_tour({"id": "tour_1"})
+    assert not has_tour({"id": "e1", "club_match_id": "e1", "has_details": False})  # a match never on the calendar
     assert on_calendar({"calendar_event_id": "c1"}) and not on_calendar({"id": "e1"})
 
 
 def test_calendar_item_has_every_old_key_with_epoch_ms_and_the_account():
     item = to_calendar_item({"id": "t1", "account_id": "acc1", "workspace_id": "ws1", "title": "x",
-                             "start_at": START, "calendar_event_id": "c1", "club_match_id": "m1"})
+                             "start_at": START, "calendar_event_id": "c1", "club_match_id": "m1", "has_details": True})
     assert item == {"id": "c1", "account_id": "acc1", "title": "x", "category": None, "start": 1764000000000,
                     "end": None, "allDay": False, "group": "ws1", "location": None, "description": None,
                     "color": None, "participants": {}, "createTour": True, "tourId": "t1", "clubMatchId": "m1"}

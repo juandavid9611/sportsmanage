@@ -24,7 +24,7 @@ def test_the_wire_is_d7_and_never_carries_internal_attributes():
         "id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
         "description", "color", "participants", "bookers", "scores", "images", "services", "content", "tags",
         "publish", "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id",
-        "created_at", "updated_at")
+        "has_details", "created_at", "updated_at")
     assert set(EVENT_ATTRIBUTES) == set(WIRE_FIELDS) | set(INTERNAL_ATTRIBUTES)
 
 
@@ -61,9 +61,17 @@ def test_event_type_keeps_training_and_match_only():
         "training", "match", "other", "other", "other"]
 
 
-def test_only_migrated_calendar_only_and_match_only_events_have_no_details():
-    assert has_details({"id": "event_1"}) and has_details({"id": "a1b2"})
-    assert not has_details({"id": "cal_c1"}) and not has_details({"id": "cm_m1"})
+def test_details_come_from_the_stored_marker_never_from_the_id():
+    assert has_details({"id": "cm_m1", "has_details": True}) and has_details({"id": "a1b2", "has_details": True})
+    for item in ({"id": "event_1"}, {"id": "a1b2", "has_details": False}, {"id": "x", "has_details": "yes"}):
+        assert not has_details(item)
+
+
+def test_a_new_event_has_details_unless_told_otherwise_and_the_body_cannot_set_it():
+    assert new_event(body(), event_id="e", account_id="a", now=NOW)["has_details"] is True
+    assert new_event(body(), event_id="e", account_id="a", now=NOW, has_details=False)["has_details"] is False
+    with pytest.raises(EventValidationError, match="Unknown"):
+        new_event(body(has_details=False), event_id="e", account_id="a", now=NOW)
 
 
 # ── create ──
@@ -82,7 +90,7 @@ def test_a_new_event_gets_the_old_defaults_and_the_write_markers():
         "title": "vs Rojos", "start_at": START, "end_at": END, "all_day": False, "location": "Cancha 1",
         "participants": {}, "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "services": ["match"],
         "content": "", "tags": [], "publish": "draft", "staff": [], "created_at": NOW, "updated_at": NOW,
-        "app_written_at": NOW}
+        "app_written_at": NOW, "has_details": True}
 
 
 def test_services_default_from_the_group_and_the_category_like_the_old_builder():
@@ -170,7 +178,7 @@ def test_update_checks_the_window_against_the_stored_dates_and_refuses_an_empty_
 # ── RSVP (ported from services/test_calendar_participate and the old participation hook tests) ──
 
 def event(participants=None, bookers=None, event_id="e1"):
-    return {"id": event_id, "participants": participants or {}, "bookers": bookers or {}}
+    return {"id": event_id, "participants": participants or {}, "bookers": bookers or {}, "has_details": True}
 
 
 def booker(**over):
@@ -194,6 +202,11 @@ def test_sign_up_adds_the_participant_and_a_default_booker():
 def test_signing_up_twice_does_not_duplicate_or_reset_stats():
     item = event({"user-1": "Franco Test"}, {"user-1": booker(goals=2, assists=1, mvp=True)})
     assert apply_rsvp(item, USER, True) == []
+
+
+def test_a_migrated_match_with_the_marker_gets_bookers_whatever_its_id():
+    assert ("bookers", "user-1", new_booker("user-1", "Franco Test")) in apply_rsvp(
+        {"id": "cm_m1", "participants": {}, "has_details": True}, USER, True)
 
 
 def test_an_event_without_details_only_records_the_participant():
@@ -237,10 +250,10 @@ def test_signing_up_again_after_a_kept_withdrawal_keeps_the_stats():
 
 
 def test_missing_or_malformed_maps_count_as_empty_and_the_input_is_not_changed():
-    item = {"id": "e1", "participants": "broken"}
+    item = {"id": "e1", "participants": "broken", "has_details": True}
     after = rsvp(item, True)
     assert after["participants"] == {"user-1": "Franco Test"} and "user-1" in after["bookers"]
-    assert item == {"id": "e1", "participants": "broken"}
+    assert item == {"id": "e1", "participants": "broken", "has_details": True}
 
 
 # ── booker fields (ported from the old booker patch) ──

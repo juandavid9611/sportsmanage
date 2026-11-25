@@ -271,6 +271,7 @@ def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
         "lineup": _if(m.get("lineup"), dict),
         "calendar_event_id": _first(c.get("id")),
         "club_match_id": _first(m.get("id")),
+        "has_details": bool(t),
         "created_at": _earliest(t.get("created_at"), m.get("created_at")) or now,
         "updated_at": now,
         "migrated_at": now,
@@ -323,18 +324,16 @@ def _clean(item: dict[str, Any]) -> dict[str, Any]:
 def invert(event: dict[str, Any]) -> Sources:
     """The Calendar, Tour and ClubMatch items an Event stands for (for the rollback copy into the old tables).
 
-    - Calendar: the legacy `calendar_event_id`; an app-created event (no `migration_digest`) gets one with its own id,
-      as the old app always had a calendar event. A migrated detail-only or match-only event gets none.
-    - Tour: every event whose id is not "cal_"/"cm_" (the tour id IS the event id).
-    - ClubMatch: when the event has a `club_match_id`.
+    From the markers only, never from the id (no phantom items):
+    - Calendar: when the event has a `calendar_event_id` (that id);
+    - Tour: when `has_details` is True (the tour id IS the event id);
+    - ClubMatch: when the event has a `club_match_id` (that id).
     Pointers between the rebuilt items are set both ways (they pair again). Dates go back as epoch milliseconds
     (D11) and the match date as the America/Bogota date of `start_at`."""
     event_id = event["id"]
     account_id = event["account_id"]
     calendar_id = event.get("calendar_event_id")
-    if not calendar_id and "migration_digest" not in event and not event_id.startswith((CAL_PREFIX, MATCH_PREFIX)):
-        calendar_id = event_id
-    tour_id = None if event_id.startswith((CAL_PREFIX, MATCH_PREFIX)) else event_id
+    tour_id = event_id if event.get("has_details") is True else None
     match_id = event.get("club_match_id")
     start_ms, end_ms = _epoch_ms(event.get("start_at")), _epoch_ms(event.get("end_at"))
 
