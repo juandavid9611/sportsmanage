@@ -43,7 +43,6 @@ import { Form, Field, schemaHelper } from 'src/components/hook-form';
 import { ProductComboEditor } from './product-combo-editor';
 import {
   isCombo,
-  newEditorItem,
   comboToEditor,
   editorToCombo,
   comboEditorError,
@@ -164,12 +163,9 @@ function buildProductPayload(data, currentProduct, comboEditor) {
 }
 
 // A new combo starts with what every pretemporada combo has: registration + uniform.
-// A new combo starts with one empty item; the admin picks the products already created.
+// A new combo starts empty: "Agregar productos al combo" adds one item per product.
 function initialComboEditor(product) {
-  if (isCombo(product)) return comboToEditor(product.combo);
-  const editor = comboToEditor(null);
-  editor.items = [newEditorItem()];
-  return editor;
+  return isCombo(product) ? comboToEditor(product.combo) : comboToEditor(null);
 }
 
 // ----------------------------------------------------------------------

@@ -6,6 +6,7 @@ import {
   isCombo,
   cartKey,
   slugKey,
+  splitItem,
   orderLine,
   comboLineId,
   itemProduct,
@@ -23,6 +24,7 @@ import {
   selectionSummary,
   orderComboSummary,
   selectionsPayload,
+  addProductsAsItems,
 } from './combo-logic.js';
 /* eslint-enable import/extensions */
 
@@ -243,4 +245,44 @@ test('shop: only published products (drafts stay in Productos)', () => {
     ['a', 'c']
   );
   assert.deepEqual(publishedOnly(undefined), []);
+});
+
+test('admin: adding several products makes one item each; split separates a joined item', () => {
+  let editor = comboToEditor(null);
+  editor = addProductsAsItems(editor, ['unif', 'medias'], CATALOG);
+  assert.deepEqual(
+    editor.items.map((i) => [i.name, i.productIds, i.choice]),
+    [
+      ['Uniforme', ['unif'], false],
+      ['Medias y gemeleras', ['medias'], false],
+    ]
+  );
+  // adding one that is already an item does not repeat it
+  assert.equal(addProductsAsItems(editor, ['unif'], CATALOG).items.length, 2);
+
+  // a joined item (e.g. saved as "Uniforme o Medias") is split in place, keeping the stored key first
+  const joined = {
+    ...newEditorItem(['unif', 'medias'], 'Uniforme o Medias'),
+    key: 'uniforme_o_medias',
+  };
+  const split = splitItem(
+    { items: [newEditorItem([], 'Inscripción'), joined] },
+    joined.localId,
+    CATALOG
+  );
+  assert.deepEqual(
+    split.items.map((i) => [i.name, i.productIds, i.key]),
+    [
+      ['Inscripción', [], ''],
+      ['Uniforme', ['unif'], 'uniforme_o_medias'],
+      ['Medias y gemeleras', ['medias'], ''],
+    ]
+  );
+});
+
+test('admin: without "the buyer picks" an item keeps a single product', () => {
+  const item = { ...newEditorItem(['chaq', 'saco'], 'Chaqueta o saco'), choice: false };
+  assert.deepEqual(editorToCombo({ items: [item] }).items[0].productIds, ['chaq']);
+  assert.equal(newEditorItem(['chaq', 'saco']).choice, true);
+  assert.equal(newEditorItem(['chaq']).choice, false);
 });

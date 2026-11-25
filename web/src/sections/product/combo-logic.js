@@ -30,14 +30,46 @@ export function isCombo(product) {
 // Editor del admin
 
 let seq = 0;
-export function newEditorItem(productIds = [], name = '') {
+// `choice` = quien compra elige uno de varios productos (p. ej. Chaqueta o saco). Sin `choice`, el ítem es un
+// solo producto (o ninguno: solo existe en el combo, como la inscripción).
+export function newEditorItem(productIds = [], name = '', choice = productIds.length > 1) {
   seq += 1;
   return {
     localId: `ci_${Date.now().toString(36)}_${seq}`,
     key: '',
     name,
     productIds: [...productIds],
+    choice,
   };
+}
+
+// "Agregar productos al combo": un ítem por producto, con el nombre del producto (no se repiten los que ya
+// están como ítem de un solo producto).
+export function addProductsAsItems(editor, productIds, products) {
+  const already = new Set(
+    (editor?.items || []).filter((item) => !item.choice).flatMap((item) => item.productIds || [])
+  );
+  const added = (productIds || [])
+    .filter((id) => !already.has(id))
+    .map((id) => newEditorItem([id], (products || []).find((p) => p.id === id)?.name || '', false));
+  return { ...editor, items: [...(editor?.items || []), ...added] };
+}
+
+// "Separar": un ítem con varios productos pasa a ser un ítem por producto, en el mismo lugar.
+export function splitItem(editor, localId, products) {
+  const items = [];
+  (editor?.items || []).forEach((item) => {
+    if (item.localId !== localId || (item.productIds || []).length < 2) {
+      items.push(item);
+      return;
+    }
+    item.productIds.forEach((id, index) => {
+      const name = (products || []).find((p) => p.id === id)?.name || '';
+      // the first one keeps the stored key (orders already point at it)
+      items.push({ ...newEditorItem([id], name, false), key: index === 0 ? item.key : '' });
+    });
+  });
+  return { ...editor, items };
 }
 
 // Productos que se pueden meter en un combo: los del club que no son combos (ni el combo mismo).
@@ -97,7 +129,11 @@ export function editorToCombo(editor) {
       key = slugKey(item.name, taken);
       taken.push(key);
     }
-    return { key, name: (item.name || '').trim(), productIds: [...(item.productIds || [])] };
+    // Without "the buyer picks" an item is one product (or none).
+    const productIds = item.choice
+      ? [...(item.productIds || [])]
+      : (item.productIds || []).slice(0, 1);
+    return { key, name: (item.name || '').trim(), productIds };
   });
   const allow = !!editor?.allowInstallments;
   return {

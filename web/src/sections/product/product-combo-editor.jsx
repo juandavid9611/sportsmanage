@@ -21,18 +21,22 @@ import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 import { Iconify } from 'src/components/iconify';
 
 import {
+  splitItem,
   newEditorItem,
   suggestItemName,
   MAX_COMBO_ITEMS,
   MAX_INSTALLMENTS,
   componentOptions,
+  addProductsAsItems,
   MAX_PRODUCTS_PER_ITEM,
 } from './combo-logic';
 
 // ----------------------------------------------------------------------
-// Editor del combo (formulario de producto, solo admin). Cada ítem elige uno o varios productos ya
-// creados (varios = quien compra elige uno, p. ej. Chaqueta o saco). Controlado: `value` = estado
-// de combo-logic.js (comboToEditor / editorToCombo), `onChange(next)`; `products` = catálogo.
+// Editor del combo (formulario de producto, solo admin). Cada ítem es un producto de la tienda (o
+// ninguno: solo existe en el combo, como la inscripción). "Agregar productos al combo" crea un ítem
+// por producto. Solo cuando se activa "quien compra elige", un ítem tiene varios productos (p. ej.
+// Chaqueta o saco). Controlado: `value` = estado de combo-logic.js (comboToEditor / editorToCombo),
+// `onChange(next)`; `products` = catálogo.
 
 export function ProductComboEditor({ value, onChange, products, productsLoading, selfId }) {
   const { t } = useTranslation();
@@ -51,12 +55,54 @@ export function ProductComboEditor({ value, onChange, products, productsLoading,
     setItems(next);
   };
 
+  // The item name follows its products until the admin writes their own.
+  const setProducts = (item, productIds) => {
+    const suggested = suggestItemName(item.productIds, products);
+    const followName = !item.name.trim() || item.name === suggested;
+    updateItem(item.localId, {
+      productIds,
+      ...(followName ? { name: suggestItemName(productIds, products) } : {}),
+    });
+  };
+
   const describe = (product) => {
     const parts = [];
     if (product.sizes?.length) parts.push(product.sizes.join(', '));
+    if (product.colors?.length) parts.push(product.colors.join(' / '));
     if (product.personalization) parts.push(t('label_combo_personalized_short'));
     if (product.publish === 'draft') parts.push(t('label_combo_draft_short'));
     return parts.join(' · ');
+  };
+
+  const productPickerProps = {
+    size: 'small',
+    options,
+    loading: productsLoading,
+    isOptionEqualToValue: (option, selected) => option.id === selected.id,
+    getOptionLabel: (option) => option.name || '',
+    renderOption: (props, option) => (
+      <li {...props} key={option.id}>
+        <Avatar src={option.coverUrl} variant="rounded" sx={{ width: 32, height: 32, mr: 1.5 }} />
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="body2" noWrap>
+            {option.name}
+          </Typography>
+          <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
+            {describe(option)}
+          </Typography>
+        </Box>
+      </li>
+    ),
+    renderTags: (selected, getTagProps) =>
+      selected.map((option, i) => (
+        <Chip
+          {...getTagProps({ index: i })}
+          key={option.id}
+          label={option.name}
+          size="small"
+          variant="soft"
+        />
+      )),
   };
 
   return (
@@ -69,6 +115,32 @@ export function ProductComboEditor({ value, onChange, products, productsLoading,
         <Alert severity="info">{t('label_combo_no_products')}</Alert>
       )}
 
+      {/* Several products at once: one item each (Uniforme, Medias...). */}
+      {!!options.length && (
+        <Autocomplete
+          {...productPickerProps}
+          multiple
+          value={[]}
+          disabled={items.length >= MAX_COMBO_ITEMS}
+          onChange={(event, next) =>
+            onChange(
+              addProductsAsItems(
+                value,
+                next.map((p) => p.id),
+                products
+              )
+            )
+          }
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label={t('label_combo_add_products')}
+              helperText={t('label_combo_add_products_help')}
+            />
+          )}
+        />
+      )}
+
       {items.map((item, index) => (
         <Card
           key={item.localId}
@@ -76,65 +148,6 @@ export function ProductComboEditor({ value, onChange, products, productsLoading,
         >
           <Stack direction="row" spacing={1} alignItems="flex-start">
             <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
-              <Autocomplete
-                multiple
-                size="small"
-                options={options}
-                loading={productsLoading}
-                value={item.productIds.map((id) => byId[id] || { id, name: id })}
-                isOptionEqualToValue={(option, selected) => option.id === selected.id}
-                getOptionLabel={(option) => option.name || ''}
-                getOptionDisabled={() => item.productIds.length >= MAX_PRODUCTS_PER_ITEM}
-                onChange={(event, next) => {
-                  const productIds = next.map((p) => p.id);
-                  const suggested = suggestItemName(item.productIds, products);
-                  // The name follows the products until the admin writes their own.
-                  const followName = !item.name.trim() || item.name === suggested;
-                  updateItem(item.localId, {
-                    productIds,
-                    ...(followName ? { name: suggestItemName(productIds, products) } : {}),
-                  });
-                }}
-                renderOption={(props, option) => (
-                  <li {...props} key={option.id}>
-                    <Avatar
-                      src={option.coverUrl}
-                      variant="rounded"
-                      sx={{ width: 32, height: 32, mr: 1.5 }}
-                    />
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="body2" noWrap>
-                        {option.name}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
-                        {describe(option)}
-                      </Typography>
-                    </Box>
-                  </li>
-                )}
-                renderTags={(selected, getTagProps) =>
-                  selected.map((option, i) => (
-                    <Chip
-                      {...getTagProps({ index: i })}
-                      key={option.id}
-                      label={option.name}
-                      size="small"
-                      variant="soft"
-                    />
-                  ))
-                }
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    label={t('label_combo_item_products')}
-                    helperText={
-                      item.productIds.length > 1
-                        ? t('label_combo_item_choice_help')
-                        : t('label_combo_item_products_help')
-                    }
-                  />
-                )}
-              />
               <TextField
                 size="small"
                 label={t('label_combo_item_name')}
@@ -143,6 +156,85 @@ export function ProductComboEditor({ value, onChange, products, productsLoading,
                 onChange={(event) => updateItem(item.localId, { name: event.target.value })}
                 inputProps={{ maxLength: 80 }}
               />
+
+              {item.choice ? (
+                <Autocomplete
+                  {...productPickerProps}
+                  multiple
+                  value={item.productIds.map((id) => byId[id] || { id, name: id })}
+                  getOptionDisabled={() => item.productIds.length >= MAX_PRODUCTS_PER_ITEM}
+                  onChange={(event, next) =>
+                    setProducts(
+                      item,
+                      next.map((p) => p.id)
+                    )
+                  }
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label={t('label_combo_item_choice_products')}
+                      helperText={t('label_combo_item_choice_help')}
+                    />
+                  )}
+                />
+              ) : (
+                <Autocomplete
+                  {...productPickerProps}
+                  value={
+                    item.productIds[0]
+                      ? byId[item.productIds[0]] || {
+                          id: item.productIds[0],
+                          name: item.productIds[0],
+                        }
+                      : null
+                  }
+                  onChange={(event, next) => setProducts(item, next ? [next.id] : [])}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label={t('label_combo_item_products')}
+                      helperText={t('label_combo_item_products_help')}
+                    />
+                  )}
+                />
+              )}
+
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={1}
+                sx={{ flexWrap: 'wrap', rowGap: 1 }}
+              >
+                <FormControlLabel
+                  control={
+                    <Switch
+                      size="small"
+                      checked={!!item.choice}
+                      onChange={(event) =>
+                        updateItem(item.localId, {
+                          choice: event.target.checked,
+                          productIds: event.target.checked
+                            ? item.productIds
+                            : item.productIds.slice(0, 1),
+                        })
+                      }
+                    />
+                  }
+                  label={
+                    <Typography variant="body2">{t('label_combo_item_choice_toggle')}</Typography>
+                  }
+                />
+                {item.choice && item.productIds.length > 1 && (
+                  <Button
+                    size="small"
+                    variant="soft"
+                    startIcon={<Iconify icon="solar:list-bold" />}
+                    onClick={() => onChange(splitItem(value, item.localId, products))}
+                  >
+                    {t('label_combo_item_split')}
+                  </Button>
+                )}
+              </Stack>
             </Stack>
             <Stack>
               <Tooltip title={t('label_combo_move_up')}>
@@ -187,7 +279,7 @@ export function ProductComboEditor({ value, onChange, products, productsLoading,
           variant="soft"
           startIcon={<Iconify icon="mingcute:add-line" />}
           disabled={items.length >= MAX_COMBO_ITEMS}
-          onClick={() => setItems([...items, newEditorItem()])}
+          onClick={() => setItems([...items, newEditorItem([], '', false)])}
         >
           {t('label_combo_add_item')}
         </Button>
