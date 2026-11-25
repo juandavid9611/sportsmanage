@@ -50,6 +50,7 @@ TABLE_OUTPUTS: dict[str, str] = {
     "club_tournament": "ClubTournamentTableName",
     "club_roster": "ClubRosterEntryTableName",
     "club_match": "ClubMatchTableName",
+    "club_event": "ClubEventTableName",
     "notification": "NotificationTableName",
 }
 LOGICAL_IDS: dict[str, str] = {}  # clave de tabla -> ID logico, solo para tablas sin CfnOutput
@@ -167,7 +168,7 @@ DIRECT_ATTR: dict[str, str] = {
     **{k: "account_id" for k in (
         "workspace", "payment_request", "calendar", "tour", "product", "order", "file",
         "tournament", "votation", "tournament_invitation", "training_session",
-        "club_tournament", "club_roster", "club_match")},
+        "club_tournament", "club_roster", "club_match", "club_event")},
 }
 BY_TOURNAMENT = {"tournament_team", "tournament_player", "tournament_match"}  # via tournament_id
 BY_MATCH = {"tournament_match_event"}                                         # via match_id

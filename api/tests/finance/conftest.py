@@ -76,6 +76,15 @@ TABLES = {
         ("workspace_start_index", "workspace_id", "start_at", S),
         ("competition_index", "competition_id", "start_at", S),
     ]),
+    # Canonical club event (R1 of remove-tour-term): what Tour, Calendar and ClubMatch hold; legacy ids resolve via the sparse indexes.
+    "ClubEvent": ("CLUB_EVENT_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("account_start_index", "account_id", "start_at", S),
+        ("workspace_start_index", "workspace_id", "start_at", S),
+        ("competition_index", "competition_id", "start_at", S),
+        ("calendar_index", "calendar_event_id", "id", S),
+        ("match_index", "club_match_id", "id", S),
+    ]),
 }
 
 

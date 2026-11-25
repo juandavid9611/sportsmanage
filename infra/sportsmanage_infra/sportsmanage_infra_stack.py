@@ -110,6 +110,7 @@ class SportsManageInfraStack(Stack):
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             point_in_time_recovery=True,
+            removal_policy=RemovalPolicy.RETAIN,
         )
 
         calendar_table.add_global_secondary_index(
@@ -131,6 +132,7 @@ class SportsManageInfraStack(Stack):
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             point_in_time_recovery=True,
+            removal_policy=RemovalPolicy.RETAIN,
         )
 
         tour_table.add_global_secondary_index(
@@ -366,6 +368,16 @@ class SportsManageInfraStack(Stack):
             ("account_start_index", "account_id", "start_at"),
             ("workspace_start_index", "workspace_id", "start_at"),
             ("competition_index", "competition_id", "start_at"),
+        ])
+
+        # Canonical club event (training, match, other): what Tour, Calendar and ClubMatch held. Ids frozen at migration
+        # (old tour id, "cal_<calendar id>", "cm_<match id>"); legacy ids resolve through calendar_index / match_index.
+        club_event_table = club_table("ClubEvent", [
+            ("account_start_index", "account_id", "start_at"),
+            ("workspace_start_index", "workspace_id", "start_at"),
+            ("competition_index", "competition_id", "start_at"),
+            ("calendar_index", "calendar_event_id", "id"),
+            ("match_index", "club_match_id", "id"),
         ])
 
         # ── Tournaments Feature ──────────────────────────────────────────
@@ -640,6 +652,7 @@ class SportsManageInfraStack(Stack):
                 "FINANCE_TOURNAMENT_TABLE_NAME": finance_tournament_table.table_name,
                 "PARTICIPATION_TABLE_NAME": participation_table.table_name,
                 "EVENT_TABLE_NAME": event_table.table_name,
+                "CLUB_EVENT_TABLE_NAME": club_event_table.table_name,
                 "LINEUP_MIRROR": "on",
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
@@ -782,6 +795,10 @@ class SportsManageInfraStack(Stack):
             value=club_match_table.table_name,
             description="Name of the ClubMatch table")
 
+        CfnOutput(self, "ClubEventTableName",
+            value=club_event_table.table_name,
+            description="Name of the ClubEvent table")
+
         CfnOutput(self, "NotificationTableName",
             value=notification_table.table_name,
             description="Name of the Notification table")
@@ -838,6 +855,7 @@ class SportsManageInfraStack(Stack):
         finance_tournament_table.grant_read_write_data(api);
         participation_table.grant_read_write_data(api)
         event_table.grant_read_write_data(api)
+        club_event_table.grant_read_write_data(api)
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")
         pool.grant(api, "cognito-idp:AdminGetUser")
