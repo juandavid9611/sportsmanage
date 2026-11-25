@@ -399,3 +399,12 @@ def test_a_competition_match_created_after_r2_has_no_details_and_does_not_count(
     from services.user_service import UserService
     users = UserService(None, None, None, None, event_repo=svc.repo, membership_svc=None, get_account_svc=None)
     assert users.get_wins_draws_loses(ACC, WS)["draws"] == 0  # an unscored 0-0 would have been a draw
+
+
+def test_post_tours_ignores_a_client_sent_id(legacy):
+    client, svc, _ = legacy
+    svc.repo.create({"id": "victim", "account_id": "acc-other", "workspace_id": "x", "title": "otra cuenta"})
+    res = client.post("/tours", params=W, json={"id": "victim", "name": "Amistoso", "eventType": "match",
+                                                "available": {"startDate": 1764000000000}})
+    assert res.status_code == 200 and res.json()["id"] != "victim"
+    assert svc.repo.get("victim", "acc-other")["title"] == "otra cuenta"

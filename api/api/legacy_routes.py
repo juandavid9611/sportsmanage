@@ -179,8 +179,8 @@ async def create_tour(put_tour: PutTour, workspace_id: str = Query(...), account
     elif put_tour.group != workspace_id:
         raise HTTPException(status_code=400, detail="Tour group must match workspace_id")
     with event_errors():
-        event = svc.create(tour_body(put_tour, only_set=False), account_id, on_calendar=False, notify=False,
-                           event_id=put_tour.id or None)
+        # A client-sent id is ignored: the old code honoured it, a fresh uuid can never collide or be guessed.
+        event = svc.create(tour_body(put_tour, only_set=False), account_id, on_calendar=False, notify=False)
     return to_tour_item(event, _images(svc))
 
 
