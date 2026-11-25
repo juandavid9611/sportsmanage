@@ -61,7 +61,7 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 
 | Until | Paths |
 |---|---|
-| R4 (legacy routes removed) | API: done (the adapters, their tests and golden fixtures are deleted); web `routes/legacy-paths.js`, `ic-tour.svg` |
+| R4 (done 2026-11-25) | nothing left: the API adapters (`/calendar`, `/tours`, club match routes), their tests and golden fixtures, the web redirects of the old `/dashboard/tour/*` pages (`routes/legacy-paths.js`; old links now land on the not-found page) and `ic-tour.svg` are deleted |
 | R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` (stored rows of the old tables for the migration tests), `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
 | forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py`, `web/src/utils/no-tour-term.test.js` |
 
@@ -69,4 +69,4 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 `(?i)(?<!walk)(?<!pho)tour(?!nament)` (so `tournament`, `walktour` and `photoUrl` do not count), skips the
 guided-tour stoplist and fails on any other hit outside the allowlist above. Shrink the allowlist at each release.
 `web/src/utils/no-tour-term.test.js` (`node --test`) does the same for the tracked files of `web/src` (names and
-content; allowlist: `routes/legacy-paths.js` until R4, `components/walktour/**`, itself).
+content; allowlist since R4: `components/walktour/**` and itself; the guided-tour stoplist lines are skipped).
