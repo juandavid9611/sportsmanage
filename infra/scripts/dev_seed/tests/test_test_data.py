@@ -184,17 +184,21 @@ class ClubShapeTests(unittest.TestCase):
             self.assertEqual(len(rows), 14)
             self.assertEqual(sum("guest_name" in r for r in rows), 2)
             self.assertEqual(len({r["user_id"] for r in rows if "user_id" in r}), 12)
-        self.assertEqual(len(self.club["club_match"]), 10)
+        self.assertEqual(len(self.club["club_event"]), 10)
 
     def test_matches_and_lineups(self):
-        for m in self.club["club_match"]:
-            self.assertTrue({"id", "account_id", "workspace_id", "tournament_id", "date", "rival",
-                             "calendar_event_id", "lineup", "created_at", "updated_at"} <= set(m))
-            date.fromisoformat(m["date"])
-            past = date.fromisoformat(m["date"]) < TODAY
-            self.assertEqual(m["lineup"] is not None, past)
+        from zoneinfo import ZoneInfo
+        for m in self.club["club_event"]:
+            self.assertTrue({"id", "account_id", "workspace_id", "type", "title", "opponent", "competition_id",
+                             "club_match_id", "start_at", "all_day", "created_at", "updated_at"} <= set(m))
+            self.assertEqual((m["type"], m["club_match_id"], m["title"]), ("match", m["id"], m["opponent"]))
+            self.assertEqual((m["has_details"], m["scores"]), (False, {"home": 0, "away": 0}))
+            self.assertNotIn(None, m.values())
+            day = datetime.fromisoformat(m["start_at"]).astimezone(ZoneInfo("America/Bogota")).date()
+            past = day < TODAY
+            self.assertEqual("lineup" in m, past)
             if past:
-                roster = {r["id"] for r in self.club["club_roster"] if r["tournament_id"] == m["tournament_id"]}
+                roster = {r["id"] for r in self.club["club_roster"] if r["tournament_id"] == m["competition_id"]}
                 ids = [e["roster_entry_id"] for e in m["lineup"]["entries"]]
                 self.assertTrue(set(ids) <= roster and len(ids) == len(set(ids)))
                 self.assertIn("saved_at", m["lineup"])
@@ -305,7 +309,7 @@ class RunnerTests(unittest.TestCase):
     def test_kind_filter(self):
         sess, ddb = session()
         summary = execute(sess, kind="club", confirm=True)
-        self.assertEqual(set(summary["tables"]), {"club_tournament", "club_roster", "club_match"})
+        self.assertEqual(set(summary["tables"]), {"club_tournament", "club_roster", "club_event"})
         self.assertFalse(any(t.endswith("-product") for t, _ in ddb.puts))
 
     def test_missing_owner_warns_and_skips_orders(self):
@@ -374,9 +378,9 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(summary["tables"]["product"]["deleted"], 8)
 
     def test_reset_kind_limits_scope(self):
-        before = len(self.ddb.data[d("club_match")])
+        before = len(self.ddb.data[d("club_event")])
         self.reset(kind="shop")
-        self.assertEqual(len(self.ddb.data[d("club_match")]), before)
+        self.assertEqual(len(self.ddb.data[d("club_event")]), before)
         self.assertEqual(self.ddb.data[d("product")], [])
 
     def test_reset_does_not_touch_users_or_accounts(self):

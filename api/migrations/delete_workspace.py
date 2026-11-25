@@ -7,8 +7,8 @@ DELETE /workspaces/{id}: default_workspace, has_members, has_events. There is no
 caller here, so ANY membership counts as a member (remove them first).
 
 The operator must set the table names explicitly on the command line, e.g.:
-    WORKSPACE_TABLE_NAME=... MEMBERSHIPS_TABLE_NAME=... CALENDAR_TABLE_NAME=... \
-    TOUR_TABLE_NAME=... ACCOUNT_TABLE_NAME=... AWS_DEFAULT_REGION=... \
+    WORKSPACE_TABLE_NAME=... MEMBERSHIPS_TABLE_NAME=... CLUB_EVENT_TABLE_NAME=... \
+    ACCOUNT_TABLE_NAME=... AWS_DEFAULT_REGION=... \
     python migrations/delete_workspace.py --account-id ACC --workspace-id WS [--confirm]
 
 Dry-run by default; --confirm deletes. Prints only ids, counts and the reason.
@@ -19,16 +19,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-REQUIRED_ENV = ("WORKSPACE_TABLE_NAME", "MEMBERSHIPS_TABLE_NAME", "CALENDAR_TABLE_NAME",
-                "TOUR_TABLE_NAME", "ACCOUNT_TABLE_NAME")
+REQUIRED_ENV = ("WORKSPACE_TABLE_NAME", "MEMBERSHIPS_TABLE_NAME", "CLUB_EVENT_TABLE_NAME", "ACCOUNT_TABLE_NAME")
 
 
 def build_service():
     # Imported lazily so the env check happens before any boto3 table object is created
     from repositories.account_repo_ddb import AccountRepo
-    from repositories.calendar_repo_ddb import CalendarRepo
+    from repositories.event_repo_ddb import EventRepo
     from repositories.membership_repo_ddb import MembershipRepo
-    from repositories.tour_repo_ddb import TourRepo
     from repositories.workspace_repo_ddb import WorkspaceRepo
     from services.account_service import AccountService
     from services.membership_service import MembershipService
@@ -39,8 +37,7 @@ def build_service():
         WorkspaceRepo(),
         membership_svc,
         account_svc=AccountService(AccountRepo(), membership_svc),
-        calendar_repo=CalendarRepo(),
-        tour_repo=TourRepo(),
+        event_repo=EventRepo(),
     )
 
 

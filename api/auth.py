@@ -300,7 +300,7 @@ def product_enforcement() -> str:
 
 
 def _alert_product(outcome: str, account_id: str, actual: str, expected: str, mode: str, request) -> None:
-    """Slack notice about a product mismatch. Uses the route template (e.g. /tours/{tour_id}) when known so
+    """Slack notice about a product mismatch. Uses the route template (e.g. /events/{event_id}) when known so
     ids do not defeat the suppression window. Never raises."""
     try:
         if request is not None:

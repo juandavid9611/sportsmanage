@@ -20,13 +20,12 @@ FastAPI 0.115+ backend deployed as AWS Lambda via the Mangum adapter (`handler =
 ### Layered structure
 
 ```
-api/           → FastAPI routers; one file per domain (tours, users, calendar, …)
+api/           → FastAPI routers; one file per domain (events, users, payments, …)
 api/schemas/   → Pydantic request/response models
 services/      → Business logic — no HTTP, no DB access
 repositories/  → DynamoDB + S3 only; one file per entity
 di.py          → Manual dependency injection; all service/repo wiring lives here
 core/          → Cross-cutting: logging, error handlers, request context, camelCase aliasing
-builders/      → Complex object construction (e.g., tour_builder.py)
 migrations/    → One-off data migration scripts (run manually)
 ```
 
@@ -43,6 +42,20 @@ When adding a new domain: create the router in `api/`, schemas in `api/schemas/`
 - `get_account_id` — resolves account from `X-Account-Id` header or `account_id` query param
 - `PermissionChecker(["admin"])` — account-level role guard, used as a `Depends()`
 - `WorkspacePermissionChecker(["admin"])` — workspace-level role guard
+
+### Club events
+
+One canonical `Event` per club event (training, match, other) in the `ClubEvent` table: rules in `core/events.py`,
+storage in `repositories/event_repo_ddb.py` (`EventRepo`, `resolve` also accepts legacy calendar and match ids),
+reads and writes in `services/event_service.py` (`EventService`), routes in `api/events.py` (`/events`, snake_case).
+- Every event write checks `EventWrites` (`EVENT_WRITES=frozen` answers 503 during the migration freeze).
+- After each write `EventService` runs the Participation hooks (`ParticipationSync`, `EventLineupSync`) with the
+  stored event before and after; they never fail the request.
+- `api/legacy_routes.py` + `core/legacy_wire.py` serve the old calendar, details and club-match routes from the
+  same events until R4; `tests/test_legacy_routes.py` replays the golden fixtures of the retired code.
+- `migrations/event_migration/` is the one-off copy into `ClubEvent` and its tooling (deleted in R5).
+- Guards: `tests/test_no_old_tables.py` (no code reads the retired tables or their switches) and
+  `tests/test_no_tour_term.py` (the retired term stays out of the code; allowlist and history in `docs/NAMING.md`).
 
 ### API response format
 

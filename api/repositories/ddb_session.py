@@ -13,14 +13,6 @@ def user_table():
     return dynamodb.Table(os.getenv("USER_TABLE_NAME"))
 
 
-def calendar_table():
-    return dynamodb.Table(os.getenv("CALENDAR_TABLE_NAME"))
-
-
-def tour_table():
-    return dynamodb.Table(os.getenv("TOUR_TABLE_NAME"))
-
-
 def workspace_table():
     return dynamodb.Table(os.getenv("WORKSPACE_TABLE_NAME"))
 
@@ -89,10 +81,6 @@ def club_roster_table():
     return dynamodb.Table(os.getenv("CLUB_ROSTER_TABLE_NAME"))
 
 
-def club_match_table():
-    return dynamodb.Table(os.getenv("CLUB_MATCH_TABLE_NAME"))
-
-
 # ── Finance module (bank accounts, expenses, budget, payment submissions) ─────
 
 def bank_account_table():
@@ -127,8 +115,9 @@ def participation_table():
     return dynamodb.Table(os.getenv("PARTICIPATION_TABLE_NAME"))
 
 
-def event_table():
-    return dynamodb.Table(os.getenv("EVENT_TABLE_NAME"))
+def club_event_table():
+    """The canonical club Event (docs/NAMING.md): one record per club event."""
+    return dynamodb.Table(os.getenv("CLUB_EVENT_TABLE_NAME"))
 
 
 def finance_tournament_table():

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Script: Backfill Participation from Tour.bookers
+Script: Backfill Participation from the bookers of the canonical Events (ClubEvent)
 
-Creates one Participation per booker of every tour (id "{tour_id}#{user_id}"). Create-only: a Participation that
-already exists (written by the dual-write) is never overwritten. Reads Tour, writes only Participation.
+Creates one Participation per booker of every event (id "{event_id}#{user_id}"). Create-only: a Participation that
+already exists (written by the dual-write) is never overwritten. Reads ClubEvent, writes only Participation.
 Bookers that are not a dict are listed and skipped.
 
 Usage:
@@ -21,7 +21,7 @@ load_dotenv()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.participation import plan_backfill, same_environment  # noqa: E402
-from repositories.ddb_session import participation_table, tour_table  # noqa: E402
+from repositories.ddb_session import club_event_table, participation_table  # noqa: E402
 from repositories.participation_repo_ddb import ParticipationRepo  # noqa: E402
 
 
@@ -38,18 +38,18 @@ def scan_all(table, **scan_kwargs) -> list[dict]:
 
 
 def run(execute: bool) -> int:
-    tours_table = tour_table()
-    print(f"Tour table: {tours_table.name}")
+    events_table = club_event_table()
+    print(f"ClubEvent table: {events_table.name}")
     participations_table = participation_table()
     print(f"Participation table: {participations_table.name}")
-    if not same_environment(tours_table.name, participations_table.name):
+    if not same_environment(events_table.name, participations_table.name):
         print("ABORT: one table is dev and the other is not. Check the environment variables.")
         return 2
-    tours = scan_all(tours_table, ConsistentRead=True)
-    items, skipped = plan_backfill(tours, datetime.now(timezone.utc).isoformat())
-    print(f"{len(tours)} tours, {len(items)} bookers to mirror, {len(skipped)} skipped")
-    for tour_id, user_id in skipped:
-        print(f"  SKIPPED malformed booker {user_id} on {tour_id}")
+    events = scan_all(events_table, ConsistentRead=True)
+    items, skipped = plan_backfill(events, datetime.now(timezone.utc).isoformat())
+    print(f"{len(events)} events, {len(items)} bookers to mirror, {len(skipped)} skipped")
+    for event_id, user_id in skipped:
+        print(f"  SKIPPED malformed booker {user_id} on {event_id}")
     if not execute:
         print("[DRY RUN] Nothing written. Run with --execute to apply.")
         return 0
@@ -61,7 +61,7 @@ def run(execute: bool) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Backfill Participation from Tour.bookers (create-only)")
+    parser = argparse.ArgumentParser(description="Backfill Participation from the event bookers (create-only)")
     parser.add_argument("--execute", action="store_true", help="Apply the change (default: dry run)")
     sys.exit(run(parser.parse_args().execute))
 

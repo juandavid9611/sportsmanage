@@ -1,4 +1,7 @@
-"""Club tournaments API — the club's participation in external tournaments: roster, matches, lineups.
+"""Club tournaments API — the club's participation in external tournaments: the competition and its roster.
+
+The matches and lineups of a competition are club Events: `/events?competition_id=` and the legacy
+`/club-tournaments/{id}/matches*` routes in api/legacy_routes.py.
 
 Club accounts only. Reads are open to every workspace role; writes need admin or coach.
 """
@@ -12,9 +15,6 @@ from auth import (
     get_current_user,
 )
 from api.schemas.club_tournaments import (
-    LineupEntryStatPatch,
-    LineupIn,
-    MatchIn,
     RosterBulkIn,
     RosterEntryIn,
     RosterEntryUpdate,
@@ -37,8 +37,11 @@ router = APIRouter(
 
 def _run(fn, what: str = "Tournament"):
     """Map service errors to HTTP: invalid input 400, missing 404."""
+    from services.event_writes import WritesFrozen
     try:
         result = fn()
+    except WritesFrozen as e:  # a cascade into the competition's match events during the migration freeze
+        raise HTTPException(status_code=503, detail=e.detail)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if result is None or result is False:
@@ -168,79 +171,3 @@ async def remove_roster_entry(
 ):
     _run(lambda: svc.remove_roster_entry(tournament_id, entry_id, workspace_id, account_id), "Roster entry")
     return {"deleted_roster_entry_id": entry_id}
-
-
-# ── Matches and lineups ──────────────────────────────────────────────
-
-@router.get("/{tournament_id}/matches", dependencies=[Depends(ALL_ROLES)])
-async def list_matches(
-    tournament_id: str,
-    workspace_id: str = Query(...),
-    account_id: str = Depends(get_account_id),
-    svc: ClubTournamentService = Depends(get_club_tournament_service),
-):
-    return _run(lambda: svc.list_matches(tournament_id, workspace_id, account_id))
-
-
-@router.post("/{tournament_id}/matches", dependencies=[Depends(MANAGERS)])
-async def create_match(
-    tournament_id: str,
-    body: MatchIn,
-    workspace_id: str = Query(...),
-    account_id: str = Depends(get_account_id),
-    svc: ClubTournamentService = Depends(get_club_tournament_service),
-):
-    return _run(lambda: svc.create_match(tournament_id, workspace_id, account_id, body))
-
-
-@router.put("/{tournament_id}/matches/{match_id}", dependencies=[Depends(MANAGERS)])
-async def update_match(
-    tournament_id: str,
-    match_id: str,
-    body: MatchIn,
-    workspace_id: str = Query(...),
-    account_id: str = Depends(get_account_id),
-    svc: ClubTournamentService = Depends(get_club_tournament_service),
-):
-    return _run(lambda: svc.update_match(tournament_id, match_id, workspace_id, account_id, body), "Match")
-
-
-@router.delete("/{tournament_id}/matches/{match_id}", dependencies=[Depends(MANAGERS)])
-async def delete_match(
-    tournament_id: str,
-    match_id: str,
-    workspace_id: str = Query(...),
-    account_id: str = Depends(get_account_id),
-    svc: ClubTournamentService = Depends(get_club_tournament_service),
-):
-    _run(lambda: svc.delete_match(tournament_id, match_id, workspace_id, account_id), "Match")
-    return {"deleted_match_id": match_id}
-
-
-@router.put("/{tournament_id}/matches/{match_id}/lineup", dependencies=[Depends(MANAGERS)])
-async def save_lineup(
-    tournament_id: str,
-    match_id: str,
-    body: LineupIn,
-    workspace_id: str = Query(...),
-    account_id: str = Depends(get_account_id),
-    svc: ClubTournamentService = Depends(get_club_tournament_service),
-):
-    return _run(lambda: svc.save_lineup(tournament_id, match_id, workspace_id, account_id, body), "Match")
-
-
-@router.patch("/{tournament_id}/matches/{match_id}/lineup/{roster_entry_id}", dependencies=[Depends(MANAGERS)])
-async def patch_lineup_entry_stat(
-    tournament_id: str,
-    match_id: str,
-    roster_entry_id: str,
-    body: LineupEntryStatPatch,
-    workspace_id: str = Query(...),
-    account_id: str = Depends(get_account_id),
-    svc: ClubTournamentService = Depends(get_club_tournament_service),
-):
-    """Set one stat (goals, assists, mvp, late, yellowCard, redCard) of a called-up player. Returns the match."""
-    return _run(
-        lambda: svc.patch_lineup_entry_stat(tournament_id, match_id, roster_entry_id, workspace_id, account_id, body),
-        "Match",
-    )

@@ -13,8 +13,9 @@ NOW = 1_800_000_000.0  # fixed "now": 2027-01-15T08:00:00Z
 DAY = 86400
 
 
-def ms(offset_days: float) -> int:
-    return int((NOW + offset_days * DAY) * 1000)
+def iso(offset_days: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(NOW + offset_days * DAY, tz=timezone.utc).isoformat()
 
 
 class FakeAccountRepo:
@@ -45,14 +46,14 @@ class FakeWorkspaceRepo:
         return [{"id": f"ws{i}", "name": f"Sub {i}", "plan": "ws-plan-secret", "logo_key": "wslogo.png"} for i in range(self.n)]
 
 
-class FakeTourRepo:
-    def __init__(self, tours):
-        self.tours = tours
+class FakeEventRepo:
+    def __init__(self, events):
+        self.events = events
         self.calls = []
 
     def list_for_public_overview(self, account_id, max_items):
         self.calls.append((account_id, max_items))
-        return self.tours
+        return self.events
 
 
 class FakeTournamentRepo:
@@ -103,8 +104,7 @@ def booker(name, approved=True, **extra):
 
 def match(title, start_days, home=None, away=None, bookers=None):
     t = {
-        "id": f"tour_{title}", "event_type": "match", "tour_name": title,
-        "available": {"startDate": ms(start_days), "endDate": ms(start_days + 0.1)},
+        "id": f"event_{title}", "has_details": True, "type": "match", "title": title, "start_at": iso(start_days),
         "bookers": bookers or {},
     }
     if home is not None:
@@ -114,12 +114,12 @@ def match(title, start_days, home=None, away=None, bookers=None):
 
 def training(start_days, bookers=None):
     return {
-        "id": f"tour_tr{start_days}", "event_type": "training", "tour_name": "Entrenamiento",
-        "available": {"startDate": ms(start_days)}, "bookers": bookers or {},
+        "id": f"event_tr{start_days}", "has_details": True, "type": "training", "title": "Entrenamiento",
+        "start_at": iso(start_days), "bookers": bookers or {},
     }
 
 
-def build(acc=None, tours=None, tournaments=None, teams=None, members=None, categories=3, accounts=None):
+def build(acc=None, events=None, tournaments=None, teams=None, members=None, categories=3, accounts=None):
     acc = acc if acc is not None else account()
     tournament_repo = FakeTournamentRepo(tournaments or [])
     tsvc = TournamentService(tournament_repo, team_repo=FakeTeamRepo(teams or {}), s3=FakeS3())
@@ -127,7 +127,7 @@ def build(acc=None, tours=None, tournaments=None, teams=None, members=None, cate
         account_repo=FakeAccountRepo(accounts if accounts is not None else {"vittoriacd": acc}),
         membership_repo=FakeMembershipRepo(members or []),
         workspace_repo=FakeWorkspaceRepo(categories),
-        tour_repo=FakeTourRepo(tours or []),
+        event_repo=FakeEventRepo(events or []),
         tournament_repo=tournament_repo,
         tournament_service=tsvc,
         s3=FakeS3(),
@@ -166,12 +166,12 @@ class TestNotFound(unittest.TestCase):
     def test_disabled_does_not_read_anything_else(self):
         svc = build(acc=account(enabled=False))
         svc.get_overview("vittoriacd")
-        self.assertEqual(svc.tour_repo.calls, [])
+        self.assertEqual(svc.event_repo.calls, [])
 
 
 class TestAggregates(unittest.TestCase):
     def test_wld_goals_pending_and_counts(self):
-        tours = [
+        events = [
             match("A", -10, 3, 1),   # win
             match("B", -9, 0, 0),    # draw
             match("C", -8, 1, 2),    # loss
@@ -180,7 +180,7 @@ class TestAggregates(unittest.TestCase):
             match("F", 5, 0, 0),     # future: not played even with scores
             training(-5), training(-4), training(3),
         ]
-        out = build(tours=tours, members=members(), categories=3).get_overview("vittoriacd")
+        out = build(events=events, members=members(), categories=3).get_overview("vittoriacd")
         s = out["stats"]
         self.assertEqual((s["matchesPlayed"], s["wins"], s["draws"], s["losses"]), (4, 2, 1, 1))
         self.assertEqual((s["goalsFor"], s["goalsAgainst"]), (6, 3))
@@ -189,25 +189,25 @@ class TestAggregates(unittest.TestCase):
         self.assertEqual(s["categories"], 3)
 
     def test_recent_matches_order_outcomes_and_pending(self):
-        tours = [match("A", -10, 3, 1), match("E", -6), match("C", -8, 1, 2), match("B", -9, 1, 1)]
-        out = build(tours=tours).get_overview("vittoriacd")
+        events = [match("A", -10, 3, 1), match("E", -6), match("C", -8, 1, 2), match("B", -9, 1, 1)]
+        out = build(events=events).get_overview("vittoriacd")
         self.assertEqual([m["title"] for m in out["recentMatches"]], ["E", "C", "B", "A"])
         self.assertEqual([m["outcome"] for m in out["recentMatches"]], ["pending", "loss", "draw", "win"])
         self.assertIsNone(out["recentMatches"][0]["homeScore"])
         self.assertEqual((out["recentMatches"][1]["homeScore"], out["recentMatches"][1]["awayScore"]), (1, 2))
 
     def test_attendance_pct(self):
-        tours = [
+        events = [
             training(-3, {"a": booker("a", True), "b": booker("b", True), "c": booker("c", False), "d": booker("d", False)}),
             match("A", -2, 1, 0, {"e": booker("e", True), "f": booker("f", False)}),
             training(-1),  # no bookers: ignored
             training(4, {"z": booker("z", True)}),  # future: ignored
         ]
-        s = build(tours=tours).get_overview("vittoriacd")["stats"]
+        s = build(events=events).get_overview("vittoriacd")["stats"]
         self.assertEqual(s["averageAttendancePct"], 50.0)
 
     def test_attendance_null_without_data(self):
-        s = build(tours=[training(-1), match("A", -2, 1, 0)]).get_overview("vittoriacd")["stats"]
+        s = build(events=[training(-1), match("A", -2, 1, 0)]).get_overview("vittoriacd")["stats"]
         self.assertIsNone(s["averageAttendancePct"])
 
     def test_decimal_and_string_scores(self):
@@ -215,33 +215,43 @@ class TestAggregates(unittest.TestCase):
         t["scores"] = {"home": Decimal("2"), "away": "1"}
         bad = match("B", -3)
         bad["scores"] = {"home": "x", "away": None}
-        out = build(tours=[t, bad]).get_overview("vittoriacd")
+        out = build(events=[t, bad]).get_overview("vittoriacd")
         self.assertEqual(out["stats"]["wins"], 1)
         self.assertEqual(out["stats"]["matchesPlayed"], 1)
         self.assertEqual(out["recentMatches"][1]["outcome"], "pending")
 
     def test_iso_and_second_timestamps_parse_and_bad_dates_skipped(self):
-        iso = match("ISO", 0, 1, 0)
-        iso["available"] = {"startDate": "2027-01-02T10:00:00.000Z"}
+        iso_ = match("ISO", 0, 1, 0)
+        iso_["start_at"] = "2027-01-02T10:00:00.000Z"
         sec = match("SEC", -1, 0, 1)
-        sec["available"] = {"startDate": int(NOW - DAY)}
+        sec["start_at"] = int(NOW - DAY)
         junk = match("JUNK", -1, 1, 1)
-        junk["available"] = {"startDate": "not a date"}
-        out = build(tours=[iso, sec, junk]).get_overview("vittoriacd")
+        junk["start_at"] = "not a date"
+        out = build(events=[iso_, sec, junk]).get_overview("vittoriacd")
         self.assertEqual(out["stats"]["matchesPlayed"], 2)
         self.assertEqual(out["recentMatches"][0]["date"][:10], "2027-01-14")
         self.assertEqual(out["recentMatches"][1]["date"][:10], "2027-01-02")
 
+    def test_events_without_details_are_not_counted(self):
+        t = match("X", -1, 5, 0)
+        t["id"], t["has_details"] = "cm_m1", False
+        self.assertEqual(build(events=[t]).get_overview("vittoriacd")["stats"]["matchesPlayed"], 0)
+
+    def test_a_competition_match_created_without_details_is_not_counted(self):
+        t = match("Liga", -1, 0, 0)  # a match created after R2 straight on a competition: no details, no score yet
+        del t["has_details"]
+        self.assertEqual(build(events=[t]).get_overview("vittoriacd")["stats"]["draws"], 0)
+
     def test_other_event_types_ignored(self):
         t = match("X", -1, 5, 0)
-        t["event_type"] = "friendly_dinner"
-        self.assertEqual(build(tours=[t]).get_overview("vittoriacd")["stats"]["matchesPlayed"], 0)
+        t["type"] = "other"
+        self.assertEqual(build(events=[t]).get_overview("vittoriacd")["stats"]["matchesPlayed"], 0)
 
 
 class TestCaps(unittest.TestCase):
     def test_recent_8_upcoming_5(self):
-        tours = [match(f"P{i}", -i - 1, 1, 0) for i in range(30)] + [match(f"U{i}", i + 1) for i in range(30)]
-        out = build(tours=tours).get_overview("vittoriacd")
+        events = [match(f"P{i}", -i - 1, 1, 0) for i in range(30)] + [match(f"U{i}", i + 1) for i in range(30)]
+        out = build(events=events).get_overview("vittoriacd")
         self.assertEqual(len(out["recentMatches"]), 8)
         self.assertEqual(out["recentMatches"][0]["title"], "P0")
         self.assertEqual([m["title"] for m in out["upcomingMatches"]], ["U0", "U1", "U2", "U3", "U4"])
@@ -249,14 +259,14 @@ class TestCaps(unittest.TestCase):
 
     def test_tournaments_capped_and_title_truncated(self):
         ts = [{"id": f"t{i}", "name": "N", "status": "draft", "is_public": True, "created_at": f"2026-01-{i + 1:02d}"} for i in range(25)]
-        out = build(tournaments=ts, tours=[match("x" * 500, 3)]).get_overview("vittoriacd")
+        out = build(tournaments=ts, events=[match("x" * 500, 3)]).get_overview("vittoriacd")
         self.assertEqual(len(out["tournaments"]), pcs.MAX_TOURNAMENTS)
         self.assertEqual(len(out["upcomingMatches"][0]["title"]), pcs.MAX_TITLE_LEN)
 
     def test_repo_scan_is_bounded(self):
         svc = build()
         svc.get_overview("vittoriacd")
-        self.assertEqual(svc.tour_repo.calls, [("vittoriacd", pcs.MAX_TOURS_SCANNED)])
+        self.assertEqual(svc.event_repo.calls, [("vittoriacd", pcs.MAX_EVENTS_SCANNED)])
 
 
 class TestTournaments(unittest.TestCase):
@@ -295,7 +305,7 @@ class TestPrivacy(unittest.TestCase):
 
     def _out(self):
         final = {"final": [{"winner_team_id": "tm1"}]}
-        tours = [
+        events = [
             match("Rival FC", -3, 2, 1, {"a": booker("alice"), "b": booker("bob", False)}),
             match("Next FC", 4, bookers={"a": booker("alice")}),
             training(-2, {"a": booker("alice"), "b": booker("bob")}),
@@ -304,7 +314,7 @@ class TestPrivacy(unittest.TestCase):
                "bracket": final, "created_at": "x", "account_id": "vittoriacd"}]
         teams = {"tm1": {"id": "tm1", "tournament_id": "t1", "name": "Samba", "short_name": "SMB",
                          "logo_url": "k.png", "manager_email": "m@secret.example", "manager_name": "Boss"}}
-        return build(tours=tours, tournaments=ts, teams=teams, members=members()).get_overview("vittoriacd")
+        return build(events=events, tournaments=ts, teams=teams, members=members()).get_overview("vittoriacd")
 
     def test_exact_allowlist_at_every_level(self):
         out = self._out()

@@ -5,57 +5,29 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from repositories.votation_repo_ddb import VotationRepo
-from repositories.tour_repo_ddb import TourRepo
+from core.events import has_details, to_utc_iso
 from services.notification_orchestator import Notifications
 
 BOGOTA_TZ = ZoneInfo("America/Bogota")  # UTC-5
 
 
-def _parse_start_date(available: Any) -> datetime | None:
-    """
-    Parse startDate from the tour's 'available' dict and return a
-    timezone-aware datetime in America/Bogota (UTC-5).
-
-    Training tours store startDate as a Unix epoch number (ms or s).
-    Match tours store startDate as an ISO-8601 string with offset (e.g. 2026-03-29T10:00:00-05:00).
-    """
-    if not isinstance(available, dict):
-        return None
-    raw = available.get("startDate")
-    if raw is None:
-        return None
-
-    # --- Numeric epoch (training tours) ---
-    try:
-        ts = float(raw)
-        if ts > 1e10:          # milliseconds → seconds
-            ts /= 1000
-        return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(BOGOTA_TZ)
-    except (TypeError, ValueError):
-        pass
-
-    # --- ISO string (match tours) ---
-    try:
-        dt = datetime.fromisoformat(str(raw))
-        if dt.tzinfo is not None:
-            return dt.astimezone(BOGOTA_TZ)
-        # Naive string (no offset) — treat as already in Bogota local time
-        return dt.replace(tzinfo=BOGOTA_TZ)
-    except ValueError:
-        return None
+def _parse_start(start_at: Any) -> datetime | None:
+    """An event's `start_at` (ISO-8601 UTC, core.events.to_utc_iso) as a datetime in America/Bogota."""
+    instant = to_utc_iso(start_at)
+    return datetime.fromisoformat(instant).astimezone(BOGOTA_TZ) if instant else None
 
 
 class VotationService:
     def __init__(
         self,
         repo: VotationRepo,
-        tour_repo: TourRepo,
+        event_repo,
         user_svc,
         notifier: Notifications,
         participation_reads=None,
     ):
         self.repo = repo
-        self.tour_repo = tour_repo
+        self.event_repo = event_repo  # the canonical club Event repo (reads only)
         self.user_svc = user_svc
         self.notifier = notifier
         self._participation_reads = participation_reads
@@ -72,7 +44,7 @@ class VotationService:
         end_date: str | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Compute candidate list from training tour data over a date window.
+        Compute candidate list from training event data over a date window.
         Pass either `month` ("YYYY-MM") or both `start_date`/`end_date` ("YYYY-MM-DD").
         """
         if month is not None:
@@ -82,44 +54,40 @@ class VotationService:
             window_start = date.fromisoformat(start_date)
             window_end = date.fromisoformat(end_date)
 
-        training_tours = list(
-            self.tour_repo.list_filtered(account_id, group=workspace_id, tour_type="training")
-        )
-        match_tours = list(
-            self.tour_repo.list_filtered(account_id, group=workspace_id, tour_type="match")
-        )
-
-        tours = training_tours + match_tours
+        # Events with details only: migrated calendar-only and match-only events had no details (never counted).
+        events = [e for kind in ("training", "match")
+                 for e in self.event_repo.list_all_of_workspace(workspace_id, account_id, type=kind)
+                 if has_details(e)]
         if self._participation_reads is None:
-            return self._candidates_from(tours, window_start, window_end, min_pct)
+            return self._candidates_from(events, window_start, window_end, min_pct)
         return self._participation_reads.read(
-            "votation_preview", account_id, tours,
+            "votation_preview", account_id, events,
             lambda t: self._candidates_from(t, window_start, window_end, min_pct),
         )
 
     def _candidates_from(
-        self, tours: list[dict[str, Any]], window_start: date, window_end: date, min_pct: int
+        self, events: list[dict[str, Any]], window_start: date, window_end: date, min_pct: int
     ) -> list[dict[str, Any]]:
-        training_tours = [t for t in tours if t.get("event_type") == "training"]
-        match_tours = [t for t in tours if t.get("event_type") == "match"]
+        training_events = [t for t in events if t.get("type") == "training"]
+        match_events = [t for t in events if t.get("type") == "match"]
 
-        window_tours = [
-            t for t in training_tours
-            if self._in_window(t.get("available"), window_start, window_end)
+        window_events = [
+            t for t in training_events
+            if self._in_window(t.get("start_at"), window_start, window_end)
         ]
-        window_match_tours = [
-            t for t in match_tours
-            if self._in_window(t.get("available"), window_start, window_end)
+        window_match_events = [
+            t for t in match_events
+            if self._in_window(t.get("start_at"), window_start, window_end)
         ]
 
-        if not window_tours:
+        if not window_events:
             return []
 
-        total = len(window_tours)
-        total_matches = len(window_match_tours)
+        total = len(window_events)
+        total_matches = len(window_match_events)
         player_map: dict[str, dict] = {}
 
-        for session in window_tours:
+        for session in window_events:
             bookers = session.get("bookers") or {}
             for booker in bookers.values():
                 pid = booker.get("id")
@@ -141,7 +109,7 @@ class VotationService:
                 player_map[pid]["goals"] += int(booker.get("goals") or 0)
                 player_map[pid]["assists"] += int(booker.get("assists") or 0)
 
-        for session in window_match_tours:
+        for session in window_match_events:
             bookers = session.get("bookers") or {}
             for booker in bookers.values():
                 pid = booker.get("id")
@@ -364,8 +332,8 @@ class VotationService:
         return date(year, month_num, 1), date(year, month_num, last_day)
 
     @staticmethod
-    def _in_window(available: Any, window_start: date, window_end: date) -> bool:
-        d = _parse_start_date(available)
+    def _in_window(start_at: Any, window_start: date, window_end: date) -> bool:
+        d = _parse_start(start_at)
         if not d:
             return False
         return window_start <= d.date() <= window_end

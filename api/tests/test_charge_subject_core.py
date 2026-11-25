@@ -20,7 +20,7 @@ def test_key_and_attrs():
 
 def test_attrs_reject_unknown_types_and_missing_ids():
     with pytest.raises(ValueError):
-        subject_attrs("tour", "t1")
+        subject_attrs("party", "t1")
     with pytest.raises(ValueError):
         subject_attrs("order", "")
     with pytest.raises(ValueError):

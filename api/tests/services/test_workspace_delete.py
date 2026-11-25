@@ -61,20 +61,19 @@ class FakeAccounts:
 class FakeEvents:
     def __init__(self, items=()):
         self.items = list(items)
+        self.calls = []
 
-    def list_by_group(self, group, account_id):
+    def list_all_of_workspace(self, workspace_id, account_id, type=None):
+        self.calls.append((workspace_id, account_id))
         return self.items
 
-    def list_filtered(self, account_id, group=None, tour_type=None):
-        return self.items
 
-
-def make(members=(ME,), default="other", events=(), tours=(), items=None):
+def make(members=(ME,), default="other", events=(), items=None):
     log = Log()
     repo = FakeRepo(log, items)
     mem = FakeMemberships(log, members)
     svc = WorkspaceService(repo, mem, account_svc=FakeAccounts(default),
-                           calendar_repo=FakeEvents(events), tour_repo=FakeEvents(tours))
+                           event_repo=FakeEvents(events))
     return svc, repo, mem, log
 
 
@@ -99,10 +98,12 @@ class TestDeleteSafely(unittest.TestCase):
     def test_has_events(self):
         svc, *_ = make(events=[{"id": "e"}])
         self.assertEqual(self.blocked(svc).code, "has_events")
+        self.assertEqual(svc.event_repo.calls, [(WS, ACC)])
 
-    def test_has_tours(self):
-        svc, *_ = make(tours=[{"id": "t"}])
-        self.assertEqual(self.blocked(svc).code, "has_events")
+    def test_has_a_detail_only_or_match_only_event(self):
+        for event_id in ("event_1", "cm_m1", "cal_c1"):
+            svc, *_ = make(events=[{"id": event_id}])
+            self.assertEqual(self.blocked(svc).code, "has_events")
 
     def test_success_only_caller_membership_order(self):
         svc, repo, mem, log = make()

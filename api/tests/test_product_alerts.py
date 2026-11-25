@@ -17,7 +17,7 @@ class FakeAccountSvc:
         return self.account
 
 
-def fake_request(template="/tours/{tour_id}", path="/tours/42", method="GET"):
+def fake_request(template="/events/{event_id}", path="/events/42", method="GET"):
     route = SimpleNamespace(path=template) if template else None
     return SimpleNamespace(method=method, url=SimpleNamespace(path=path), scope={"route": route})
 
@@ -73,7 +73,7 @@ def test_warn_mode_mismatch_alerts_once(recorder, monkeypatch):
     alert = recorder[0]
     assert alert["level"] == "warning"
     assert "allowed (warn mode)" in alert["title"]
-    assert alert["detail_fields"]["route"] == "/tours/{tour_id}"
+    assert alert["detail_fields"]["route"] == "/events/{event_id}"
     assert alert["detail_fields"]["method"] == "GET"
     assert alert["detail_fields"]["account_id"] == "a1"
     assert alert["suppress_sec"] == 3600
@@ -82,7 +82,7 @@ def test_warn_mode_mismatch_alerts_once(recorder, monkeypatch):
 def test_route_falls_back_to_the_concrete_path(recorder, monkeypatch):
     monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}, fake_request(template=None))
-    assert recorder[0]["detail_fields"]["route"] == "/tours/42"
+    assert recorder[0]["detail_fields"]["route"] == "/events/42"
 
 
 def test_hard_guard_block_alerts(recorder):

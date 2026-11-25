@@ -4,12 +4,11 @@ from mangum import Mangum
 from fastapi import Depends, FastAPI
 from dotenv import load_dotenv, find_dotenv
 load_dotenv(find_dotenv(".env", usecwd=True), override=True)
-from api.tours import router as tours_router
 from api.users import router as users_router
 from fastapi.middleware.cors import CORSMiddleware
 from api.payments import router as payments_router
-from api.calendar import router as calendar_router
 from api.events import router as events_router
+from api.legacy_routes import LEGACY_ROUTERS, matches_router
 from api.scheduled import router as scheduled_router
 from api.workspaces import router as workspaces_router
 from api.friendly_scripts import router as friendly_scripts_router
@@ -73,9 +72,9 @@ def create_app() -> FastAPI:
     install_error_handlers(app)
     
     app.include_router(payments_router)
-    app.include_router(calendar_router, dependencies=CLUB_ONLY)
+    for legacy_router in LEGACY_ROUTERS:  # the retired model's old routes, deprecated, until R4
+        app.include_router(legacy_router, dependencies=CLUB_ONLY)
     app.include_router(events_router, dependencies=CLUB_ONLY)
-    app.include_router(tours_router, dependencies=CLUB_ONLY)
     app.include_router(users_router)
     app.include_router(workspaces_router)
     app.include_router(friendly_scripts_router)
@@ -99,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_invitations_router)
     app.include_router(training_sessions_router)
     app.include_router(club_tournaments_router)
+    app.include_router(matches_router)  # legacy /club-tournaments/{id}/matches* (hard ClubAccountChecker guard)
     app.include_router(bank_accounts_router)
     app.include_router(expenses_router)
     app.include_router(finance_tournaments_router)

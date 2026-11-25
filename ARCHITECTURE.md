@@ -38,8 +38,7 @@ Major sub-domains (one folder per domain on both api and web):
 
 | Domain          | What it represents                                                   |
 |-----------------|----------------------------------------------------------------------|
-| **Tour**        | Trips / outings / activities the club organizes                      |
-| **Calendar**    | Calendar events (training, matches, etc.) — can spawn a Tour         |
+| **Event**       | A club event (training, match, other): schedule, RSVP, attendance and stats, results, details, and for a match its competition and lineup. One record (`ClubEvent` table); see "Event (canonical)" |
 | **Tournament**  | Tournaments → Groups → Teams → Players → Matches → Match events      |
 | **Competition / RosterEntry** | The club's record of a tournament it plays in and its players. Stored in `ClubTournament` and `ClubRosterEntry` (names kept on purpose, ids unchanged); served to the web by `/club-tournaments`; `CompetitionService` (`services/competition_service.py`) is the account-wide reader for other modules; `core/competition.py` defines the subject key `competition#<id>` that finance uses from step 4. |
 | **PaymentRequest** | Invoicing — fees, dues, late penalties; processed nightly        |
@@ -93,7 +92,7 @@ Everything that follows in the request handler **must** filter or write
 with `account_id` — this is the bug-prone seam, so always:
 
 - Repos accept `account_id` and reject cross-tenant reads (e.g.
-  `tour_repo.get(tour_id, account_id)` returns `None` if the item's
+  `event_repo.get(event_id, account_id)` returns `None` if the item's
   `account_id` doesn't match).
 - Each entity table has an `account_id_index` GSI so list-by-account is a
   query, not a scan.
@@ -155,323 +154,93 @@ implement `InvitationKind`, register it in the `kinds` map in `api/di.py`, and
 call `InvitationService.issue(kind_name, account_id=..., email=..., target=...,
 existing=...)` from the new feature's service.
 
-### Participation (step 1: mirror of Tour.bookers)
+### Event (canonical)
 
-A Participation is one record per event and person, in the `Participation`
-table. Its id is `{tour_id}#{user_id}` (`participation_id` in
-`api/core/participation.py`), so every write is idempotent. It holds the
-mirrored fields `attended` (booker `approved`), `late`, `yellow_card`
-(`yellowCard`), `red_card` (`redCard`), `mvp`, `goals` and `assists`, plus
-`name`, `account_id`, `event_id` (the tour id), `calendar_event_id`, `user_id`
-and `created_at`/`updated_at`. Indexes: `event_index` (`event_id`),
-`user_index` (`user_id`) and `account_id_index`. The `user_index` is keyed by
-(`user_id`, `event_id`), not by date as "person plus date" in the spec suggests;
-a date index can be added later, additively.
+A club event (training, match or other) is ONE record, an **Event**, in the `ClubEvent` table (env
+`CLUB_EVENT_TABLE_NAME`). It holds everything the three records of the retired model held: scheduling, the RSVP
+list and the bookers, scores and the detail fields, and for a match the opponent, the competition and the lineup.
+The pure rules are in `api/core/events.py`, storage in `api/repositories/event_repo_ddb.py` (`EventRepo`), every
+read and write in `api/services/event_service.py` (`EventService`). History of the term change: `docs/NAMING.md`.
 
-**In step 1 `Tour.bookers` stays the source of truth and every read still uses
-it.** Participation is only a mirror. In the API, every write to `bookers` goes
-through `TourService`, which calls `ParticipationSync` (`api/services/participation_sync.py`)
-after the write with the stored-form tour before and after. The mirror is
-best-effort: a failure is logged, alerted to Slack and never fails the request.
-`get_participation_sync` (`api/di.py`) returns None when `PARTICIPATION_TABLE_NAME`
-is unset, and the feature is then a no-op.
+**The item** (absent values are omitted, never stored as None; index keys are never empty strings):
+`id`, `account_id`, `workspace_id`, `type` (`training`, `match`, `other`, derived from `category`), `category`,
+`title`, `start_at`/`end_at` (ISO-8601 UTC, whole seconds; a match-only event is all day at midnight
+America/Bogota), `all_day`, `location`, `description`, `color`, `participants` (RSVP: user id -> name),
+`bookers` (user id -> booker with `approved`, `late`, `yellowCard`, `redCard`, `mvp`, `goals`, `assists`),
+`scores`, `images`, `services`, `content`, `tags`, `publish`, `staff`, `opponent`, `competition_id`, `lineup`,
+`calendar_event_id`, `club_match_id`, `created_at`, `updated_at`; the copy sets `migrated_at` and
+`migration_digest`, every app write sets `app_written_at`. GSIs: `account_id_index`, `account_start_index`,
+`workspace_start_index`, `competition_index`, `calendar_index`, `match_index`.
 
-**Kill switch:** the mirror is off when `PARTICIPATION_TABLE_NAME` is unset. To
-turn it off without a code deploy, remove that variable from the API Lambda
-environment (the next CDK deploy restores it; for a durable off, ship an infra
-release).
+**Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
+details record held (bookers, results, images): the copy sets it when the old group had one; events created on
+the calendar or as details have it; a competition match created off the calendar does not, until it is put on the
+calendar. RSVP writes bookers, the readers count the event and the legacy details routes list it only when it is
+True; the id never decides.
 
-**Known limits:** `Tour.bookers` is rewritten as a whole map by its writers, so
-concurrent edits can lose an update there (pre-existing). The mirror reproduces
-what each caller saw, so such races show up as reconcile drift: they are
-detectable and repairable (`reconcile_participation.py --repair`), and must be
-fixed (per-booker updates or a fresh-read mirror) before reads move to
-Participation. "No drift" can fail occasionally on live traffic.
+**Ids (D3, D4).** Migrated events keep the id the read model used (the old details id, else `cal_<calendar id>`,
+else `cm_<match id>`); new events get a uuid4 hex. `calendar_event_id` is the legacy calendar id (an event created
+on the calendar gets its own id), `club_match_id` the legacy match id (a new competition match: its own id).
+`EventRepo.resolve(id)` tries the event id, then `calendar_index`, then `match_index`, so every old id keeps
+working. Every read checks `account_id` (also per GSI row) and every write is conditioned on it.
 
-**Operator note:** run the prod scripts from the main checkout with BOTH table
-names exported in the shell (do not rely on a `.env` found by walking up from a
-worktree), read the two printed names, and for prod neither may contain `-dev-`.
+**`/events` (`api/api/events.py`, `CLUB_ONLY`, snake_case wire):**
 
-**Operator scripts** (`api/migrations/`), both print the Tour and Participation
-table names first and exit with code 2 when the two belong to different
-environments. Bookers that are not a dict (malformed) are skipped: the backfill
-lists them as skipped, the reconcile ignores them.
-- `backfill_participation.py`: dry run by default, `--execute` to write.
-  Create-only: an existing Participation is never overwritten.
-- `reconcile_participation.py`: read-only by default, it reports missing, extra
-  and different rows. `--repair` writes ONLY the Participation table: it
-  re-verifies each row against a fresh consistent read of its tour before
-  writing, reports per-item errors, and re-compares after the repair. Exit
-  code 0 when clean (or clean after a repair), 1 when drift is found and not
-  repaired, drift remains after a repair or any item failed, 2 for the
-  environment mismatch above.
-- Scripts that write or delete tours directly, bypassing `TourService`, bypass
-  the mirror. `create_missing_calendars_tours.py` (raw `put_item` of tours that
-  carry bookers) leaves Participations missing. `delete_2025_tours.py` (raw
-  `delete_item` of whole tours) leaves orphan Participations whose tour no
-  longer exists: the reconcile reports them as "extra" and only
-  `reconcile_participation.py --repair` removes them. Run the reconcile (with
-  `--repair` if it reports drift) after any such script.
+| Route | Permission |
+|---|---|
+| `GET /events?workspace_id=&since=&until=&type=&competition_id=&limit=&cursor=` | workspace member (`user`+); `since` optional (without it the whole history is paged); with it the window is at most 366 days; cursors are checked against the workspace and window |
+| `GET /events/{id}` | account `admin`/`user` |
+| `POST /events?workspace_id=`, `PUT /events/{id}?workspace_id=`, `DELETE /events/{id}?workspace_id=` | workspace `admin`/`coach`; 400 when the event is in another workspace; the workspace never changes |
+| `POST /events/{id}/participate?workspace_id=` | workspace `user`/`coach`/`admin`; a withdrawn user keeps a booker with recorded stats |
+| `PATCH /events/{id}/bookers/{user_id}?workspace_id=` | workspace `admin`/`coach` |
+| `POST /events/{id}/images/presign`, `POST /events/{id}/images` | workspace `admin`/`coach`; keys `{env}/accounts/{a}/events/{id}/{file}` (older images keep their stored keys) |
+| `PUT /events/{id}/lineup`, `PATCH /events/{id}/lineup/{roster_entry_id}` | workspace `admin`/`coach` |
 
-**Not in step 1:** ClubMatch lineups and guests, `Calendar.participants` and
-`User.user_metrics`. Reads moved to Participation in step 1c (see "Reads (step
-1c)" below); `Calendar.participants` and `user_metrics` are still not covered.
-Lineups are mirrored separately in step 3 (see "Lineup rows (step 3)").
+**Write freeze.** Every write first calls `EventWrites.check()` (`api/services/event_writes.py`): with
+`EVENT_WRITES=frozen` on the Lambda every event write answers 503 `{"detail": "Mantenimiento: los eventos no se
+pueden editar por unos minutos."}`; `on`, unset or anything else allows writes. Reads keep working. Change it in the
+console or by read-merge-write of the whole env map (a `cdk deploy` rewrites the map).
 
-**Reads (step 1c):** five readers can take their `bookers` from Participation
-instead of `Tour.bookers`: `get_assists_stats`, `get_workspace_assists_stats` and
-`get_top_goals_and_assists` (`api/services/user_service.py`), `preview_candidates`
-(`api/services/votation_service.py`) and `_build` (`api/services/public_club_service.py`,
-the public overview). Their computation is unchanged; only the source of
-`bookers` differs (`with_participation_bookers` in `api/core/participation.py`).
-The env var `PARTICIPATION_READS` (`api/services/participation_reads.py`) is
-`off`, `shadow` or `on`, case-insensitive; unset or any other value means
-`on`.
-- `off`: reads `Tour.bookers` only; Participation is not touched.
-- `shadow`: computes from both, serves `Tour.bookers` and compares
-  the two results order-insensitively. At most one comparison per label and
-  account per 120 s per warm container. A mismatch alerts Slack only when the
-  same label and account mismatches again on a later check (the account index is
-  eventually consistent, so one mismatch right after an edit is expected), and
-  alerts are gated to once per hour per label and account. Alerts carry no
-  player names or values: only the label, the account id, the result sizes, the
-  number of differing items and the differing FIELD NAMES. A successful
-  comparison writes an INFO log line `participation read matches`, so a quiet
-  shadow can be told apart from one that is not running. A failing
-  Participation path alerts too (once per 15 min per label and account), with the
-  exception type only, and never breaks the request.
-- `on` (the default): serves Participation, and falls back to `Tour.bookers` (with the same
-  error alert) if that path fails.
+**Participation hooks.** After each write `EventService` calls `ParticipationSync` with the stored event before and
+after (booker rows `{event_id}#{user_id}`) and `EventLineupSync` for match events (lineup rows
+`lineup#<club_match_id>#<roster entry>`, `event_id` = the event id). Both are best-effort (log + Slack, never fail
+the request). Deleting a competition takes its matches out of it (an event on the calendar stays; the others are
+deleted); removing a roster entry strips it from the lineups.
 
-The alert state lives in the warm Lambda container, so an account whose analytics
-are requested less often than every ~20 minutes will not confirm a mismatch:
-verify those with `reconcile_participation.py`. `get_participation_reads`
-(`api/di.py`) is a process-wide singleton and returns None when
-`PARTICIPATION_TABLE_NAME` is unset; the readers then behave exactly as before.
+**Legacy routes (until R4).** `api/api/legacy_routes.py` and `api/core/legacy_wire.py` serve the old `/calendar`,
+the old details routes and `/club-tournaments/{id}/matches*` from the same Events, with the old paths, bodies,
+permissions and status codes (`deprecated=True`, an INFO log `deprecated route used` with the route template and the
+account id). Linking a calendar event to a match on update answers 409 (D8). They are deleted in R4, once the web
+(R3) has used `/events` for 48 hours with no deprecated call logged. The owner-visible differences are listed in the
+R2 PR and tested by `tests/test_legacy_routes.py` against golden fixtures captured from the retired code.
 
-**Way back:** set `PARTICIPATION_READS=shadow` (or `off`) on the API Lambda
-environment, with no code deploy. Do NOT use
-`aws lambda update-function-configuration --environment Variables={...}` with
-only that variable: it REPLACES the whole variable map and would remove the
-table names. Change it in the AWS console, or read the current variables, merge
-`PARTICIPATION_READS` and write them all back. The code default is `on`, so
-an unset variable means `on`.
+**Migration package** (`api/migrations/event_migration/`, deleted in R5): `export_tables.py` (PITR check, backups,
+export), `migrate_events.py` (dry run, create-only `--execute`, `--refresh` preview, `--execute --refresh
+--function <API Lambda name>` only while that Lambda has `EVENT_WRITES=frozen` and serves this `ClubEvent` table),
+`reconcile_event_migration.py`, `verify_event_migration.py`, `reverse_events.py` and `merge_events.py` (owner OK).
+The runbook (M-dev, M-prod, rollback) is section 8 of the plan in `docs/superpowers/plans/` dated 2026-11-25.
 
-**Known differences under `on`:** ties in sorted outputs are ordered by user id
-instead of sign-up order; a booker with no name appears with an empty name; keys
-missing from a stored booker read as false/0 instead of raising; stored booker
-avatar snapshots (`avatarUrl`/`avatar_url`) are not carried (Participation has
-none), so the votation `avatar_url` reads null under `on` (the frontend
-re-derives avatars from live users); a booker whose inner `id` differs from its
-map key is keyed by the user id. A persistent `votation_preview` mismatch can be
-caused by these two, not only by drift: check the diff field names in the alert
-and run the reconcile.
+### Participation
 
-**Before flipping the default to `on`:** the reconcile shows no drift and the
-shadow has been quiet with real traffic.
+A Participation is one record per event and person in the `Participation` table: booker rows (`{event_id}#{user_id}`,
+fields `attended`, `late`, `yellow_card`, `red_card`, `mvp`, `goals`, `assists`, `name`, `event_id`,
+`calendar_event_id`, `user_id`) mirrored from `Event.bookers`, and lineup rows (`source = "lineup"`,
+`lineup#<club_match_id>#<roster entry>`, with `called_up`, `lineup_status`, `minutes` and the six stats, guests as
+`guest#<roster entry>`) mirrored from `Event.lineup`. Indexes: `event_index`, `user_index`, `account_id_index`,
+`match_index` (lineup rows only). Booker readers ignore lineup rows (`is_booker_row`). A called-up user of a match
+has two rows (booker and lineup) whose stats can disagree; `reconcile_lineups.py` reports those conflicts.
 
-#### Lineup rows (step 3)
+**Reads.** The analytics (`user_service`), the votation preview and the public overview take their `bookers`
+from Participation or from the events, by `PARTICIPATION_READS` (`off`: event bookers; `shadow`: both, serve the
+event bookers, alert Slack on a persistent mismatch with field names only; `on`, the default: Participation, with
+a fallback to the event bookers). Way back without a deploy: set `PARTICIPATION_READS=shadow` on the Lambda (merge
+the env map, never replace it). Under `on`, ties sort by user id, a nameless booker reads as an empty name and
+avatar snapshots are not carried (the web re-derives avatars from live users).
 
-The call-up of a club match (called up, starter or sub, minutes) and the stats
-recorded on it are mirrored into `Participation`, one row per lineup entry, with
-`source = "lineup"` (`api/core/lineups.py`). The id is
-`lineup#<match id>#<roster entry id>`, keyed by the MATCH so it never changes.
-Fields: `event_id` (re-derived on every sync with the Event rule: the tour id
-when the match is linked to a calendar event that has a tour, else `cm_<match
-id>`; it follows the match when it is linked or unlinked), `club_match_id`,
-`roster_entry_id`, `competition_id`, `user_id` (or `guest#<roster entry id>` for
-a guest, so the row stays in the event and user indexes), `guest`, `name` (guests
-only), `called_up`, `lineup_status` (`starter`, `sub` or empty), `minutes` and
-the six stats `goals`, `assists`, `mvp`, `late`, `yellow_card`, `red_card`.
-
-**`ClubMatch.lineup` stays the source of truth.** The rows are a mirror that
-nothing reads yet. Booker readers, the step 1 reconcile and the tour-delete
-cascade ignore them (`is_booker_row`); the lineup mirror never writes, updates
-or deletes a row without `source = "lineup"`. A called-up user of a linked match
-has two rows (their booker row and a lineup row) because the two stat copies can
-disagree today; `reconcile_lineups.py` reports those `stat conflicts` and never
-"fixes" them.
-
-`LineupSync` (`api/services/lineup_sync.py`) re-reads a match fresh, rebuilds its
-rows and deletes the rows of entries or matches that are gone. It is best-effort
-(never raises, one Slack alert per failing match, suppressed 15 min). It runs
-after `save_lineup`, `patch_lineup_entry_stat`, a guest rename and
-`remove_roster_entry` in `ClubTournamentService`, and `EventSync` calls it for
-every match it rebuilt (match create, edit, delete, link, unlink, calendar and
-tour deletes).
-
-**Kill switch:** `LINEUP_MIRROR=on` turns the mirror on; unset or any other value
-is off (the default), and every service then behaves as before. It also needs
-`PARTICIPATION_TABLE_NAME` and `EVENT_TABLE_NAME` (`get_lineup_sync` in
-`api/di.py` returns None otherwise). Turning it off freezes the rows, which is
-harmless because nothing reads them; turning it back on needs a
-`backfill_lineups.py --execute` to catch up.
-
-**Index:** `match_index` on `Participation` (`club_match_id`, `id`), sparse: only
-lineup rows carry `club_match_id`. `ParticipationRepo.list_by_match` queries it.
-
-**Operator scripts** (`api/migrations/`), both print the five table names first
-and exit with code 2 when they belong to different environments:
-- `backfill_lineups.py`: dry run by default (counts only), `--execute` to write.
-  Runs `LineupSync` for every club match; writes only lineup rows. Run it after
-  `backfill_events.py`.
-- `reconcile_lineups.py`: read-only by default, reports missing, extra and
-  different lineup rows and the stat conflicts. `--repair` re-syncs the drifted
-  matches through fresh reads, writes only lineup rows and re-checks. Exit code
-  0 clean (or clean after a repair), 1 drift found and not repaired, drift
-  remains or a match failed, 2 for the environment mismatch.
-
-### Event (step 2: mirror of Calendar, Tour and ClubMatch)
-
-An Event is one record per club event (training, match or other) in the `Event`
-table, derived from up to three sources. **The sources stay canonical**: Calendar
-for scheduling (title, start, end, workspace, location, type), Tour for results
-(`scores`), ClubMatch for the opponent and the competition. Nothing the web calls
-(`/calendar`, `/tours`, `/club-tournaments`) changes. The pure logic is in
-`api/core/events.py`.
-
-`GET /events?workspace_id=&since=[&until=&limit=&cursor=]` lists a workspace's events
-(workspace members only, club accounts only, 503 when `EVENTS_API=off`). A date-only
-`since` or `until` (`2026-12-01`) means midnight America/Bogota, so a date-only `until`
-excludes that whole day; use a full instant (`2026-12-01T23:59:59-05:00`) to include it.
-The window is at most 366 days. `GET /calendar` is shadow-compared with Event on real
-traffic (`EVENTS_API_SHADOW=off` disables it); the alert's `tours_size` is the calendar
-list size for `calendar_list:` labels.
-
-**Identity:** an event backed by a tour has the tour id (the same value as
-`Participation.event_id`, so those never change). A calendar event with no paired
-tour is `cal_<calendar id>`, and a club match with no paired calendar event is
-`cm_<match id>`. Only the tour-backed ids are stable: a `cal_`/`cm_` id changes
-when its source is later paired, so nothing may store a reference to one.
-
-**Pairing rule:** two sources pair only when BOTH pointers agree
-(`Calendar.tour_id` and `Tour.calendar_event_id`; `Calendar.club_match_id` and
-`ClubMatch.calendar_event_id`), and sources of different accounts never pair. A
-one-sided pointer does not pair: each source then gets its own event and the
-reconcile lists the anomaly.
-
-**Fields and precedence:** scheduling comes from Calendar, falling back to Tour
-and then ClubMatch; `scores` only from Tour; `opponent` and `competition_id`
-(`ClubMatch.tournament_id`) only from ClubMatch. `type` is `training`, `match` or
-`other` (the raw calendar category is kept in `category`). `start_at`/`end_at` are
-ISO-8601 UTC; a match-only event is all-day at midnight America/Bogota. Absent
-values are omitted, never null, because they key the sparse indexes. Indexes:
-`account_id_index` and `account_start_index` (`account_id`, `start_at`), plus the
-other GSIs defined in the infra stack. Calendar alone also supplies `color`,
-`description` and `participants` (the RSVP list, user id to name; omitted when
-empty). The RSVP snapshot is a derived copy: `Calendar.participants` stays
-canonical, and `CalendarService.participate` refreshes the Event after its write
-(best-effort, never changes the RSVP result). **Not mirrored:** tour presentation
-fields (`images`, `services`, `content`, `tags`, `publish`, `tour_guides`),
-calendar `create_tour`, ClubMatch `lineup`, and any status.
-
-**The mirror:** `TourService`, `CalendarService` and `ClubTournamentService` call
-`EventSync.refresh` (`api/services/event_sync.py`) with the calendar, tour and
-match ids a write touched (before and after it). The refresh re-reads those
-sources with strongly consistent reads, regroups them with the pairing rule,
-rebuilds each event from scratch, upserts it and deletes the ids that no longer
-exist, so it is idempotent and independent of what the caller saw. It never
-raises: a failure is logged and alerted to Slack as `Event sync failed` (once per
-15 min), and the reconcile repairs it. `get_event_sync` (`api/di.py`) returns None
-when `EVENT_TABLE_NAME` is unset, and every service then behaves as before.
-
-**Kill switch:** remove `EVENT_TABLE_NAME` from the API Lambda environment (the
-mirror, `get_event_reads` and the insights event path are all then inactive). Do
-NOT use `aws lambda update-function-configuration --environment Variables={...}`
-with only one variable: it REPLACES the whole variable map. Use the console, or
-read, merge and write back every variable. The CDK value returns on the next
-infra deploy.
-
-**Known limits:** the Event also carries the Calendar RSVP list (`participants`),
-refreshed after every `participate`. Two near-simultaneous RSVPs on the same
-event can leave an older list on Event: the refresh reads the Calendar item and
-then upserts without a condition, and Calendar's own read-modify-write of
-`participants` has the same race (pre-existing). It shows as reconcile drift on
-the field name `participants` and `reconcile_events.py --repair` fixes it. Any
-read that switches to Event must be gated on the shadow comparison being quiet.
-
-**Web reads (`GET /events`):** the overview "Proximos eventos" card
-(`web/src/sections/overview/app/next-events.jsx`) is the only screen that reads
-Event; the calendar page, tours and club matches keep their endpoints (they edit,
-or need `bookers`, `lineup` or presentation fields) and every write keeps going to
-the sources.
-- Route: `GET /events?workspace_id=&since=[&until=&limit=&cursor=]`, `limit` 1-200
-  (default 100), answer `{items, next_cursor}` ascending by `start_at`, all origins
-  (the web keeps the calendar-backed ones).
-- Auth: workspace member (user, coach, admin of THAT workspace; `team_owner` and
-  non-members get 403, tournament accounts are refused by the club guard). The
-  account comes only from auth and every query filters it (`workspace_start_index`
-  is keyed by workspace only).
-- Cursor: opaque, must name the requested workspace and lie inside the window,
-  otherwise 400. The window is at most 366 days (default and maximum
-  `since + 366 days`).
-- Switch: 503 when `EVENT_TABLE_NAME` is unset or `EVENTS_API=off`; the web then
-  falls back to `/calendar`.
-- Shadow: `GET /calendar?workspace_id=` also compares its served items with the
-  workspace's Events (label `calendar_list:<workspace>`, `tours_size` is the
-  calendar size there), through the `EventReads` gate. `EVENTS_API_SHADOW=off`
-  disables it; the served data never changes.
-- `api/migrations/compare_events_api.py`: read-only comparison for every workspace
-  at once, the automated gate before the web flag flips.
-- Web flag `VITE_EVENTS_READS` (`on` | `off`, code default `off` until Phase D),
-  with a per-browser override `localStorage['sm:events-reads']` (`on`/`off`) that
-  wins over the env var. `useGetUpcomingEvents` (`web/src/actions/events.js`)
-  follows `next_cursor` (at most 10 pages) and, with the flag on, falls back to
-  `/calendar` on ANY `/events` error. The pure adapter is
-  `web/src/utils/event-view.js` (`node --test`).
-- Index lag: a GSI read can trail a write. After `participateEvent` the cached
-  Event lists are patched optimistically and revalidated 1.5 s later; every other
-  calendar write revalidates them 1.5 s later.
-- Known differences from `/calendar`: only calendar-backed events with a start are
-  listed; the window starts at local midnight today (the card hides older events
-  anyway); `tourId`/`clubMatchId` are the paired ids only; `createTour` is not
-  carried; `start`/`end` are always epoch ms.
-- Events more than 366 days ahead are dropped by `/events` but shown by `/calendar`.
-- `/calendar` items whose `start` is an ISO string are hidden on the card today (the
-  card compares `start >= Date`, which is false for a string) but appear via
-  `/events` because `start` is now numeric: a visible bug fix.
-
-**Operator scripts** (`api/migrations/`), both print the Calendar, Tour,
-ClubMatch and Event table names first and exit with code 2 when they belong to
-different environments:
-- `backfill_events.py`: dry run by default, `--execute` to write. Create-only: an
-  existing Event is never overwritten. Prints the counts by origin.
-- `reconcile_events.py`: read-only by default. It derives every event from fresh
-  consistent scans, reports missing, extra and different rows, and lists the link
-  anomalies (tours with no calendar event, dangling and one-sided pointers, paired
-  sources that disagree). `--repair` writes ONLY the Event table, rebuilding each
-  drifted event through `EventSync.refresh` (fresh reads), then re-scans. The
-  source tables are never modified. Exit code 0 clean (or clean after a repair), 1
-  drift found and not repaired, drift remains or an item failed, 2 environment
-  mismatch.
-- Scripts that write or delete Calendar, Tour or ClubMatch items directly bypass
-  the mirror (for example `delete_2025_calendar_events.py`): run the reconcile
-  (with `--repair` if it reports drift) after any of them.
-
-**Reads (`EVENT_READS`):** only the pillar insights use the Event list
-(`InsightsService`, through `EventReads` in `api/services/event_reads.py`).
-`EVENT_READS` is `off`, `shadow` or `on`, case-insensitive; unset or any other
-value means `on`.
-- `off`: lists tours only; the Event table is not touched.
-- `shadow`: computes from both, serves the tours and compares the
-  fields the insights use (id, kind, group, start, home and away score). At most
-  one check per label and account per 120 s per warm container; a mismatch alerts
-  Slack (`Event read mismatch`) only when it is seen again on a later check, at
-  most once per hour per label and account. Alerts carry no names or values. A
-  failing Event path alerts as `Event read failed` and never breaks the request.
-- `on` (the default): serves the events (falling back to the tours, with the same alert, if that
-  path fails) and never loads the tours otherwise.
-
-The way back is the same as for Participation: set `EVENT_READS=shadow` or `off`
-in the console, with no code deploy. `on` is the default, so the
-backfill must have run and the reconcile be clean: an empty but healthy Event table
-serves an empty list, with no fallback to the tours.
-
-**Known differences under `on`:** scheduling comes from the calendar event, so a
-tour edited directly (`PUT /tours/{id}`) can differ; the window is a date-bounded,
-paginated query on `account_start_index` instead of an unpaginated tour list; only
-tour-backed events are served, so match-only and calendar-only events are not
-included and the event set stays the same as today.
+**Operator scripts** (`api/migrations/`, they print their table names first and exit 2 on a dev/prod mix):
+`backfill_participation.py` (create-only), `reconcile_participation.py` (`--repair` writes only Participation),
+`backfill_lineups.py`, `reconcile_lineups.py` (`--repair` re-syncs drifted match events, lineup rows only). Run them
+from the main checkout with the table names exported in the shell.
 
 ### Pillar insights (v1)
 
@@ -511,8 +280,8 @@ no active membership. The response carries `pillar`, `scope` (`kind`,
 | `training` | player | `attendance` (stats): `sessionsTotal`, `sessionsAttended`, `attendancePct`, `late` |
 | `training` | coach, admin | `attendance_summary` (stats): `sessionsTotal`, `membersTracked`, `averageAttendancePct`; rankings (top 5) `lowest_attendance` and `highest_attendance`, rows with `userId`, `name`, `attended`, `total`, `pct` |
 
-**Data sources:** events (`match` and `training`) come from Tour, or from Event
-under `EVENT_READS=on` (see "Event (step 2...)" above); per-player
+**Data sources:** events (`match` and `training`) come from `EventRepo.list_by_account_window`
+(events with details only; see "Event (canonical)" above); per-player
 numbers come from Participation (`list_by_user` for a player, `list_by_account`
 for coach and admin). Only rows with `attended` true count. The training roster
 comes from one `list_users` call (active members whose active memberships fall in
@@ -534,14 +303,14 @@ loss, equal is a draw; a past match left at the default 0-0 therefore counts as 
 draw, as in the existing dashboards.
 
 **Known limits:** compute-on-read reads the full account Participation history
-plus all tours and filters in memory, and `list_users` does a Cognito scan, so
+plus the events of the window and filters in memory, and `list_users` does a Cognito scan, so
 cost grows with club history (mitigation later: time-bounded queries, caching).
 Rankings include ex-members who still have rows in the matches, and the service
 `clock` must return an aware datetime.
 
 **Consistency:** the numbers come from the Participation mirror, not from
-`Tour.bookers`. If the mirror drifts (see `reconcile_participation.py`), the
-insights will differ from the tour screens until the reconcile is run.
+`Event.bookers`. If the mirror drifts (see `reconcile_participation.py`), the
+insights will differ from the event screens until the reconcile is run.
 
 ### Charge subject (step 4)
 
@@ -660,7 +429,6 @@ api/           routers + Pydantic schemas (one file per domain)
 api/schemas/   request/response DTOs
 services/      business logic — no HTTP, no DB
 repositories/  DynamoDB (one file per entity) + S3 adapter
-builders/      complex object construction (e.g., tour_builder.py)
 core/          cross-cutting: logging, error handlers, middleware, casing
 utils/         helpers (datetime, env, slack alerts)
 migrations/    one-off scripts run manually (NOT auto-applied)
@@ -701,7 +469,7 @@ instances — see `UserService(... get_account_svc=get_account_service)`.
 - **camelCase ↔ snake_case**: Pydantic models (especially newer ones like
   `ProductOut`, `FileOut`) use `camel_alias` from `core/casing.py` so the
   API speaks camelCase to the frontend while Python stays snake_case
-  internally. Older schemas (e.g. tours) hard-code camelCase field names.
+  internally. Older schemas hard-code camelCase field names; `/events` speaks snake_case (D7).
 - **Errors** are normalized by `core/error_handlers.py`. Every response
   includes a `request_id`. 5xx responses and validation errors page Slack
   via `utils/slack_alerts.alert_with_stack`.
@@ -917,7 +685,7 @@ When the new feature is a new domain entity (most common case):
 - **Don't instantiate repos in routers.** Always go through `di.py`.
 - **camelCase on the wire.** New schemas should use `CamelModel` so
   Pydantic generates camelCase aliases. Older schemas with hardcoded
-  camelCase field names (e.g. `tours.py`) are the exception, not the
+  camelCase field names (e.g. the legacy request models in `core/legacy_wire.py`) are the exception, not the
   pattern to copy.
 - **S3 paths via `KeyBuilder`.** Never concatenate S3 keys by hand —
   the path-traversal scrubbing and `{env}/accounts/...` prefix matter.

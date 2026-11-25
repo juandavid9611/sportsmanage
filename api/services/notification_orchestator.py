@@ -1,7 +1,6 @@
 
 import logging
 
-from api.schemas.calendar import PutCalendarEvent
 from repositories.notifications.ports import EmailSender
 from repositories.notifications.ports import InAppSender
 from typing import Mapping, Any
@@ -330,7 +329,8 @@ class Notifications:
             results["in_app"] = e
         return results
 
-    def calendar_event_created(self, *, user_emails: list[str], calendar_event: PutCalendarEvent) -> str:
+    def calendar_event_created(self, *, user_emails: list[str], calendar_event: Any) -> str:
+        """`calendar_event` has `title`, `start` (epoch ms or s), `location` and `description`."""
         title = "Nuevo evento: " + calendar_event.title
         event_datetime = parse_timestamp_to_datetime(calendar_event.start)
         event_day = format_datetime_pretty_es(event_datetime)

@@ -4,18 +4,18 @@ import pytest
 
 from core.insights import (
     Scope, ScopeError, player_competitive, player_training, resolve_scope, team_competitive, team_training,
-    tour_kind, tour_start, window_tours,
+    event_kind, event_start, window_events,
 )
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 
 
 def ms(days_ago):
-    return int((NOW - timedelta(days=days_ago)).timestamp() * 1000)
+    return (NOW - timedelta(days=days_ago)).isoformat()
 
 
-def tour(tid, kind="match", days_ago=3, group="ws1", scores=None):
-    t = {"id": tid, "eventType": kind, "available": {"startDate": ms(days_ago)}, "group": group}
+def event(tid, kind="match", days_ago=3, group="ws1", scores=None):
+    t = {"id": tid, "type": kind, "start_at": ms(days_ago), "workspace_id": group}
     if scores is not None:
         t["scores"] = scores
     return t
@@ -33,30 +33,31 @@ def membership(role="user", ws="ws1", status="active", account="acc1"):
 
 
 # ── event helpers ──
-def test_tour_kind_accepts_both_spellings_and_ignores_others():
-    assert tour_kind({"eventType": "match"}) == "match"
-    assert tour_kind({"event_type": "training"}) == "training"
-    assert tour_kind({"eventType": "money"}) is None and tour_kind({}) is None
+def test_event_kind_keeps_match_and_training_only():
+    assert event_kind({"type": "match"}) == "match"
+    assert event_kind({"type": "training"}) == "training"
+    assert event_kind({"type": "other"}) is None and event_kind({}) is None
 
 
-def test_tour_start_understands_epoch_seconds_ms_and_iso():
+def test_event_start_understands_epoch_seconds_ms_and_iso():
     s = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
-    assert tour_start({"available": {"startDate": int(s.timestamp())}}) == s
-    assert tour_start({"available": {"startDate": int(s.timestamp() * 1000)}}) == s
-    assert tour_start({"available": {"startDate": "2026-11-01T10:00:00-05:00"}}) == s
-    assert tour_start({"available": {"startDate": "garbage"}}) is None
-    assert tour_start({"available": {}}) is None and tour_start({}) is None
+    assert event_start({"start_at": int(s.timestamp())}) == s
+    assert event_start({"start_at": int(s.timestamp() * 1000)}) == s
+    assert event_start({"start_at": "2026-11-01T10:00:00-05:00"}) == s
+    assert event_start({"start_at": "2026-11-01T15:00:00+00:00"}) == s
+    assert event_start({"start_at": "garbage"}) is None
+    assert event_start({}) is None
 
 
 def test_window_keeps_past_events_inside_the_window_of_the_right_kind_and_workspace():
-    tours = [
-        tour("a", days_ago=3), tour("old", days_ago=200), tour("future", days_ago=-2),
-        tour("t", "training", 3), tour("other", group="ws2"),
-        {"id": "nodate", "eventType": "match", "group": "ws1"},
+    events = [
+        event("a", days_ago=3), event("old", days_ago=200), event("future", days_ago=-2),
+        event("t", "training", 3), event("other", group="ws2"),
+        {"id": "nodate", "type": "match", "workspace_id": "ws1"},
     ]
-    got = window_tours(tours, now=NOW, days=90, kind="match", workspace_ids=frozenset({"ws1"}))
+    got = window_events(events, now=NOW, days=90, kind="match", workspace_ids=frozenset({"ws1"}))
     assert [t["id"] for t in got] == ["a"]
-    all_ws = window_tours(tours, now=NOW, days=90, kind="match", workspace_ids=None)
+    all_ws = window_events(events, now=NOW, days=90, kind="match", workspace_ids=None)
     assert sorted(t["id"] for t in all_ws) == ["a", "other"]
 
 
@@ -105,7 +106,7 @@ def test_admin_requested_workspace_is_not_checked_against_memberships():
 
 # ── player cards ──
 def test_player_competitive_counts_only_their_rows_and_matches_in_scope():
-    matches = [tour("m1"), tour("m2"), tour("m3")]
+    matches = [event("m1"), event("m2"), event("m3")]
     rows = [
         row("m1", "u1", goals=2, assists=1, mvp=True, yellow_card=True),
         row("m2", "u1", attended=False, goals=5),          # did not attend: contributes nothing
@@ -123,7 +124,7 @@ def test_player_competitive_with_nothing_is_zeros_not_a_crash():
 
 
 def test_player_training_attendance_and_lateness():
-    sessions = [tour("t1", "training"), tour("t2", "training"), tour("t3", "training"), tour("t4", "training")]
+    sessions = [event("t1", "training"), event("t2", "training"), event("t3", "training"), event("t4", "training")]
     rows = [row("t1", "u1"), row("t2", "u1", late=True), row("t3", "u1", attended=False)]
     assert player_training("u1", sessions, rows) == {"sessionsTotal": 4, "sessionsAttended": 2,
                                                      "attendancePct": 50, "late": 1}
@@ -132,8 +133,8 @@ def test_player_training_attendance_and_lateness():
 
 # ── team cards ──
 def test_team_competitive_record_and_rankings():
-    matches = [tour("m1", scores={"home": 3, "away": 1}), tour("m2", scores={"home": 1, "away": 1}),
-               tour("m3", scores={"home": 0, "away": 2}), tour("m4")]
+    matches = [event("m1", scores={"home": 3, "away": 1}), event("m2", scores={"home": 1, "away": 1}),
+               event("m3", scores={"home": 0, "away": 2}), event("m4")]
     rows = [
         row("m1", "u1", goals=2, assists=1, mvp=True), row("m2", "u1", goals=1),
         row("m1", "u2", goals=1, assists=3, yellow_card=True), row("m3", "u3", red_card=True, yellow_card=True),
@@ -156,7 +157,7 @@ def test_team_competitive_with_no_data_is_empty_not_a_crash():
 
 
 def test_team_training_measures_against_the_roster():
-    sessions = [tour("t1", "training"), tour("t2", "training")]
+    sessions = [event("t1", "training"), event("t2", "training")]
     rows = [row("t1", "u1"), row("t2", "u1"), row("t1", "u2")]
     members = {"u1": "Ana", "u2": "Beto", "u3": "Cris"}      # u3 never signed up
     cards = {c["id"]: c for c in team_training(sessions, rows, members, top=2)}
@@ -175,8 +176,8 @@ def test_team_training_without_sessions_or_members_does_not_divide_by_zero():
 
 # ── fix round 1 ──
 def test_team_training_measures_each_member_against_their_own_workspaces():
-    sessions = [tour("a1", "training", group="wsA"), tour("a2", "training", group="wsA"),
-                tour("b1", "training", group="wsB")]
+    sessions = [event("a1", "training", group="wsA"), event("a2", "training", group="wsA"),
+                event("b1", "training", group="wsB")]
     rows = [row("a1", "u1"), row("a2", "u1"), row("b1", "u2")]
     members = {"u1": "Ana", "u2": "Beto", "u3": "Cris"}
     mw = {"u1": frozenset({"wsA"}), "u2": frozenset({"wsB"})}      # u3 has no entry: 0 sessions
@@ -191,7 +192,7 @@ def test_team_training_measures_each_member_against_their_own_workspaces():
 
 
 def test_team_training_two_perfect_members_in_two_workspaces_average_100():
-    sessions = [tour("a1", "training", group="wsA"), tour("b1", "training", group="wsB")]
+    sessions = [event("a1", "training", group="wsA"), event("b1", "training", group="wsB")]
     rows = [row("a1", "u1"), row("b1", "u2")]
     mw = {"u1": frozenset({"wsA"}), "u2": frozenset({"wsB"})}
     cards = {c["id"]: c for c in team_training(sessions, rows, {"u1": "Ana", "u2": "Beto"}, member_workspaces=mw)}
@@ -203,16 +204,16 @@ def test_window_boundaries_are_inclusive_at_now_and_days_ago_only():
     one = timedelta(seconds=1)
 
     def at(tid, when):
-        return {"id": tid, "eventType": "match", "group": "ws1", "available": {"startDate": int(when.timestamp())}}
+        return {"id": tid, "type": "match", "workspace_id": "ws1", "start_at": when.isoformat()}
 
-    tours = [at("now", NOW), at("edge", NOW - timedelta(days=30)), at("too_old", NOW - timedelta(days=30) - one),
+    events = [at("now", NOW), at("edge", NOW - timedelta(days=30)), at("too_old", NOW - timedelta(days=30) - one),
              at("future", NOW + one)]
-    got = window_tours(tours, now=NOW, days=30, kind="match", workspace_ids=None)
+    got = window_events(events, now=NOW, days=30, kind="match", workspace_ids=None)
     assert [t["id"] for t in got] == ["now", "edge"]
 
 
 def test_naive_iso_date_is_bogota_time():
-    assert tour_start({"available": {"startDate": "2026-11-24T10:00:00"}}) == datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
+    assert event_start({"start_at": "2026-11-24T10:00:00"}) == datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
 
 
 def test_disabled_admin_plus_active_user_membership_is_self():
@@ -225,8 +226,8 @@ def test_pending_membership_grants_no_access():
         resolve_scope([membership("admin", status="pending")], "acc1", None)
 
 
-def test_row_without_event_id_never_matches_a_tour_without_id():
-    idless = {"eventType": "training", "group": "ws1", "available": {"startDate": ms(2)}}
+def test_row_without_event_id_never_matches_an_event_without_id():
+    idless = {"type": "training", "workspace_id": "ws1", "start_at": ms(2)}
     stray = {"user_id": "u1", "attended": True}
     assert player_training("u1", [idless], [stray])["sessionsAttended"] == 0
 
@@ -237,29 +238,29 @@ def _team(sessions, rows, members, mw):
 
 
 def test_team_training_member_who_moved_workspace_never_exceeds_100():
-    sessions = [tour("a1", "training", group="ws1"), tour("a2", "training", group="ws1"),
-                tour("b1", "training", group="ws2")]
+    sessions = [event("a1", "training", group="ws1"), event("a2", "training", group="ws1"),
+                event("b1", "training", group="ws2")]
     rows = [row("a1", "u1"), row("a2", "u1"), row("b1", "u1")]        # old rows in ws1, now active only in ws2
     cards = _team(sessions, rows, {"u1": "Ana"}, {"u1": frozenset({"ws2"})})
     assert cards["highest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 1, "total": 1, "pct": 100}]
 
 
 def test_team_training_session_without_group_counts_for_nobody():
-    sessions = [tour("a1", "training", group="ws1"), tour("g1", "training", group=None)]
+    sessions = [event("a1", "training", group="ws1"), event("g1", "training", group=None)]
     rows = [row("a1", "u1"), row("g1", "u1")]
     cards = _team(sessions, rows, {"u1": "Ana"}, {"u1": frozenset({"ws1"})})
     assert cards["highest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 1, "total": 1, "pct": 100}]
 
 
 def test_team_training_guest_at_another_squads_session_is_not_counted():
-    sessions = [tour("a1", "training", group="ws1"), tour("b1", "training", group="ws2")]
+    sessions = [event("a1", "training", group="ws1"), event("b1", "training", group="ws2")]
     rows = [row("a1", "u1"), row("b1", "u1")]                          # u1 guested at ws2's session
     cards = _team(sessions, rows, {"u1": "Ana"}, {"u1": frozenset({"ws1"})})
     assert cards["highest_attendance"]["rows"] == [{"userId": "u1", "name": "Ana", "attended": 1, "total": 1, "pct": 100}]
 
 
 def test_team_training_members_without_sessions_are_left_out_of_average_and_rankings():
-    sessions = [tour("a1", "training", group="ws1")]
+    sessions = [event("a1", "training", group="ws1")]
     rows = [row("a1", "u1", attended=False)]
     mw = {"u1": frozenset({"ws1"}), "u2": frozenset({"ws9"})}
     cards = _team(sessions, rows, {"u1": "Ana", "u2": "Beto"}, mw)

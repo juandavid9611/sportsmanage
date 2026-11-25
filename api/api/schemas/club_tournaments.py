@@ -53,6 +53,6 @@ class LineupIn(CamelModel):
 
 
 class LineupEntryStatPatch(BaseModel):
-    """Single-field stat patch, same shape as PatchProperty for tour bookers."""
+    """Single-field stat patch, same shape as the event booker patch."""
     name: str    # goals | assists | mvp | late | yellowCard | redCard
     value: str   # "3" for counters, "true"/"false" for flags

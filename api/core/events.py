@@ -1,52 +1,46 @@
-"""Event: one record per club event (training, match, other), the unified read model of Calendar, Tour and ClubMatch.
+"""The canonical club Event (training, match, other): what the three records of the retired model (calendar event,
+event details, club match) held, in ONE record stored in the `ClubEvent` table (docs/NAMING.md). Pure functions only: attributes, the `/events` wire view, the date and
+type rules, body validation, the RSVP rules, booker and lineup validation.
 
-Step 2 of the entity re-architecture mirrors the three source tables into the `Event` table. They stay the source of
-truth until a read switch: Calendar for scheduling (title, start, end, workspace, location, type) and the card fields
-(description, color, the RSVP list), Tour for results (scores; per-person facts are in Participation), ClubMatch for the
-opponent and the competition. Pure functions only.
-
-Identity: an event backed by a tour has the TOUR id (Participation already uses the tour id as `event_id`). A calendar
-event with no paired tour is "cal_<calendar id>"; a club match with no paired calendar event is "cm_<match id>".
-Sources pair only when BOTH pointers agree (calendar.tour_id == tour.id and tour.calendar_event_id == calendar.id;
-calendar.club_match_id == match.id and match.calendar_event_id == calendar.id), so the grouping is the same whichever
-source a change starts from.
+Ids (D3, D4): migrated events keep the read-model id (the details id, "cal_<calendar id>", "cm_<match id>"); new events get a
+uuid4 hex. `calendar_event_id` and `club_match_id` hold the legacy ids (sparse indexes resolve them). Absent values are
+omitted, never stored as None: they key sparse indexes.
 """
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
-BOGOTA = ZoneInfo("America/Bogota")  # naive dates are club-local, as in the insights and votation readers
+BOGOTA = ZoneInfo("America/Bogota")  # naive dates are club-local
 CAL_PREFIX = "cal_"
 MATCH_PREFIX = "cm_"
 
-# Everything the mirror derives, compared by the reconcile (not `synced_at` or `created_at`).
-EVENT_FIELDS = (
-    "account_id", "origin", "type", "category", "title", "start_at", "end_at", "all_day", "workspace_id", "location",
-    "scores", "opponent", "competition_id", "tour_id", "calendar_event_id", "club_match_id",
-    # Step 2 web reads, from Calendar only: what the overview's next-events list shows.
-    "description", "color", "participants",
+# Every attribute of a stored Event (section 2 of the plan).
+EVENT_ATTRIBUTES = (
+    "id", "account_id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
+    "description", "color", "participants", "bookers", "scores", "images", "services", "content", "tags", "publish",
+    "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id", "has_details",
+    "created_at", "updated_at", "migrated_at", "migration_digest", "app_written_at",
 )
-# Removed from the stored item when a refresh no longer derives them (for example the opponent after an unlink).
-OPTIONAL_FIELDS = tuple(f for f in EVENT_FIELDS if f not in ("account_id", "origin", "type", "all_day"))
+# Stored only: the tenant and the migration/app write markers never leave the API.
+INTERNAL_ATTRIBUTES = ("account_id", "migrated_at", "migration_digest", "app_written_at")
+# The `/events` wire (D7), snake_case.
+WIRE_FIELDS = tuple(a for a in EVENT_ATTRIBUTES if a not in INTERNAL_ATTRIBUTES)
+# Index keys: never stored empty (DynamoDB refuses an empty string as a GSI key).
+INDEX_KEYS = ("account_id", "workspace_id", "start_at", "competition_id", "calendar_event_id", "club_match_id")
+EVENT_TYPES = ("training", "match", "other")
 
-# (kind, id) -> the stored source item of the caller's account, or None. kind is "calendar", "tour" or "match".
-Getter = Callable[[str, str], "dict[str, Any] | None"]
+
+class EventValidationError(ValueError):
+    """An event body, RSVP, booker or lineup change that breaks a rule (HTTP 400)."""
 
 
-@dataclass(frozen=True)
-class Sources:
-    """The source items that make one event (any of them may be None)."""
-    calendar: dict | None = None
-    tour: dict | None = None
-    match: dict | None = None
-
+# ── dates and type ──
 
 def to_utc_iso(raw: Any) -> str | None:
-    """An instant as an ISO-8601 UTC string with whole seconds, from what the sources store: epoch seconds or
-    milliseconds (number, Decimal or numeric string), an ISO string (naive = America/Bogota) or a date "YYYY-MM-DD"
-    (midnight America/Bogota). None when absent or unreadable."""
+    """An instant as an ISO-8601 UTC string with whole seconds, from epoch seconds or milliseconds (number, Decimal
+    or numeric string), an ISO string (naive = America/Bogota) or a date "YYYY-MM-DD" (midnight America/Bogota).
+    None when absent or unreadable."""
     if raw is None or isinstance(raw, bool) or raw == "":
         return None
     try:
@@ -70,170 +64,17 @@ def event_type(category: Any) -> str:
     return category if category in ("training", "match") else "other"
 
 
-def _same_account(a: dict, b: dict) -> bool:
-    return a.get("account_id") == b.get("account_id")
+def has_details(item: dict[str, Any]) -> bool:
+    """Whether the event has details (bookers, results, images): the stored `has_details` marker, never the id.
+
+    The copy sets it when the old group had a details record; every event created on the calendar or as details gets
+    it, a competition match created without a calendar entry does not, and putting such a match on the calendar sets
+    it (the old code created the details then). The RSVP rule writes bookers only on events that have it, and the
+    readers count only those events, as the old code counted only the details records."""
+    return item.get("has_details") is True
 
 
-def tour_paired(calendar: dict | None, tour: dict | None) -> bool:
-    return bool(
-        calendar and tour and _same_account(calendar, tour)
-        and calendar.get("tour_id") == tour.get("id") and tour.get("calendar_event_id") == calendar.get("id")
-    )
-
-
-def match_paired(calendar: dict | None, match: dict | None) -> bool:
-    return bool(
-        calendar and match and _same_account(calendar, match)
-        and calendar.get("club_match_id") == match.get("id") and match.get("calendar_event_id") == calendar.get("id")
-    )
-
-
-def event_id_for(sources: Sources) -> str | None:
-    if sources.tour:
-        return sources.tour["id"]
-    if sources.calendar:
-        return CAL_PREFIX + sources.calendar["id"]
-    if sources.match:
-        return MATCH_PREFIX + sources.match["id"]
-    return None
-
-
-def candidate_ids(*, calendar_ids: Iterable[str | None] = (), tour_ids: Iterable[str | None] = (),
-                  match_ids: Iterable[str | None] = ()) -> set[str]:
-    """Every event id that a set of touched sources may have had (the refresh deletes the ones no longer derived)."""
-    ids = {t for t in tour_ids if t}
-    ids |= {CAL_PREFIX + c for c in calendar_ids if c}
-    ids |= {MATCH_PREFIX + m for m in match_ids if m}
-    return ids
-
-
-def _first(*values: Any) -> Any:
-    for value in values:
-        if value is not None and value != "":
-            return value
-    return None
-
-
-def _int(value: Any) -> int:
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError, ArithmeticError):
-        return 0
-
-
-def _scores(tour: dict) -> dict[str, int] | None:
-    scores = tour.get("scores")
-    if not isinstance(scores, dict):
-        return None
-    return {"home": _int(scores.get("home")), "away": _int(scores.get("away"))}
-
-
-def _participants(calendar: dict) -> dict[str, str] | None:
-    """The RSVP list of a calendar event (user id -> name). None (omitted) when empty or malformed."""
-    raw = calendar.get("participants")
-    if not isinstance(raw, dict) or not raw:
-        return None
-    # Only string names are kept (a missing name stays an empty string); anything else is malformed and dropped.
-    names = {str(k): "" if v is None else v for k, v in raw.items() if v is None or isinstance(v, str)}
-    return names or None
-
-
-def _text(value: Any) -> str | None:
-    """A free text of the calendar event: a non-blank string, else None (omitted)."""
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
-    """The Event of a group of paired sources (None when the group is empty). Calendar wins for scheduling, then
-    Tour, then ClubMatch; scores come from Tour; opponent and competition from ClubMatch. Absent values are omitted,
-    never stored as None (they key sparse indexes)."""
-    event_id = event_id_for(sources)
-    if event_id is None:
-        return None
-    c, t, m = sources.calendar or {}, sources.tour or {}, sources.match or {}
-    available = t.get("available") if isinstance(t.get("available"), dict) else {}
-    category = _first(c.get("category"), t.get("event_type"), "match" if m else None)
-    item = {
-        "id": event_id,
-        "account_id": (c or t or m)["account_id"],
-        "origin": "calendar" if c else "tour_only" if t else "match_only",
-        "type": event_type(category),
-        "category": category,
-        "title": _first(c.get("title"), t.get("tour_name"), m.get("rival")),
-        "start_at": to_utc_iso(_first(c.get("event_start"), available.get("startDate"), m.get("date"))),
-        "end_at": to_utc_iso(_first(c.get("event_end"), available.get("endDate"))),
-        "all_day": bool(c.get("all_day")) if c else not t,  # a match-only event has a date, no time
-        "workspace_id": _first(c.get("user_group"), t.get("user_group"), m.get("workspace_id")),
-        "location": _first(c.get("event_location"), t.get("event_location")),
-        "scores": _scores(t) if t else None,
-        "opponent": _first(m.get("rival")),
-        "competition_id": _first(m.get("tournament_id")),
-        "tour_id": t.get("id"),
-        "calendar_event_id": c.get("id"),
-        "club_match_id": m.get("id"),
-        "description": _text(c.get("description")),
-        "color": _text(c.get("color")),
-        "participants": _participants(c),
-        "synced_at": now,
-    }
-    return {k: v for k, v in item.items() if v is not None and v != ""}
-
-
-def _from_calendar(get: Getter, calendar: dict | None) -> Sources:
-    if not calendar:
-        return Sources()
-    tour = get("tour", calendar["tour_id"]) if calendar.get("tour_id") else None
-    match = get("match", calendar["club_match_id"]) if calendar.get("club_match_id") else None
-    return Sources(
-        calendar,
-        tour if tour_paired(calendar, tour) else None,
-        match if match_paired(calendar, match) else None,
-    )
-
-
-def resolve(get: Getter, *, calendar_id: str | None = None, tour_id: str | None = None,
-            match_id: str | None = None) -> Sources:
-    """The group one source belongs to, from fresh reads (pass exactly one id). Empty when the source is gone."""
-    if calendar_id:
-        return _from_calendar(get, get("calendar", calendar_id))
-    if tour_id:
-        tour = get("tour", tour_id)
-        if not tour:
-            return Sources()
-        calendar = get("calendar", tour["calendar_event_id"]) if tour.get("calendar_event_id") else None
-        return _from_calendar(get, calendar) if tour_paired(calendar, tour) else Sources(tour=tour)
-    if match_id:
-        match = get("match", match_id)
-        if not match:
-            return Sources()
-        calendar = get("calendar", match["calendar_event_id"]) if match.get("calendar_event_id") else None
-        return _from_calendar(get, calendar) if match_paired(calendar, match) else Sources(match=match)
-    return Sources()
-
-
-def group_all(calendars: Iterable[dict], tours: Iterable[dict], matches: Iterable[dict]) -> list[Sources]:
-    """Every source in exactly one group, with the same pairing rule as `resolve` (backfill and reconcile)."""
-    tours_by_id = {t["id"]: t for t in tours if t.get("id")}
-    matches_by_id = {m["id"]: m for m in matches if m.get("id")}
-    used_tours: set[str] = set()
-    used_matches: set[str] = set()
-    groups: list[Sources] = []
-    for calendar in calendars:
-        if not calendar.get("id"):
-            continue
-        tour = tours_by_id.get(calendar.get("tour_id"))
-        tour = tour if tour_paired(calendar, tour) else None
-        match = matches_by_id.get(calendar.get("club_match_id"))
-        match = match if match_paired(calendar, match) else None
-        groups.append(Sources(calendar, tour, match))
-        if tour:
-            used_tours.add(tour["id"])
-        if match:
-            used_matches.add(match["id"])
-    groups += [Sources(tour=t) for tid, t in tours_by_id.items() if tid not in used_tours]
-    groups += [Sources(match=m) for mid, m in matches_by_id.items() if mid not in used_matches]
-    return groups
-
+# ── wire view ──
 
 def _plain(value: Any) -> Any:
     if isinstance(value, bool):
@@ -242,174 +83,343 @@ def _plain(value: Any) -> Any:
         return int(value) if value == value.to_integral_value() else float(value)
     if isinstance(value, dict):
         return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
     return value
 
 
-def event_core(item: dict[str, Any]) -> dict[str, Any]:
-    return {f: _plain(item.get(f)) for f in EVENT_FIELDS}
+def public_view(item: dict[str, Any]) -> dict[str, Any]:
+    """An Event on the `/events` wire: the D7 fields only (never the tenant, the migration markers or an attribute
+    this model does not own), Decimals as numbers. Image keys are presigned by the service, not here."""
+    return {f: _plain(item[f]) for f in WIRE_FIELDS if item.get(f) is not None}
 
 
-def compare(expected: Iterable[dict[str, Any]], stored: Iterable[dict[str, Any]]) -> dict[str, list]:
-    """Drift between the events derived from the sources and the stored Event rows."""
-    exp = {e["id"]: event_core(e) for e in expected}
-    act = {s["id"]: event_core(s) for s in stored}
-    different = []
-    for event_id in sorted(exp.keys() & act.keys()):
-        diff = {f: (exp[event_id][f], act[event_id][f]) for f in EVENT_FIELDS if exp[event_id][f] != act[event_id][f]}
-        if diff:
-            different.append((event_id, diff))
-    return {
-        "missing": sorted(exp.keys() - act.keys()),
-        "extra": sorted(act.keys() - exp.keys()),
-        "different": different,
-    }
+# ── create and update bodies ──
+
+_TEXT_FIELDS = ("category", "title", "location", "description", "color", "content", "publish", "opponent",
+                "competition_id")
+_STR_LIST_FIELDS = ("images", "services", "tags", "staff")
+BODY_FIELDS = frozenset(
+    _TEXT_FIELDS + _STR_LIST_FIELDS + ("workspace_id", "type", "start_at", "end_at", "all_day", "scores"))
+# Removable on update with "" (index keys cannot hold an empty string).
+_REMOVABLE_WITH_BLANK = ("competition_id", "end_at")
+
+# Defaults of a new event, as the old builder gave every new event.
+SERVICE_BY_GROUP = {"male": "Vittoria Masculino", "female": "Vittoria Femenino"}
 
 
-def source_ids(item: dict[str, Any]) -> dict[str, list[str]]:
-    """The source ids an event (stored or derived) names, plus the one its id encodes: what a repair refreshes."""
-    calendar_ids = [item["calendar_event_id"]] if item.get("calendar_event_id") else []
-    tour_ids = [item["tour_id"]] if item.get("tour_id") else []
-    match_ids = [item["club_match_id"]] if item.get("club_match_id") else []
-    event_id = item.get("id") or ""
-    if event_id.startswith(CAL_PREFIX):
-        calendar_ids.append(event_id[len(CAL_PREFIX):])
-    elif event_id.startswith(MATCH_PREFIX):
-        match_ids.append(event_id[len(MATCH_PREFIX):])
-    elif event_id:
-        tour_ids.append(event_id)
-    return {"calendar_ids": sorted(set(calendar_ids)), "tour_ids": sorted(set(tour_ids)),
-            "match_ids": sorted(set(match_ids))}
+def _scores(value: Any) -> dict[str, int]:
+    if not isinstance(value, dict) or set(value) - {"home", "away"}:
+        raise EventValidationError("scores must be an object with home and away.")
+    out = {}
+    for side in ("home", "away"):
+        raw = value.get(side, 0)
+        if isinstance(raw, bool) or not isinstance(raw, (int, Decimal, float)) or raw != int(raw) or raw < 0:
+            raise EventValidationError(f"scores.{side} must be a whole number of goals.")
+        out[side] = int(raw)
+    return out
 
 
-def link_anomalies(calendars: Iterable[dict], tours: Iterable[dict], matches: Iterable[dict]) -> dict[str, list[str]]:
-    """The broken or one-sided links between the sources, and paired sources that disagree. Report only."""
-    calendars, tours, matches = list(calendars), list(tours), list(matches)
-    cal_by_id = {c["id"]: c for c in calendars if c.get("id")}
-    tour_by_id = {t["id"]: t for t in tours if t.get("id")}
-    match_by_id = {m["id"]: m for m in matches if m.get("id")}
-    out: dict[str, list[str]] = {key: [] for key in (
-        "tour_without_calendar", "tour_dangling_calendar", "tour_calendar_one_sided",
-        "calendar_without_tour", "calendar_dangling_tour", "calendar_tour_one_sided",
-        "match_dangling_calendar", "match_calendar_one_sided", "calendar_dangling_match", "calendar_match_one_sided",
-        "divergent_start", "divergent_workspace", "divergent_type",
-    )}
-    for tour in tour_by_id.values():
-        ref = tour.get("calendar_event_id")
-        if not ref:
-            out["tour_without_calendar"].append(tour["id"])
-        elif ref not in cal_by_id:
-            out["tour_dangling_calendar"].append(tour["id"])
-        elif not tour_paired(cal_by_id[ref], tour):
-            out["tour_calendar_one_sided"].append(tour["id"])
-    for match in match_by_id.values():
-        ref = match.get("calendar_event_id")
-        if ref and ref not in cal_by_id:
-            out["match_dangling_calendar"].append(match["id"])
-        elif ref and not match_paired(cal_by_id[ref], match):
-            out["match_calendar_one_sided"].append(match["id"])
-    for cal in cal_by_id.values():
-        tour_ref, match_ref = cal.get("tour_id"), cal.get("club_match_id")
-        if not tour_ref:
-            out["calendar_without_tour"].append(cal["id"])
-        elif tour_ref not in tour_by_id:
-            out["calendar_dangling_tour"].append(cal["id"])
-        elif not tour_paired(cal, tour_by_id[tour_ref]):
-            out["calendar_tour_one_sided"].append(cal["id"])
-        else:
-            tour = tour_by_id[tour_ref]
-            available = tour.get("available") if isinstance(tour.get("available"), dict) else {}
-            if to_utc_iso(cal.get("event_start")) != to_utc_iso(available.get("startDate")):
-                out["divergent_start"].append(cal["id"])
-            if cal.get("user_group") != tour.get("user_group"):
-                out["divergent_workspace"].append(cal["id"])
-            if event_type(cal.get("category")) != event_type(tour.get("event_type")):
-                out["divergent_type"].append(cal["id"])
-        if match_ref and match_ref not in match_by_id:
-            out["calendar_dangling_match"].append(cal["id"])
-        elif match_ref and not match_paired(cal, match_by_id[match_ref]):
-            out["calendar_match_one_sided"].append(cal["id"])
-    return {key: sorted(ids) for key, ids in out.items()}
+def _bookers(value: Any) -> dict[str, dict]:
+    if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in value.items()):
+        raise EventValidationError("bookers must map a user id to a booker.")
+    return value
 
 
-def derive_all(calendars: Iterable[dict], tours: Iterable[dict], matches: Iterable[dict], now: str) -> list[dict]:
-    """Every event the sources imply (backfill and reconcile)."""
-    return [build_event(group, now) for group in group_all(calendars, tours, matches)]
-
-
-def same_environment(*table_names: str | None) -> bool:
-    """All tables belong to the same stack: either every name is dev (`-dev-`) or none is."""
-    flags = {"-dev-" in (name or "") for name in table_names}
-    return len(flags) <= 1
-
-
-# ── Read views (GET /events, the /calendar shadow, compare_events_api.py) ──
-
-# What GET /events returns of an Event: what the mirror derives minus the tenant. Never the sync timestamps or the
-# attributes the mirror does not own (for example `archived`).
-PUBLIC_FIELDS = ("id",) + tuple(f for f in EVENT_FIELDS if f != "account_id")
-
-# The fields of a calendar item the overview's next-events list reads (web sections/overview/app/next-events.jsx).
-NEXT_EVENTS_FIELDS = ("id", "title", "start", "location", "description", "color", "participants")
-
-
-def public_event(item: dict[str, Any]) -> dict[str, Any]:
-    return {f: _plain(item[f]) for f in PUBLIC_FIELDS if item.get(f) is not None}
-
-
-def calendar_view(event: dict[str, Any]) -> dict[str, Any]:
-    """An Event in the shape of a GET /calendar item (the fields the web list screens read). `tourId` and
-    `clubMatchId` are the PAIRED ids only: a one-sided pointer of the calendar item is not carried."""
-    return {
-        "id": event.get("calendar_event_id"),
-        "title": event.get("title"),
-        "start": event.get("start_at"),
-        "end": event.get("end_at"),
-        "allDay": bool(event.get("all_day")),
-        "group": event.get("workspace_id"),
-        "location": event.get("location"),
-        "description": event.get("description"),
-        "color": event.get("color"),
-        "category": event.get("category"),
-        "tourId": event.get("tour_id"),
-        "clubMatchId": event.get("club_match_id"),
-        "participants": _plain(event.get("participants") or {}),
-    }
-
-
-def _blank(value: Any) -> Any:
-    """title and location: build_event keeps them as stored unless None or empty (`_first`), so does this."""
-    return None if value is None or value == "" else value
-
-
-def next_events_projection(items: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Calendar-shaped items reduced to what next-events reads, normalized so both sources compare equal: the start
-    as UTC ISO with whole seconds, blank texts as None, participants as a plain map of strings. Items with no
-    readable start are left out (the Event index does not hold them and next-events never shows them)."""
-    out = []
-    for item in items:
-        start = to_utc_iso(item.get("start"))
-        if start is None:
+def _validate_fields(body: dict[str, Any], *, allow_bookers: bool = False) -> dict[str, Any]:
+    """The stored form of the given (non-None) body fields. `bookers` is only accepted for the legacy details body
+    (the old details update replaced the whole map); on /events the bookers change through RSVP and the booker patch."""
+    unknown = sorted(set(body) - BODY_FIELDS - ({"bookers"} if allow_bookers else set()))
+    if unknown:
+        raise EventValidationError(f"Unknown event fields: {', '.join(unknown)}.")
+    out: dict[str, Any] = {}
+    for key, value in body.items():
+        if value is None:
             continue
-        out.append({
-            "id": item.get("id"),
-            "title": _blank(item.get("title")),
-            "start": start,
-            "location": _blank(item.get("location")),
-            "description": _text(item.get("description")),
-            "color": _text(item.get("color")),
-            "participants": _participants(item) or {},
-        })
-    return sorted(out, key=lambda row: (row["start"], str(row["id"])))
+        if key in _TEXT_FIELDS or key == "workspace_id":
+            if not isinstance(value, str):
+                raise EventValidationError(f"{key} must be a string.")
+            out[key] = value
+        elif key in _STR_LIST_FIELDS:
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise EventValidationError(f"{key} must be a list of strings.")
+            out[key] = list(value)
+        elif key in ("start_at", "end_at"):
+            if value == "" and key in _REMOVABLE_WITH_BLANK:
+                out[key] = ""
+                continue
+            instant = to_utc_iso(value)
+            if instant is None:
+                raise EventValidationError(f"{key} must be an ISO-8601 instant or epoch milliseconds.")
+            out[key] = instant
+        elif key == "all_day":
+            if not isinstance(value, bool):
+                raise EventValidationError("all_day must be true or false.")
+            out[key] = value
+        elif key == "scores":
+            out[key] = _scores(value)
+        elif key == "bookers":
+            out[key] = _bookers(value)
+        elif key == "type":
+            if value not in EVENT_TYPES:
+                raise EventValidationError(f"type must be one of {', '.join(EVENT_TYPES)}.")
+            out[key] = value
+    category = out.get("category")
+    if "type" in out:
+        if "category" not in out:
+            out["category"] = out["type"]
+        elif event_type(category) != out["type"]:
+            raise EventValidationError("type does not match category.")
+        del out["type"]
+    if "category" in out:
+        out["type"] = event_type(out["category"])
+    return out
 
 
-def diff_by_id(left: Iterable[dict[str, Any]], right: Iterable[dict[str, Any]]) -> dict[str, list]:
-    """Rows keyed by `id`: missing on the right, extra on the right, and the FIELD NAMES that differ (never values)."""
-    a = {row["id"]: row for row in left}
-    b = {row["id"]: row for row in right}
-    different = []
-    for row_id in sorted(a.keys() & b.keys(), key=str):
-        fields = sorted(f for f in a[row_id].keys() | b[row_id].keys() if a[row_id].get(f) != b[row_id].get(f))
-        if fields:
-            different.append((row_id, fields))
-    return {"missing": sorted(a.keys() - b.keys(), key=str), "extra": sorted(b.keys() - a.keys(), key=str),
-            "different": different}
+def _check_window(start: str | None, end: str | None) -> None:
+    if start and end and end < start:
+        raise EventValidationError("end_at cannot be before start_at.")
+
+
+def _dedup(values: Iterable[str | None]) -> list[str]:
+    out: list[str] = []
+    for value in values:
+        if value and value not in out:
+            out.append(value)
+    return out
+
+
+def details_defaults(event: dict[str, Any]) -> dict[str, Any]:
+    """The fields the old builder gave every new details record, for the ones `event` lacks (an event that gets
+    details later, such as a competition match put on the calendar, gets what the old code created then)."""
+    defaults = {
+        "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "content": "", "tags": [], "publish": "draft",
+        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")), event.get("category")]),
+    }
+    return {k: v for k, v in defaults.items() if event.get(k) is None}
+
+
+def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
+              has_details: bool = True, allow_bookers: bool = False) -> dict[str, Any]:
+    """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
+    event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
+    fields = _validate_fields(body, allow_bookers=allow_bookers)
+    for required in ("workspace_id", "title", "start_at"):
+        if not fields.get(required):
+            raise EventValidationError(f"{required} is required.")
+    if fields.get("end_at") == "":
+        del fields["end_at"]
+    if fields.get("competition_id") == "":
+        del fields["competition_id"]
+    _check_window(fields["start_at"], fields.get("end_at"))
+    category = fields.get("category")
+    item: dict[str, Any] = {
+        "type": event_type(category),
+        "all_day": False,
+        "participants": {},
+        "bookers": {},
+        "scores": {"home": 0, "away": 0},
+        "images": [],
+        "services": _dedup([SERVICE_BY_GROUP.get(fields["workspace_id"]), category]),
+        "content": "",
+        "tags": [],
+        "publish": "draft",
+        "staff": [],
+        **fields,
+        "id": event_id,
+        "account_id": account_id,
+        "created_at": now,
+        "updated_at": now,
+        "app_written_at": now,
+        "has_details": has_details,
+    }
+    return {k: v for k, v in item.items() if v is not None}
+
+
+def update_fields(body: dict[str, Any], existing: dict[str, Any], *, allow_bookers: bool = False) -> dict[str, Any]:
+    """The changes an update body makes to `existing`: {attribute: value}, where None means REMOVE. A None in the
+    body leaves the attribute as is (the old PUT semantics); "" removes `end_at` or `competition_id`. The workspace
+    of an event never changes."""
+    fields = _validate_fields(body, allow_bookers=allow_bookers)
+    workspace = fields.pop("workspace_id", None)
+    if workspace is not None and workspace != existing.get("workspace_id"):
+        raise EventValidationError("An event cannot move to another workspace.")
+    if "title" in fields and not fields["title"].strip():
+        raise EventValidationError("title cannot be empty.")
+    for key in _REMOVABLE_WITH_BLANK:
+        if fields.get(key) == "":
+            fields[key] = None
+    start = fields.get("start_at", existing.get("start_at"))
+    end = fields["end_at"] if "end_at" in fields else existing.get("end_at")
+    _check_window(start, end)
+    return fields
+
+
+# ── RSVP (POST /events/{id}/participate; the old CalendarService.participate rules) ──
+
+# Booker fields an admin records after the match. A booker holding any of them is match history.
+BOOKER_RECORDED_FIELDS = ("goals", "assists", "yellowCard", "redCard", "mvp", "late")
+
+
+def booker_has_recorded_data(booker: dict[str, Any] | None) -> bool:
+    return any((booker or {}).get(field) for field in BOOKER_RECORDED_FIELDS)
+
+
+def new_booker(user_id: str, name: str) -> dict[str, Any]:
+    """The booker a sign-up creates (exactly the old shape; `avatarUrl` is re-derived by readers)."""
+    return {"id": user_id, "name": name, "avatarUrl": None, "guests": 1, "approved": True, "late": False,
+            "yellowCard": False, "redCard": False, "mvp": False, "goals": 0, "assists": 0}
+
+
+MapOp = tuple[str, str, Any]  # (map attribute, key, value); value None = remove the key
+
+
+def apply_rsvp(item: dict[str, Any], user: dict[str, Any], value: bool) -> list[MapOp]:
+    """The map changes of one RSVP, as atomic per-key operations:
+
+    - signing up adds the user to `participants` and, when the event has details, creates his booker once (an
+      existing booker is never reset);
+    - withdrawing removes him from `participants`, and removes his booker ONLY if nothing was recorded on it
+      (goals, assists, cards, mvp, late): a withdrawal never erases match history;
+    - signing up twice or withdrawing when not signed up changes nothing.
+    """
+    user_id, user_name = (user or {}).get("sub"), (user or {}).get("name")
+    if not user_id or not user_name:
+        raise EventValidationError("User ID and User Name must be provided.")
+    participants = item.get("participants") if isinstance(item.get("participants"), dict) else {}
+    bookers = item.get("bookers") if isinstance(item.get("bookers"), dict) else {}
+    ops: list[MapOp] = []
+    if value is True:
+        if user_id not in participants:
+            ops.append(("participants", user_id, user_name))
+        if has_details(item) and user_id not in bookers:
+            ops.append(("bookers", user_id, new_booker(user_id, user_name)))
+    elif value is False:
+        if user_id in participants:
+            ops.append(("participants", user_id, None))
+        if has_details(item) and user_id in bookers and not booker_has_recorded_data(bookers[user_id]):
+            ops.append(("bookers", user_id, None))
+    return ops
+
+
+def apply_map_ops(item: dict[str, Any], ops: Iterable[MapOp]) -> dict[str, Any]:
+    """`item` after the map operations (a new dict; the input is not changed)."""
+    out = dict(item)
+    for map_name, key, value in ops:
+        current = dict(out[map_name]) if isinstance(out.get(map_name), dict) else {}
+        if value is None:
+            current.pop(key, None)
+        else:
+            current[key] = value
+        out[map_name] = current
+    return out
+
+
+# ── booker fields (PATCH /events/{id}/bookers/{user_id}; the old booker patch rules) ──
+
+BOOKER_BOOL_FIELDS = frozenset({"approved", "late", "yellowCard", "redCard", "mvp"})
+BOOKER_INT_FIELDS = frozenset({"goals", "assists"})
+
+
+def _parse_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes", "y", "t"}
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return False
+
+
+def booker_field(item: dict[str, Any], user_id: str, name: str, value: Any) -> tuple[str, Any]:
+    """Validate one booker field patch; returns (field, parsed value). The booker must exist."""
+    bookers = item.get("bookers") if isinstance(item.get("bookers"), dict) else {}
+    if user_id not in bookers:
+        raise EventValidationError(f"Booker {user_id} not found in event {item.get('id')}")
+    if name in BOOKER_BOOL_FIELDS:
+        return name, _parse_bool(value)
+    if name in BOOKER_INT_FIELDS:
+        try:
+            return name, int(value)
+        except (TypeError, ValueError):
+            raise EventValidationError(f"Invalid integer value for {name}: {value}")
+    raise EventValidationError(f"Property {name} not found")
+
+
+# ── lineup (PUT/PATCH /events/{id}/lineup; moved from services/club_tournament_service.py) ──
+
+LINEUP_STATUSES = ("titular", "suplente", "")
+# Per-player match stats on a lineup entry. Keys are the wire (camelCase) names used by the PATCH body; values are
+# the snake_case names stored on the entry.
+LINEUP_STAT_COUNTERS = {"goals": "goals", "assists": "assists"}
+LINEUP_STAT_FLAGS = {"mvp": "mvp", "late": "late", "yellowCard": "yellow_card", "redCard": "red_card"}
+LINEUP_STAT_KEYS = (*LINEUP_STAT_COUNTERS.values(), *LINEUP_STAT_FLAGS.values())
+MAX_STAT_COUNT = 99
+
+
+def validate_match_date(value: str) -> str:
+    """A legacy match date "YYYY-MM-DD"."""
+    try:
+        date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise EventValidationError(f"Invalid match date '{value}', expected YYYY-MM-DD")
+    return value
+
+
+def parse_lineup_stat(name: str, value: str) -> tuple[str, int | bool]:
+    """Validate one stat patch. Returns the stored key and the parsed value."""
+    if name in LINEUP_STAT_COUNTERS:
+        try:
+            count = int(str(value).strip())
+        except (TypeError, ValueError):
+            raise EventValidationError(f"Invalid integer value for {name}: {value}")
+        if not 0 <= count <= MAX_STAT_COUNT:
+            raise EventValidationError(f"{name} must be between 0 and {MAX_STAT_COUNT}")
+        return LINEUP_STAT_COUNTERS[name], count
+    if name in LINEUP_STAT_FLAGS:
+        flag = str(value).strip().lower()
+        if flag not in ("true", "false"):
+            raise EventValidationError(f"Invalid boolean value for {name}: {value}")
+        return LINEUP_STAT_FLAGS[name], flag == "true"
+    raise EventValidationError(f"Property {name} not found")
+
+
+def validate_lineup(
+    entries: list[dict[str, Any]],
+    roster_ids: set[str],
+    existing_entries: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Check lineup entries against the competition roster and return them normalized. A lineup save never writes
+    stats: it carries over whatever the previous lineup stored for the same roster entry, so the call-up editor
+    can't wipe or overwrite goals/cards."""
+    previous = {e["roster_entry_id"]: e for e in existing_entries or []}
+    seen: set[str] = set()
+    out = []
+    for e in entries:
+        rid = e["roster_entry_id"]
+        if rid not in roster_ids:
+            raise EventValidationError(f"Roster entry {rid} does not belong to this tournament")
+        if rid in seen:
+            raise EventValidationError(f"Roster entry {rid} appears more than once in the lineup")
+        seen.add(rid)
+        status = e.get("status") or ""
+        if status not in LINEUP_STATUSES:
+            raise EventValidationError(f"Invalid lineup status '{status}'")
+        entry = {
+            "roster_entry_id": rid,
+            "called_up": bool(e["called_up"]),
+            "status": status,
+            "minutes": int(e.get("minutes") or 0),
+        }
+        entry.update({k: previous[rid][k] for k in LINEUP_STAT_KEYS if rid in previous and k in previous[rid]})
+        out.append(entry)
+    return out
+
+
+def lineup_entry_index(item: dict[str, Any], roster_entry_id: str) -> int:
+    """The position of a called-up player's entry in the event's lineup (the stat patch writes that index only)."""
+    entries = (item.get("lineup") or {}).get("entries", [])
+    index = next((i for i, e in enumerate(entries) if e["roster_entry_id"] == roster_entry_id), None)
+    if index is None or not entries[index].get("called_up"):
+        raise EventValidationError("Player is not called up in this match")
+    return index
