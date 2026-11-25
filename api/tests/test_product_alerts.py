@@ -66,7 +66,8 @@ def test_default_suppress_window_is_unchanged(sent):
 # ---- 2. RequireProduct alerts
 
 
-def test_warn_mode_mismatch_alerts_once(recorder):
+def test_warn_mode_mismatch_alerts_once(recorder, monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     assert call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}, fake_request()) is True
     assert len(recorder) == 1
     alert = recorder[0]
@@ -78,7 +79,8 @@ def test_warn_mode_mismatch_alerts_once(recorder):
     assert alert["suppress_sec"] == 3600
 
 
-def test_route_falls_back_to_the_concrete_path(recorder):
+def test_route_falls_back_to_the_concrete_path(recorder, monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}, fake_request(template=None))
     assert recorder[0]["detail_fields"]["route"] == "/tours/42"
 
@@ -98,14 +100,16 @@ def test_soft_guard_in_enforce_mode_alerts_blocked(recorder, monkeypatch):
     assert recorder[0]["title"].endswith("blocked")
 
 
-def test_unknown_product_alerts_blocked(recorder):
+def test_unknown_product_alerts_blocked(recorder, monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     with pytest.raises(HTTPException):
         call(RequireProduct(CLUB, soft=True), {"id": "a1", "settings": {"account_type": "federation"}}, fake_request())
     assert len(recorder) == 1
     assert recorder[0]["title"].endswith("blocked")
 
 
-def test_missing_account_alerts(recorder):
+def test_missing_account_alerts(recorder, monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     with pytest.raises(HTTPException) as exc:
         call(RequireProduct(CLUB, soft=True), None, fake_request())
     assert exc.value.status_code == 403
@@ -119,7 +123,8 @@ def test_matching_product_sends_nothing(recorder):
     assert recorder == []
 
 
-def test_alert_without_a_request_still_works(recorder):
+def test_alert_without_a_request_still_works(recorder, monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     assert call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}) is True
     assert recorder[0]["detail_fields"]["route"] == "-"
 
@@ -130,7 +135,7 @@ def _boom(**kw):
 
 def test_failing_alert_does_not_change_the_warn_outcome(monkeypatch):
     monkeypatch.setattr(auth, "alert_with_stack", _boom)
-    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     assert call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}, fake_request()) is True
 
 
@@ -149,15 +154,15 @@ def test_failing_alert_does_not_change_the_block_outcome(monkeypatch):
 # ---- 3. mistyped PRODUCT_ENFORCEMENT
 
 
-def test_unknown_enforcement_value_alerts_and_stays_warn(recorder, monkeypatch):
+def test_unknown_enforcement_value_alerts_and_fails_closed(recorder, monkeypatch):
     monkeypatch.setenv("PRODUCT_ENFORCEMENT", "enforced")
-    assert product_enforcement() == "warn"
+    assert product_enforcement() == "enforce"
     assert len(recorder) == 1
     alert = recorder[0]
     assert alert["title"] == "PRODUCT_ENFORCEMENT has an unknown value"
     assert alert["level"] == "warning"
     assert alert["suppress_sec"] == 3600
-    assert alert["detail_fields"] == {"value": "enforced", "effective_mode": "warn"}
+    assert alert["detail_fields"] == {"value": "enforced", "effective_mode": "enforce"}
 
 
 @pytest.mark.parametrize("value", ["warn", "enforce", "ENFORCE", " Warn ", ""])
@@ -168,11 +173,18 @@ def test_valid_enforcement_values_send_nothing(recorder, monkeypatch, value):
 
 
 def test_unset_enforcement_sends_nothing(recorder):
-    assert product_enforcement() == "warn"
+    assert product_enforcement() == "enforce"
     assert recorder == []
 
 
 def test_failing_alert_does_not_break_enforcement_lookup(monkeypatch):
     monkeypatch.setattr(auth, "alert_with_stack", _boom)
     monkeypatch.setenv("PRODUCT_ENFORCEMENT", "enforced")
-    assert product_enforcement() == "warn"
+    assert product_enforcement() == "enforce"
+
+
+def test_unknown_enforcement_value_blocks_a_mismatch(recorder, monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "enforced")
+    with pytest.raises(HTTPException) as exc:
+        call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}, fake_request())
+    assert exc.value.status_code == 403
