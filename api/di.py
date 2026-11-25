@@ -329,8 +329,7 @@ def get_workspace_service() -> WorkspaceService:
         repo,
         membership_svc=membership_svc,
         account_svc=get_account_service(),
-        calendar_repo=CalendarRepo(),
-        tour_repo=TourRepo(),
+        event_repo=get_club_event_repo(),
     )
 
 

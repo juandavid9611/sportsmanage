@@ -58,13 +58,12 @@ def name_key(name: str | None) -> str:
 
 class WorkspaceService:
     def __init__(self, repo: WorkspaceRepo, membership_svc: MembershipService, *,
-                 account_svc=None, calendar_repo=None, tour_repo=None):
+                 account_svc=None, event_repo=None):
         self.repo = repo
         self.membership_svc = membership_svc
         # Only needed by delete_safely / check_deletable
         self.account_svc = account_svc
-        self.calendar_repo = calendar_repo
-        self.tour_repo = tour_repo
+        self.event_repo = event_repo  # the canonical club Event repo
         self._excluded_fields = ["id"]  # Prevent id from being updated
 
     def get(self, workspace_id: str, account_id: str) -> dict[str, Any] | None:
@@ -165,10 +164,8 @@ class WorkspaceService:
         if others:
             raise WorkspaceDeleteBlocked(
                 DELETE_BLOCK_MEMBERS, f"The category still has {len(others)} member(s)")
-        # Events/tours store the workspace id in their `user_group` attribute
-        if list(self.calendar_repo.list_by_group(workspace_id, account_id)) or \
-                list(self.tour_repo.list_filtered(account_id, group=workspace_id)):
-            raise WorkspaceDeleteBlocked(DELETE_BLOCK_EVENTS, "Calendar events or tours still reference the category")
+        if self.event_repo.list_all_of_workspace(workspace_id, account_id):
+            raise WorkspaceDeleteBlocked(DELETE_BLOCK_EVENTS, "Events still reference the category")
 
     def delete_safely(self, workspace_id: str, account_id: str, caller_user_id: str | None) -> None:
         """Delete a workspace after the safety checks; membership first, then the workspace.
