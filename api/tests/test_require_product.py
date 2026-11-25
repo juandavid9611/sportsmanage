@@ -35,10 +35,17 @@ def test_hard_guard_refuses_the_other_product():
 
 
 def test_soft_guard_warns_and_lets_the_request_through(monkeypatch, caplog):
-    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     with caplog.at_level(logging.WARNING):
         assert call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT}) is True
     assert "product mismatch" in caplog.text
+
+
+def test_soft_guard_enforces_by_default(monkeypatch):
+    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    with pytest.raises(HTTPException) as exc:
+        call(RequireProduct(CLUB, soft=True), {"id": "a1", "product": TOURNAMENT})
+    assert exc.value.status_code == 403
 
 
 def test_soft_guard_enforces_when_the_switch_is_on(monkeypatch):
@@ -49,7 +56,7 @@ def test_soft_guard_enforces_when_the_switch_is_on(monkeypatch):
 
 
 def test_unknown_account_is_refused_even_in_warn_mode(monkeypatch):
-    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     with pytest.raises(HTTPException) as exc:
         call(RequireProduct(CLUB, soft=True), None)
     assert exc.value.status_code == 403
@@ -68,15 +75,24 @@ def test_existing_club_checker_stays_a_hard_guard(monkeypatch):
     assert call(ClubAccountChecker(), {"id": "a1", "product": CLUB}) is True
 
 
-def test_enforcement_mode_defaults_to_warn(monkeypatch):
+def test_enforcement_mode_defaults_to_enforce(monkeypatch):
     monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
-    assert product_enforcement() == "warn"
+    assert product_enforcement() == "enforce"
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "")
+    assert product_enforcement() == "enforce"
     monkeypatch.setenv("PRODUCT_ENFORCEMENT", "ENFORCE")
     assert product_enforcement() == "enforce"
 
 
+def test_enforcement_warn_is_the_explicit_way_back(monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
+    assert product_enforcement() == "warn"
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", " WARN ")
+    assert product_enforcement() == "warn"
+
+
 def test_unknown_product_is_refused_in_warn_mode_too(monkeypatch):
-    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     with pytest.raises(HTTPException) as exc:
         call(RequireProduct(CLUB, soft=True), {"id": "a1", "settings": {"account_type": "federation"}})
     assert exc.value.status_code == 403
@@ -85,7 +101,7 @@ def test_unknown_product_is_refused_in_warn_mode_too(monkeypatch):
 def test_soft_warning_names_the_route(monkeypatch, caplog):
     from types import SimpleNamespace
 
-    monkeypatch.delenv("PRODUCT_ENFORCEMENT", raising=False)
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "warn")
     request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/tours/42"))
     checker = RequireProduct(CLUB, soft=True)
     with caplog.at_level(logging.WARNING):
