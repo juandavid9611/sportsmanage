@@ -357,10 +357,13 @@ and then ClubMatch; `scores` only from Tour; `opponent` and `competition_id`
 ISO-8601 UTC; a match-only event is all-day at midnight America/Bogota. Absent
 values are omitted, never null, because they key the sparse indexes. Indexes:
 `account_id_index` and `account_start_index` (`account_id`, `start_at`), plus the
-other GSIs defined in the infra stack. **Not mirrored:** `Calendar.participants`,
-tour presentation fields (`images`, `services`, `content`, `tags`, `publish`,
-`tour_guides`), calendar `color`/`description`/`create_tour`, ClubMatch `lineup`,
-and any status.
+other GSIs defined in the infra stack. Calendar alone also supplies `color`,
+`description` and `participants` (the RSVP list, user id to name; omitted when
+empty). The RSVP snapshot is a derived copy: `Calendar.participants` stays
+canonical, and `CalendarService.participate` refreshes the Event after its write
+(best-effort, never changes the RSVP result). **Not mirrored:** tour presentation
+fields (`images`, `services`, `content`, `tags`, `publish`, `tour_guides`),
+calendar `create_tour`, ClubMatch `lineup`, and any status.
 
 **The mirror:** `TourService`, `CalendarService` and `ClubTournamentService` call
 `EventSync.refresh` (`api/services/event_sync.py`) with the calendar, tour and
@@ -386,6 +389,43 @@ then upserts without a condition, and Calendar's own read-modify-write of
 `participants` has the same race (pre-existing). It shows as reconcile drift on
 the field name `participants` and `reconcile_events.py --repair` fixes it. Any
 read that switches to Event must be gated on the shadow comparison being quiet.
+
+**Web reads (`GET /events`):** the overview "Proximos eventos" card
+(`web/src/sections/overview/app/next-events.jsx`) is the only screen that reads
+Event; the calendar page, tours and club matches keep their endpoints (they edit,
+or need `bookers`, `lineup` or presentation fields) and every write keeps going to
+the sources.
+- Route: `GET /events?workspace_id=&since=[&until=&limit=&cursor=]`, `limit` 1-200
+  (default 100), answer `{items, next_cursor}` ascending by `start_at`, all origins
+  (the web keeps the calendar-backed ones).
+- Auth: workspace member (user, coach, admin of THAT workspace; `team_owner` and
+  non-members get 403, tournament accounts are refused by the club guard). The
+  account comes only from auth and every query filters it (`workspace_start_index`
+  is keyed by workspace only).
+- Cursor: opaque, must name the requested workspace and lie inside the window,
+  otherwise 400. The window is at most 366 days (default and maximum
+  `since + 366 days`).
+- Switch: 503 when `EVENT_TABLE_NAME` is unset or `EVENTS_API=off`; the web then
+  falls back to `/calendar`.
+- Shadow: `GET /calendar?workspace_id=` also compares its served items with the
+  workspace's Events (label `calendar_list:<workspace>`, `tours_size` is the
+  calendar size there), through the `EventReads` gate. `EVENTS_API_SHADOW=off`
+  disables it; the served data never changes.
+- `api/migrations/compare_events_api.py`: read-only comparison for every workspace
+  at once, the automated gate before the web flag flips.
+- Web flag `VITE_EVENTS_READS` (`on` | `off`, code default `off` until Phase D),
+  with a per-browser override `localStorage['sm:events-reads']` (`on`/`off`) that
+  wins over the env var. `useGetUpcomingEvents` (`web/src/actions/events.js`)
+  follows `next_cursor` (at most 10 pages) and, with the flag on, falls back to
+  `/calendar` on ANY `/events` error. The pure adapter is
+  `web/src/utils/event-view.js` (`node --test`).
+- Index lag: a GSI read can trail a write. After `participateEvent` the cached
+  Event lists are patched optimistically and revalidated 1.5 s later; every other
+  calendar write revalidates them 1.5 s later.
+- Known differences from `/calendar`: only calendar-backed events with a start are
+  listed; the window starts at local midnight today (the card hides older events
+  anyway); `tourId`/`clubMatchId` are the paired ids only; `createTour` is not
+  carried; `start`/`end` are always epoch ms.
 
 **Operator scripts** (`api/migrations/`), both print the Calendar, Tour,
 ClubMatch and Event table names first and exit with code 2 when they belong to
