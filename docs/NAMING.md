@@ -60,7 +60,7 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 | Until | Paths |
 |---|---|
 | R3 (web release) | the whole web: `web/src/sections/tour/**`, `actions/tours.js`, routes and locale keys (renamed in R3) |
-| R4 (legacy routes removed) | `api/api/legacy_routes.py`, `api/core/legacy_wire.py`, `api/tests/test_legacy_routes.py`, `api/tests/test_legacy_wire.py`, `api/tests/finance/legacy_wire_capture.py`, `api/tests/fixtures/legacy_wire/**`; web `routes/legacy-paths.js`, `ic-tour.svg` |
+| R4 (legacy routes removed) | `api/api/legacy_routes.py`, `api/core/legacy_wire.py`, `api/tests/test_legacy_routes.py`, `api/tests/test_legacy_wire.py`, `api/tests/finance/legacy_wire_capture.py`, `api/tests/finance/test_legacy_routes_auth.py`, `api/tests/fixtures/legacy_wire/**`; web `routes/legacy-paths.js`, `ic-tour.svg` |
 | R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
 | forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py` |
 

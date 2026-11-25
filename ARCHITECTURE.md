@@ -172,6 +172,12 @@ America/Bogota), `all_day`, `location`, `description`, `color`, `participants` (
 `migration_digest`, every app write sets `app_written_at`. GSIs: `account_id_index`, `account_start_index`,
 `workspace_start_index`, `competition_index`, `calendar_index`, `match_index`.
 
+**Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
+details record held (bookers, results, images): the copy sets it when the old group had one; events created on
+the calendar or as details have it; a competition match created off the calendar does not, until it is put on the
+calendar. RSVP writes bookers, the readers count the event and the legacy details routes list it only when it is
+True; the id never decides.
+
 **Ids (D3, D4).** Migrated events keep the id the read model used (the old details id, else `cal_<calendar id>`,
 else `cm_<match id>`); new events get a uuid4 hex. `calendar_event_id` is the legacy calendar id (an event created
 on the calendar gets its own id), `club_match_id` the legacy match id (a new competition match: its own id).
@@ -209,7 +215,8 @@ account id). Linking a calendar event to a match on update answers 409 (D8). The
 R2 PR and tested by `tests/test_legacy_routes.py` against golden fixtures captured from the retired code.
 
 **Migration package** (`api/migrations/event_migration/`, deleted in R5): `export_tables.py` (PITR check, backups,
-export), `migrate_events.py` (dry run, create-only `--execute`, `--execute --refresh` only while frozen),
+export), `migrate_events.py` (dry run, create-only `--execute`, `--refresh` preview, `--execute --refresh
+--function <API Lambda name>` only while that Lambda has `EVENT_WRITES=frozen` and serves this `ClubEvent` table),
 `reconcile_event_migration.py`, `verify_event_migration.py`, `reverse_events.py` and `merge_events.py` (owner OK).
 The runbook (M-dev, M-prod, rollback) is section 8 of the plan in `docs/superpowers/plans/` dated 2026-11-25.
 

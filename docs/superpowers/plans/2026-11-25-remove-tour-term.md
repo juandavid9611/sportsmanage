@@ -353,9 +353,9 @@ Same runbook as prod on `JmanageInfraStack-dev-*`, with `--write-checks`. Paste 
 | 4 | `migrate_events.py --env prod --execute` (pre-copy, create-only; lists are complete when R2 goes live) | yes | yes |
 | 5 | Freeze: add `EVENT_WRITES=frozen` to the prod Lambda env (console, merge). The old code ignores it | yes | yes |
 | 6 | Release R2 to `main` (`api-deploy.yml` updates code only, env kept). Confirm the new code is live: `GET /events/{some id}` answers 200 and a `PUT /events/{id}` answers 503 | no (new code never touches them) | no (503 on event writes) |
-| 7 | Wait 3 minutes (old containers drain; Lambda timeout 120 s), then `migrate_events.py --env prod --execute --refresh` (delta: everything the old code wrote after step 4) | no | no |
+| 7 | Wait 3 minutes (old containers drain; Lambda timeout 120 s), then `migrate_events.py --env prod --refresh` (preview of the plan), then `migrate_events.py --env prod --execute --refresh --function <API Lambda name, e.g. jmanage-api-prod>` (delta: everything the old code wrote after step 4; refused unless that Lambda has `EVENT_WRITES=frozen` and serves this `ClubEvent` table) | no | no |
 | 8 | `reconcile_event_migration.py --env prod`: exit 0 | no | no |
-| 9 | `verify_event_migration.py --compare before.json`: exit 0 | no | no |
+| 9 | `verify_event_migration.py --compare before.json --events --divergent-titles <calendar ids of the dry run's divergent_title list>`: exit 0 | no | no |
 | 10 | Unfreeze: remove `EVENT_WRITES` (or set `on`) | no | yes |
 | 11 | Owner: one RSVP and one booker edit on a real event in the app; then `verify_event_migration.py --compare` again (read-only) | no | yes |
 | 12 | Release R3 web (section 9) | no | yes |
