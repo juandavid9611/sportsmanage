@@ -47,7 +47,7 @@ function getTs(tour) {
 export function TourListView() {
   const { t } = useTranslation();
   const { selectedWorkspace } = useWorkspace();
-  const { clubEvents: tours } = useGetClubEventViews({
+  const { clubEvents: tours, clubEventsForbidden } = useGetClubEventViews({
     workspaceId: selectedWorkspace?.id,
     type: 'match',
   });
@@ -159,7 +159,13 @@ export function TourListView() {
         </Tabs>
       )}
 
-      {!sorted.length && <EmptyContent filled sx={{ py: 10 }} />}
+      {!sorted.length && (
+        <EmptyContent
+          filled
+          title={clubEventsForbidden ? t('label_events_forbidden') : undefined}
+          sx={{ py: 10 }}
+        />
+      )}
 
       <TourList tours={sorted} />
     </DashboardContent>

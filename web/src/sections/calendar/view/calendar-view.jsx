@@ -9,6 +9,7 @@ import timelinePlugin from '@fullcalendar/timeline';
 import interactionPlugin from '@fullcalendar/interaction';
 
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -55,7 +56,9 @@ export function CalendarView() {
 
   const openFilters = useBoolean();
 
-  const { events, eventsLoading } = useGetCalendarItems({ workspaceId: selectedWorkspace?.id });
+  const { events, eventsLoading, eventsForbidden } = useGetCalendarItems({
+    workspaceId: selectedWorkspace?.id,
+  });
 
   const filters = useSetState({
     colors: [],
@@ -158,6 +161,12 @@ export function CalendarView() {
         </Stack>
 
         {canReset && renderResults}
+
+        {eventsForbidden && (
+          <Alert severity="info" sx={{ mb: 3 }}>
+            {t('label_events_forbidden')}
+          </Alert>
+        )}
 
         <Card sx={{ ...flexProps, minHeight: '50vh' }}>
           <StyledCalendar sx={{ ...flexProps, '.fc.fc-media-screen': { flex: '1 1 auto' } }}>

@@ -50,7 +50,14 @@ const EVENT = {
   competition_id: 'comp1',
   lineup: {
     entries: [
-      { roster_entry_id: 'r1', called_up: true, status: 'titular', minutes: 90, goals: 1, yellow_card: true },
+      {
+        roster_entry_id: 'r1',
+        called_up: true,
+        status: 'titular',
+        minutes: 90,
+        goals: 1,
+        yellow_card: true,
+      },
       { roster_entry_id: 'r2', called_up: false, status: '', minutes: 0 },
     ],
     saved_at: '2025-11-24T20:00:00+00:00',
@@ -157,7 +164,12 @@ test('list key: workspace first, empty filters left out, values encoded', () => 
   assert.equal(listKey('/events', {}), null);
   assert.equal(listKey('/events', { workspaceId: 'ws1' }), '/events?workspace_id=ws1');
   assert.equal(
-    listKey('/events', { workspaceId: 'ws1', type: 'training', since: '2025-11-24T05:00:00.000Z', limit: 200 }),
+    listKey('/events', {
+      workspaceId: 'ws1',
+      type: 'training',
+      since: '2025-11-24T05:00:00.000Z',
+      limit: 200,
+    }),
     '/events?workspace_id=ws1&type=training&since=2025-11-24T05%3A00%3A00.000Z&limit=200'
   );
   assert.equal(
@@ -208,9 +220,12 @@ test('lineup: wire snake_case cards become the engagement flags; the body never 
       { roster_entry_id: 'r2', called_up: false, status: '', minutes: 0 },
     ],
   });
-  assert.deepEqual(toLineupBody([{ roster_entry_id: 'r3', called_up: false, status: 'titular', minutes: 30 }]), {
-    entries: [{ roster_entry_id: 'r3', called_up: false, status: '', minutes: 0 }],
-  });
+  assert.deepEqual(
+    toLineupBody([{ roster_entry_id: 'r3', called_up: false, status: 'titular', minutes: 30 }]),
+    {
+      entries: [{ roster_entry_id: 'r3', called_up: false, status: '', minutes: 0 }],
+    }
+  );
 });
 
 test('engagement match row: the event itself, with its bookers', () => {
@@ -243,12 +258,15 @@ test('called-up changes follow the sign-ups of players with an account only', ()
   ]);
   assert.deepEqual(calledUpChanges(roster, {}, lineup), []);
   const entries = withCalledUp(lineup, calledUpChanges(roster, bookers, lineup));
-  assert.deepEqual(entries.find((e) => e.roster_entry_id === 'r1'), {
-    ...lineup.entries[0],
-    called_up: false,
-    status: '',
-    minutes: 0,
-  });
+  assert.deepEqual(
+    entries.find((e) => e.roster_entry_id === 'r1'),
+    {
+      ...lineup.entries[0],
+      called_up: false,
+      status: '',
+      minutes: 0,
+    }
+  );
   assert.equal(entries.find((e) => e.roster_entry_id === 'r2').called_up, true);
   assert.deepEqual(withCalledUp(null, [{ rosterEntryId: 'r5', calledUp: true }]), [
     { roster_entry_id: 'r5', called_up: true, status: '', minutes: 0 },
@@ -279,7 +297,10 @@ test('event body: a training sends no title; a match carries competition and opp
   assert.equal(friendly.competition_id, 'comp1');
   assert.equal(friendly.opponent, 'Rojos');
   assert.equal(friendly.color, '#fff');
-  const other = toEventBody({ ...base, category: 'other' }, { competitionId: 'comp1', opponent: 'Rojos' });
+  const other = toEventBody(
+    { ...base, category: 'other' },
+    { competitionId: 'comp1', opponent: 'Rojos' }
+  );
   assert.equal(other.competition_id, ''); // leaving the match type removes the competition
   assert.equal(other.opponent, '');
   const unlinked = toEventBody({ ...base, category: 'match', competitionId: '', opponent: '' });
@@ -289,7 +310,13 @@ test('event body: a training sends no title; a match carries competition and opp
 
 test('details body: content, staff, services, tags, numeric scores', () => {
   assert.deepEqual(
-    toDetailsBody({ content: 'x', staff: ['u1'], services: ['match'], tags: [], scores: { home: '2', away: 0 } }),
+    toDetailsBody({
+      content: 'x',
+      staff: ['u1'],
+      services: ['match'],
+      tags: [],
+      scores: { home: '2', away: 0 },
+    }),
     { content: 'x', staff: ['u1'], services: ['match'], tags: [], scores: { home: 2, away: 0 } }
   );
   assert.deepEqual(toDetailsBody({}), {});

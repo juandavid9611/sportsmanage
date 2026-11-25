@@ -31,10 +31,12 @@ const SETTLE_MS = [1500, 5000];
 
 const EMPTY = [];
 
-const isEventsKey = (key) => typeof key === 'string' && (key.startsWith(`${URL}?`) || key.startsWith(`${URL}/`));
+const isEventsKey = (key) =>
+  typeof key === 'string' && (key.startsWith(`${URL}?`) || key.startsWith(`${URL}/`));
 const isListKey = (key) => typeof key === 'string' && key.startsWith(`${URL}?`);
 const itemKey = (id) => `${URL}/${id}`;
-const itemUrl = (path, workspaceId) => `${URL}${path}?workspace_id=${encodeURIComponent(workspaceId)}`;
+const itemUrl = (path, workspaceId) =>
+  `${URL}${path}?workspace_id=${encodeURIComponent(workspaceId)}`;
 
 const swrOptions = {
   revalidateIfStale: true,
@@ -97,7 +99,13 @@ export function useGetClubEvents(filters, options) {
 export function useGetCalendarItems(filters, options) {
   const { workspaceId, since } = filters || {};
   const list = useGetClubEvents({ workspaceId, since }, options);
-  const { clubEvents, clubEventsLoading, clubEventsError, clubEventsValidating, clubEventsForbidden } = list;
+  const {
+    clubEvents,
+    clubEventsLoading,
+    clubEventsError,
+    clubEventsValidating,
+    clubEventsForbidden,
+  } = list;
   const events = useMemo(() => toCalendarItems(clubEvents, CATEGORY_COLORS), [clubEvents]);
   return {
     events,
@@ -165,7 +173,9 @@ export async function deleteClubEvent(id, workspaceId) {
 // revalidated (the optimistic change goes away).
 export async function participateClubEvent(id, value, workspaceId, user) {
   if (user) {
-    mutate(isListKey, (events) => patchParticipation(events, id, user, value), { revalidate: false });
+    mutate(isListKey, (events) => patchParticipation(events, id, user, value), {
+      revalidate: false,
+    });
   }
   try {
     const res = await axios.post(itemUrl(`/${id}/participate`, workspaceId), { value });

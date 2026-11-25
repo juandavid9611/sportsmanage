@@ -136,7 +136,11 @@ export function AttendanceView() {
   const navigate = useNavigate();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   const { user } = useAuthContext();
-  const { clubEvents: tours, clubEventsLoading: toursLoading } = useGetClubEventViews({
+  const {
+    clubEvents: tours,
+    clubEventsLoading: toursLoading,
+    clubEventsForbidden,
+  } = useGetClubEventViews({
     workspaceId: selectedWorkspace?.id,
     type: 'training',
   });
@@ -356,7 +360,14 @@ export function AttendanceView() {
       </Card>
 
       {isEmpty && (
-        <EmptyContent title={`${t('label_no_training_sessions_in')} ${YEAR}`} sx={{ py: 8 }} />
+        <EmptyContent
+          title={
+            clubEventsForbidden
+              ? t('label_events_forbidden')
+              : `${t('label_no_training_sessions_in')} ${YEAR}`
+          }
+          sx={{ py: 8 }}
+        />
       )}
 
       {!isEmpty && sessions.length > 0 && (
