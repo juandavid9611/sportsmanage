@@ -21,6 +21,7 @@ import { useAuthContext } from 'src/auth/hooks';
 import { Main } from './main';
 import { NavMobile } from './nav-mobile';
 import { layoutClasses } from '../classes';
+import { filterNavByAccountType } from '../nav-filter';
 import { NavVertical } from './nav-vertical';
 import { NavHorizontal } from './nav-horizontal';
 import { _account } from '../config-nav-account';
@@ -212,20 +213,6 @@ export function DashboardLayout({ sx, children, data }) {
       </LayoutSection>
     </>
   );
-}
-
-// ----------------------------------------------------------------------
-
-function filterNavByAccountType(navGroups, accountType, isFinanceAdmin) {
-  return navGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => {
-      if (accountType === 'tournament' && item.clubOnly) return false;
-      if (item.financeAdmin && !isFinanceAdmin) return false;
-      if (accountType !== 'tournament' && item.tournamentOnly) return false;
-      return true;
-    }),
-  }));
 }
 
 // ----------------------------------------------------------------------
