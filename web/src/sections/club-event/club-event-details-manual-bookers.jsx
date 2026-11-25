@@ -17,6 +17,8 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
+
 import { patchLineupEntryStat } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetEngagementRoster, useGetEngagementTournaments } from 'src/actions/engagement';
@@ -53,7 +55,7 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
   const workspaceId = selectedWorkspace?.id;
   // Mirrors the API's own restriction (admin/coach only) — a player who
   // reaches this page would otherwise see live stat controls that 403.
-  const canEdit = workspaceRole === 'admin' || workspaceRole === 'coach';
+  const canEdit = canEditStats(workspaceRole);
 
   const eventId = clubEvent?.id;
   const competitionId = clubEvent?.competitionId || null;
@@ -91,6 +93,7 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
 
   const handleStatChange = useCallback(
     async (player, field, newValue) => {
+      if (!canEdit) return;
       setLocalEntries((prev) => ({
         ...prev,
         [player.id]: { ...prev[player.id], [field]: newValue },
@@ -103,7 +106,9 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
         // leaving it to shadow a change someone else makes afterwards.
         clearLocalField(player.id, field);
       } catch (error) {
-        toast.error(t('label_error_updating_player'));
+        toast.error(
+          t(isForbiddenError(error) ? 'label_stats_admin_coach_only' : 'label_error_updating_player')
+        );
         console.error(error);
         clearLocalField(player.id, field);
       } finally {
@@ -114,7 +119,7 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
         });
       }
     },
-    [eventId, workspaceId, t, clearLocalField]
+    [canEdit, eventId, workspaceId, t, clearLocalField]
   );
 
   if (!competitionId || guestCalled.length === 0) return null;
