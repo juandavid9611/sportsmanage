@@ -269,3 +269,57 @@ def test_merge_needs_the_owner_and_repoints_the_rows(db):
     ids = {i["id"]: i for i in parts.scan()["Items"]}
     assert "t2#u2" not in ids and ids["t1#u2"]["event_id"] == "t1"
     assert merge_events.run("prod", "t1", "cm_m2", owner_ok=True, execute=True) == 2  # two matches: by hand
+
+
+def test_merge_of_a_tour_only_and_a_calendar_only_pair_keeps_every_useful_field(db, capsys):
+    """The one-sided pointer case: tour t5 and calendar c5 meant to be one event, copied as t5 and cal_c5."""
+    db.Table("test-Tour").put_item(Item={"id": "t5", "account_id": "acc1", "tour_name": "Detalle", "event_type": "training",
+                                         "user_group": "ws1", "available": {"startDate": 1764100000000},
+                                         "bookers": {"u1": {"id": "u1", "goals": 1}}, "scores": {"home": 1, "away": 0}})
+    db.Table("test-Calendar").put_item(Item={"id": "c5", "account_id": "acc1", "title": "Entreno", "category": "training",
+                                             "event_start": 1764200000000, "event_end": 1764203600000, "all_day": False,
+                                             "user_group": "ws1", "description": "Traer peto", "color": "#00AB55",
+                                             "participants": {"u2": "Beto"}, "tour_id": "t5"})
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Participation").put_item(Item={"id": "cal_c5#u2", "account_id": "acc1", "event_id": "cal_c5",
+                                                  "user_id": "u2"})
+    capsys.readouterr()
+    assert merge_events.run("prod", "t5", "cal_c5", owner_ok=True, now=LATER) == 0
+    out = capsys.readouterr().out
+    assert "ClubEvent put t5" in out and "calendar_event_id" in out and "ClubEvent delete cal_c5" in out
+    assert "Participation create t5#u2" in out and "Participation delete cal_c5#u2" in out
+    assert merge_events.run("prod", "t5", "cal_c5", owner_ok=True, execute=True, now=LATER) == 0
+    merged = club_events(db)["t5"]
+    assert merged["calendar_event_id"] == "c5" and merged["title"] == "Entreno"  # D12: the calendar's scheduling
+    assert merged["start_at"] == "2025-11-26T23:33:20+00:00" and merged["description"] == "Traer peto"
+    assert merged["color"] == "#00AB55" and merged["all_day"] is False and merged["category"] == "training"
+    assert merged["has_details"] is True and merged["scores"] == {"home": 1, "away": 0}
+    assert merged["participants"] == {"u2": "Beto"} and "u1" in merged["bookers"]
+    assert "cal_c5" not in club_events(db)
+    rows = {i["id"] for i in db.Table("test-Participation").scan()["Items"]}
+    assert "t5#u2" in rows and "cal_c5#u2" not in rows
+
+
+def test_merge_refuses_two_calendar_events(db):
+    migrate_events.run("prod", execute=True, now=NOW)
+    assert merge_events.run("prod", "t1", "cal_c3", owner_ok=True, execute=True) == 2
+    assert "cal_c3" in club_events(db)
+
+
+def test_reverse_and_merge_need_pitr_on_what_they_write(finance_db):  # noqa: F811
+    enable_pitr(finance_db, [c for c in TABLES if c not in ("Tour", "Participation")])
+    assert reverse_events.run("prod", NOW, owner_ok=True, execute=True) == 3
+    assert merge_events.run("prod", "a", "b", owner_ok=True, execute=True) == 3
+
+
+def test_reverse_dry_run_prints_what_it_writes_and_never_crosses_accounts(db, capsys):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-ClubEvent").update_item(Key={"id": "t2"}, UpdateExpression="SET app_written_at = :w",
+                                           ExpressionAttributeValues={":w": LATER})
+    capsys.readouterr()
+    assert reverse_events.run("prod", NOW, owner_ok=True) == 0
+    out = capsys.readouterr().out
+    assert "Tour put t2:" in out and "tour_name" in out and "Amistoso" not in out
+    db.Table("test-Tour").put_item(Item={"id": "t2", "account_id": "acc-other", "tour_name": "otra cuenta"})
+    assert reverse_events.run("prod", NOW, owner_ok=True, execute=True) == 1
+    assert db.Table("test-Tour").get_item(Key={"id": "t2"})["Item"]["tour_name"] == "otra cuenta"

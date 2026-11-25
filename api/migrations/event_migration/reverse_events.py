@@ -2,7 +2,9 @@
 """Rollback copy (remove-tour-term, "Rollback after step 10"): write the events the app changed back into the OLD
 tables, as Calendar / Tour / ClubMatch items (legacy_model.invert). Writes existing tables: needs the owner's OK.
 
-Only events with `app_written_at >= --since` are copied (put_item: the old item is replaced by the inverted one).
+Only events with `app_written_at >= --since` are copied (put_item: the old item is replaced by the inverted one,
+never another account's item). PITR must be ENABLED on the three old tables (exit 3); the dry run prints every write
+(table, id and attribute names).
 Events deleted in the app after the cut cannot be reversed (there is no tombstone): their old items stay as they
 were at the copy and are listed by the reconcile. Dry run by default.
 
@@ -15,6 +17,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from botocore.exceptions import ClientError  # noqa: E402
 
 from core.events import to_utc_iso  # noqa: E402
 from migrations.event_migration import common  # noqa: E402
@@ -35,6 +39,9 @@ def run(env: str, since: str, *, owner_ok: bool, execute: bool = False) -> int:
     code = common.check_environment(names, env)
     if code:
         return code
+    code = common.check_pitr(names[label] for label in common.SOURCE_TABLES)
+    if code:
+        return code
     changed = [e for e in common.scan_all(names["ClubEvent"])
                if e.get("app_written_at") and to_utc_iso(e["app_written_at"]) >= cut]
     writes = []
@@ -43,13 +50,26 @@ def run(env: str, since: str, *, owner_ok: bool, execute: bool = False) -> int:
             if item:
                 writes.append((_TARGET[kind], item))
     common.show("events written by the app since the cut", [e["id"] for e in changed])
+    for label, item in writes:
+        print(f"  {label} put {item['id']}: {sorted(item)}")
     print(f"{len(writes)} old items to write")
     if not execute:
         print("[DRY RUN] Nothing written. Run with --execute to apply.")
         return common.EXIT_OK
+    refused = []
     for label, item in writes:
-        common.table(names[label]).put_item(Item=item)
-    print(f"wrote {len(writes)} items into the old tables")
+        try:  # never over another account's item
+            common.table(names[label]).put_item(
+                Item=item, ConditionExpression="attribute_not_exists(id) OR account_id = :acc",
+                ExpressionAttributeValues={":acc": item["account_id"]})
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                raise
+            refused.append(f"{label} {item['id']}")
+    print(f"wrote {len(writes) - len(refused)} items into the old tables")
+    if refused:
+        common.show("refused (another account's item)", refused)
+        return common.EXIT_DRIFT
     return common.EXIT_OK
 
 
