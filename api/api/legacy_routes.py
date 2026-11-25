@@ -14,7 +14,7 @@ from api.events import EDITORS, MANAGERS, PARTICIPANTS, event_errors
 from api.schemas.club_tournaments import LineupEntryStatPatch, LineupIn, MatchIn
 from api.schemas.files import FileSpec
 from auth import ClubAccountChecker, PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
-from core.events import validate_match_date
+from core.events import details_defaults, validate_match_date
 from core.legacy_wire import (
     D8_LINK_DETAIL, ParticipationRequest, PatchProperty, PutCalendarEvent, PutTour, calendar_body, has_tour, is_match, match_create_body, match_update_body, on_calendar,
     to_calendar_item, to_match_item, to_tour_item, tour_body,
@@ -96,7 +96,7 @@ async def create_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
                                     detail=f"Club match {put.clubMatchId} not found in this workspace")
             body.pop("workspace_id", None)
             # The old code created the details record at this moment: the match now has details (bookers, score).
-            internal = {"has_details": True}
+            internal = {"has_details": True, **details_defaults({**match, **body})}
             if not on_calendar(match):
                 internal["calendar_event_id"] = match["id"]
             event = svc.update(match["id"], account_id, {**body, "opponent": body.get("title")}, internal=internal)

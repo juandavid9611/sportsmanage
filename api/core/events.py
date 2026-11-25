@@ -189,6 +189,16 @@ def _dedup(values: Iterable[str | None]) -> list[str]:
     return out
 
 
+def details_defaults(event: dict[str, Any]) -> dict[str, Any]:
+    """The fields the old builder gave every new details record, for the ones `event` lacks (an event that gets
+    details later, such as a competition match put on the calendar, gets what the old code created then)."""
+    defaults = {
+        "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "content": "", "tags": [], "publish": "draft",
+        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")), event.get("category")]),
+    }
+    return {k: v for k, v in defaults.items() if event.get(k) is None}
+
+
 def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
               has_details: bool = True, allow_bookers: bool = False) -> dict[str, Any]:
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old

@@ -192,6 +192,7 @@ class ClubShapeTests(unittest.TestCase):
             self.assertTrue({"id", "account_id", "workspace_id", "type", "title", "opponent", "competition_id",
                              "club_match_id", "start_at", "all_day", "created_at", "updated_at"} <= set(m))
             self.assertEqual((m["type"], m["club_match_id"], m["title"]), ("match", m["id"], m["opponent"]))
+            self.assertEqual((m["has_details"], m["scores"]), (False, {"home": 0, "away": 0}))
             self.assertNotIn(None, m.values())
             day = datetime.fromisoformat(m["start_at"]).astimezone(ZoneInfo("America/Bogota")).date()
             past = day < TODAY

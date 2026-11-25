@@ -469,3 +469,22 @@ def test_post_tours_ignores_a_client_sent_id(legacy):
                                                 "available": {"startDate": 1764000000000}})
     assert res.status_code == 200 and res.json()["id"] != "victim"
     assert svc.repo.get("victim", "acc-other")["title"] == "otra cuenta"
+
+
+def test_putting_a_match_on_the_calendar_gives_it_the_old_details_defaults(legacy):
+    client, svc, _ = legacy
+    svc.repo.create({"id": "cm_m8", "account_id": ACC, "workspace_id": WS, "type": "match", "category": "match",
+                     "title": "Azules", "opponent": "Azules", "start_at": "2025-11-20T05:00:00+00:00",
+                     "all_day": True, "competition_id": "ct-golden", "club_match_id": "m8", "migration_digest": "d",
+                     "has_details": False})
+    res = client.post("/calendar", params=W, json={"id": "x", "title": "vs Azules", "category": "match",
+                                                   "start": 1763650000000, "end": 1763657200000,
+                                                   "description": None, "group": WS, "clubMatchId": "m8"})
+    assert res.status_code == 200
+    stored = svc.repo.get("cm_m8", ACC)
+    assert stored["scores"] == {"home": 0, "away": 0} and stored["publish"] == "draft"
+    assert stored["images"] == [] and stored["tags"] == [] and stored["staff"] == [] and stored["bookers"] == {}
+    assert stored["services"] == ["match"]
+    from services.user_service import UserService
+    users = UserService(None, None, None, None, event_repo=svc.repo, membership_svc=None, get_account_svc=None)
+    assert users.get_wins_draws_loses(ACC, WS)["draws"] == 1  # the old tour started at 0-0, as here

@@ -321,7 +321,8 @@ def build_club(account_id: str, workspace_id: str, user_ids: list[str], now: dat
                 "id": event_id, "account_id": account_id, "workspace_id": workspace_id, "type": "match",
                 "category": "match", "title": rival, "opponent": rival, "competition_id": tid,
                 "club_match_id": event_id, "start_at": iso(datetime.combine(d, datetime.min.time(), BOGOTA)),
-                "all_day": True, "participants": {}, "bookers": {},
+                "all_day": True, "participants": {}, "bookers": {}, "scores": {"home": 0, "away": 0},
+                "has_details": False,  # a competition match off the calendar had no details record
                 "created_at": iso(now - timedelta(days=58)), "updated_at": iso(now - timedelta(days=58)),
             }
             if lineup:

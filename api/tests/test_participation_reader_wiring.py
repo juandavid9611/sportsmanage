@@ -133,6 +133,16 @@ def test_wins_draws_loses_counts_the_match_events_with_details():
     assert out["wins_list"] == [{"name": "Vs A", "scores": {"home": 2, "away": 1}}]
 
 
+def test_analytics_never_crash_on_missing_scores_or_stats():
+    events = [{"id": "n1", "has_details": True, "type": "match", "title": "sin marcador"},
+              {"id": "n2", "has_details": True, "type": "match", "title": "a medias", "scores": {"home": 1}},
+              {"id": "n3", "has_details": True, "type": "match", "title": "ok", "scores": {"home": 2, "away": 0},
+               "bookers": {"u1": {"id": "u1", "name": "Ana", "goals": None}}}]
+    out = user_svc(events).get_wins_draws_loses(ACC, "ws")
+    assert (out["wins"], out["draws"], out["loses"]) == (1, 0, 0)
+    assert user_svc(events).get_top_goals_and_assists(ACC, "ws") == []
+
+
 def test_assists_stats_on_serves_participation():
     rows = rows_for(USER_EVENTS, {("t1", "u1"): {"approved": False}})
     out = {m: USER_READERS["assists_stats"](user_svc(USER_EVENTS, reads(m, Repo(rows)))) for m in MODES}

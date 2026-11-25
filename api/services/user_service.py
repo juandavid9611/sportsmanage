@@ -334,10 +334,10 @@ class UserService:
             if user_id in bookers:
                 if item.get("type") == "match" and bookers[user_id].get("approved", False):
                     stats["match_assists"] += 1
-                    stats["match_late_arrives"] += 1 if bookers[user_id]["late"] else 0
+                    stats["match_late_arrives"] += 1 if bookers[user_id].get("late") else 0
                 elif item.get("type") == "training" and bookers[user_id].get("approved", False):
                     stats["training_assists"] += 1
-                    stats["training_late_arrives"] += 1 if bookers[user_id]["late"] else 0
+                    stats["training_late_arrives"] += 1 if bookers[user_id].get("late") else 0
         response = [
             {
                 'id': 'Partidos',
@@ -448,17 +448,18 @@ class UserService:
             bookers = item.get("bookers", {})
             for booker_id in bookers:
                 booker = bookers[booker_id]
-                if booker["goals"] > 0 or booker["assists"] > 0:
+                goals, assists = booker.get("goals") or 0, booker.get("assists") or 0
+                if goals > 0 or assists > 0:
                     if booker_id not in top_goals_and_assists:
                         top_goals_and_assists[booker_id] = {
                             "id": booker_id,
-                            "name": booker["name"],
+                            "name": booker.get("name"),
                             "avatarUrl": users_by_id.get(booker_id, {}).get("avatarUrl") or booker.get("avatarUrl"),
                             "goals": 0,
                             "assists": 0,
                         }
-                    top_goals_and_assists[booker_id]["goals"] += booker["goals"]
-                    top_goals_and_assists[booker_id]["assists"] += booker["assists"]
+                    top_goals_and_assists[booker_id]["goals"] += goals
+                    top_goals_and_assists[booker_id]["assists"] += assists
         sorted_top = sorted(top_goals_and_assists.values(), key=lambda x: (x["goals"], x["assists"]), reverse=True)
         return sorted_top
 
@@ -474,7 +475,9 @@ class UserService:
         }
         for item in items:
             if item.get("type") == "match":
-                scores = item.get("scores", {})
+                scores = item.get("scores") or {}
+                if scores.get("home") is None or scores.get("away") is None:
+                    continue  # no result recorded: neither a win, a draw nor a loss
                 if scores.get("home") > scores.get("away"):
                     wins_draws_loses["wins"] += 1
                     wins_draws_loses["wins_list"].append(
