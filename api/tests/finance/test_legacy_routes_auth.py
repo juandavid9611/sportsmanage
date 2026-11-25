@@ -141,3 +141,27 @@ def test_a_match_asked_through_another_workspace_is_404(world, name):
                                                                     json=body)
     assert res.status_code == 404, res.text
     assert snapshot(repo) == before
+
+
+def test_the_real_move_check_refuses_a_target_where_the_caller_is_only_a_user(world, finance_db, monkeypatch):
+    """No override of the move check: a real Workspace row, coach in the source workspace, user in the target."""
+    import di
+    client, repo = world
+    finance_db.meta.client.create_table(
+        TableName="test-Workspace", BillingMode="PAY_PER_REQUEST",
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}])
+    monkeypatch.setenv("WORKSPACE_TABLE_NAME", "test-Workspace")
+    finance_db.Table("test-Workspace").put_item(Item={"id": "ws2", "account_id": ACC, "name": "Sub 2"})
+    memberships = [member("coach"), member("user", "ws2")]
+    c = client(memberships)  # the auth chain's membership store (overridden before di is patched below)
+    # The move check builds its own membership service: same fake store, no override of the check itself.
+    monkeypatch.setattr(di, "get_membership_service", lambda: FakeMemberships(memberships))
+    before = snapshot(repo)
+    res = c.put("/calendar", params=W, json={**CAL, "group": "ws2"})
+    assert res.status_code == 403 and "ws2" in res.json()["detail"]
+    assert snapshot(repo) == before
+    memberships[1] = member("coach", "ws2")
+    assert c.put("/calendar", params=W, json={**CAL, "group": "ws2"}).status_code == 200
+    assert repo.get("ev1", ACC)["workspace_id"] == "ws2"
+    assert c.put("/calendar", params={"workspace_id": "ws2"}, json={**CAL, "group": "ws-nowhere"}).status_code == 400

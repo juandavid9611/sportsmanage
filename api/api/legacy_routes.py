@@ -110,7 +110,8 @@ def check_move_target(target: str, account_id: str, user: dict, memberships=None
     """Moving an event needs an editor role in the TARGET workspace too, which must be one of the account's.
     The services are built only when a move is asked for."""
     import di
-    workspaces = workspaces or di.get_workspace_service()
+    from repositories.workspace_repo_ddb import WorkspaceRepo
+    workspaces = workspaces or WorkspaceRepo()  # get(workspace_id, account_id): None unless it is this account's
     memberships = memberships or di.get_membership_service()
     if not workspaces.get(target, account_id):
         raise HTTPException(status_code=400, detail=f"Workspace {target} not found")
