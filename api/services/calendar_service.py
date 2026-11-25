@@ -147,6 +147,9 @@ class CalendarService:
             {"participants": participants}
         )
         
+        # The RSVP list is mirrored on the Event (GET /events, the overview's next-events list). Best-effort.
+        self._refresh_event(account_id, calendar_ids=[calendar_event_id])
+
         tour_id = existing.get("tour_id")
         if tour_id:
             tour = self.tour_svc.get(tour_id, account_id)

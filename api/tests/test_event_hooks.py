@@ -158,10 +158,23 @@ def test_calendar_delete_refreshes_its_tour_and_match():
     assert sync.calls == [{"account_id": ACC, "calendar_ids": ["c1"], "tour_ids": ["t1"], "match_ids": ["m1"]}]
 
 
-def test_participate_does_not_refresh_the_event():
+def test_participate_refreshes_its_calendar_event_only():
     event = {"id": "c1", "account_id": ACC, "participants": {}, "tour_id": "tour_1"}
     svc, sync = calendar_service(events=[event], tours=[tour()])
     svc.participate("c1", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True))
+    assert sync.calls == [{"account_id": ACC, "calendar_ids": ["c1"], "tour_ids": [], "match_ids": []}]
+
+
+def test_a_failing_mirror_never_changes_participate():
+    event = {"id": "c1", "account_id": ACC, "participants": {}, "tour_id": "tour_1"}
+    svc, _ = calendar_service(events=[event], tours=[tour()], sync=RecordingEventSync(fail=True))
+    svc.participate("c1", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True))
+    assert svc.repo.get("c1", ACC)["participants"] == {"u1": "Ana"}
+
+
+def test_participate_on_a_missing_event_refreshes_nothing():
+    svc, sync = calendar_service()
+    assert svc.participate("nope", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True)) is None
     assert sync.calls == []
 
 
