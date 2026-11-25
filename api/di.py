@@ -345,7 +345,6 @@ def get_user_service() -> UserService:
     repo = UserRepo()
     s3 = S3Adapter()
     cog_wrapper = get_cognito_wrapper()
-    tour_svc = get_tour_service()
     membership_svc = get_membership_service()
     # Pass getter function to avoid circular dependency for account_service
     return UserService(
@@ -353,7 +352,7 @@ def get_user_service() -> UserService:
         s3, 
         get_notification_orchestator(), 
         cog_wrapper, 
-        tour_svc=tour_svc, 
+        event_repo=get_club_event_repo(),
         membership_svc=membership_svc, 
         get_account_svc=get_account_service,
         participation_reads=get_participation_reads(),
@@ -514,6 +513,12 @@ def get_club_tournament_service() -> ClubTournamentService:
         event_sync=get_event_sync(),
         lineup_sync=get_lineup_sync(),
     )
+
+
+def get_club_event_repo():
+    """The canonical club Event repo (ClubEvent table). Part 3 renames it get_event_repo."""
+    from repositories.club_event_repo_ddb import ClubEventRepo
+    return ClubEventRepo()
 
 
 def get_event_writes():

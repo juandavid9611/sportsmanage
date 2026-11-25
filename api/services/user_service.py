@@ -9,8 +9,7 @@ from repositories.user_repo_ddb import UserRepo
 from api.schemas.users import CreateUser, PutUser, PutUserAvatar, PutUserMetrics, UserConfirmationStatus, UserStatus
 from services.notification_orchestator import Notifications
 from services.membership_service import MembershipService
-
-from services.tour_service import TourService
+from core.event_model import has_details
 
 class UserNotFound(ValueError):
     """User does not exist or has no membership in the requested account."""
@@ -19,14 +18,14 @@ class UserNotFound(ValueError):
 class UserService:
     def __init__(
             self, repo: UserRepo, s3: S3Adapter, notifier: Notifications,
-            cog_wrapper: CognitoIdentityProviderWrapper, tour_svc: TourService, 
+            cog_wrapper: CognitoIdentityProviderWrapper, event_repo, 
             membership_svc: MembershipService, get_account_svc, participation_reads=None
             ):
         self.repo = repo
         self.notifier = notifier
         self.s3 = s3
         self.cog_wrapper = cog_wrapper
-        self.tour_svc = tour_svc
+        self.event_repo = event_repo  # the canonical club Event repo (reads only)
         self.membership_svc = membership_svc
         self._get_account_svc = get_account_svc  # Lazy getter to avoid circular dependency
         self._participation_reads = participation_reads
@@ -295,19 +294,26 @@ class UserService:
         for user in users:
             self.notifier.send_christmas_greeting(email=user["email"], name=user["name"])
 
-    def _read_tours(self, label: str, account_id: str, tours: list[dict[str, Any]], compute):
-        """Run a reader's computation on the tours' bookers, from Tour.bookers or Participation (see ParticipationReads)."""
+    def _events(self, account_id: str, workspace_id: str | None, type: str | None = None) -> list[dict[str, Any]]:
+        """The events these analytics count: the ones with details (what a Tour held; migrated calendar-only and
+        match-only events had no tour and never counted), of one workspace (or the account), optionally of a type."""
+        events = (self.event_repo.list_all_of_workspace(workspace_id, account_id) if workspace_id
+                  else self.event_repo.list_by_account(account_id))
+        return [e for e in events if has_details(e) and (type is None or e.get("type") == type)]
+
+    def _read_events(self, label: str, account_id: str, events: list[dict[str, Any]], compute):
+        """Run a reader's computation on the events' bookers, from Event.bookers or Participation (see ParticipationReads)."""
         if self._participation_reads is None:
-            return compute(tours)
-        return self._participation_reads.read(label, account_id, tours, compute)
+            return compute(events)
+        return self._participation_reads.read(label, account_id, events, compute)
 
     def get_assists_stats(self, user_id: str, account_id: str, workspace_id: str) -> list[dict[str, Any]]:
         user = self.get(user_id, account_id)
         if not user:
             raise ValueError(f"User {user_id} not found.")
-        items = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
-        return self._read_tours(
-            "assists_stats", account_id, items, lambda tours: self._assists_stats_from(user_id, tours)
+        items = self._events(account_id, workspace_id)
+        return self._read_events(
+            "assists_stats", account_id, items, lambda events: self._assists_stats_from(user_id, events)
         )
 
     def _assists_stats_from(self, user_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -320,16 +326,16 @@ class UserService:
             "training_late_arrives": 0,
         }
         for item in items:
-            if item.get("eventType") == "match":
+            if item.get("type") == "match":
                 stats["total_matches"] += 1
-            elif item.get("eventType") == "training":
+            elif item.get("type") == "training":
                 stats["total_trainings"] += 1
             bookers = item.get("bookers", {})
             if user_id in bookers:
-                if item.get("eventType") == "match" and bookers[user_id].get("approved", False):
+                if item.get("type") == "match" and bookers[user_id].get("approved", False):
                     stats["match_assists"] += 1
                     stats["match_late_arrives"] += 1 if bookers[user_id]["late"] else 0
-                elif item.get("eventType") == "training" and bookers[user_id].get("approved", False):
+                elif item.get("type") == "training" and bookers[user_id].get("approved", False):
                     stats["training_assists"] += 1
                     stats["training_late_arrives"] += 1 if bookers[user_id]["late"] else 0
         response = [
@@ -356,11 +362,11 @@ class UserService:
         # 1. Get all users in the workspace
         users = self.list_users(account_id, group=workspace_id, include_disabled=False)
 
-        # 2. Get all tours for the workspace
-        tours = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
-        return self._read_tours(
-            "workspace_assists_stats", account_id, tours,
-            lambda tours_: self._workspace_assists_stats_from(users, tours_),
+        # 2. Get all events for the workspace
+        events = self._events(account_id, workspace_id)
+        return self._read_events(
+            "workspace_assists_stats", account_id, events,
+            lambda events_: self._workspace_assists_stats_from(users, events_),
         )
 
     def _workspace_assists_stats_from(self, users: list[dict[str, Any]], tours: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -369,7 +375,7 @@ class UserService:
         total_trainings = 0
 
         for tour in tours:
-            event_type = tour.get("eventType")
+            event_type = tour.get("type")
             if event_type == "match":
                 total_matches += 1
             elif event_type == "training":
@@ -390,7 +396,7 @@ class UserService:
                 bookers = tour.get("bookers", {})
                 if user_id in bookers and bookers[user_id].get("approved", False):
                     is_late = bookers[user_id].get("late", False)
-                    event_type = tour.get("eventType")
+                    event_type = tour.get("type")
                     
                     if event_type == "match":
                         stats["match_assists"] += 1
@@ -431,9 +437,9 @@ class UserService:
         # booker.avatarUrl is always None (never populated at booker-creation time in
         # calendar_service.py), so look up each booker's live avatarUrl from their user record.
         users_by_id = {u["id"]: u for u in self.list_users(account_id, group=workspace_id, include_disabled=False)}
-        items = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type=None)
-        return self._read_tours(
-            "top_goals_and_assists", account_id, items, lambda tours: self._top_goals_from(users_by_id, tours)
+        items = self._events(account_id, workspace_id)
+        return self._read_events(
+            "top_goals_and_assists", account_id, items, lambda events: self._top_goals_from(users_by_id, events)
         )
 
     def _top_goals_from(self, users_by_id: dict[str, dict[str, Any]], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -457,7 +463,7 @@ class UserService:
         return sorted_top
 
     def get_wins_draws_loses(self, account_id: str, workspace_id: str) -> list[dict[str, Any]]:
-        items = self.tour_svc.list_tours(account_id, group=workspace_id, tour_type="match")
+        items = self._events(account_id, workspace_id, type="match")
         wins_draws_loses = {
             "wins": 0,
             "draws": 0,
@@ -467,13 +473,13 @@ class UserService:
             "loses_list": [],
         }
         for item in items:
-            if item.get("eventType") == "match":
+            if item.get("type") == "match":
                 scores = item.get("scores", {})
                 if scores.get("home") > scores.get("away"):
                     wins_draws_loses["wins"] += 1
                     wins_draws_loses["wins_list"].append(
                         {
-                            "name": item.get("name"),
+                            "name": item.get("title"),
                             "scores": scores
                         }
                     )
@@ -481,7 +487,7 @@ class UserService:
                     wins_draws_loses["draws"] += 1
                     wins_draws_loses["draws_list"].append(
                         {
-                            "name": item.get("name"),
+                            "name": item.get("title"),
                             "scores": scores
                         }
                     )
@@ -489,7 +495,7 @@ class UserService:
                     wins_draws_loses["loses"] += 1
                     wins_draws_loses["loses_list"].append(
                         {
-                            "name": item.get("name"),
+                            "name": item.get("title"),
                             "scores": scores
                         }
                     )

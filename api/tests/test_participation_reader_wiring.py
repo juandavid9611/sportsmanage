@@ -41,7 +41,7 @@ def rows_for(tours, overrides=None):
     """Participation rows mirroring the tours' bookers (as the sync would write them)."""
     out = []
     for tour in tours:
-        for uid, b in tour["bookers"].items():
+        for uid, b in tour.get("bookers", {}).items():
             b = {**b, **((overrides or {}).get((tour["id"], uid), {}))}
             out.append(from_booker({"id": tour["id"], "account_id": ACC}, uid, b, STAMP))
     return out
@@ -54,29 +54,34 @@ def bk(uid, approved=True, late=False, goals=0, assists=0, mvp=False):
 
 # ── UserService ──────────────────────────────────────────────────────────────
 
-class FakeTourSvc:
-    def __init__(self, tours):
-        self.tours = tours
+class FakeEventRepo:
+    def __init__(self, events):
+        self.events = events
 
-    def list_tours(self, account_id, group=None, tour_type=None):
-        return [dict(t) for t in self.tours]
+    def list_all_of_workspace(self, workspace_id, account_id, type=None):
+        return [dict(e) for e in self.events]
+
+    def list_by_account(self, account_id):
+        return [dict(e) for e in self.events]
 
 
 USERS = [{"id": "u1", "name": "Ana", "avatarUrl": "https://cdn/ana.png"},
          {"id": "u2", "name": "Beto", "avatarUrl": None}]
 
 USER_TOURS = [
-    {"id": "t1", "account_id": ACC, "eventType": "match",
+    {"id": "t1", "account_id": ACC, "type": "match",
      "bookers": {"u1": bk("u1", goals=2, assists=1), "u2": bk("u2", late=True, goals=1)}},
-    {"id": "t2", "account_id": ACC, "eventType": "training",
+    {"id": "t2", "account_id": ACC, "type": "training",
      "bookers": {"u1": bk("u1", late=True), "u2": bk("u2", approved=False, assists=2)}},
-    {"id": "t3", "account_id": ACC, "eventType": "match", "bookers": {}},
+    {"id": "t3", "account_id": ACC, "type": "match", "bookers": {}},
+    # A migrated calendar-only event had no tour: never counted (same numbers as before).
+    {"id": "cal_c9", "account_id": ACC, "type": "match"},
 ]
 
 
 def user_svc(tours, participation_reads="unset"):
     kwargs = {} if participation_reads == "unset" else {"participation_reads": participation_reads}
-    svc = UserService(None, None, None, None, tour_svc=FakeTourSvc(tours), membership_svc=None,
+    svc = UserService(None, None, None, None, event_repo=FakeEventRepo(tours), membership_svc=None,
                       get_account_svc=None, **kwargs)
     svc.get = lambda user_id, account_id: {"id": user_id}
     svc.list_users = lambda account_id, group=None, include_disabled=False: [dict(u) for u in USERS]
@@ -115,6 +120,17 @@ def test_user_reader_on_falls_back_when_the_repo_fails(name):
     svc = user_svc(USER_TOURS, reads("on", repo))
     assert read(svc) == read(user_svc(USER_TOURS))
     assert repo.calls >= 1
+
+
+def test_wins_draws_loses_counts_the_match_events_with_details():
+    events = [{"id": "w1", "type": "match", "title": "Vs A", "scores": {"home": 2, "away": 1}},
+              {"id": "w2", "type": "match", "title": "Vs B", "scores": {"home": 1, "away": 1}},
+              {"id": "w3", "type": "match", "title": "Vs C", "scores": {"home": 0, "away": 3}},
+              {"id": "w4", "type": "training", "title": "E", "scores": {"home": 0, "away": 0}},
+              {"id": "cm_m1", "type": "match", "title": "sin detalle"}]
+    out = user_svc(events).get_wins_draws_loses(ACC, "ws")
+    assert (out["wins"], out["draws"], out["loses"]) == (1, 1, 1)
+    assert out["wins_list"] == [{"name": "Vs A", "scores": {"home": 2, "away": 1}}]
 
 
 def test_assists_stats_on_serves_participation():
@@ -285,7 +301,7 @@ def test_shadow_parity_raises_no_alert():
 
 
 def test_on_mode_empty_name_is_empty_string_not_none():
-    tours = [{"id": "t1", "account_id": ACC, "eventType": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
+    tours = [{"id": "t1", "account_id": ACC, "type": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
     got = USER_READERS["top_goals_and_assists"](user_svc(tours, reads("on", Repo(rows_for(tours)))))
     assert got[0]["name"] == ""
 
@@ -306,7 +322,7 @@ def test_di_reads_is_a_process_wide_instance(di_mod, monkeypatch):
     assert first is not None and di_mod.get_participation_reads() is first
     for name in ("UserRepo", "S3Adapter", "VotationRepo", "TourRepo"):
         monkeypatch.setattr(di_mod, name, lambda: None)
-    for name in ("get_cognito_wrapper", "get_tour_service", "get_membership_service", "get_notification_orchestator"):
+    for name in ("get_cognito_wrapper", "get_club_event_repo", "get_membership_service", "get_notification_orchestator"):
         monkeypatch.setattr(di_mod, name, lambda: None)
     assert di_mod.get_user_service()._participation_reads is first
     assert di_mod.get_votation_service()._participation_reads is first
