@@ -236,3 +236,14 @@ def test_events_validates_the_four_categories_and_generates_training_titles(worl
     moved = c.put(f"/events/{training.json()['id']}", params=W,
                   json={"start_at": "2026-12-02T15:00:00+00:00", "title": "typed"})
     assert moved.json()["title"] == "Entrenamiento Miércoles 2 de Diciembre de 2026 - 10:00 AM"
+
+
+def test_notify_false_skips_the_new_event_notice_and_the_default_sends_it(world):
+    client, _ = world
+    c = client([member("admin")])
+    body = {"title": "Partido", "category": "match", "start_at": START}
+    with mock.patch("services.event_service.EventService.notify_created") as notice:
+        assert c.post("/events", params=W, json=body).status_code == 200
+        assert notice.call_count == 1
+        assert c.post("/events", params={**W, "notify": "false"}, json=body).status_code == 200
+        assert notice.call_count == 1  # the second create sent nothing

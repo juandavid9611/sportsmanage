@@ -84,12 +84,13 @@ async def get_event(event_id: str, account_id: str = Depends(get_account_id),
 
 @router.post("", dependencies=[Depends(EDITORS)])
 async def create_event(body: dict[str, Any] = Body(...), workspace_id: str = Query(...),
+                            notify: bool = Query(True, description="send the 'new event' notice to the workspace"),
                             account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     if body.get("workspace_id") not in (None, workspace_id):
         raise HTTPException(status_code=400, detail="Event workspace must match workspace_id")
     with event_errors():
-        return svc.view(svc.create({**body, "workspace_id": workspace_id}, account_id))
+        return svc.view(svc.create({**body, "workspace_id": workspace_id}, account_id, notify=notify))
 
 
 @router.put("/{event_id}", dependencies=[Depends(EDITORS)])
