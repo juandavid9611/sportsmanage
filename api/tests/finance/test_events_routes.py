@@ -77,6 +77,10 @@ ROUTES = {  # name: (method, path, params, json, roles allowed)
     "lineup": ("PUT", "/events/ev1/lineup", W, {"entries": [{"rosterEntryId": "r1", "calledUp": True}]},
                {"coach", "admin"}),
     "lineup_stat": ("PATCH", "/events/ev1/lineup/r1", W, {"name": "goals", "value": "1"}, {"coach", "admin"}),
+    "leave_competition": ("DELETE", "/events/ev1/competition", W, None, {"coach", "admin"}),
+    "create_competition_only": ("POST", "/events", {**W, "competition_only": "true"},
+                                {"title": "vs Azules", "category": "match", "start_at": START,
+                                 "competition_id": "ct1"}, {"coach", "admin"}),
 }
 
 
@@ -106,7 +110,7 @@ def test_permission_matrix(world, name, role):
 def test_another_accounts_event_is_not_found_by_any_route(world):
     client, repo = world
     c = client([member("admin")])
-    for name in ("get", "update", "delete", "participate", "booker", "lineup", "presign", "images", "lineup_stat"):
+    for name in ("get", "update", "delete", "participate", "booker", "lineup", "presign", "images", "lineup_stat", "leave_competition"):
         method, path, params, body, _ = ROUTES[name]
         res = c.request(method, path.replace("ev1", "foreign"), params=params, json=body)
         assert res.status_code == 404, (name, res.text)
@@ -163,7 +167,7 @@ def test_participate_answers_the_event_with_the_new_participant(world):
 
 
 @pytest.mark.parametrize("name", ["create", "update", "delete", "participate", "booker", "presign", "images",
-                                  "lineup", "lineup_stat"])
+                                  "lineup", "lineup_stat", "leave_competition", "create_competition_only"])
 def test_every_write_answers_503_with_the_spanish_detail_while_frozen(world, monkeypatch, name):
     client, repo = world
     monkeypatch.setenv("EVENT_WRITES", "frozen")
@@ -236,3 +240,76 @@ def test_events_validates_the_four_categories_and_generates_training_titles(worl
     moved = c.put(f"/events/{training.json()['id']}", params=W,
                   json={"start_at": "2026-12-02T15:00:00+00:00", "title": "typed"})
     assert moved.json()["title"] == "Entrenamiento Miércoles 2 de Diciembre de 2026 - 10:00 AM"
+
+
+def test_notify_false_skips_the_new_event_notice_and_the_default_sends_it(world):
+    client, _ = world
+    c = client([member("admin")])
+    body = {"title": "Partido", "category": "match", "start_at": START}
+    with mock.patch("services.event_service.EventService.notify_created") as notice:
+        assert c.post("/events", params=W, json=body).status_code == 200
+        assert notice.call_count == 1
+        assert c.post("/events", params={**W, "notify": "false"}, json=body).status_code == 200
+        assert notice.call_count == 1  # the second create sent nothing
+
+
+def test_competition_only_creates_the_legacy_competition_match(world):
+    client, repo = world
+    c = client([member("admin")])
+    body = {"title": "vs Azules", "category": "match", "start_at": START, "competition_id": "ct1"}
+    with mock.patch("services.event_service.EventService.notify_created") as notice:
+        res = c.post("/events", params={**W, "competition_only": "true"}, json=body)
+        assert res.status_code == 200, res.text
+        assert notice.call_count == 0
+        # Even an explicit notify=true is forced off.
+        assert c.post("/events", params={**W, "competition_only": "true", "notify": "true"}, json=body).status_code == 200
+        assert notice.call_count == 0
+    item = repo.get(res.json()["id"], ACC)
+    assert not item.get("calendar_event_id") and not item.get("has_details")
+    assert item["club_match_id"] == item["id"] and item["competition_id"] == "ct1"
+
+
+def test_competition_only_needs_a_competition(world):
+    client, _ = world
+    res = client([member("admin")]).post("/events", params={**W, "competition_only": "true"},
+                                         json={"title": "x", "category": "match", "start_at": START})
+    assert res.status_code == 400
+
+
+def test_create_without_competition_only_is_unchanged(world):
+    client, repo = world
+    with mock.patch("services.event_service.EventService.notify_created") as notice:
+        res = client([member("admin")]).post("/events", params=W, json={
+            "title": "Partido", "category": "match", "start_at": START, "competition_id": "ct1"})
+        assert notice.call_count == 1
+    item = repo.get(res.json()["id"], ACC)
+    assert item["calendar_event_id"] == item["id"] and item["has_details"] is True
+
+
+def test_leaving_the_competition_keeps_an_event_on_the_calendar(world):
+    client, repo = world
+    res = client([member("admin")]).delete("/events/ev1/competition", params=W)
+    assert res.status_code == 200 and res.json() == {"event_id": "ev1", "outcome": "removed_from_competition"}
+    item = repo.get("ev1", ACC)
+    assert item and not item.get("competition_id") and not item.get("club_match_id") and not item.get("lineup")
+    assert item["calendar_event_id"] == "ev1"
+
+
+def test_leaving_the_competition_deletes_a_bare_competition_match(world):
+    client, repo = world
+    c = client([member("admin")])
+    created = c.post("/events", params={**W, "competition_only": "true"}, json={
+        "title": "vs Azules", "category": "match", "start_at": START, "competition_id": "ct1"}).json()
+    res = c.delete(f"/events/{created['id']}/competition", params=W)
+    assert res.status_code == 200 and res.json() == {"event_id": created["id"], "outcome": "deleted"}
+    assert repo.get(created["id"], ACC) is None
+
+
+def test_leaving_the_competition_of_an_event_of_another_workspace_is_400(world):
+    client, repo = world
+    repo.create({"id": "ev2", "account_id": ACC, "workspace_id": "ws2", "type": "other", "title": "x",
+                 "start_at": START})
+    c = client([member("admin"), member("admin", workspace="ws2")])
+    assert c.delete("/events/ev2/competition", params=W).status_code == 400
+    assert repo.get("ev2", ACC)
+    assert c.delete("/events/nope/competition", params=W).status_code == 404

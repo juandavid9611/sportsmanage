@@ -31,6 +31,7 @@ import os
 import random
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -61,6 +62,16 @@ class Api:
         except ValueError:
             payload = None
         return res.status_code, payload
+
+
+def token_expired(token: str, now: float | None = None) -> bool:
+    """True when the JWT's `exp` claim is in the past or unreadable (claims read without verification; never printed)."""
+    try:
+        payload = token.split(".")[1]
+        exp = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))).get("exp")
+        return not isinstance(exp, (int, float)) or exp <= (time.time() if now is None else now)
+    except (IndexError, ValueError):
+        return True
 
 
 def token_subject(token: str) -> str | None:
@@ -102,8 +113,12 @@ def snapshot(api: Api, workspaces: list[str], *, month: str, events: bool = Fals
         read(f"calendar:{ws}", "/calendar", p)
         for kind in ("match", "training"):
             read(f"tours:{ws}:{kind}", "/tours", {**p, "tour_type": kind})
-        for comp in read(f"competitions:{ws}", "/club-tournaments", p) or []:
-            read(f"matches:{ws}:{comp['id']}", f"/club-tournaments/{comp['id']}/matches", p)
+        competitions = read(f"competitions:{ws}", "/club-tournaments", p)
+        if reads[f"competitions:{ws}"]["status"] != 200 or not isinstance(competitions, list):
+            competitions = []  # a failed list is reported by failed_reads; never iterate an error body
+        for comp in competitions:
+            if isinstance(comp, dict) and comp.get("id"):
+                read(f"matches:{ws}:{comp['id']}", f"/club-tournaments/{comp['id']}/matches", p)
         read(f"votation_preview:{ws}", "/votations/preview", {**p, "month": month, "min_pct": 0})
         for pillar in ("competitive", "training"):
             read(f"insights:{ws}:{pillar}", f"/insights/{pillar}", p)
@@ -123,6 +138,11 @@ _IMAGE_PATH = re.compile(r"(/accounts/[^/]+/)tours/")
 def failed_reads(reads: dict) -> list[str]:
     """The /events reads that did not answer 200 (they are failures, not differences)."""
     return sorted(k for k, v in reads.items() if k.startswith(("events:", "event:")) and v.get("status") != 200)
+
+
+def non_ok_reads(reads: dict) -> list[str]:
+    """Every read that did not answer 200 (information for the operator; the public overview may 404)."""
+    return sorted(k for k, v in reads.items() if v.get("status") != 200)
 
 
 # D15: the old bundle sees money as other and a friendly as a match (applied to both sides).
@@ -304,9 +324,14 @@ def main() -> None:
     parser.add_argument("--divergent-titles", default="",
                         help="comma-separated calendar ids of the dry run's divergent_title list (D12)")
     args = parser.parse_args()
-    token = os.environ.get("SM_ID_TOKEN")
+    token = (os.environ.get("SM_ID_TOKEN") or "").strip()
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
     if not token:
         print("ABORT: set SM_ID_TOKEN (an admin id token).")
+        sys.exit(2)
+    if token_expired(token):
+        print("ABORT: the id token is expired (or has no exp). Log out and in again and copy a fresh .idToken.")
         sys.exit(2)
     api = Api(args.base_url, args.account, token)
     workspaces = [w for w in args.workspaces.split(",") if w]
@@ -319,6 +344,12 @@ def main() -> None:
     failed = failed_reads(reads)
     for key in failed:
         print(f"  FAIL {key}: status {reads[key]['status']}")
+    counts: dict[int, int] = {}
+    for v in reads.values():
+        counts[v["status"]] = counts.get(v["status"], 0) + 1
+    print("read statuses:", ", ".join(f"{k}: {n}" for k, n in sorted(counts.items())))
+    for key in non_ok_reads(reads):
+        print(f"  NOT 200 {key}: status {reads[key]['status']}")
     if args.snapshot:
         with open(args.snapshot, "w", encoding="utf-8") as fh:
             json.dump(reads, fh)

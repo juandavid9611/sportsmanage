@@ -169,3 +169,40 @@ def test_a_friendly_rendered_as_a_match_is_no_difference():
     before = {"k": {"status": 200, "body": [{"id": "c1", "category": "match", "tourId": "c1", "title": "x"}]}}
     after = {"k": {"status": 200, "body": [{"id": "c1", "category": "friendly", "tourId": "c1", "title": "x"}]}}
     assert verify.compare(before, after) == []
+
+
+def _jwt(claims: dict) -> str:
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"h.{payload}.s"
+
+
+def test_token_expired_reads_the_exp_claim_and_fails_closed():
+    assert verify.token_expired(_jwt({"exp": 100}), now=200) is True
+    assert verify.token_expired(_jwt({"exp": 300}), now=200) is False
+    assert verify.token_expired(_jwt({"sub": "u"}), now=200) is True  # no exp
+    assert verify.token_expired("not-a-jwt") is True
+
+
+def test_main_refuses_an_expired_token_and_strips_a_bearer_prefix(monkeypatch, capsys):
+    argv = ["verify", "--base-url", "http://x", "--account", "a", "--snapshot", "/tmp/never-written.json"]
+    monkeypatch.setattr("sys.argv", argv)
+    monkeypatch.setenv("SM_ID_TOKEN", "Bearer " + _jwt({"exp": 1}))
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main()
+    assert exit_info.value.code == 2
+    assert "expired" in capsys.readouterr().out
+
+
+def test_a_failed_competition_list_is_a_failure_not_a_crash():
+    class Api:
+        account_id = "a"
+
+        def call(self, method, path, params=None):
+            if path == "/club-tournaments":
+                return 403, {"detail": "no"}
+            return 200, []
+
+    reads = verify.snapshot(Api(), ["ws"], month="2026-11")
+    assert reads["competitions:ws"]["status"] == 403
+    assert "competitions:ws" in verify.non_ok_reads(reads)
+    assert not any(key.startswith("matches:") for key in reads)

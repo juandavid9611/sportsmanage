@@ -84,12 +84,22 @@ async def get_event(event_id: str, account_id: str = Depends(get_account_id),
 
 @router.post("", dependencies=[Depends(EDITORS)])
 async def create_event(body: dict[str, Any] = Body(...), workspace_id: str = Query(...),
+                            notify: bool = Query(True, description="send the 'new event' notice to the workspace"),
+                            competition_only: bool = Query(False, description="a competition match as the old "
+                                                          "club-tournament create: off the calendar, no notice, no details"),
                             account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
     svc = _service(svc)
     if body.get("workspace_id") not in (None, workspace_id):
         raise HTTPException(status_code=400, detail="Event workspace must match workspace_id")
+    if competition_only and not body.get("competition_id"):
+        raise HTTPException(status_code=400, detail="competition_only needs a competition_id")
     with event_errors():
-        return svc.view(svc.create({**body, "workspace_id": workspace_id}, account_id))
+        if competition_only:  # the same call as the legacy POST /club-tournaments/{id}/matches
+            item = svc.create({**body, "workspace_id": workspace_id}, account_id,
+                              on_calendar=False, notify=False, has_details=False)
+        else:
+            item = svc.create({**body, "workspace_id": workspace_id}, account_id, notify=notify)
+        return svc.view(item)
 
 
 @router.put("/{event_id}", dependencies=[Depends(EDITORS)])
@@ -114,6 +124,19 @@ async def delete_event(event_id: str, workspace_id: str = Query(...),
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
     return {"deleted_event_id": item["id"]}
+
+
+@router.delete("/{event_id}/competition", dependencies=[Depends(EDITORS)])
+async def leave_competition(event_id: str, workspace_id: str = Query(...),
+                                 account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
+    """The old "delete a club match": an event on the calendar or with details only leaves its competition."""
+    svc = _service(svc)
+    item = _in_workspace(svc, event_id, account_id, workspace_id)
+    with event_errors():
+        if not svc.remove_from_competition(item["id"], account_id):
+            raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
+    kept = svc.get(item["id"], account_id) is not None  # the service deletes a bare match, keeps the rest
+    return {"event_id": item["id"], "outcome": "removed_from_competition" if kept else "deleted"}
 
 
 @router.post("/{event_id}/participate", dependencies=[Depends(PARTICIPANTS)])
