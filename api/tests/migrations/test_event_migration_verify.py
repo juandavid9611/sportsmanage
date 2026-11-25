@@ -77,8 +77,11 @@ def api(finance_db, monkeypatch):  # noqa: F811
     from services.event_service import EventService
     from services.event_writes import EventWrites
 
+    from repositories.participation_repo_ddb import ParticipationRepo
+    from services.participation_service import ParticipationService
+    people = ParticipationService(ParticipationRepo(), roster=ClubRosterRepo(), writes=EventWrites())
     svc = EventService(EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
-                       roster=ClubRosterRepo())
+                       roster=ClubRosterRepo(), participations=people)
     app = FastAPI()
     for router in (events.router, club_tournaments.router):
         app.include_router(router)

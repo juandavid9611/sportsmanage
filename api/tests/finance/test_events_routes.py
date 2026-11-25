@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from repositories.ddb_session import club_roster_table, club_tournament_table
+from repositories.ddb_session import club_roster_table, club_tournament_table, participation_table
 from services.event_writes import FROZEN_DETAIL
 from tests.test_events_api import FakeMemberships
 
@@ -32,22 +32,31 @@ def world(finance_db, monkeypatch):
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.s3_adapter import S3Adapter
+    from repositories.participation_repo_ddb import ParticipationRepo
     from services.event_service import EventService
     from services.event_writes import EventWrites
+    from services.participation_service import ParticipationService
 
     club_tournament_table().put_item(Item={"id": "ct1", "account_id": ACC, "workspace_id": "ws1", "name": "Liga"})
     club_roster_table().put_item(Item={"id": "r1", "account_id": ACC, "workspace_id": "ws1", "tournament_id": "ct1",
                                        "user_id": "u-player"})
     repo = EventRepo()
+    # A folded match: the frozen legacy maps stay on the item, the facts are the player's row.
     repo.create({"id": "ev1", "account_id": ACC, "workspace_id": "ws1", "type": "match", "category": "match",
                  "title": "vs Rojos", "start_at": START, "all_day": False, "participants": {},
                  "bookers": {"u-player": {"id": "u-player", "name": "Jugador", "goals": 0}},
                  "competition_id": "ct1", "club_match_id": "ev1", "calendar_event_id": "ev1", "has_details": True,
-                 "lineup": {"saved_at": START, "entries": [{"roster_entry_id": "r1", "called_up": True}]}})
+                 "lineup": {"saved_at": START, "entries": [{"roster_entry_id": "r1", "called_up": True}]},
+                 "lineup_saved_at": START})
+    participation_table().put_item(Item={
+        "id": "ev1#u-player", "account_id": ACC, "workspace_id": "ws1", "event_id": "ev1", "user_id": "u-player",
+        "name": "Jugador", "rsvp": "no", "attended": False, "goals": 0, "roster_entry_id": "r1", "called_up": True,
+        "lineup_status": "", "minutes": 0, "created_at": START, "updated_at": START})
     repo.create({"id": "foreign", "account_id": OTHER_ACC, "workspace_id": "ws1", "type": "match",
-                 "title": "otra cuenta", "start_at": START, "participants": {}, "bookers": {}})
+                 "title": "otra cuenta", "start_at": START})
+    people = ParticipationService(ParticipationRepo(), roster=ClubRosterRepo(), writes=EventWrites())
     svc = EventService(repo, writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
-                           roster=ClubRosterRepo())
+                       roster=ClubRosterRepo(), participations=people)
 
     def client(memberships, sub="u1", name="Uno"):
         app = FastAPI()
@@ -163,7 +172,24 @@ def test_participate_answers_the_event_with_the_new_participant(world):
     client, _ = world
     res = client([member("user")], sub="u7", name="Siete").post("/events/ev1/participate", params=W,
                                                                 json={"value": True})
-    assert res.json()["participants"] == {"u7": "Siete"} and "u7" in res.json()["bookers"]
+    assert res.json()["participants"] == {"u7": "Siete"} and set(res.json()["bookers"]) == {"u-player", "u7"}
+    assert res.json()["lineup"]["entries"][0]["roster_entry_id"] == "r1"
+
+
+def test_the_old_attendance_patch_answers_the_old_map(world):
+    client, _ = world
+    res = client([member("coach")]).patch("/events/ev1/bookers/u-player", params=W, json={"name": "goals",
+                                                                                         "value": "2"})
+    assert res.status_code == 200 and res.json()["bookers"]["u-player"]["goals"] == 2
+
+
+def test_a_write_conflict_is_409(world, monkeypatch):
+    client, _ = world
+    from repositories.participation_repo_ddb import ParticipationRepo
+    monkeypatch.setattr(ParticipationRepo, "apply", lambda *a, **k: False)
+    res = client([member("user")], sub="u7", name="Siete").post("/events/ev1/participate", params=W,
+                                                                json={"value": True})
+    assert res.status_code == 409
 
 
 @pytest.mark.parametrize("name", ["create", "update", "delete", "participate", "booker", "presign", "images",
@@ -291,8 +317,10 @@ def test_leaving_the_competition_keeps_an_event_on_the_calendar(world):
     res = client([member("admin")]).delete("/events/ev1/competition", params=W)
     assert res.status_code == 200 and res.json() == {"event_id": "ev1", "outcome": "removed_from_competition"}
     item = repo.get("ev1", ACC)
-    assert item and not item.get("competition_id") and not item.get("club_match_id") and not item.get("lineup")
-    assert item["calendar_event_id"] == "ev1"
+    assert item and not item.get("competition_id") and not item.get("club_match_id")
+    assert not item.get("lineup_saved_at") and item["calendar_event_id"] == "ev1"
+    row = participation_table().get_item(Key={"id": "ev1#u-player"})["Item"]
+    assert "called_up" not in row and row["attended"] is False
 
 
 def test_leaving_the_competition_deletes_a_bare_competition_match(world):

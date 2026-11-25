@@ -10,13 +10,11 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
-from core.events import INDEX_KEYS, LINEUP_STAT_KEYS
+from core.events import INDEX_KEYS
 from .ddb_session import club_event_table
 from .ddb_transactions import query_all
 
-MAP_ATTRIBUTES = ("participants", "bookers")  # the maps written one key at a time (RSVP, booker patch)
 _START_KEY = {"id", "workspace_id", "start_at"}  # the table key plus the workspace_start_index keys
-_MAX_MAP_ATTEMPTS = 3
 
 
 class InvalidStartKey(ValueError):
@@ -190,73 +188,6 @@ class EventRepo:
                 return None
             raise
         return resp.get("Attributes")
-
-    def set_map_entry(self, event_id: str, account_id: str, map_name: str, key: str, value: Any, *,
-                      now: str) -> dict[str, Any] | None:
-        """Atomically set (or, with value None, remove) one key of `participants` or `bookers`, leaving the other
-        keys as they are (two RSVPs at once never lose each other). Creates the map when the item has none. Also
-        sets `updated_at` and `app_written_at`. Returns the stored item after the write, None when not found."""
-        if map_name not in MAP_ATTRIBUTES:
-            raise ValueError(f"{map_name} is not a map written by key")
-        names = {"#m": map_name, "#k": key, "#acc": "account_id", "#u": "updated_at", "#w": "app_written_at"}
-        stamp = {":now": now, ":acc": account_id}
-        owned = "attribute_exists(id) AND #acc = :acc"
-        for _ in range(_MAX_MAP_ATTEMPTS):
-            if value is None:
-                attempt = dict(UpdateExpression="REMOVE #m.#k SET #u = :now, #w = :now",
-                               ConditionExpression=f"{owned} AND attribute_exists(#m)",
-                               ExpressionAttributeNames=names, ExpressionAttributeValues=stamp)
-            else:
-                attempt = dict(UpdateExpression="SET #m.#k = :v, #u = :now, #w = :now",
-                               ConditionExpression=f"{owned} AND attribute_exists(#m)",
-                               ExpressionAttributeNames=names, ExpressionAttributeValues={**stamp, ":v": value})
-            try:
-                return self._table.update_item(Key={"id": event_id}, ReturnValues="ALL_NEW", **attempt)["Attributes"]
-            except ClientError as exc:
-                if not _conditional_failed(exc):
-                    raise
-            current = self.get(event_id, account_id)
-            if current is None:
-                return None
-            if map_name in current:
-                continue  # the map was created in between: retry the per-key write
-            if value is None:
-                return current  # nothing to remove
-            try:
-                return self._table.update_item(
-                    Key={"id": event_id}, ReturnValues="ALL_NEW",
-                    UpdateExpression="SET #m = :map, #u = :now, #w = :now",
-                    ConditionExpression=f"{owned} AND attribute_not_exists(#m)",
-                    ExpressionAttributeNames={k: v for k, v in names.items() if k != "#k"},
-                    ExpressionAttributeValues={**stamp, ":map": {key: value}})["Attributes"]
-            except ClientError as exc:
-                if not _conditional_failed(exc):
-                    raise
-        raise RuntimeError(f"could not write {map_name} of event {event_id}")
-
-    def set_lineup_entry_field(self, event_id: str, account_id: str, index: int, roster_entry_id: str, field: str,
-                               value: Any, *, now: str) -> bool:
-        """Atomically set one stat of one lineup entry, without rewriting the rest of the lineup. Guarded on the
-        entry still sitting at `index` for `roster_entry_id`, so a concurrent lineup save that reordered entries
-        makes this return False instead of writing to the wrong player (also False for another account's event)."""
-        if field not in LINEUP_STAT_KEYS:
-            raise ValueError(f"{field} is not a lineup stat")
-        index = int(index)
-        try:
-            self._table.update_item(
-                Key={"id": event_id},
-                UpdateExpression=f"SET #lineup.#entries[{index}].#field = :value, #u = :now, #w = :now",
-                ExpressionAttributeNames={"#lineup": "lineup", "#entries": "entries", "#field": field,
-                                          "#u": "updated_at", "#w": "app_written_at"},
-                ExpressionAttributeValues={":value": value, ":now": now},
-                ConditionExpression=Attr("account_id").eq(account_id)
-                & Attr(f"lineup.entries[{index}].roster_entry_id").eq(roster_entry_id),
-            )
-        except ClientError as exc:
-            if _conditional_failed(exc):
-                return False
-            raise
-        return True
 
     def delete(self, event_id: str, account_id: str) -> bool:
         """Delete one event of this account: True when deleted, False when missing or another account's."""

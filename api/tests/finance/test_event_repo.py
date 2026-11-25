@@ -174,59 +174,10 @@ def test_update_refuses_the_key_the_tenant_and_empty_index_keys(repo):
             repo.update("e1", "acc1", bad, now=LATER)
 
 
-# ── atomic map entries (participants, bookers) ──
-
-def test_set_map_entry_sets_and_removes_one_key_without_touching_the_others(repo):
-    repo.create(event(participants={"u1": "Ana"}))
-    after = repo.set_map_entry("e1", "acc1", "participants", "u2", "Beto", now=LATER)
-    assert after["participants"] == {"u1": "Ana", "u2": "Beto"} and after["app_written_at"] == LATER
-    after = repo.set_map_entry("e1", "acc1", "participants", "u1", None, now=LATER)
-    assert after["participants"] == {"u2": "Beto"}
-
-
-def test_set_map_entry_creates_a_missing_map(repo):
-    item = event()
-    del item["bookers"]
-    repo.create(item)
-    after = repo.set_map_entry("e1", "acc1", "bookers", "u1", {"id": "u1", "goals": 0}, now=LATER)
-    assert after["bookers"] == {"u1": {"id": "u1", "goals": 0}}
-    item2 = event("e2")
-    del item2["participants"]
-    repo.create(item2)
-    assert "participants" not in repo.set_map_entry("e2", "acc1", "participants", "u1", None, now=LATER)
-
-
-def test_set_map_entry_is_tenant_scoped_and_only_for_the_rsvp_maps(repo, table):
-    repo.create(event(account_id="acc2"))
-    assert repo.set_map_entry("e1", "acc1", "participants", "u1", "Ana", now=LATER) is None
-    assert repo.set_map_entry("nope", "acc1", "participants", "u1", "Ana", now=LATER) is None
-    assert table.get_item(Key={"id": "e1"})["Item"]["participants"] == {}
-    assert "Item" not in table.get_item(Key={"id": "nope"})
-    with pytest.raises(ValueError):
-        repo.set_map_entry("e1", "acc2", "lineup", "x", 1, now=LATER)
-
-
-# ── lineup entry field (ported from ClubMatchRepo) ──
-
-LINEUP = {"saved_at": NOW, "entries": [{"roster_entry_id": "r1", "called_up": True},
-                                       {"roster_entry_id": "r2", "called_up": True, "goals": 1}]}
-
-
-def test_set_lineup_entry_field_writes_only_that_entry(repo):
-    repo.create(event(lineup=LINEUP))
-    assert repo.set_lineup_entry_field("e1", "acc1", 1, "r2", "goals", 3, now=LATER) is True
-    stored = repo.get("e1", "acc1")
-    assert stored["lineup"]["entries"][1]["goals"] == 3 and "goals" not in stored["lineup"]["entries"][0]
-    assert stored["app_written_at"] == LATER
-
-
-def test_set_lineup_entry_field_refuses_a_moved_entry_another_account_and_non_stat_fields(repo):
-    repo.create(event(lineup=LINEUP))
-    assert repo.set_lineup_entry_field("e1", "acc1", 0, "r2", "goals", 3, now=LATER) is False
-    assert repo.set_lineup_entry_field("e1", "acc2", 1, "r2", "goals", 3, now=LATER) is False
-    assert repo.get("e1", "acc1")["lineup"] == LINEUP
-    with pytest.raises(ValueError):
-        repo.set_lineup_entry_field("e1", "acc1", 1, "r2", "roster_entry_id", "r9", now=LATER)
+def test_the_repo_has_no_writer_of_the_retired_per_person_maps(repo):
+    # Sign-ups, attendance and call-ups are Participation rows (plan participation-fold-in): the event item's
+    # frozen maps are never written.
+    assert not hasattr(repo, "set_map_entry") and not hasattr(repo, "set_lineup_entry_field")
 
 
 def test_list_for_public_overview_projects_and_bounds(repo):

@@ -30,11 +30,12 @@ def event_errors():
     """Service errors to HTTP: frozen 503 (Spanish detail), conflict 409, invalid 400."""
     from services.event_service import EventConflict, InvalidQuery as EventQueryError
     from services.event_writes import WritesFrozen
+    from services.participation_service import ParticipationConflict
     try:
         yield
     except WritesFrozen as exc:
         raise HTTPException(status_code=503, detail=exc.detail)
-    except EventConflict as exc:
+    except (EventConflict, ParticipationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except (EventQueryError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -161,7 +162,7 @@ async def patch_event_booker(event_id: str, user_id: str, body: BookerFieldPatch
         bookers = svc.patch_booker(event_id, account_id, user_id, body.name, body.value)
     if bookers is None:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
-    return {"bookers": svc.view({"bookers": bookers}).get("bookers", {})}
+    return {"bookers": bookers}
 
 
 @router.post("/{event_id}/images/presign", dependencies=[Depends(EDITORS)])

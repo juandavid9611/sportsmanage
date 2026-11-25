@@ -24,6 +24,13 @@ def is_booker_row(item: dict[str, Any]) -> bool:
     return (item.get("source") or BOOKER_SOURCE) == BOOKER_SOURCE
 
 
+def counts_as_attendance(item: dict[str, Any]) -> bool:
+    """INTERIM (P1): the rows the old readers may count. Since P1 writes sign-up-only, call-up-only and guest rows
+    without `source`, a row counts only when it is also an attendance record (`attended` present), the rule of
+    core/participation.has_attendance the readers adopt in P1.5."""
+    return is_booker_row(item) and item.get("attended") is not None
+
+
 def participation_id(event_id: str, user_id: str) -> str:
     return f"{event_id}#{user_id}"
 
@@ -195,7 +202,7 @@ def bookers_by_event(participations: Iterable[dict[str, Any]]) -> dict[str, dict
     ordered = sorted(participations, key=lambda p: (str(p.get("event_id") or ""), str(p.get("user_id") or "")))
     for item in ordered:
         event_id, user_id = item.get("event_id"), item.get("user_id")
-        if not event_id or not user_id or not is_booker_row(item):
+        if not event_id or not user_id or not counts_as_attendance(item):
             continue
         grouped.setdefault(event_id, {})[user_id] = booker_from_participation(item)
     return grouped

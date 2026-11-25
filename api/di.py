@@ -416,7 +416,17 @@ def get_event_service():
     return EventService(
         get_event_repo(), writes=get_event_writes(), s3=S3Adapter(), notifier=get_notification_orchestator(),
         user_svc=get_user_service(), competitions=ClubTournamentRepo(), roster=ClubRosterRepo(),
-        participation_sync=get_participation_sync(), lineup_sync=get_event_lineup_sync())
+        participations=get_participation_service())
+
+
+def get_participation_service():
+    """Every per-person read and write of a club event (Participation rows), or None when the table is not
+    configured (the per-person event routes then fail)."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    from repositories.participation_repo_ddb import ParticipationRepo
+    from services.participation_service import ParticipationService
+    return ParticipationService(ParticipationRepo(), roster=ClubRosterRepo(), writes=get_event_writes())
 
 
 def get_competition_service():

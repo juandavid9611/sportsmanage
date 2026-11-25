@@ -1,0 +1,188 @@
+"""Every per-person read and write of a club event, on the Participation rows (plan participation-fold-in P1.3).
+
+The rules are core/participation.py's; this service reads what they need, writes what they decide and keeps the
+writes safe: every write first checks EventWrites (the freeze), a sign-up or a patch reads its row strongly
+consistent and writes it only if it is still that version (optimistic, up to 3 attempts, then
+ParticipationConflict -> 409), and a call-up save is ONE transaction with the event's `lineup_saved_at`.
+
+Events are given in stored form (already resolved and tenant-checked by the caller); every repo call carries the
+event's account. Logs name ids only, never people.
+"""
+import logging
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterable
+
+from core.participation import (
+    ParticipationError, call_up_clear_changes, lineup_changes, participation_id, patch_change,
+    rename_guest_changes, rsvp_change, strip_entry_changes,
+)
+from repositories.ddb_transactions import TransactionConflict
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+
+
+class ParticipationConflict(Exception):
+    """The row kept changing while writing (HTTP 409): the caller retries."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class ParticipationService:
+    def __init__(self, repo, *, roster, writes, clock: Callable[[], str] = _utc_now) -> None:
+        self.repo = repo        # ParticipationRepo
+        self.roster = roster    # ClubRosterRepo: get, list_by_tournament, list_by_user
+        self.writes = writes    # EventWrites
+        self._clock = clock
+
+    # ── reads ──
+
+    def for_event(self, event: dict[str, Any], account_id: str) -> list[dict[str, Any]]:
+        return self.repo.list_by_event(event["id"], account_id)
+
+    def for_events(self, events: Iterable[dict[str, Any]], account_id: str) -> dict[str, list[dict[str, Any]]]:
+        return self.repo.rows_for_events([e["id"] for e in events], account_id)
+
+    def rows_after(self, event: dict[str, Any], account_id: str, written: Iterable[str]) -> list[dict[str, Any]]:
+        """The event's rows right after a write: the index read, with the written rows read fresh (the index is
+        eventually consistent)."""
+        rows = {r["id"]: r for r in self.for_event(event, account_id)}
+        for pid in written:
+            fresh = self.repo.get_consistent(pid, account_id)
+            if fresh is None:
+                rows.pop(pid, None)
+            else:
+                rows[pid] = fresh
+        return [rows[pid] for pid in sorted(rows)]
+
+    def _roster_entry_of(self, event: dict[str, Any], user_id: str, account_id: str) -> dict[str, Any] | None:
+        """The user's roster entry in the event's competition (D4), only for a competition match."""
+        competition_id = event.get("competition_id")
+        if event.get("type") != "match" or not competition_id:
+            return None
+        entries = [e for e in self.roster.list_by_user(user_id, account_id)
+                   if e.get("tournament_id") == competition_id and e.get("account_id") == account_id]
+        return sorted(entries, key=lambda e: e["id"])[0] if entries else None
+
+    # ── writes ──
+
+    def _write_row(self, event: dict[str, Any], account_id: str, pid: str,
+                   decide: Callable[[dict[str, Any] | None], Any]) -> dict[str, Any] | None:
+        """Read the row strongly consistent, let `decide` return the op (None = nothing to do) and write it only if
+        the row is still the version read. Returns the row as stored after."""
+        for _ in range(MAX_ATTEMPTS):
+            row = self.repo.get_consistent(pid, account_id)
+            op = decide(row)
+            if op is None:
+                return row
+            if self.repo.apply(pid, account_id, op, seen=row):
+                return None if op.delete else self.repo.get_consistent(pid, account_id)
+        logger.warning("participation write conflict: event %s, %s attempts", event["id"], MAX_ATTEMPTS)
+        raise ParticipationConflict("La asistencia cambió mientras se guardaba, intenta de nuevo.")
+
+    def rsvp(self, event: dict[str, Any], user: dict[str, Any], value: bool) -> list[dict[str, Any]]:
+        """A sign-up answer (D2; the D4 call-up rule for a rostered user of a competition match). Returns the
+        event's rows after it."""
+        self.writes.check()
+        account_id = event["account_id"]
+        user_id = (user or {}).get("sub")
+        if not user_id or not (user or {}).get("name"):
+            raise ParticipationError("User ID and User Name must be provided.")
+        pid = participation_id(event["id"], user_id)
+        roster_entry = self._roster_entry_of(event, user_id, account_id) if value is True else None
+        now = self._clock()
+
+        def decide(row):
+            op = rsvp_change(row, event, user, value, now, roster_entry=roster_entry)
+            if op is not None and value is False and not op.delete and "attended" not in op.remove:
+                logger.info("participate: a user withdrew from event %s and keeps his record (recorded data)",
+                            event["id"])
+            return op
+
+        self._write_row(event, account_id, pid, decide)
+        return self.rows_after(event, account_id, [pid])
+
+    def patch(self, event: dict[str, Any], person: str, body: dict[str, Any], *,
+              require_called_up: bool = False) -> dict[str, Any]:
+        """Set some attendance/stat fields of one person's row (core.participation.patch_change rules). Returns the
+        row after it. `require_called_up` is the old lineup stat patch rule (the person must be called up)."""
+        self.writes.check()
+        account_id = event["account_id"]
+        pid = participation_id(event["id"], person)
+        roster_entry = None
+        if not person.startswith("guest#") and "attended" in (body or {}):
+            roster_entry = self._roster_entry_of(event, person, account_id)
+        now = self._clock()
+
+        def decide(row):
+            op = patch_change(row, body, roster_entry, now=now)
+            if require_called_up and not row.get("called_up"):
+                raise ParticipationError("Player is not called up in this match")
+            return op
+
+        return self._write_row(event, account_id, pid, decide)
+
+    def save_lineup(self, event: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Save the call-up of a competition match (D4) in ONE transaction with the event's `lineup_saved_at` (a
+        match is "registrada" from then on). Stats are untouched. Returns the event's rows after it."""
+        self.writes.check()
+        account_id = event["account_id"]
+        competition_id = event.get("competition_id")
+        if not competition_id:
+            raise ParticipationError("This event is not a match of a competition")
+        roster_by_id = {r["id"]: r for r in self.roster.list_by_tournament(competition_id, account_id)
+                        if r.get("account_id") == account_id}
+        now = self._clock()
+        ops = lineup_changes(event, self.for_event(event, account_id), entries, roster_by_id, now)
+        if len(ops) + 1 > 100:
+            raise ParticipationError("This lineup changes too many players at once")
+        try:
+            self.repo.transact([(pid, account_id, op) for pid, op in ops],
+                               {"id": event["id"], "account_id": account_id,
+                                "set": {"lineup_saved_at": now, "updated_at": now, "app_written_at": now}})
+        except TransactionConflict as exc:
+            logger.warning("lineup save conflict: event %s", event["id"])
+            raise ParticipationConflict("La convocatoria cambió mientras se guardaba, intenta de nuevo.") from exc
+        return self.rows_after(event, account_id, [pid for pid, _ in ops])
+
+    def _apply_all(self, event: dict[str, Any], ops: list[tuple[str, Any]]) -> bool:
+        account_id = event["account_id"]
+        for pid, op in ops:
+            self.repo.apply(pid, account_id, op)
+        return bool(ops)
+
+    def strip_roster_entry(self, events: Iterable[dict[str, Any]], roster_entry_id: str) -> list[str]:
+        """A roster entry leaves its competition: its call-ups go from these events (its guest rows are deleted).
+        Returns the ids of the events changed."""
+        self.writes.check()
+        now = self._clock()
+        changed = []
+        for event in events:
+            ops = strip_entry_changes(self.for_event(event, event["account_id"]), roster_entry_id, now)
+            if self._apply_all(event, ops):
+                changed.append(event["id"])
+        return changed
+
+    def rename_guest(self, events: Iterable[dict[str, Any]], roster_entry_id: str, name: str) -> list[str]:
+        """A guest was renamed in the roster: the name on its rows follows. Returns the ids of the events changed."""
+        self.writes.check()
+        now = self._clock()
+        changed = []
+        for event in events:
+            ops = rename_guest_changes(self.for_event(event, event["account_id"]), roster_entry_id, name, now)
+            if self._apply_all(event, ops):
+                changed.append(event["id"])
+        return changed
+
+    def clear_call_ups(self, event: dict[str, Any]) -> None:
+        """A match left its competition: every call-up of the event goes (guest rows are deleted)."""
+        self.writes.check()
+        self._apply_all(event, call_up_clear_changes(self.for_event(event, event["account_id"]), self._clock()))
+
+    def delete_event_rows(self, event: dict[str, Any]) -> int:
+        """Every row of a deleted event (call after deleting the event: an orphan row is invisible to readers)."""
+        self.writes.check()
+        return self.repo.delete_all_of_event(event["id"], event["account_id"])
