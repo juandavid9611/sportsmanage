@@ -95,3 +95,31 @@ def test_upsert_removes_the_rsvp_fields_when_the_calendar_no_longer_has_them(rep
     repo.upsert(match_event(synced_at=LATER))
     stored = repo.get("t1", "acc1")
     assert not {"participants", "color", "description"} & stored.keys()
+
+
+def ws_event(event_id, start, account_id="acc1", workspace_id="ws1"):
+    return match_event(event_id=event_id, account_id=account_id, start=start, workspace_id=workspace_id)
+
+
+def test_page_by_workspace_window_is_bounded_ordered_paginated_and_tenant_scoped(repo):
+    for i, day in enumerate(("01", "02", "03", "04")):
+        repo.upsert(ws_event(f"t{i}", f"2026-12-{day}T15:00:00+00:00"))
+    repo.upsert(ws_event("foreign", "2026-12-02T16:00:00+00:00", account_id="acc2"))
+    repo.upsert(ws_event("other_ws", "2026-12-02T17:00:00+00:00", workspace_id="ws2"))
+    since, until = "2026-12-02T00:00:00+00:00", "2026-12-31T00:00:00+00:00"
+    seen, key = [], None
+    for _ in range(10):
+        items, key = repo.page_by_workspace_window("ws1", "acc1", since, until, limit=1, start_key=key)
+        seen += [i["id"] for i in items]
+        if not key:
+            break
+    assert seen == ["t1", "t2", "t3"]
+
+
+def test_list_by_workspace_skips_other_accounts_and_events_without_a_start(repo):
+    repo.upsert(ws_event("t1", "2026-12-01T15:00:00+00:00"))
+    repo.upsert(ws_event("foreign", "2026-12-01T15:00:00+00:00", account_id="acc2"))
+    no_start = ws_event("t2", "2026-12-01T15:00:00+00:00")
+    del no_start["start_at"]
+    repo.upsert(no_start)
+    assert [i["id"] for i in repo.list_by_workspace("ws1", "acc1")] == ["t1"]
