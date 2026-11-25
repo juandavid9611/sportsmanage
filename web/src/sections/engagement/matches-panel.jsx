@@ -21,12 +21,14 @@ import DialogActions from '@mui/material/DialogActions';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 
+import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
 import {
   toLineup,
   calledUpSyncPlan,
   competitionRemovalMessageKey,
 } from 'src/utils/club-event-view';
 
+import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
   saveLineup,
   setCalledUp,
@@ -227,6 +229,10 @@ function EmptyState({ icon, title, description, action }) {
 
 function LineupForm({ match, roster, workspaceId }) {
   const { id: matchId, lineup: savedLineup, bookers } = match;
+  const { t } = useTranslation();
+  const { workspaceRole } = useWorkspace();
+  // Only admins and coaches manage the call-up (the API refuses the lineup writes to everybody else).
+  const canEdit = canEditStats(workspaceRole);
   const [rows, setRows] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Re-seed `rows` from the server every time `savedLineup` changes (e.g. a
@@ -249,7 +255,7 @@ function LineupForm({ match, roster, workspaceId }) {
   const syncRef = useRef({ inFlight: false, attempts: 0, written: null });
   useEffect(() => {
     const sync = syncRef.current;
-    if (!bookers || sync.inFlight) return;
+    if (!canEdit || !bookers || sync.inFlight) return;
     const plan = calledUpSyncPlan({
       roster,
       bookers,
@@ -275,7 +281,7 @@ function LineupForm({ match, roster, workspaceId }) {
         // setCalledUp resolves after the first revalidation of the cached lists.
         sync.inFlight = false;
       });
-  }, [bookers, roster, savedLineup, match, workspaceId]);
+  }, [canEdit, bookers, roster, savedLineup, match, workspaceId]);
 
   useEffect(() => {
     if (prevMatchIdRef.current !== matchId) {
@@ -305,6 +311,7 @@ function LineupForm({ match, roster, workspaceId }) {
   };
 
   const handleSave = async () => {
+    if (!canEdit) return;
     const values = Object.values(rows);
     if (values.some((r) => r.called_up && !r.status)) {
       toast.error('Todo jugador convocado necesita Estado (Titular/Suplente)');
@@ -316,7 +323,9 @@ function LineupForm({ match, roster, workspaceId }) {
       dirtyRef.current = new Set();
       toast.success('Convocatoria guardada');
     } catch (error) {
-      toast.error(error.message || 'Error al guardar');
+      toast.error(
+        isForbiddenError(error) ? t('label_stats_admin_coach_only') : error.message || 'Error al guardar'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -338,8 +347,8 @@ function LineupForm({ match, roster, workspaceId }) {
                 p: 1.5,
                 borderRadius: 1,
                 bgcolor: 'background.paper',
-                border: (t) =>
-                  `1px solid ${calledUp ? alpha(t.palette.primary.main, 0.32) : alpha(t.palette.grey[500], 0.16)}`,
+                border: (theme) =>
+                  `1px solid ${calledUp ? alpha(theme.palette.primary.main, 0.32) : alpha(theme.palette.grey[500], 0.16)}`,
               }}
             >
               <Stack direction="row" alignItems="center" spacing={1} sx={{ flex: 1, minWidth: 0 }}>
@@ -359,6 +368,7 @@ function LineupForm({ match, roster, workspaceId }) {
                     <Switch
                       size="small"
                       checked={calledUp}
+                      disabled={!canEdit}
                       onChange={(e) =>
                         updateRow(p.id, {
                           called_up: e.target.checked,
@@ -375,7 +385,7 @@ function LineupForm({ match, roster, workspaceId }) {
                   size="small"
                   label="Estado"
                   value={row.status || ''}
-                  disabled={!calledUp}
+                  disabled={!canEdit || !calledUp}
                   onChange={(e) => updateRow(p.id, { status: e.target.value })}
                   sx={{ flex: { xs: 1, sm: 'none' }, width: { sm: 140 } }}
                 >
@@ -391,7 +401,7 @@ function LineupForm({ match, roster, workspaceId }) {
                   size="small"
                   label="Minutos"
                   value={row.minutes ?? ''}
-                  disabled={!calledUp}
+                  disabled={!canEdit || !calledUp}
                   onChange={(e) =>
                     updateRow(p.id, { minutes: e.target.value === '' ? '' : Number(e.target.value) })
                   }
@@ -406,11 +416,13 @@ function LineupForm({ match, roster, workspaceId }) {
           );
         })}
       </Stack>
-      <Stack direction="row" justifyContent="flex-end" sx={{ mt: 2 }}>
-        <LoadingButton variant="contained" size="small" loading={isSubmitting} onClick={handleSave}>
-          Guardar convocatoria
-        </LoadingButton>
-      </Stack>
+      {canEdit && (
+        <Stack direction="row" justifyContent="flex-end" sx={{ mt: 2 }}>
+          <LoadingButton variant="contained" size="small" loading={isSubmitting} onClick={handleSave}>
+            Guardar convocatoria
+          </LoadingButton>
+        </Stack>
+      )}
     </Box>
   );
 }

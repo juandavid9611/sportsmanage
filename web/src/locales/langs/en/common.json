@@ -946,6 +946,7 @@
   "label_end_date_cannot_be_earlier": "End date cannot be earlier than start date!",
   "label_end_date_required": "End date is required!",
   "label_error_updating_player": "Error updating player",
+  "label_stats_admin_coach_only": "Only admins and coaches can edit player stats.",
   "label_for": "For",
   "label_ga_abbr": "GA",
   "label_gf_abbr": "GF",
