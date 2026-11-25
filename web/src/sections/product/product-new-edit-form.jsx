@@ -31,6 +31,7 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  useGetProducts,
   uploadProductImages,
 } from 'src/actions/product';
 
@@ -74,8 +75,10 @@ export function getNewProductSchema(t) {
         .number()
         .int()
         .min(0, { message: t('label_quantity_not_negative') }),
-      // A combo takes the sizes of each of its items (combo editor), not of the product.
+      // Optional: a product such as the registration has no sizes nor jersey location; a combo takes
+      // the sizes of each of its products.
       isCombo: zod.boolean(),
+      personalization: zod.boolean(),
       colors: zod.string().array(),
       sizes: zod.string().array(),
       gender: zod
@@ -91,17 +94,6 @@ export function getNewProductSchema(t) {
       isPublished: zod.boolean(),
     })
     .superRefine((data, ctx) => {
-      if (!data.isCombo) {
-        ['colors', 'sizes'].forEach((field) => {
-          if (!data[field].length) {
-            ctx.addIssue({
-              code: zod.ZodIssueCode.custom,
-              path: [field],
-              message: t('label_choose_at_least_one_option'),
-            });
-          }
-        });
-      }
       if (data.priceSale > 0 && data.priceSale >= data.price) {
         ctx.addIssue({
           code: zod.ZodIssueCode.custom,
@@ -139,6 +131,9 @@ function buildProductPayload(data, currentProduct, comboEditor) {
     images: data.images,
   };
 
+  // Inside a combo, a personalized product (the uniform) asks for the name and number to print.
+  payload.personalization = !data.isCombo && !!data.personalization;
+
   if (data.isCombo) {
     payload.combo = editorToCombo(comboEditor);
     payload.colors = [];
@@ -157,13 +152,11 @@ function buildProductPayload(data, currentProduct, comboEditor) {
 }
 
 // A new combo starts with what every pretemporada combo has: registration + uniform.
+// A new combo starts with one empty item; the admin picks the products already created.
 function initialComboEditor(product) {
   if (isCombo(product)) return comboToEditor(product.combo);
   const editor = comboToEditor(null);
-  editor.items = [
-    { ...newEditorItem('included'), name: 'Inscripción' },
-    { ...newEditorItem('uniform'), name: 'Uniforme' },
-  ];
+  editor.items = [newEditorItem()];
   return editor;
 }
 
@@ -178,6 +171,7 @@ export function ProductNewEditForm({ currentProduct }) {
   const [orphan, setOrphan] = useState(null);
   const [orphanBusy, setOrphanBusy] = useState(false);
   const [comboEditor, setComboEditor] = useState(() => initialComboEditor(currentProduct));
+  const { products: catalog, productsLoading: catalogLoading } = useGetProducts();
 
   const defaultValues = useMemo(
     () => ({
@@ -198,6 +192,7 @@ export function ProductNewEditForm({ currentProduct }) {
       colors: currentProduct?.colors || [],
       sizes: currentProduct?.sizes || [],
       isCombo: isCombo(currentProduct),
+      personalization: !!currentProduct?.personalization,
     }),
     [currentProduct]
   );
@@ -416,6 +411,14 @@ export function ProductNewEditForm({ currentProduct }) {
           <Typography variant="subtitle2">{t('label_gender')}</Typography>
           <Field.MultiCheckbox row name="gender" options={PRODUCT_GENDER_OPTIONS} sx={{ gap: 2 }} />
         </Stack>
+
+        {!values.isCombo && (
+          <Field.Switch
+            name="personalization"
+            label={t('label_product_personalization')}
+            helperText={t('label_product_personalization_help')}
+          />
+        )}
       </Stack>
     </Card>
   );
@@ -433,7 +436,13 @@ export function ProductNewEditForm({ currentProduct }) {
         <>
           <Divider />
           <Box sx={{ p: 3 }}>
-            <ProductComboEditor value={comboEditor} onChange={setComboEditor} />
+            <ProductComboEditor
+              value={comboEditor}
+              onChange={setComboEditor}
+              products={catalog}
+              productsLoading={catalogLoading}
+              selfId={currentProduct?.id}
+            />
           </Box>
         </>
       )}

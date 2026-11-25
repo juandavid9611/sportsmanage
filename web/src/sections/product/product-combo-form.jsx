@@ -3,11 +3,19 @@ import { useTranslation } from 'react-i18next';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
+import Avatar from '@mui/material/Avatar';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
-import { fillableItems } from './combo-logic';
+import {
+  itemProduct,
+  chooseProduct,
+  itemNeedsInput,
+  PRINT_NAME_MAX,
+  PRINT_NUMBER_MAX,
+  PRINT_NUMBER_MIN,
+} from './combo-logic';
 
 // ----------------------------------------------------------------------
 // Qué incluye el combo (chips, como en el afiche de la pretemporada).
@@ -23,99 +31,147 @@ export function ComboIncludes({ combo, size = 'small' }) {
 }
 
 // ----------------------------------------------------------------------
-// Lo que llena quien compra, por ítem del combo (tallas, chaqueta o saco, nombre y número).
-// Controlado: `selections` {itemKey: {fieldKey: value}}, `errors` {`item.field`: llave i18n} (de
-// selectionErrors), visibles solo cuando `showErrors`.
+// Lo que elige quien compra, por ítem del combo: el producto (si hay varios, p. ej. chaqueta o saco),
+// su talla, y nombre y número si el producto los lleva (uniforme). Controlado: `selections`
+// {itemKey: {productId, size, name, number}}, `errors` {`item.campo`: llave i18n} de selectionErrors,
+// visibles solo cuando `showErrors`.
 
 export function ProductComboForm({ combo, selections, onChange, errors = {}, showErrors = false }) {
   const { t } = useTranslation();
 
-  const setValue = (itemKey, fieldKey, value) =>
-    onChange({
-      ...selections,
-      [itemKey]: { ...(selections?.[itemKey] || {}), [fieldKey]: value },
-    });
+  const setField = (itemKey, field, value) =>
+    onChange({ ...selections, [itemKey]: { ...(selections?.[itemKey] || {}), [field]: value } });
+  const errorOf = (itemKey, field) => showErrors && errors[`${itemKey}.${field}`];
+  const message = (key) =>
+    t(key, { max: PRINT_NAME_MAX, min: PRINT_NUMBER_MIN, maxNumber: PRINT_NUMBER_MAX });
 
   return (
     <Stack spacing={2.5}>
-      {fillableItems(combo).map((item) => (
-        <Box key={item.key}>
-          <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-            {item.name}
-          </Typography>
-          <Box display="grid" gap={1.5} gridTemplateColumns={{ xs: '1fr', sm: 'repeat(2, 1fr)' }}>
-            {item.fields.map((field) => {
-              const id = `${item.key}.${field.key}`;
-              const error = showErrors && errors[id];
-              const value = selections?.[item.key]?.[field.key] ?? '';
-              const common = {
-                size: 'small',
-                fullWidth: true,
-                label: field.label,
-                value,
-                error: !!error,
-                helperText: error ? t(error, field) : undefined,
-                onChange: (event) => setValue(item.key, field.key, event.target.value),
-              };
-              if (field.type === 'size' || field.type === 'choice') {
-                return (
-                  <TextField key={field.key} select {...common}>
-                    {field.options.map((option) => (
-                      <MenuItem key={option} value={option}>
-                        {option}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                );
-              }
-              if (field.type === 'number') {
-                return (
-                  <TextField
-                    key={field.key}
-                    type="number"
-                    inputProps={{ min: field.min, max: field.max, step: 1 }}
-                    {...common}
-                    helperText={error ? t(error, field) : t('label_combo_number_hint', field)}
-                  />
-                );
-              }
-              return (
+      {(combo?.items || []).filter(itemNeedsInput).map((item) => {
+        const sel = selections?.[item.key] || {};
+        const product = itemProduct(item, sel);
+        const products = item.products || [];
+        return (
+          <Box key={item.key}>
+            <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
+              {item.name}
+            </Typography>
+            <Box display="grid" gap={1.5} gridTemplateColumns={{ xs: '1fr', sm: 'repeat(2, 1fr)' }}>
+              {products.length > 1 && (
                 <TextField
-                  key={field.key}
-                  inputProps={{ maxLength: field.maxLength }}
-                  {...common}
-                  helperText={
-                    error
-                      ? t(error, field)
-                      : t('label_combo_text_hint', {
-                          count: String(value).length,
-                          max: field.maxLength,
-                        })
+                  select
+                  size="small"
+                  fullWidth
+                  label={t('label_combo_field_product')}
+                  value={sel.productId || ''}
+                  error={!!errorOf(item.key, 'product')}
+                  helperText={errorOf(item.key, 'product') && message(errorOf(item.key, 'product'))}
+                  onChange={(event) =>
+                    onChange(chooseProduct(selections, item, event.target.value))
                   }
-                />
-              );
-            })}
+                >
+                  {products.map((p) => (
+                    <MenuItem key={p.id} value={p.id}>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Avatar src={p.coverUrl} variant="rounded" sx={{ width: 24, height: 24 }} />
+                        <span>{p.name}</span>
+                      </Stack>
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {!!product?.sizes?.length && (
+                <TextField
+                  select
+                  size="small"
+                  fullWidth
+                  label={
+                    products.length > 1
+                      ? `${t('label_combo_field_size')} – ${product.name}`
+                      : t('label_combo_field_size')
+                  }
+                  value={sel.size || ''}
+                  error={!!errorOf(item.key, 'size')}
+                  helperText={errorOf(item.key, 'size') && message(errorOf(item.key, 'size'))}
+                  onChange={(event) => setField(item.key, 'size', event.target.value)}
+                >
+                  {product.sizes.map((size) => (
+                    <MenuItem key={size} value={size}>
+                      {size}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {product?.personalization && (
+                <>
+                  <TextField
+                    size="small"
+                    fullWidth
+                    label={t('label_combo_field_name')}
+                    value={sel.name || ''}
+                    inputProps={{ maxLength: PRINT_NAME_MAX }}
+                    error={!!errorOf(item.key, 'name')}
+                    helperText={
+                      errorOf(item.key, 'name')
+                        ? message(errorOf(item.key, 'name'))
+                        : t('label_combo_text_hint', {
+                            count: String(sel.name || '').length,
+                            max: PRINT_NAME_MAX,
+                          })
+                    }
+                    onChange={(event) => setField(item.key, 'name', event.target.value)}
+                  />
+                  <TextField
+                    size="small"
+                    fullWidth
+                    type="number"
+                    label={t('label_combo_field_number')}
+                    value={sel.number ?? ''}
+                    inputProps={{ min: PRINT_NUMBER_MIN, max: PRINT_NUMBER_MAX, step: 1 }}
+                    error={!!errorOf(item.key, 'number')}
+                    helperText={
+                      errorOf(item.key, 'number')
+                        ? message(errorOf(item.key, 'number'))
+                        : t('label_combo_number_hint', {
+                            min: PRINT_NUMBER_MIN,
+                            max: PRINT_NUMBER_MAX,
+                          })
+                    }
+                    onChange={(event) => setField(item.key, 'number', event.target.value)}
+                  />
+                </>
+              )}
+            </Box>
           </Box>
-        </Box>
-      ))}
+        );
+      })}
     </Stack>
   );
 }
 
 // ----------------------------------------------------------------------
-// Resumen de lo elegido (carrito y detalle de la orden): "Uniforme: Talla camiseta M · Número 10".
+// Resumen de lo elegido (carrito y órdenes): "Chaqueta o saco: Prenda Saco · Talla L".
 
 export function ComboSelectionsSummary({ summary }) {
+  const { t } = useTranslation();
+  const label = (v) => (v.fieldKey ? t(`label_combo_field_${v.fieldKey}`) : v.label);
   return (
-    <Stack spacing={0.25}>
+    <Stack component="span" spacing={0.25} sx={{ display: 'flex' }}>
       {(summary || [])
         .filter((item) => item.values.length)
         .map((item) => (
-          <Typography key={item.itemName} variant="caption" sx={{ color: 'text.secondary' }}>
+          <Typography
+            key={item.itemName}
+            component="span"
+            variant="caption"
+            sx={{ color: 'text.secondary' }}
+          >
             <Box component="span" sx={{ fontWeight: 'fontWeightSemiBold', color: 'text.primary' }}>
               {item.itemName}:
             </Box>{' '}
-            {item.values.map((v) => `${v.label} ${v.value}`).join(' · ')}
+            {item.values.map((v) => `${label(v)} ${v.value}`).join(' · ')}
           </Typography>
         ))}
     </Stack>

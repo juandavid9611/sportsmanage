@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Switch from '@mui/material/Switch';
+import Avatar from '@mui/material/Avatar';
 import Divider from '@mui/material/Divider';
 import Tooltip from '@mui/material/Tooltip';
-import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
@@ -20,47 +21,24 @@ import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 import { Iconify } from 'src/components/iconify';
 
 import {
-  DEFAULT_SIZES,
   newEditorItem,
+  suggestItemName,
   MAX_COMBO_ITEMS,
-  COMBO_ITEM_TYPES,
   MAX_INSTALLMENTS,
+  componentOptions,
+  MAX_PRODUCTS_PER_ITEM,
 } from './combo-logic';
 
 // ----------------------------------------------------------------------
-// Editor del combo (formulario de producto, solo admin). Controlado: `value` = estado del editor de
-// combo-logic.js (comboToEditor / editorToCombo), `onChange(next)`.
+// Editor del combo (formulario de producto, solo admin). Cada ítem elige uno o varios productos ya
+// creados (varios = quien compra elige uno, p. ej. Chaqueta o saco). Controlado: `value` = estado
+// de combo-logic.js (comboToEditor / editorToCombo), `onChange(next)`; `products` = catálogo.
 
-function OptionsInput({ label, value, onChange, suggestions, helperText }) {
-  return (
-    <Autocomplete
-      multiple
-      freeSolo
-      size="small"
-      options={suggestions}
-      value={value}
-      onChange={(event, next) =>
-        onChange(next.map((v) => String(v).trim()).filter((v, i, a) => v && a.indexOf(v) === i))
-      }
-      renderTags={(selected, getTagProps) =>
-        selected.map((option, index) => (
-          <Chip
-            {...getTagProps({ index })}
-            key={option}
-            label={option}
-            size="small"
-            variant="soft"
-          />
-        ))
-      }
-      renderInput={(params) => <TextField {...params} label={label} helperText={helperText} />}
-    />
-  );
-}
-
-export function ProductComboEditor({ value, onChange }) {
+export function ProductComboEditor({ value, onChange, products, productsLoading, selfId }) {
   const { t } = useTranslation();
   const items = value?.items || [];
+  const options = componentOptions(products, selfId);
+  const byId = Object.fromEntries((products || []).map((p) => [p.id, p]));
 
   const setItems = (next) => onChange({ ...value, items: next });
   const updateItem = (localId, patch) =>
@@ -73,150 +51,132 @@ export function ProductComboEditor({ value, onChange }) {
     setItems(next);
   };
 
+  const describe = (product) => {
+    const parts = [];
+    if (product.sizes?.length) parts.push(product.sizes.join(', '));
+    if (product.personalization) parts.push(t('label_combo_personalized_short'));
+    if (product.publish === 'draft') parts.push(t('label_combo_draft_short'));
+    return parts.join(' · ');
+  };
+
   return (
     <Stack spacing={2.5}>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {t('label_combo_editor_help')}
       </Typography>
 
+      {!productsLoading && !options.length && (
+        <Alert severity="info">{t('label_combo_no_products')}</Alert>
+      )}
+
       {items.map((item, index) => (
         <Card
           key={item.localId}
-          sx={{
-            p: 2,
-            boxShadow: 'none',
-            border: (theme) => `1px solid ${theme.palette.divider}`,
-          }}
+          sx={{ p: 2, boxShadow: 'none', border: (theme) => `1px solid ${theme.palette.divider}` }}
         >
-          <Stack spacing={2}>
-            <Stack direction="row" spacing={1} alignItems="flex-start">
-              <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
-                <TextField
-                  size="small"
-                  label={t('label_combo_item_name')}
-                  placeholder={t('label_combo_item_name_placeholder')}
-                  value={item.name}
-                  onChange={(event) => updateItem(item.localId, { name: event.target.value })}
-                  inputProps={{ maxLength: 80 }}
-                />
-                {item.type !== 'custom' && (
-                  <TextField
-                    select
-                    size="small"
-                    label={t('label_combo_item_type')}
-                    value={item.type}
-                    onChange={(event) =>
-                      updateItem(item.localId, {
-                        type: event.target.value,
-                        ...(event.target.value === 'choice' && !(item.choices || []).length
-                          ? { choices: ['Chaqueta', 'Saco'] }
-                          : {}),
-                      })
-                    }
-                    helperText={t(`label_combo_type_${item.type}_help`)}
-                  >
-                    {COMBO_ITEM_TYPES.map((type) => (
-                      <MenuItem key={type} value={type}>
-                        {t(`label_combo_type_${type}`)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
+          <Stack direction="row" spacing={1} alignItems="flex-start">
+            <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
+              <Autocomplete
+                multiple
+                size="small"
+                options={options}
+                loading={productsLoading}
+                value={item.productIds.map((id) => byId[id] || { id, name: id })}
+                isOptionEqualToValue={(option, selected) => option.id === selected.id}
+                getOptionLabel={(option) => option.name || ''}
+                getOptionDisabled={() => item.productIds.length >= MAX_PRODUCTS_PER_ITEM}
+                onChange={(event, next) => {
+                  const productIds = next.map((p) => p.id);
+                  const suggested = suggestItemName(item.productIds, products);
+                  // The name follows the products until the admin writes their own.
+                  const followName = !item.name.trim() || item.name === suggested;
+                  updateItem(item.localId, {
+                    productIds,
+                    ...(followName ? { name: suggestItemName(productIds, products) } : {}),
+                  });
+                }}
+                renderOption={(props, option) => (
+                  <li {...props} key={option.id}>
+                    <Avatar
+                      src={option.coverUrl}
+                      variant="rounded"
+                      sx={{ width: 32, height: 32, mr: 1.5 }}
+                    />
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" noWrap>
+                        {option.name}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
+                        {describe(option)}
+                      </Typography>
+                    </Box>
+                  </li>
                 )}
-              </Stack>
-              <Stack>
-                <Tooltip title={t('label_combo_move_up')}>
-                  <span>
-                    <IconButton
+                renderTags={(selected, getTagProps) =>
+                  selected.map((option, i) => (
+                    <Chip
+                      {...getTagProps({ index: i })}
+                      key={option.id}
+                      label={option.name}
                       size="small"
-                      disabled={index === 0}
-                      onClick={() => moveItem(index, -1)}
-                    >
-                      <Iconify icon="eva:arrow-ios-upward-fill" width={18} />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-                <Tooltip title={t('label_combo_move_down')}>
-                  <span>
-                    <IconButton
-                      size="small"
-                      disabled={index === items.length - 1}
-                      onClick={() => moveItem(index, 1)}
-                    >
-                      <Iconify icon="eva:arrow-ios-downward-fill" width={18} />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-                <Tooltip title={t('label_combo_remove_item')}>
+                      variant="soft"
+                    />
+                  ))
+                }
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label={t('label_combo_item_products')}
+                    helperText={
+                      item.productIds.length > 1
+                        ? t('label_combo_item_choice_help')
+                        : t('label_combo_item_products_help')
+                    }
+                  />
+                )}
+              />
+              <TextField
+                size="small"
+                label={t('label_combo_item_name')}
+                placeholder={t('label_combo_item_name_placeholder')}
+                value={item.name}
+                onChange={(event) => updateItem(item.localId, { name: event.target.value })}
+                inputProps={{ maxLength: 80 }}
+              />
+            </Stack>
+            <Stack>
+              <Tooltip title={t('label_combo_move_up')}>
+                <span>
                   <IconButton
                     size="small"
-                    onClick={() => removeItem(item.localId)}
-                    sx={{ '&:hover': { color: 'error.main' } }}
+                    disabled={index === 0}
+                    onClick={() => moveItem(index, -1)}
                   >
-                    <Iconify icon="solar:trash-bin-trash-bold" width={18} />
+                    <Iconify icon="eva:arrow-ios-upward-fill" width={18} />
                   </IconButton>
-                </Tooltip>
-              </Stack>
+                </span>
+              </Tooltip>
+              <Tooltip title={t('label_combo_move_down')}>
+                <span>
+                  <IconButton
+                    size="small"
+                    disabled={index === items.length - 1}
+                    onClick={() => moveItem(index, 1)}
+                  >
+                    <Iconify icon="eva:arrow-ios-downward-fill" width={18} />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title={t('label_combo_remove_item')}>
+                <IconButton
+                  size="small"
+                  onClick={() => removeItem(item.localId)}
+                  sx={{ '&:hover': { color: 'error.main' } }}
+                >
+                  <Iconify icon="solar:trash-bin-trash-bold" width={18} />
+                </IconButton>
+              </Tooltip>
             </Stack>
-
-            {item.type === 'choice' && (
-              <OptionsInput
-                label={t('label_combo_choices')}
-                helperText={t('label_combo_choices_help')}
-                value={item.choices || []}
-                suggestions={['Chaqueta', 'Saco']}
-                onChange={(choices) => updateItem(item.localId, { choices })}
-              />
-            )}
-
-            {['garment', 'choice', 'uniform'].includes(item.type) && (
-              <OptionsInput
-                label={t('label_combo_sizes')}
-                helperText={t('label_combo_sizes_help')}
-                value={item.sizes || []}
-                suggestions={[...DEFAULT_SIZES, 'Única']}
-                onChange={(sizes) => updateItem(item.localId, { sizes })}
-              />
-            )}
-
-            {item.type === 'uniform' && (
-              <Box display="grid" gap={2} gridTemplateColumns={{ xs: '1fr', sm: 'repeat(3, 1fr)' }}>
-                <TextField
-                  size="small"
-                  type="number"
-                  label={t('label_combo_name_max_length')}
-                  value={item.nameMaxLength}
-                  onChange={(event) =>
-                    updateItem(item.localId, { nameMaxLength: Number(event.target.value) })
-                  }
-                />
-                <TextField
-                  size="small"
-                  type="number"
-                  label={t('label_combo_number_min')}
-                  value={item.numberMin}
-                  onChange={(event) =>
-                    updateItem(item.localId, { numberMin: Number(event.target.value) })
-                  }
-                />
-                <TextField
-                  size="small"
-                  type="number"
-                  label={t('label_combo_number_max')}
-                  value={item.numberMax}
-                  onChange={(event) =>
-                    updateItem(item.localId, { numberMax: Number(event.target.value) })
-                  }
-                />
-              </Box>
-            )}
-
-            {item.type === 'custom' && (
-              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                {t('label_combo_type_custom_help', {
-                  fields: (item.fields || []).map((f) => f.label).join(', '),
-                })}
-              </Typography>
-            )}
           </Stack>
         </Card>
       ))}
@@ -227,7 +187,7 @@ export function ProductComboEditor({ value, onChange }) {
           variant="soft"
           startIcon={<Iconify icon="mingcute:add-line" />}
           disabled={items.length >= MAX_COMBO_ITEMS}
-          onClick={() => setItems([...items, newEditorItem('garment')])}
+          onClick={() => setItems([...items, newEditorItem()])}
         >
           {t('label_combo_add_item')}
         </Button>

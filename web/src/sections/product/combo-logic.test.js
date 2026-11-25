@@ -8,172 +8,183 @@ import {
   slugKey,
   orderLine,
   comboLineId,
-  parseOptions,
-  newEditorItem,
-  DEFAULT_SIZES,
-  editorToCombo,
-  fillableItems,
+  itemProduct,
+  chooseProduct,
   comboToEditor,
+  editorToCombo,
+  newEditorItem,
+  itemNeedsInput,
   emptySelections,
-  apiItemToEditor,
   selectionErrors,
+  suggestItemName,
   comboEditorError,
+  componentOptions,
   selectionSummary,
-  selectionsPayload,
   orderComboSummary,
+  selectionsPayload,
 } from './combo-logic.js';
 /* eslint-enable import/extensions */
 
-function fullEditor() {
-  const inscripcion = { ...newEditorItem('included'), name: 'Inscripción' };
-  const uniforme = { ...newEditorItem('uniform'), name: 'Uniforme', sizes: ['S', 'M', 'L'] };
-  const medias = { ...newEditorItem('garment'), name: 'Medias y gemeleras', sizes: ['Única'] };
-  const chaqueta = { ...newEditorItem('choice'), name: 'Chaqueta o saco' };
-  return {
-    items: [inscripcion, uniforme, medias, chaqueta],
-    allowInstallments: true,
-    maxInstallments: 3,
-    paymentDueDate: '2027-01-31',
-  };
-}
+const SIZES = ['S', 'M', 'L', 'XL'];
+const CATALOG = [
+  { id: 'insc', name: 'Inscripción 2027', sizes: [], personalization: false },
+  { id: 'unif', name: 'Uniforme', sizes: SIZES, personalization: true },
+  { id: 'medias', name: 'Medias y gemeleras', sizes: ['Única'], personalization: false },
+  { id: 'chaq', name: 'Chaqueta', sizes: SIZES, personalization: false },
+  { id: 'saco', name: 'Saco', sizes: ['M', 'L'], personalization: false },
+  { id: 'base', name: 'BASE', combo: { items: [{ key: 'x' }] } },
+];
+const byId = (id) => CATALOG.find((p) => p.id === id);
 
-test('parseOptions trims, drops empties and repeats', () => {
-  assert.deepEqual(parseOptions(' S, M ,,L, M '), ['S', 'M', 'L']);
-  assert.deepEqual(parseOptions(''), []);
+// The FULL combo as the API returns it (each item with its products).
+const FULL = {
+  items: [
+    { key: 'inscripcion', name: 'Inscripción', productIds: ['insc'] },
+    { key: 'uniforme', name: 'Uniforme', productIds: ['unif'] },
+    { key: 'medias', name: 'Medias y gemeleras', productIds: ['medias'] },
+    { key: 'chaqueta_saco', name: 'Chaqueta o saco', productIds: ['chaq', 'saco'] },
+  ].map((item) => ({ ...item, products: item.productIds.map(byId) })),
+  allowInstallments: true,
+  maxInstallments: 3,
+  paymentDueDate: '2027-01-31',
+};
+
+test('admin: component options exclude combos and the product itself, sorted by name', () => {
+  assert.deepEqual(
+    componentOptions(CATALOG, 'saco').map((p) => p.id),
+    ['chaq', 'insc', 'medias', 'unif']
+  );
+  assert.equal(isCombo(CATALOG[5]), true);
+  assert.equal(isCombo(CATALOG[0]), false);
 });
 
-test('slugKey makes stable, unique keys', () => {
+test('admin: suggested item names and stable keys', () => {
+  assert.equal(suggestItemName(['chaq', 'saco'], CATALOG), 'Chaqueta o Saco');
+  assert.equal(suggestItemName(['insc'], CATALOG), 'Inscripción 2027');
+  assert.equal(suggestItemName([], CATALOG), '');
   assert.equal(slugKey('Chaqueta o saco'), 'chaqueta_o_saco');
-  assert.equal(slugKey('Inscripción'), 'inscripcion');
   assert.equal(slugKey('Uniforme', ['uniforme']), 'uniforme_2');
-  assert.equal(slugKey('!!!'), 'item');
 });
 
-test('editor -> API combo (the FULL combo of the image)', () => {
-  const combo = editorToCombo(fullEditor());
-  assert.deepEqual(
-    combo.items.map((i) => i.key),
-    ['inscripcion', 'uniforme', 'medias_y_gemeleras', 'chaqueta_o_saco']
-  );
-  assert.deepEqual(combo.items[0].fields, []);
-  assert.deepEqual(
-    combo.items[1].fields.map((f) => [f.key, f.type]),
-    [
-      ['talla_camiseta', 'size'],
-      ['talla_pantaloneta', 'size'],
-      ['nombre', 'text'],
-      ['numero', 'number'],
-    ]
-  );
-  assert.deepEqual(combo.items[1].fields[0].options, ['S', 'M', 'L']);
-  assert.deepEqual(combo.items[3].fields[0], {
-    key: 'prenda',
-    label: 'Prenda',
-    type: 'choice',
-    options: ['Chaqueta', 'Saco'],
+test('admin: editor round trip keeps keys and drops the API component details', () => {
+  const editor = comboToEditor(FULL);
+  assert.equal(editor.items[3].key, 'chaqueta_saco');
+  const combo = editorToCombo(editor);
+  assert.deepEqual(combo.items[3], {
+    key: 'chaqueta_saco',
+    name: 'Chaqueta o saco',
+    productIds: ['chaq', 'saco'],
   });
-  assert.equal(combo.allowInstallments, true);
   assert.equal(combo.maxInstallments, 3);
-  assert.equal(combo.paymentDueDate, '2027-01-31');
-  assert.equal(editorToCombo({ ...fullEditor(), allowInstallments: false }).maxInstallments, null);
+  const fresh = editorToCombo({ items: [newEditorItem(['insc'], 'Inscripción')] });
+  assert.equal(fresh.items[0].key, 'inscripcion');
+  assert.equal(fresh.allowInstallments, false);
+  assert.equal(fresh.maxInstallments, null);
 });
 
-test('API combo -> editor round trip keeps keys and types', () => {
-  const combo = editorToCombo(fullEditor());
-  const editor = comboToEditor(combo);
-  assert.deepEqual(
-    editor.items.map((i) => i.type),
-    ['included', 'uniform', 'garment', 'choice']
-  );
-  assert.equal(editor.items[1].key, 'uniforme');
-  assert.deepEqual(editorToCombo(editor).items, combo.items);
-  // unknown shapes are kept as they are
-  const custom = {
-    key: 'x',
-    name: 'X',
-    fields: [{ key: 'a', label: 'A', type: 'text', maxLength: 5 }],
-  };
-  assert.equal(apiItemToEditor(custom).type, 'custom');
-  assert.deepEqual(editorToCombo({ items: [apiItemToEditor(custom)] }).items[0], custom);
-  assert.deepEqual(comboToEditor(null).items, []);
-});
-
-test('editor validation', () => {
-  assert.equal(comboEditorError(fullEditor()), null);
+test('admin: editor validation', () => {
+  assert.equal(comboEditorError(comboToEditor(FULL)), null);
   assert.equal(comboEditorError({ items: [] }).key, 'label_combo_error_no_items');
-  const noName = fullEditor();
-  noName.items[1].name = ' ';
-  assert.equal(comboEditorError(noName).key, 'label_combo_error_item_name');
-  const repeated = fullEditor();
-  repeated.items[2].name = 'uniforme';
-  assert.equal(comboEditorError(repeated).key, 'label_combo_error_item_repeated');
-  const noSizes = fullEditor();
-  noSizes.items[2].sizes = [];
-  assert.equal(comboEditorError(noSizes).key, 'label_combo_error_sizes');
-  const oneChoice = fullEditor();
-  oneChoice.items[3].choices = ['Chaqueta'];
-  assert.equal(comboEditorError(oneChoice).key, 'label_combo_error_choices');
-  const badRange = fullEditor();
-  badRange.items[1].numberMin = 50;
-  badRange.items[1].numberMax = 10;
-  assert.equal(comboEditorError(badRange).key, 'label_combo_error_number_range');
   assert.equal(
-    comboEditorError({ ...fullEditor(), maxInstallments: 1 }).key,
+    comboEditorError({ items: [newEditorItem(['insc'], ' ')] }).key,
+    'label_combo_error_item_name'
+  );
+  assert.equal(
+    comboEditorError({ items: [newEditorItem([], 'Chaqueta')] }).key,
+    'label_combo_error_item_products'
+  );
+  assert.equal(
+    comboEditorError({ items: [newEditorItem(['a'], 'X'), newEditorItem(['b'], 'x')] }).key,
+    'label_combo_error_item_repeated'
+  );
+  assert.equal(
+    comboEditorError({ items: [newEditorItem(['1', '2', '3', '4', '5', '6'], 'X')] }).key,
+    'label_combo_error_item_too_many_products'
+  );
+  assert.equal(
+    comboEditorError({ ...comboToEditor(FULL), maxInstallments: 1 }).key,
     'label_combo_error_installments'
   );
-  assert.equal(newEditorItem().sizes.length, DEFAULT_SIZES.length);
 });
 
-const PRODUCT = { id: 'full', combo: editorToCombo(fullEditor()) };
+test('buyer: what each item asks for, and preselection of the only option', () => {
+  assert.equal(itemNeedsInput(FULL.items[0]), false); // registration: nothing to choose
+  assert.equal(itemNeedsInput(FULL.items[1]), true);
+  assert.equal(itemNeedsInput(FULL.items[3]), true);
+  const empty = emptySelections(FULL);
+  assert.equal(empty.medias.size, 'Única');
+  assert.equal(empty.uniforme.productId, 'unif');
+  assert.equal(empty.chaqueta_saco.productId, '');
+  assert.equal(itemProduct(FULL.items[3], empty.chaqueta_saco), null);
+  const errors = selectionErrors(FULL, empty);
+  assert.deepEqual(Object.keys(errors).sort(), [
+    'chaqueta_saco.product',
+    'uniforme.name',
+    'uniforme.number',
+    'uniforme.size',
+  ]);
+});
 
-test('buyer: empty selections preselect single options and validate like the API', () => {
-  assert.equal(isCombo(PRODUCT), true);
-  assert.equal(isCombo({ id: 'gorra', combo: null }), false);
-  assert.deepEqual(
-    fillableItems(PRODUCT.combo).map((i) => i.key),
-    ['uniforme', 'medias_y_gemeleras', 'chaqueta_o_saco']
-  );
-  const empty = emptySelections(PRODUCT.combo);
-  assert.equal(empty.medias_y_gemeleras.talla, 'Única');
-  assert.equal(empty.uniforme.talla_camiseta, '');
-  const errors = selectionErrors(PRODUCT.combo, empty);
-  assert.equal(errors['uniforme.talla_camiseta'], 'label_combo_field_required');
-  assert.equal(errors['medias_y_gemeleras.talla'], undefined);
+test('buyer: changing the product keeps the size only when it exists in the new one', () => {
+  let sel = chooseProduct(emptySelections(FULL), FULL.items[3], 'chaq');
+  sel = { ...sel, chaqueta_saco: { ...sel.chaqueta_saco, size: 'XL' } };
+  assert.equal(chooseProduct(sel, FULL.items[3], 'saco').chaqueta_saco.size, ''); // saco has no XL
+  sel = { ...sel, chaqueta_saco: { ...sel.chaqueta_saco, size: 'M' } };
+  assert.equal(chooseProduct(sel, FULL.items[3], 'saco').chaqueta_saco.size, 'M');
+});
 
+test('buyer: validation like the API, payload and summary', () => {
   const filled = {
-    ...empty,
-    uniforme: { talla_camiseta: 'M', talla_pantaloneta: 'L', nombre: ' Dani ', numero: '10' },
-    chaqueta_o_saco: { prenda: 'Saco', talla: 'XL' },
+    ...emptySelections(FULL),
+    uniforme: { productId: 'unif', size: 'M', name: ' Dani ', number: '10' },
+    chaqueta_saco: { productId: 'saco', size: 'L', name: '', number: '' },
   };
-  assert.deepEqual(selectionErrors(PRODUCT.combo, filled), {});
+  assert.deepEqual(selectionErrors(FULL, filled), {});
+  const bad = (uniforme) => selectionErrors(FULL, { ...filled, uniforme });
   assert.equal(
-    selectionErrors(PRODUCT.combo, { ...filled, uniforme: { ...filled.uniforme, numero: '100' } })[
-      'uniforme.numero'
-    ],
+    bad({ ...filled.uniforme, name: 'X'.repeat(16) })['uniforme.name'],
+    'label_combo_field_too_long'
+  );
+  assert.equal(
+    bad({ ...filled.uniforme, number: '100' })['uniforme.number'],
     'label_combo_field_range'
   );
   assert.equal(
-    selectionErrors(PRODUCT.combo, {
-      ...filled,
-      uniforme: { ...filled.uniforme, nombre: 'X'.repeat(13) },
-    })['uniforme.nombre'],
-    'label_combo_field_too_long'
+    bad({ ...filled.uniforme, number: '7.5' })['uniforme.number'],
+    'label_combo_field_range'
   );
-  const payload = selectionsPayload(PRODUCT.combo, filled);
-  assert.equal(payload.uniforme.nombre, 'Dani');
-  assert.equal(payload.uniforme.numero, 10);
 
-  const summary = selectionSummary(PRODUCT.combo, payload);
+  const payload = selectionsPayload(FULL, filled);
+  assert.deepEqual(payload, {
+    uniforme: { size: 'M', name: 'Dani', number: 10 },
+    medias: { size: 'Única' },
+    chaqueta_saco: { productId: 'saco', size: 'L' },
+  });
+  const summary = selectionSummary(FULL, payload);
   assert.equal(summary.length, 4);
-  assert.deepEqual(summary[0], { itemName: 'Inscripción', values: [] });
-  assert.deepEqual(summary[3].values[0], { label: 'Prenda', value: 'Saco' });
+  assert.deepEqual(summary[0], {
+    itemName: 'Inscripción',
+    productName: 'Inscripción 2027',
+    values: [],
+  });
+  assert.deepEqual(
+    summary[3].values.map((v) => [v.fieldKey, v.value]),
+    [
+      ['product', 'Saco'],
+      ['size', 'L'],
+    ]
+  );
+  assert.deepEqual(
+    summary[1].values.map((v) => v.value),
+    ['M', 'Dani', 10]
+  );
 });
 
 test('cart: each combo is its own line; order lines carry the selections', () => {
-  const a = { uniforme: { numero: 10, nombre: 'Dani' } };
-  const b = { uniforme: { nombre: 'Dani', numero: 10 } };
-  assert.equal(comboLineId('full', a), comboLineId('full', b)); // key order does not matter
-  assert.notEqual(comboLineId('full', a), comboLineId('full', { uniforme: { numero: 7 } }));
+  const a = { uniforme: { number: 10, name: 'Dani' } };
+  const b = { uniforme: { name: 'Dani', number: 10 } };
+  assert.equal(comboLineId('full', a), comboLineId('full', b));
+  assert.notEqual(comboLineId('full', a), comboLineId('full', { uniforme: { number: 7 } }));
   const comboItem = { id: 'full', lineId: 'full::x', quantity: 1, comboSelections: a };
   assert.equal(cartKey(comboItem), 'full::x');
   assert.equal(cartKey({ id: 'gorra' }), 'gorra');
@@ -190,20 +201,27 @@ test('cart: each combo is its own line; order lines carry the selections', () =>
   });
 });
 
-test('order: stored combo selections render like the cart summary', () => {
+test('order: stored combo choices render like the cart summary', () => {
   const item = {
     combo: [
-      { itemKey: 'inscripcion', itemName: 'Inscripción', values: [] },
       {
-        itemKey: 'uniforme',
-        itemName: 'Uniforme',
-        values: [{ fieldKey: 'numero', label: 'Número', value: 10 }],
+        itemKey: 'inscripcion',
+        itemName: 'Inscripción',
+        productName: 'Inscripción 2027',
+        values: [],
+      },
+      {
+        itemKey: 'chaqueta_saco',
+        itemName: 'Chaqueta o saco',
+        productName: 'Saco',
+        values: [{ fieldKey: 'size', label: 'Talla', value: 'L' }],
       },
     ],
   };
-  assert.deepEqual(orderComboSummary(item), [
-    { itemName: 'Inscripción', values: [] },
-    { itemName: 'Uniforme', values: [{ label: 'Número', value: 10 }] },
-  ]);
+  assert.deepEqual(orderComboSummary(item)[1], {
+    itemName: 'Chaqueta o saco',
+    productName: 'Saco',
+    values: [{ fieldKey: 'size', label: 'Talla', value: 'L' }],
+  });
   assert.deepEqual(orderComboSummary({}), []);
 });
