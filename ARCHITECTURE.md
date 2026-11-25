@@ -524,6 +524,23 @@ reconcile then reports it as different and `--repair` heals it back to
 The subject fields are stored only: `_map_payment_request` removes them, so no
 API response or request schema changes.
 
+`CHARGE_SUBJECT_READS` (`api/services/charge_subject_reads.py`) picks where
+`PaymentRequestsRepo.list_by_tournament` reads: `off` = `tournament_id_index` only;
+`shadow` (default, also for unset or unknown values) = serve `tournament_id_index`,
+also read `subject_index` and compare the id sets (at most once per label,
+account and subject per 120 s per warm container; one mismatch is only a suspect because GSIs are
+eventually consistent, two consecutive ones alert Slack with counts only, no
+PII; any error in the subject path is swallowed and alerted, never reaches the
+request); `on` = serve `subject_index`, falling back to the legacy query (and
+alerting) on error. Way back: set `CHARGE_SUBJECT_READS=off`; change it from the
+console or merge the whole variable map, because
+`aws lambda update-function-configuration --environment` replaces it. Gate for `on`:
+the reconcile reports no drift and shadow has stayed quiet (the log line
+`charge subject read matches`, no `Charge subject read mismatch`) over real traffic
+for at least a week. The Slack alert is synchronous (up to about 5 s on the
+request thread), bounded by the 900 s / 3600 s dedupe. Only then flip it, and later change `DEFAULT_MODE` so deploys
+keep it.
+
 ### Debt from charges
 
 A person's debt is computed, not stored: `api/core/finance_debt.py` sums, per
