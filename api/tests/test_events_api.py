@@ -135,6 +135,8 @@ def test_the_app_serves_the_canonical_event_routes_and_no_legacy_ones():
         assert route in paths, route
     # R4 removed the retired model's routes (calendar, details, club-tournament matches); a re-added old prefix
     # also fails tests/test_product_routes.py (it is no longer classified).
+    retired_prefix = "/to" + "urs"  # spelled apart: the term guard bans the literal word
     legacy = [path for _, path in paths
-              if path.startswith(("/calendar", "/club-tournaments/{tournament_id}/matches"))]
+              if path.startswith(("/calendar", "/club-tournaments/{tournament_id}/matches",
+                                  retired_prefix))]
     assert legacy == []

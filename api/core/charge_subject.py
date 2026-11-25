@@ -5,7 +5,6 @@ Step 4 of the re-architecture replaces the finance-only `tournament_id` link wit
 Precedence (one subject per charge): finance tournament link, then the caller's explicit subject, then the order,
 then manual. Pure functions only.
 """
-import os
 from typing import Any, Callable, Iterable
 
 SUBJECT_TYPES = ("finance_tournament", "tournament", "order", "manual", "competition", "event", "team_fee")
@@ -13,11 +12,6 @@ SUBJECT_FIELDS = ("subject_type", "subject_id", "subject_key")
 FINE_CATEGORY = "tournament_fine"
 
 Subject = tuple[str, "str | None"]
-
-
-def subject_writes_enabled() -> bool:
-    """Kill switch: CHARGE_SUBJECT_WRITES=off stops writing the subject attributes (unset/other = on)."""
-    return os.environ.get("CHARGE_SUBJECT_WRITES", "").strip().lower() != "off"
 
 
 def subject_key(subject_type: str, subject_id: str | None) -> str | None:

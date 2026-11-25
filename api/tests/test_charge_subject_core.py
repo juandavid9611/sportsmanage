@@ -2,7 +2,7 @@ import pytest
 
 from core.charge_subject import (
     SUBJECT_FIELDS, compare_subjects, derive_subject, expected_subject, plan_subject_backfill, same_environment,
-    stored_subject, subject_attrs, subject_key, subject_update, subject_writes_enabled,
+    stored_subject, subject_attrs, subject_key, subject_update,
 )
 
 
@@ -128,15 +128,6 @@ def test_same_environment():
     assert same_environment("jmanage-dev-PaymentRequest", "jmanage-dev-Tournament")
     assert same_environment("jmanage-prod-A", "jmanage-prod-B")
     assert not same_environment("jmanage-dev-A", "jmanage-prod-B")
-
-
-def test_writes_switch(monkeypatch):
-    monkeypatch.delenv("CHARGE_SUBJECT_WRITES", raising=False)
-    assert subject_writes_enabled()
-    monkeypatch.setenv("CHARGE_SUBJECT_WRITES", " OFF ")
-    assert not subject_writes_enabled()
-    monkeypatch.setenv("CHARGE_SUBJECT_WRITES", "anything")
-    assert subject_writes_enabled()
 
 
 from core.charge_subject import make_fine_resolver  # noqa: E402

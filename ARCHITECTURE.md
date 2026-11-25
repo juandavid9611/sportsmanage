@@ -339,10 +339,11 @@ tournaments-list totals filter on it); `tournament_id_index` is no longer read
 (dropped in R5). `update()` moves `subject_key` in the same write as a relink or
 unlink.
 
-`CHARGE_SUBJECT_WRITES=off` stops writing the subject (unset or any other value
-means on); afterwards run `reconcile_charge_subject.py --repair`. While it is off,
-new finance-tournament charges are missing from the tournament charge list (it reads
-`subject_index` only), so keep it on.
+The subject is always written when a charge is created or relinked (there is no
+kill switch: the tournament charge list and the tournament-delete guard read
+`subject_index` only, so a charge without a subject would vanish from both). A charge
+that has `tournament_id` but no subject attributes is not listed; the reconcile
+script (`reconcile_charge_subject.py --repair`) is the gate for such rows.
 
 Scripts (`api/migrations/`, both abort with exit 2 when the tables belong to
 different environments):
