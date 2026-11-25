@@ -16,12 +16,12 @@ import { fCurrency } from 'src/utils/format-number';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
 
 import { Label } from 'src/components/label';
-import { Image } from 'src/components/image';
 import { Iconify } from 'src/components/iconify';
 
 import { isCombo } from './combo-logic';
 import { ComboIncludes } from './product-combo-form';
 import { useCheckoutContext } from '../checkout/context';
+import { ProductItemImages } from './product-item-images';
 
 // ----------------------------------------------------------------------
 
@@ -120,12 +120,13 @@ export function ProductItem({ product }) {
       )}
 
       <Tooltip title={!available && t('label_out_of_stock')} placement="bottom-end">
-        <Image
-          alt={name}
-          src={coverUrl}
-          ratio="1/1"
-          sx={{ borderRadius: 1.5, ...(!available && { opacity: 0.48, filter: 'grayscale(1)' }) }}
-        />
+        {/* Several photos rotate on their own (preview); one photo stays fixed. */}
+        <Box>
+          <ProductItemImages
+            product={product}
+            sx={!available ? { opacity: 0.48, filter: 'grayscale(1)' } : undefined}
+          />
+        </Box>
       </Tooltip>
     </Box>
   );
