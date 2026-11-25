@@ -5,7 +5,10 @@ Merges event B into event A (same account; never two calendar events, never two 
 useful of B (B's calendar side when A has none (D12), B's match when A has none, any field A lacks, the union of
 bookers and participants with A's entry winning, the details marker), B's Participation rows are repointed to A
 (booker rows get the id "A#<user>"; lineup rows keep their id and take event_id A), then B is deleted. PITR must be
-ENABLED on ClubEvent and Participation (exit 3); the dry run prints every write (ids and field names). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
+ENABLED on ClubEvent and Participation (exit 3); the dry run prints every write (ids and field names). A is written
+only if neither event changed since it was read (one transaction), the rows are repointed next, B is deleted last
+only if it did not change meanwhile: a conflict exits 1 and a rerun finishes the merge (every step is idempotent).
+A competition match is never moved to another workspace by a merge (exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
 
 Usage:
     python -m migrations.event_migration.merge_events --env prod --keep A --absorb B --i-have-owner-ok [--execute]
@@ -52,6 +55,13 @@ def merged(keep: dict, absorb: dict, now: str) -> dict:
     return out
 
 
+def _unchanged(event: dict, placeholder: str) -> tuple[str, dict]:
+    """A condition that holds only while the item's updated_at is the one read."""
+    if event.get("updated_at") is None:
+        return "attribute_not_exists(updated_at)", {}
+    return f"updated_at = {placeholder}", {placeholder: event["updated_at"]}
+
+
 def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool = False,
         now: str | None = None) -> int:
     if not owner_ok:
@@ -82,6 +92,9 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     rows = repo.list_by_event(absorb_id, account_id)
     now = now or datetime.now(timezone.utc).isoformat()
     item = merged(keep, absorb, now)
+    if keep.get("competition_id") and item.get("workspace_id") != keep.get("workspace_id"):
+        print("ABORT: the merge would move a competition match to another workspace; fix the workspace first.")
+        return common.EXIT_ENV
     changed = sorted(f for f in item if item.get(f) != keep.get(f))
     print(f"ClubEvent put {keep_id}: fields {changed}")
     print(f"ClubEvent delete {absorb_id}")
@@ -98,14 +111,23 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     if not execute:
         print("[DRY RUN] Nothing written. Run with --execute to apply.")
         return common.EXIT_OK
+    # 1. A, only if neither A nor B changed since they were read (one transaction: nothing half-written).
+    from repositories.ddb_transactions import TransactionConflict, transact_write
+    keep_seen, keep_values = _unchanged(keep, ":ka")
+    absorb_seen, absorb_values = _unchanged(absorb, ":ba")
     try:
-        events.put_item(Item=item, ConditionExpression="attribute_exists(id) AND account_id = :acc",
-                        ExpressionAttributeValues={":acc": account_id})
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
-            raise
-        print(f"ABORT: {keep_id} changed account or disappeared; nothing written.")
+        transact_write([
+            {"Put": {"TableName": events.name, "Item": item,
+                     "ConditionExpression": f"attribute_exists(id) AND account_id = :acc AND {keep_seen}",
+                     "ExpressionAttributeValues": {":acc": account_id, **keep_values}}},
+            {"ConditionCheck": {"TableName": events.name, "Key": {"id": absorb_id},
+                                "ConditionExpression": f"account_id = :acc AND {absorb_seen}",
+                                "ExpressionAttributeValues": {":acc": account_id, **absorb_values}}},
+        ])
+    except TransactionConflict:
+        print(f"ABORT: {keep_id} or {absorb_id} changed since they were read; nothing written. Rerun.")
         return common.EXIT_DRIFT
+    # 2. The rows (idempotent: a rerun repoints what is left).
     for action, row_id, row in plan:
         if action == "create":
             repo.create_if_absent(row)
@@ -113,8 +135,15 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
             repo.delete(row_id, account_id)
         else:
             repo.upsert(row)
-    events.delete_item(Key={"id": absorb_id}, ConditionExpression="account_id = :acc",
-                       ExpressionAttributeValues={":acc": account_id})
+    # 3. B, only if it did not change meanwhile; otherwise a rerun merges its new state and finishes.
+    try:
+        events.delete_item(Key={"id": absorb_id}, ConditionExpression=f"account_id = :acc AND {absorb_seen}",
+                           ExpressionAttributeValues={":acc": account_id, **absorb_values})
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        print(f"STOPPED: {absorb_id} changed during the merge; {keep_id} and the rows are merged so far. Rerun.")
+        return common.EXIT_DRIFT
     print(f"merged: {absorb_id} deleted, {len(rows)} rows repointed")
     return common.EXIT_OK
 

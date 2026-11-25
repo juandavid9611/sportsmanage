@@ -420,3 +420,54 @@ def test_export_is_private_incremental_and_binary_safe(db, tmp_path, monkeypatch
     lines = [json.loads(line) for line in gzip.open(folder / "Tour.jsonl.gz", "rt").read().splitlines()]
     blob = next(line for line in lines if line["id"]["S"] == "tb")["blob"]
     assert blob == {"B": "AP8="}  # base64 of the bytes
+
+
+def test_merge_writes_nothing_when_a_changes_between_the_read_and_the_write(db, monkeypatch):
+    migrate_events.run("prod", execute=True, now=NOW)
+    real = merge_events.merged
+
+    def app_writes_a_meanwhile(keep, absorb, now):
+        db.Table("test-ClubEvent").update_item(Key={"id": "t1"}, UpdateExpression="SET updated_at = :u, title = :t",
+                                               ExpressionAttributeValues={":u": "2026-12-01T03:30:00+00:00",
+                                                                          ":t": "app"})
+        return real(keep, absorb, now)
+
+    monkeypatch.setattr(merge_events, "merged", app_writes_a_meanwhile)
+    db.Table("test-Participation").put_item(Item={"id": "t2#u2", "account_id": "acc1", "event_id": "t2",
+                                                  "user_id": "u2"})
+    assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 1
+    stored = club_events(db)
+    assert "t2" in stored and stored["t1"]["title"] == "app"
+    assert {i["id"] for i in db.Table("test-Participation").scan()["Items"]} == {"t2#u2"}
+
+
+def test_merge_is_resumable_when_b_changes_before_its_delete(db, monkeypatch):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Participation").put_item(Item={"id": "t2#u2", "account_id": "acc1", "event_id": "t2",
+                                                  "user_id": "u2"})
+    from repositories.participation_repo_ddb import ParticipationRepo
+    real_delete = ParticipationRepo.delete
+    touched = []
+
+    def app_writes_b_meanwhile(self, pid, account_id):
+        if not touched:
+            touched.append(pid)
+            db.Table("test-ClubEvent").update_item(Key={"id": "t2"}, UpdateExpression="SET updated_at = :u",
+                                                   ExpressionAttributeValues={":u": "2026-12-01T03:45:00+00:00"})
+        return real_delete(self, pid, account_id)
+
+    monkeypatch.setattr(ParticipationRepo, "delete", app_writes_b_meanwhile)
+    assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 1
+    assert "t2" in club_events(db)  # B changed: not deleted; rerun
+    assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 0
+    assert "t2" not in club_events(db)
+    assert {i["id"] for i in db.Table("test-Participation").scan()["Items"]} >= {"t1#u2"}
+
+
+def test_merge_refuses_to_move_a_competition_match_to_another_workspace(db):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-ClubEvent").update_item(Key={"id": "cm_m2"}, UpdateExpression="REMOVE calendar_event_id")
+    db.Table("test-ClubEvent").put_item(Item={"id": "cal_x", "account_id": "acc1", "workspace_id": "ws9",
+                                              "calendar_event_id": "x", "title": "otro", "migration_digest": "d"})
+    assert merge_events.run("prod", "cm_m2", "cal_x", owner_ok=True, execute=True) == 2
+    assert "cal_x" in club_events(db)
