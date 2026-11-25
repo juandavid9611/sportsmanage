@@ -238,3 +238,12 @@ def test_list_for_public_overview_projects_and_bounds(repo):
     assert len(items) == 3
     assert set(items[0]) <= {"id", "type", "title", "start_at", "scores", "bookers"}
     assert {i["type"] for i in repo.list_for_public_overview("acc1")} == {"match"}
+
+
+def test_list_by_account_window_is_bounded_and_tenant_scoped(repo):
+    repo.create(event("a", start="2026-11-01T15:00:00+00:00"))
+    repo.create(event("b", start="2026-11-20T15:00:00+00:00"))
+    repo.create(event("c", start=None))
+    repo.create(event("x", account_id="acc2", start="2026-11-20T15:00:00+00:00"))
+    got = repo.list_by_account_window("acc1", "2026-11-10T00:00:00+00:00", "2026-11-30T00:00:00+00:00")
+    assert [e["id"] for e in got] == ["b"]

@@ -68,6 +68,13 @@ class ClubEventRepo:
             kwargs["Limit"] = page_size
         return [r for r in query_all(self._table, **kwargs) if r.get("account_id") == account_id]
 
+    def list_by_account_window(self, account_id: str, since: str, until: str) -> list[dict[str, Any]]:
+        """Every event of the account whose `start_at` (ISO UTC) is in [since, until] (events without a start are
+        not in this index), all pages."""
+        rows = query_all(self._table, IndexName="account_start_index",
+                         KeyConditionExpression=Key("account_id").eq(account_id) & Key("start_at").between(since, until))
+        return [r for r in rows if r.get("account_id") == account_id]
+
     def list_by_workspace(self, workspace_id: str, account_id: str, since: str | None, until: str | None, *,
                           limit: int, start_key: dict[str, Any] | None = None, type: str | None = None):
         """One page of a workspace's events by `start_at` (ISO UTC), oldest first, this account's only. `since` and

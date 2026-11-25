@@ -263,30 +263,6 @@ def _reset_participation_reads_for_tests() -> None:
     _participation_reads = None
 
 
-_event_reads = None
-
-
-def get_event_reads():
-    """Process-wide event-list reads (shadow by default), or None when the Event table is not configured. One shared
-    instance so the throttle and mismatch state survive across requests."""
-    global _event_reads
-    if not os.environ.get("EVENT_TABLE_NAME"):
-        return None
-    if _event_reads is None:
-        try:
-            from services.event_reads import EventReads
-            _event_reads = EventReads()
-        except Exception:  # noqa: BLE001 - the reads must never break a request
-            logging.getLogger(__name__).warning("event reads disabled: could not be built", exc_info=True)
-            return None
-    return _event_reads
-
-
-def _reset_event_reads_for_tests() -> None:
-    global _event_reads
-    _event_reads = None
-
-
 def _event_repo_or_none():
     if not os.environ.get("EVENT_TABLE_NAME"):
         return None
@@ -310,17 +286,6 @@ def get_event_list_service():
     return EventListService(repo)
 
 
-def get_calendar_events_shadow():
-    """The GET /calendar vs Event shadow. None when the Event table is not configured (GET /calendar is then
-    exactly as before)."""
-    reads = get_event_reads()
-    repo = _event_repo_or_none() if reads is not None else None
-    if repo is None:
-        return None
-    from services.calendar_events_shadow import CalendarEventsShadow
-    return CalendarEventsShadow(reads, repo)
-
-
 def get_insights_service():
     """Pillar insights over Participation, or None when the table is not configured or cannot be built."""
     if not os.environ.get("PARTICIPATION_TABLE_NAME"):
@@ -328,8 +293,7 @@ def get_insights_service():
     try:
         from repositories.participation_repo_ddb import ParticipationRepo
         from services.insights_service import InsightsService
-        return InsightsService(get_tour_service(), ParticipationRepo(), get_user_service(), get_membership_service(),
-                               event_reads=get_event_reads(), event_repo=_event_repo_or_none())
+        return InsightsService(get_club_event_repo(), ParticipationRepo(), get_user_service(), get_membership_service())
     except Exception:  # noqa: BLE001 - insights must never break a request
         logging.getLogger(__name__).warning("insights disabled: could not be built", exc_info=True)
         return None

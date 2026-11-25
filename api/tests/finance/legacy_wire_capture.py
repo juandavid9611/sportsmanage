@@ -134,7 +134,6 @@ def _build_app(ctx: dict[str, Any]):
     app.dependency_overrides.update({
         di.get_tour_service: tour_service,
         di.get_calendar_service: calendar_service,
-        di.get_calendar_events_shadow: lambda: None,
         di.get_club_tournament_service: club_service,
         di.get_account_service: _Accounts,
         auth.get_current_user: lambda: ctx["user"],

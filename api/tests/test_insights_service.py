@@ -11,11 +11,11 @@ NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 
 
 def ms(days_ago):
-    return int((NOW - timedelta(days=days_ago)).timestamp() * 1000)
+    return (NOW - timedelta(days=days_ago)).isoformat()
 
 
 def tour(tid, kind="match", days_ago=3, group="ws1", scores=None):
-    t = {"id": tid, "eventType": kind, "available": {"startDate": ms(days_ago)}, "group": group}
+    t = {"id": tid, "type": kind, "start_at": ms(days_ago), "workspace_id": group}
     if scores is not None:
         t["scores"] = scores
     return t
@@ -33,11 +33,12 @@ def membership(role="user", ws="ws1", status="active", account="acc1"):
 
 
 class FakeTours:
+    """The event repo: the account's events with a start in the window (the service filters again)."""
     def __init__(self, tours):
         self.tours = tours
         self.calls = []
 
-    def list_tours(self, account_id, *, group=None, tour_type=None):
+    def list_by_account_window(self, account_id, since, until):
         self.calls.append(account_id)
         return self.tours
 
@@ -105,6 +106,14 @@ def build(memberships, tours=None, rows=None, player=False, days_clock=NOW):
     mems = FakeMemberships(memberships)
     svc = InsightsService(FakeTours(tours), parts, users, mems, clock=lambda: days_clock)
     return svc, parts, users, mems
+
+
+def test_migrated_events_without_details_never_count():
+    tours = [tour("m1", scores={"home": 2, "away": 1}), tour("cm_m2", scores={"home": 9, "away": 0}),
+             tour("cal_c3", scores={"home": 9, "away": 0})]
+    svc, _, _, _m = build([membership("admin")], tours, [])
+    cards = {c["id"]: c for c in svc.get("competitive", user_id="a", account_id="acc1")["cards"]}
+    assert cards["team_record"]["stats"]["played"] == 1
 
 
 def test_player_competitive_only_own_numbers_and_no_leak():

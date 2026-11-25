@@ -1,15 +1,14 @@
-"""Pillar insights: pure functions that turn tours and Participation rows into role-shaped cards.
+"""Pillar insights: pure functions that turn club Events and Participation rows into role-shaped cards.
 
-No I/O. Tours are the mapped shape the API returns; rows are stored Participation items. A player who did not attend
+No I/O. Events are stored Event items (core/event_model.py); rows are stored Participation items. A player who did not attend
 (`attended` False) contributes nothing to attendance or stats. Win/draw/loss follows the existing dashboards: `scores.home`
 is the club, and a past match left at the default 0-0 is a draw.
 """
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Iterable
-from zoneinfo import ZoneInfo
 
-BOGOTA = ZoneInfo("America/Bogota")  # naive ISO dates are club-local, as in the votation reader
+from core.event_model import to_utc_iso
 
 
 class ScopeError(Exception):
@@ -22,44 +21,31 @@ class Scope:
     workspace_ids: frozenset[str] | None        # None = every workspace of the account
 
 
-def tour_kind(tour: dict[str, Any]) -> str | None:
-    kind = tour.get("eventType") or tour.get("event_type")
+def event_kind(event: dict[str, Any]) -> str | None:
+    kind = event.get("type")
     return kind if kind in ("match", "training") else None
 
 
-def tour_start(tour: dict[str, Any]) -> datetime | None:
-    raw = (tour.get("available") or {}).get("startDate")
-    if raw is None or isinstance(raw, bool):
-        return None
-    try:
-        number = float(raw)
-        if number > 1e10:
-            number /= 1000.0
-        return datetime.fromtimestamp(number, tz=timezone.utc)
-    except (TypeError, ValueError, OverflowError, OSError):
-        pass
-    try:
-        parsed = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    parsed = parsed if parsed.tzinfo else parsed.replace(tzinfo=BOGOTA)
-    return parsed.astimezone(timezone.utc)
+def event_start(event: dict[str, Any]) -> datetime | None:
+    """`start_at` (ISO-8601 UTC; any form to_utc_iso reads: epoch s/ms, ISO, naive = America/Bogota)."""
+    instant = to_utc_iso(event.get("start_at"))
+    return datetime.fromisoformat(instant) if instant else None
 
 
-def window_tours(tours: Iterable[dict[str, Any]], *, now: datetime, days: int, kind: str,
-                 workspace_ids: frozenset[str] | None) -> list[dict[str, Any]]:
+def window_events(events: Iterable[dict[str, Any]], *, now: datetime, days: int, kind: str,
+                  workspace_ids: frozenset[str] | None) -> list[dict[str, Any]]:
     """Past events of `kind`, inside the last `days` days, in the given workspaces (None = all)."""
     since = now - timedelta(days=days)
     out = []
-    for tour in tours:
-        if tour_kind(tour) != kind:
+    for event in events:
+        if event_kind(event) != kind:
             continue
-        if workspace_ids is not None and tour.get("group") not in workspace_ids:
+        if workspace_ids is not None and event.get("workspace_id") not in workspace_ids:
             continue
-        start = tour_start(tour)
+        start = event_start(event)
         if start is None or start > now or start < since:
             continue
-        out.append(tour)
+        out.append(event)
     return out
 
 
@@ -105,21 +91,21 @@ def _pct(part: int, total: int) -> int:
     return round(part * 100 / total) if total else 0
 
 
-def player_competitive(user_id: str, match_tours: list[dict[str, Any]], rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    mine = [r for r in _rows_for(match_tours, rows) if r.get("user_id") == user_id]
+def player_competitive(user_id: str, match_events: list[dict[str, Any]], rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    mine = [r for r in _rows_for(match_events, rows) if r.get("user_id") == user_id]
     played = len(mine)
     goals = sum(_ints(r.get("goals")) for r in mine)
     return {
-        "matchesTotal": len(match_tours), "matchesPlayed": played, "goals": goals,
+        "matchesTotal": len(match_events), "matchesPlayed": played, "goals": goals,
         "assists": sum(_ints(r.get("assists")) for r in mine), "mvp": sum(1 for r in mine if r.get("mvp")),
         "yellowCards": sum(1 for r in mine if r.get("yellow_card")), "redCards": sum(1 for r in mine if r.get("red_card")),
         "goalsPerMatch": round(goals / played, 2) if played else 0.0,
     }
 
 
-def player_training(user_id: str, training_tours: list[dict[str, Any]], rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    mine = [r for r in _rows_for(training_tours, rows) if r.get("user_id") == user_id]
-    total = len(training_tours)
+def player_training(user_id: str, training_events: list[dict[str, Any]], rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    mine = [r for r in _rows_for(training_events, rows) if r.get("user_id") == user_id]
+    total = len(training_events)
     return {"sessionsTotal": total, "sessionsAttended": len(mine), "attendancePct": _pct(len(mine), total),
             "late": sum(1 for r in mine if r.get("late"))}
 
@@ -145,15 +131,15 @@ def _outcome(scores: dict[str, Any]) -> tuple[str, int, int]:
     return ("win" if home > away else "loss" if home < away else "draw"), home, away
 
 
-def team_competitive(match_tours: list[dict[str, Any]], rows: Iterable[dict[str, Any]], top: int = 5) -> list[dict[str, Any]]:
+def team_competitive(match_events: list[dict[str, Any]], rows: Iterable[dict[str, Any]], top: int = 5) -> list[dict[str, Any]]:
     wins = draws = losses = gf = ga = 0
-    for t in match_tours:
+    for t in match_events:
         outcome, home, away = _outcome(t.get("scores") or {})
         wins += outcome == "win"
         draws += outcome == "draw"
         losses += outcome == "loss"
         gf, ga = gf + home, ga + away
-    people = list(_per_user(_rows_for(match_tours, rows)).values())
+    people = list(_per_user(_rows_for(match_events, rows)).values())
 
     def ranking(card_id, sort_key, keep, fields):
         ranked = sorted((p for p in people if keep(p)), key=sort_key)
@@ -161,7 +147,7 @@ def team_competitive(match_tours: list[dict[str, Any]], rows: Iterable[dict[str,
                 "rows": [{"userId": p["userId"], "name": p["name"], **{f: p[f] for f in fields}} for p in ranked[:top]]}
 
     return [
-        {"id": "team_record", "kind": "stats", "stats": {"played": len(match_tours), "wins": wins, "draws": draws,
+        {"id": "team_record", "kind": "stats", "stats": {"played": len(match_events), "wins": wins, "draws": draws,
                                                           "losses": losses, "goalsFor": gf, "goalsAgainst": ga}},
         ranking("top_scorers", lambda p: (-p["goals"], -p["assists"], p["userId"]), lambda p: p["goals"] > 0,
                 ("goals", "assists")),
@@ -173,15 +159,15 @@ def team_competitive(match_tours: list[dict[str, Any]], rows: Iterable[dict[str,
     ]
 
 
-def team_training(training_tours: list[dict[str, Any]], rows: Iterable[dict[str, Any]], members: dict[str, str],
+def team_training(training_events: list[dict[str, Any]], rows: Iterable[dict[str, Any]], members: dict[str, str],
                   top: int = 5, member_workspaces: dict[str, frozenset[str]] | None = None) -> list[dict[str, Any]]:
     """Attendance per member. With `member_workspaces`, each member is measured against the sessions of their own
     workspaces only (no entry = 0 sessions), and only attendance at those sessions counts; without it, against
     every session. Members with no sessions to measure are not tracked (left out of the average and rankings)."""
-    total = len(training_tours)
-    group_of = {t["id"]: t.get("group") for t in training_tours if t.get("id")}
+    total = len(training_events)
+    group_of = {t["id"]: t.get("workspace_id") for t in training_events if t.get("id")}
     attended: dict[str, int] = {}
-    for r in _rows_for(training_tours, rows):
+    for r in _rows_for(training_events, rows):
         uid = r.get("user_id")
         if member_workspaces is not None and group_of.get(r.get("event_id")) not in (member_workspaces.get(uid) or ()):
             continue
@@ -191,7 +177,7 @@ def team_training(training_tours: list[dict[str, Any]], rows: Iterable[dict[str,
         if member_workspaces is None:
             return total
         mine = member_workspaces.get(uid) or frozenset()
-        return sum(1 for t in training_tours if t.get("group") in mine)
+        return sum(1 for t in training_events if t.get("workspace_id") in mine)
 
     table = [{"userId": uid, "name": name, "attended": attended.get(uid, 0), "total": own_total(uid),
               "pct": _pct(attended.get(uid, 0), own_total(uid))} for uid, name in members.items()]
