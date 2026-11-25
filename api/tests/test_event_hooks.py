@@ -18,9 +18,12 @@ ACC = "acc1"
 
 class RecordingEventSync:
     def __init__(self, fail=False):
-        self.calls, self.fail = [], fail
+        self.calls, self.fail, self.lineup_flags, self.log = [], fail, [], None
 
-    def refresh(self, account_id, *, calendar_ids=(), tour_ids=(), match_ids=()):
+    def refresh(self, account_id, *, calendar_ids=(), tour_ids=(), match_ids=(), lineups=True):
+        self.lineup_flags.append(lineups)
+        if self.log is not None:
+            self.log.append("refresh")
         self.calls.append({"account_id": account_id, "calendar_ids": sorted(i for i in calendar_ids if i),
                            "tour_ids": sorted(i for i in tour_ids if i), "match_ids": sorted(i for i in match_ids if i)})
         if self.fail:
@@ -39,6 +42,8 @@ class FakeCalendarRepo:
         self.items[item["id"]] = copy.deepcopy(item)
 
     def update(self, event_id, account_id, updates):
+        if getattr(self, "log", None) is not None:
+            self.log.append("update")
         self.items[event_id].update(copy.deepcopy(updates))
 
     def delete(self, event_id, account_id):
@@ -158,10 +163,23 @@ def test_calendar_delete_refreshes_its_tour_and_match():
     assert sync.calls == [{"account_id": ACC, "calendar_ids": ["c1"], "tour_ids": ["t1"], "match_ids": ["m1"]}]
 
 
-def test_participate_does_not_refresh_the_event():
+def test_participate_refreshes_its_calendar_event_only():
     event = {"id": "c1", "account_id": ACC, "participants": {}, "tour_id": "tour_1"}
     svc, sync = calendar_service(events=[event], tours=[tour()])
     svc.participate("c1", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True))
+    assert sync.calls == [{"account_id": ACC, "calendar_ids": ["c1"], "tour_ids": [], "match_ids": []}]
+
+
+def test_a_failing_mirror_never_changes_participate():
+    event = {"id": "c1", "account_id": ACC, "participants": {}, "tour_id": "tour_1"}
+    svc, _ = calendar_service(events=[event], tours=[tour()], sync=RecordingEventSync(fail=True))
+    svc.participate("c1", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True))
+    assert svc.repo.get("c1", ACC)["participants"] == {"u1": "Ana"}
+
+
+def test_participate_on_a_missing_event_refreshes_nothing():
+    svc, sync = calendar_service()
+    assert svc.participate("nope", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True)) is None
     assert sync.calls == []
 
 
@@ -265,3 +283,19 @@ def test_get_event_sync_alerts_when_it_cannot_be_built(monkeypatch):
     monkeypatch.setattr(slack, "alert_with_stack", lambda **kw: alerts.append(kw))
     assert di.get_event_sync() is None
     assert len(alerts) == 1 and alerts[0]["title"] == "Event mirror disabled"
+
+
+def test_participate_skips_the_lineup_resync_and_other_writes_keep_it():
+    event = {"id": "c1", "account_id": ACC, "participants": {}, "tour_id": "tour_1", "title": "x"}
+    svc, sync = calendar_service(events=[event], tours=[tour()])
+    svc.participate("c1", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True))
+    svc.update("c1", ACC, put_event(title="y"))
+    assert sync.lineup_flags[0] is False and sync.lineup_flags[1:] and all(sync.lineup_flags[1:])
+
+
+def test_participate_refreshes_after_the_calendar_write():
+    event = {"id": "c1", "account_id": ACC, "participants": {}}
+    svc, sync = calendar_service(events=[event])
+    sync.log = svc.repo.log = []
+    svc.participate("c1", ACC, {"sub": "u1", "name": "Ana"}, ParticipationRequest(value=True))
+    assert sync.log == ["update", "refresh"]

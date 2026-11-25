@@ -68,11 +68,11 @@ The goal is a model that is simple to reason about and that makes **pillar insig
 |---|---|---|
 | `Charge`, `Payment` | `PaymentRequest`, `PaymentSubmission` | A generic `subject` (competition, event, order, team fee, manual) replaces `tournament_id`. |
 | `Expense`, `ExpensePayment`, `BankAccount`, `BankAccountAdjustment` | same | Kept (0 rows in prod, free to reshape). An expense points at one `BudgetLine` and one `subject`. |
-| `Budget`, `BudgetLine` | `BudgetItem`, `BudgetQuantity`, `FinanceTournament` | One model: a monthly budget has a period, a competition budget has a subject. |
+| `Budget`, `BudgetLine` | `BudgetItem`, `BudgetQuantity`, `FinanceTournament` | **DROPPED (owner, 2026-11-25):** no storage merge. The club budget (monthly, club-wide: `BudgetItem`/`BudgetQuantity`) and each competition's own budget (`FinanceTournament`) stay separate and independent of each other, and neither depends on Torneos del Club. Only the read model `GET /budgets` presents both in one shape (`kind` monthly or subject); it moves no data. |
 
 - `Order` stops keeping its own payment block and creates a `Charge` only.
 - A person's debt is computed from unpaid charges.
-- `FinanceTournament` disappears, merged into `Competition` plus `Budget`.
+- **ON HOLD (2026-11-25): `FinanceTournament` is NOT merged into `Competition`.** Daniel decided that a finance tournament's budget must not depend on the club's tournaments (Torneos del Club), and the merge would contradict that. It was never built: the shipped charge `subject` keeps `finance_tournament#<id>` independent, and `competition#<id>` is only an additional, optional subject kind. Do not start this merge without the owner and Daniel agreeing on the model first (options: keep them separate; or an optional link from a finance tournament to a competition).
 - The `tournament_id_index` shipped for issue #15 is superseded by a `subject` index and needs a backfill of the existing charges (2,466 rows at the time of writing).
 
 ### 4.5 Pillar read layer

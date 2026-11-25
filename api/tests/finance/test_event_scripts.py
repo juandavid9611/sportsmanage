@@ -100,3 +100,12 @@ def test_reconcile_reports_an_event_row_without_account_id_instead_of_crashing(s
     assert reconcile.run(do_repair=True) == 1
     assert "cal_ghost" in capsys.readouterr().out
     assert "cal_ghost" in stored_ids()
+
+
+def test_reconcile_drift_output_prints_field_names_never_participant_names(sources, capsys):
+    backfill.run(execute=True)
+    event_table().update_item(Key={"id": "t1"}, UpdateExpression="SET participants = :p",
+                              ExpressionAttributeValues={":p": {"u1": "Ana Secreta"}})
+    assert reconcile.run(do_repair=False) == 1
+    out = capsys.readouterr().out
+    assert "participants" in out and "Ana Secreta" not in out

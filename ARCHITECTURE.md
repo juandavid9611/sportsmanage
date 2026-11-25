@@ -371,6 +371,14 @@ with only one variable: it REPLACES the whole variable map. Use the console, or
 read, merge and write back every variable. The CDK value returns on the next
 infra deploy.
 
+**Known limits:** the Event also carries the Calendar RSVP list (`participants`),
+refreshed after every `participate`. Two near-simultaneous RSVPs on the same
+event can leave an older list on Event: the refresh reads the Calendar item and
+then upserts without a condition, and Calendar's own read-modify-write of
+`participants` has the same race (pre-existing). It shows as reconcile drift on
+the field name `participants` and `reconcile_events.py --repair` fixes it. Any
+read that switches to Event must be gated on the shadow comparison being quiet.
+
 **Operator scripts** (`api/migrations/`), both print the Calendar, Tour,
 ClubMatch and Event table names first and exit with code 2 when they belong to
 different environments:

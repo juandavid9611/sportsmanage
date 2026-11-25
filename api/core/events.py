@@ -1,8 +1,9 @@
 """Event: one record per club event (training, match, other), the unified read model of Calendar, Tour and ClubMatch.
 
 Step 2 of the entity re-architecture mirrors the three source tables into the `Event` table. They stay the source of
-truth until a read switch: Calendar for scheduling (title, start, end, workspace, location, type), Tour for results
-(scores; per-person facts are in Participation), ClubMatch for the opponent and the competition. Pure functions only.
+truth until a read switch: Calendar for scheduling (title, start, end, workspace, location, type) and the card fields
+(description, color, the RSVP list), Tour for results (scores; per-person facts are in Participation), ClubMatch for the
+opponent and the competition. Pure functions only.
 
 Identity: an event backed by a tour has the TOUR id (Participation already uses the tour id as `event_id`). A calendar
 event with no paired tour is "cal_<calendar id>"; a club match with no paired calendar event is "cm_<match id>".
@@ -24,6 +25,8 @@ MATCH_PREFIX = "cm_"
 EVENT_FIELDS = (
     "account_id", "origin", "type", "category", "title", "start_at", "end_at", "all_day", "workspace_id", "location",
     "scores", "opponent", "competition_id", "tour_id", "calendar_event_id", "club_match_id",
+    # Step 2 web reads, from Calendar only: what the overview's next-events list shows.
+    "description", "color", "participants",
 )
 # Removed from the stored item when a refresh no longer derives them (for example the opponent after an unlink).
 OPTIONAL_FIELDS = tuple(f for f in EVENT_FIELDS if f not in ("account_id", "origin", "type", "all_day"))
@@ -125,6 +128,21 @@ def _scores(tour: dict) -> dict[str, int] | None:
     return {"home": _int(scores.get("home")), "away": _int(scores.get("away"))}
 
 
+def _participants(calendar: dict) -> dict[str, str] | None:
+    """The RSVP list of a calendar event (user id -> name). None (omitted) when empty or malformed."""
+    raw = calendar.get("participants")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    # Only string names are kept (a missing name stays an empty string); anything else is malformed and dropped.
+    names = {str(k): "" if v is None else v for k, v in raw.items() if v is None or isinstance(v, str)}
+    return names or None
+
+
+def _text(value: Any) -> str | None:
+    """A free text of the calendar event: a non-blank string, else None (omitted)."""
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
     """The Event of a group of paired sources (None when the group is empty). Calendar wins for scheduling, then
     Tour, then ClubMatch; scores come from Tour; opponent and competition from ClubMatch. Absent values are omitted,
@@ -153,6 +171,9 @@ def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
         "tour_id": t.get("id"),
         "calendar_event_id": c.get("id"),
         "club_match_id": m.get("id"),
+        "description": _text(c.get("description")),
+        "color": _text(c.get("color")),
+        "participants": _participants(c),
         "synced_at": now,
     }
     return {k: v for k, v in item.items() if v is not None and v != ""}
