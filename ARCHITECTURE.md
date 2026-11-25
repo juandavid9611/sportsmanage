@@ -195,6 +195,8 @@ working. Every read checks `account_id` (also per GSI row) and every write is co
 | `GET /events?workspace_id=&since=&until=&type=&competition_id=&limit=&cursor=` | workspace member (`user`+); `since` optional (without it the whole history is paged); with it the window is at most 366 days; cursors are checked against the workspace and window |
 | `GET /events/{id}` | account `admin`/`user` |
 | `POST /events?workspace_id=`, `PUT /events/{id}?workspace_id=`, `DELETE /events/{id}?workspace_id=` | workspace `admin`/`coach`; 400 when the event is in another workspace; the workspace never changes |
+| `POST /events?workspace_id=&competition_only=true` | workspace `admin`/`coach`; creates a competition match as the old club-tournament match create (not on the calendar, no notice, no details, `club_match_id` = its id); 400 without `competition_id`; without the flag the create is unchanged |
+| `DELETE /events/{id}/competition?workspace_id=` | workspace `admin`/`coach`; `EventService.remove_from_competition`: an event on the calendar or with details only leaves its competition (answers `{"event_id", "outcome": "removed_from_competition"}`), a bare match is deleted (`"outcome": "deleted"`); 404 when missing, 400 in another workspace, 503 while frozen |
 | `POST /events/{id}/participate?workspace_id=` | workspace `user`/`coach`/`admin`; a withdrawn user keeps a booker with recorded stats |
 | `PATCH /events/{id}/bookers/{user_id}?workspace_id=` | workspace `admin`/`coach` |
 | `POST /events/{id}/images/presign`, `POST /events/{id}/images` | workspace `admin`/`coach`; keys `{env}/accounts/{a}/events/{id}/{file}` (older images keep their stored keys) |
