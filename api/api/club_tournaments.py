@@ -1,7 +1,7 @@
 """Club tournaments API — the club's participation in external tournaments: the competition and its roster.
 
-The matches and lineups of a competition are club Events: `/events?competition_id=` and the legacy
-`/club-tournaments/{id}/matches*` routes in api/legacy_routes.py.
+The matches and lineups of a competition are club Events: `/events?competition_id=` and
+`/events/{id}/lineup`.
 
 Club accounts only. Reads are open to every workspace role; writes need admin or coach.
 """

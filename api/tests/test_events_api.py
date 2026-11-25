@@ -127,16 +127,14 @@ def test_club_guard_refuses_a_tournament_account_in_enforce_mode(monkeypatch):
     assert res.status_code == 403 and svc.calls == []
 
 
-def test_the_app_serves_the_canonical_and_legacy_event_routes():
+def test_the_app_serves_the_canonical_event_routes_and_no_legacy_ones():
     import app as app_module
     paths = {(m, r.path) for r in app_module.app.routes for m in getattr(r, "methods", ())}
     for route in (("GET", "/events"), ("POST", "/events"), ("PUT", "/events/{event_id}"),
-                  ("POST", "/calendar/{calendar_event_id}/participate"),
-                  ("PUT", "/club-tournaments/{tournament_id}/matches/{match_id}/lineup")):
+                  ("PUT", "/events/{event_id}/lineup")):
         assert route in paths, route
-    from api.legacy_routes import LEGACY_ROUTERS
-    for router in LEGACY_ROUTERS:
-        assert all((m, r.path) in paths for r in router.routes for m in r.methods), router.prefix
-    from api.legacy_routes import LEGACY_PREFIXES
-    legacy = [r for r in app_module.app.routes if getattr(r, "path", "").startswith(LEGACY_PREFIXES)]
-    assert legacy and all(r.deprecated for r in legacy)
+    # R4 removed the retired model's routes (calendar, details, club-tournament matches); a re-added old prefix
+    # also fails tests/test_product_routes.py (it is no longer classified).
+    legacy = [path for _, path in paths
+              if path.startswith(("/calendar", "/club-tournaments/{tournament_id}/matches"))]
+    assert legacy == []

@@ -179,8 +179,7 @@ America/Bogota), `all_day`, `location`, `description`, `color`, `participants` (
 **Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
 details record held (bookers, results, images): the copy sets it when the old group had one; events created on
 the calendar or as details have it; a competition match created off the calendar does not, until it is put on the
-calendar. RSVP writes bookers, the readers count the event and the legacy details routes list it only when it is
-True; the id never decides.
+calendar. RSVP writes bookers and the readers count the event only when it is True; the id never decides.
 
 **Ids (D3, D4).** Migrated events keep the id the read model used (the old details id, else `cal_<calendar id>`,
 else `cm_<match id>`); new events get a uuid4 hex. `calendar_event_id` is the legacy calendar id (an event created
@@ -213,15 +212,10 @@ after (booker rows `{event_id}#{user_id}`) and `EventLineupSync` for match event
 the request). Deleting a competition takes its matches out of it (an event on the calendar stays; the others are
 deleted); removing a roster entry strips it from the lineups.
 
-**Legacy categories.** The legacy routes map the old `money` to `other` on the way in, and render a `friendly`
-as `match` on the way out (the old web bundle has no friendly), including the `tour_type` filter.
-
-**Legacy routes (until R4).** `api/api/legacy_routes.py` and `api/core/legacy_wire.py` serve the old `/calendar`,
-the old details routes and `/club-tournaments/{id}/matches*` from the same Events, with the old paths, bodies,
-permissions and status codes (`deprecated=True`, an INFO log `deprecated route used` with the route template and the
-account id). Linking a calendar event to a match on update answers 409 (D8). They are deleted in R4, once the web
-(R3) has used `/events` for 48 hours with no deprecated call logged. The owner-visible differences are listed in the
-R2 PR and tested by `tests/test_legacy_routes.py` against golden fixtures captured from the retired code.
+**Legacy routes (removed in R4).** The old calendar, details and `/club-tournaments/{id}/matches*` routes were
+served from the same Events by adapters during R2-R3 and are gone: `/events` is the only event API. Old ids still
+resolve through `/events/{id}` (D4). A stored legacy category (`money`, unknown) is normalized to `other` by the
+next write.
 
 **Migration package** (`api/migrations/event_migration/`, deleted in R5): `export_tables.py` (PITR check, backups,
 export), `migrate_events.py` (dry run, create-only `--execute`, `--refresh` preview, `--execute --refresh
@@ -694,7 +688,7 @@ When the new feature is a new domain entity (most common case):
 - **Don't instantiate repos in routers.** Always go through `di.py`.
 - **camelCase on the wire.** New schemas should use `CamelModel` so
   Pydantic generates camelCase aliases. Older schemas with hardcoded
-  camelCase field names (e.g. the legacy request models in `core/legacy_wire.py`) are the exception, not the
+  camelCase field names are the exception, not the
   pattern to copy.
 - **S3 paths via `KeyBuilder`.** Never concatenate S3 keys by hand —
   the path-traversal scrubbing and `{env}/accounts/...` prefix matter.

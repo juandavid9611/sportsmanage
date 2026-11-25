@@ -15,7 +15,7 @@ from migrations.event_migration.legacy_model import (
 NOW = "2026-11-24T10:00:00+00:00"
 START_MS, END_MS = 1764000000000, 1764007200000  # 2025-11-24 16:00 and 18:00 UTC
 START, END = "2025-11-24T16:00:00+00:00", "2025-11-24T18:00:00+00:00"
-GOLDEN = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "legacy_wire" / "stored_sources.json"
+GOLDEN = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "event_migration" / "stored_sources.json"
 
 
 def cal(**over):
