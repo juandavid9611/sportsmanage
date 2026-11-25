@@ -155,3 +155,21 @@ def test_one_failing_write_does_not_skip_the_rest_and_alerts_once():
     sync.refresh("acc1", calendar_ids=["c1"], match_ids=["m1"], tour_ids=["gone"])
     assert len(repo.upserts) == 1 and ("gone", "acc1") in repo.deletes
     assert len(alerts) == 1
+
+
+class RecordingLineups:
+    def __init__(self):
+        self.calls = []
+
+    def sync_matches(self, account_id, match_ids):
+        self.calls.append((account_id, sorted(match_ids)))
+
+
+def test_lineup_sync_runs_by_default_and_not_when_lineups_is_false():
+    linked = FakeSources([cal(club_match_id="m1")], [tour()], [match(calendar_event_id="c1")])
+    lineups, repo = RecordingLineups(), RecordingRepo()
+    sync = EventSync(repo, linked, alert=lambda **kw: None, clock=lambda: NOW, lineup_sync=lineups)
+    sync.refresh("acc1", calendar_ids=["c1"])
+    assert lineups.calls == [("acc1", ["m1"])]
+    sync.refresh("acc1", calendar_ids=["c1"], lineups=False)
+    assert lineups.calls == [("acc1", ["m1"])] and len(repo.upserts) == 2

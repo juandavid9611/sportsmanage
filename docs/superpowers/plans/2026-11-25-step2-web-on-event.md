@@ -1524,6 +1524,7 @@ export function useGetUpcomingEvents(selectedWorkspace) {
 |---|---|---|
 | The RSVP refresh adds latency to `participate` (3 consistent reads + 1 update, plus a lineup resync of a linked match when `LINEUP_MIRROR=on`) | small items; RSVP traffic is low; the refresh never raises | remove `EVENT_TABLE_NAME` (whole mirror) or revert Task 2 |
 | Existing Events lack the new fields until the repair runs | Phase A's repair runs before Phase B; the shadow and the script would show `participants`/`color`/`description` field names | `reconcile_events.py --repair` |
+| Two near-simultaneous RSVPs can leave an older `participants` list on Event (read, then unconditional upsert; Calendar's own read-modify-write has the same race) | not redesigned; it shows as drift on the field name `participants` | `reconcile_events.py --repair` fixes it; Phase D must be gated on the shadow being quiet |
 | A direct script write to Calendar (e.g. `delete_2025_calendar_events.py`) bypasses the mirror, now including RSVP lists | documented; reconcile with `--repair` after any such script | same |
 | A mismatch reaches users after the switch | shadow + compare gate before; automatic fallback on errors; field-name-only alerts keep watching after the switch | `VITE_EVENTS_READS=off`, `EVENTS_API=off` |
 | Tenant or workspace leak through `/events` | auth from dependencies only, `account_id` filter on every query, strict cursor validation, workspace membership gate, product guard; all tested | `EVENTS_API=off` |

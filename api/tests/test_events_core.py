@@ -254,3 +254,15 @@ def test_the_new_fields_are_compared_by_the_reconcile():
     expected = [build_event(Sources(cal(participants={"u1": "Ana"})), NOW)]
     stored = [build_event(Sources(cal(participants={})), NOW)]
     assert compare(expected, stored)["different"] == [("cal_c1", {"participants": ({"u1": "Ana"}, None)})]
+
+
+def test_non_string_participant_names_and_non_string_texts_are_dropped():
+    item = build_event(Sources(cal(participants={"u1": {"x": 1}, "u2": Decimal("3"), "u3": "Luis"},
+                                   description={"a": 1}, color=Decimal("5"))), NOW)
+    assert item["participants"] == {"u3": "Luis"}
+    assert "description" not in item and "color" not in item
+
+
+def test_blank_whitespace_texts_are_omitted():
+    item = build_event(Sources(cal(description="   ", color="\n")), NOW)
+    assert "description" not in item and "color" not in item

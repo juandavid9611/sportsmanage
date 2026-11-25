@@ -133,7 +133,14 @@ def _participants(calendar: dict) -> dict[str, str] | None:
     raw = calendar.get("participants")
     if not isinstance(raw, dict) or not raw:
         return None
-    return {str(k): "" if v is None else str(v) for k, v in raw.items()}
+    # Only string names are kept (a missing name stays an empty string); anything else is malformed and dropped.
+    names = {str(k): "" if v is None else v for k, v in raw.items() if v is None or isinstance(v, str)}
+    return names or None
+
+
+def _text(value: Any) -> str | None:
+    """A free text of the calendar event: a non-blank string, else None (omitted)."""
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
@@ -164,8 +171,8 @@ def build_event(sources: Sources, now: str) -> dict[str, Any] | None:
         "tour_id": t.get("id"),
         "calendar_event_id": c.get("id"),
         "club_match_id": m.get("id"),
-        "description": _first(c.get("description")),
-        "color": _first(c.get("color")),
+        "description": _text(c.get("description")),
+        "color": _text(c.get("color")),
         "participants": _participants(c),
         "synced_at": now,
     }
