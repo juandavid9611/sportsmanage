@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterable
 from uuid import uuid4
 
 from core.events import (
+    has_details,
     EventValidationError, apply_map_ops, apply_rsvp, booker_field, booker_has_recorded_data, lineup_entry_index,
     new_event, parse_lineup_stat, public_view, to_utc_iso, update_fields, validate_lineup,
 )
@@ -213,14 +214,15 @@ class EventService:
         return True
 
     def remove_from_competition(self, event_id: str, account_id: str) -> bool:
-        """A match leaves its competition (the old "delete a club match"): an event on the calendar stays as a plain
-        event (its competition, club match id, opponent and lineup go, and so do its lineup rows); a match that was
-        never on the calendar is deleted. False when the event does not exist."""
+        """A match leaves its competition (the old "delete a club match"): an event on the calendar or with details
+        (bookers, score: the old details record survived a match delete) stays as a plain event (its competition,
+        club match id, opponent and lineup go, and so do its lineup rows); a match without either is deleted. False
+        when the event does not exist."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return False
-        if existing.get("calendar_event_id"):
+        if existing.get("calendar_event_id") or has_details(existing):
             return self.update(existing["id"], account_id, {}, internal={
                 "competition_id": None, "club_match_id": None, "opponent": None, "lineup": None}) is not None
         return self.delete(existing["id"], account_id)

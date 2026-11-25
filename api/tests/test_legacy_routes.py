@@ -488,3 +488,21 @@ def test_putting_a_match_on_the_calendar_gives_it_the_old_details_defaults(legac
     from services.user_service import UserService
     users = UserService(None, None, None, None, event_repo=svc.repo, membership_svc=None, get_account_svc=None)
     assert users.get_wins_draws_loses(ACC, WS)["draws"] == 1  # the old tour started at 0-0, as here
+
+
+def test_a_match_with_details_survives_losing_its_calendar_entry_and_its_competition(legacy):
+    client, svc, _ = legacy
+    match = client.post("/club-tournaments/ct-golden/matches", params=W, json={"date": "2025-11-20",
+                                                                               "rival": "Azules"}).json()
+    client.post("/calendar", params=W, json={"id": "x", "title": "vs Azules", "category": "match",
+                                             "start": 1763650000000, "end": 1763657200000, "description": None,
+                                             "group": WS, "clubMatchId": match["id"]})
+    client.post(f"/calendar/{match['id']}/participate", params=W, json={"value": True})
+    client.put(f"/tours/{match['id']}", params=W, json={"scores": {"home": 3, "away": 1}})
+    assert client.delete(f"/calendar/{match['id']}", params=W).status_code == 200
+    assert client.delete(f"/club-tournaments/ct-golden/matches/{match['id']}", params=W).status_code == 200
+    stored = svc.repo.get(match["id"], ACC)
+    assert stored and stored["scores"] == {"home": 3, "away": 1} and "u-admin" in stored["bookers"]
+    assert match["id"] in {t["id"] for t in client.get("/tours", params=W).json()}
+    from repositories.participation_repo_ddb import ParticipationRepo
+    assert f"{match['id']}#u-admin" in {r["id"] for r in ParticipationRepo().list_by_event(match["id"], ACC)}
