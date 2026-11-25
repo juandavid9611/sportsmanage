@@ -101,48 +101,72 @@ def report(built: dict, groups: dict, anomalies: dict, now: str | None = None) -
             print(f"  {name}: {count}")
 
 
-def _sources_alive(event: dict, live: dict[str, set]) -> bool:
-    """Whether any legacy source of a stored event still exists in the live old tables."""
-    return bool((event.get("calendar_event_id") in live["calendar"])
-                or (event.get("club_match_id") in live["match"])
-                or (event["id"] in live["tour"]))
+def _live_legacy_ids(event: dict, live: dict[str, set]) -> set[tuple[str, str]]:
+    """The legacy ids of a stored event that still exist in the live old tables."""
+    out = set()
+    if event.get("calendar_event_id") in live["calendar"]:
+        out.add(("calendar_event_id", event["calendar_event_id"]))
+    if event.get("club_match_id") in live["match"]:
+        out.add(("club_match_id", event["club_match_id"]))
+    if event["id"] in live["tour"]:
+        out.add(("tour", event["id"]))
+    return out
 
 
 def plan_refresh(built: dict[str, dict], stored: dict[str, dict], live: dict[str, set] | None = None
                  ) -> dict[str, list[str]]:
-    """What the delta refresh does with every id (pure). A stored copy is deleted only when ALL its legacy sources
-    are gone from the live old tables; a new event whose legacy calendar or match id is already held by another
-    stored event is the same event under a new id (the old code re-paired it): both are conflicts."""
+    """What the delta refresh does with every id (pure).
+
+    - A built event: created when missing, untouched on the same digest, overwritten on a changed digest without
+      app writes, else a conflict.
+    - A stored copy no longer built (no app write): deleted when its legacy sources are all gone, or when every
+      one of its live legacy ids is claimed by another BUILT event (`delete_stale`: the old code re-paired it
+      between the copy and the refresh, so the event now lives under the new id). Otherwise a conflict.
+    - A create or overwrite whose legacy calendar or match id is held by another stored item that is not deleted
+      in this plan is a conflict on both (never two items for one legacy id)."""
     live = live or {"calendar": set(), "tour": set(), "match": set()}
-    plan: dict[str, list[str]] = {"create": [], "overwrite": [], "delete": [], "unchanged": [], "conflict": []}
+    plan: dict[str, list[str]] = {"create": [], "overwrite": [], "delete": [], "delete_stale": [], "unchanged": [],
+                                  "conflict": []}
+    claimed: dict[tuple[str, str], str] = {}
+    for event_id, event in built.items():
+        for key in ("calendar_event_id", "club_match_id"):
+            if event.get(key):
+                claimed[(key, event[key])] = event_id
+        claimed[("tour", event_id)] = event_id
+    for event_id, current in stored.items():
+        if event_id in built or "migration_digest" not in current:
+            continue  # an event created by the app after the migration is never the copy's business
+        alive = _live_legacy_ids(current, live)
+        if current.get("app_written_at"):
+            plan["conflict"].append(event_id)
+        elif not alive:
+            plan["delete"].append(event_id)
+        elif all(claimed.get(ref) not in (None, event_id) for ref in alive):
+            plan["delete_stale"].append(event_id)
+        else:
+            plan["conflict"].append(event_id)
+    leaving = set(plan["delete"]) | set(plan["delete_stale"])
     held = {}
     for event_id, current in stored.items():
+        if event_id in leaving:
+            continue
         for key in ("calendar_event_id", "club_match_id"):
             if current.get(key):
                 held[(key, current[key])] = event_id
     for event_id, event in built.items():
         current = stored.get(event_id)
-        if current is None:
-            owners = {held.get((k, event.get(k))) for k in ("calendar_event_id", "club_match_id") if event.get(k)}
-            owners.discard(None)
-            if owners:
-                plan["conflict"] += [event_id, *owners]
-            else:
-                plan["create"].append(event_id)
-        elif current.get("migration_digest") == event["migration_digest"]:
+        owners = {held.get((k, event.get(k))) for k in ("calendar_event_id", "club_match_id") if event.get(k)}
+        owners -= {None, event_id}
+        if current is not None and current.get("migration_digest") == event["migration_digest"] and not owners:
             plan["unchanged"].append(event_id)
+        elif owners:
+            plan["conflict"] += [event_id, *owners]
+        elif current is None:
+            plan["create"].append(event_id)
         elif current.get("app_written_at") or "migration_digest" not in current:
             plan["conflict"].append(event_id)  # the app wrote it (or created it) and its sources changed too
         else:
             plan["overwrite"].append(event_id)
-    conflicting = set(plan["conflict"])
-    for event_id, current in stored.items():
-        if event_id in built or event_id in conflicting or "migration_digest" not in current:
-            continue  # an event created by the app after the migration is never the copy's business
-        if current.get("app_written_at") or _sources_alive(current, live):
-            plan["conflict"].append(event_id)
-        else:
-            plan["delete"].append(event_id)
     return {key: sorted(set(ids)) for key, ids in plan.items()}
 
 
@@ -198,7 +222,7 @@ def run(env: str, *, execute: bool = False, refresh: bool = False, function: str
         return common.EXIT_OK
 
     print("refresh plan:")
-    for key in ("create", "overwrite", "delete", "conflict"):
+    for key in ("create", "overwrite", "delete", "delete_stale", "conflict"):
         common.show(key, plan[key])
     print(f"  unchanged: {len(plan['unchanged'])}")
     if not execute:
@@ -220,7 +244,7 @@ def run(env: str, *, execute: bool = False, refresh: bool = False, function: str
         done["overwrite" if ok else "conflict"] += 1
         if not ok:
             conflicts.append(event_id)
-    for event_id in plan["delete"]:
+    for event_id in plan["delete"] + plan["delete_stale"]:
         ok = _conditional(lambda i=event_id, d=stored[event_id]["migration_digest"]: target.delete_item(
             Key={"id": i}, ConditionExpression="migration_digest = :d AND attribute_not_exists(app_written_at)",
             ExpressionAttributeValues={":d": d}))

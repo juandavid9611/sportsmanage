@@ -136,20 +136,88 @@ def test_refresh_without_execute_previews_the_plan_and_writes_nothing(db, capsys
     assert club_events(db) == before
 
 
-def test_refresh_never_deletes_an_event_whose_sources_still_exist(db, capsys):
-    """Old code paired a new tour with a calendar-only event between the copy and the refresh: the event's id
-    would change (cal_c3 -> t7). Reported as a conflict; nothing is deleted or duplicated."""
+def legacy_ids_are_unique(db):
+    items = list(club_events(db).values())
+    for key in ("calendar_event_id", "club_match_id"):
+        values = [i[key] for i in items if i.get(key)]
+        assert len(values) == len(set(values)), key
+
+
+def test_refresh_replaces_a_calendar_only_copy_that_gained_a_tour(db, capsys):
+    """(a) Old code paired a new tour with a calendar-only event between the copy and the refresh."""
     migrate_events.run("prod", execute=True, now=NOW)
     db.Table("test-Calendar").update_item(Key={"id": "c3"}, UpdateExpression="SET tour_id = :t",
                                           ExpressionAttributeValues={":t": "t7"})
     db.Table("test-Tour").put_item(Item={"id": "t7", "account_id": "acc1", "tour_name": "Sin fecha",
                                          "event_type": "money", "calendar_event_id": "c3", "user_group": "ws1"})
     capsys.readouterr()
-    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
+    assert migrate_events.run("prod", refresh=True, now=LATER) == 0
     out = capsys.readouterr().out
+    assert "delete_stale: 1" in out and "cal_c3" in out and "t7" in out
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 0
+    stored = club_events(db)
+    assert "t7" in stored and "cal_c3" not in stored and stored["t7"]["calendar_event_id"] == "c3"
+    legacy_ids_are_unique(db)
+
+
+def test_refresh_replaces_a_match_only_copy_when_old_code_put_the_match_on_the_calendar(db):
+    """(b) The old code created calendar C + tour T linked to match M while cm_M was already copied."""
+    migrate_events.run("prod", execute=True, now=NOW)
+    t = db.Table
+    t("test-Calendar").put_item(Item={"id": "c8", "account_id": "acc1", "title": "vs Azules", "category": "match",
+                                      "event_start": 1764100000000, "user_group": "ws1", "tour_id": "t8",
+                                      "club_match_id": "m2"})
+    t("test-Tour").put_item(Item={"id": "t8", "account_id": "acc1", "tour_name": "vs Azules", "event_type": "match",
+                                  "calendar_event_id": "c8", "user_group": "ws1"})
+    t("test-ClubMatch").update_item(Key={"id": "m2"}, UpdateExpression="SET calendar_event_id = :c",
+                                    ExpressionAttributeValues={":c": "c8"})
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 0
+    stored = club_events(db)
+    assert "cm_m2" not in stored and stored["t8"]["club_match_id"] == "m2" and stored["t8"]["has_details"] is True
+    legacy_ids_are_unique(db)
+
+
+def test_refresh_replaces_a_copy_whose_tour_was_deleted(db):
+    """(c) The old code deleted tour t1: its calendar c1 (and match m1) become the calendar-only event cal_c1."""
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Tour").delete_item(Key={"id": "t1"})
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 0
+    stored = club_events(db)
+    assert "t1" not in stored and stored["cal_c1"]["calendar_event_id"] == "c1"
+    assert stored["cal_c1"]["club_match_id"] == "m1" and stored["cal_c1"]["has_details"] is False
+    legacy_ids_are_unique(db)
+
+
+def test_an_overwrite_that_takes_a_legacy_id_from_a_stale_copy_leaves_one_item_per_id(db):
+    """Stored t2 (detail-only) gains match m2 through a new calendar event; cm_m2 was copied: one item per id."""
+    migrate_events.run("prod", execute=True, now=NOW)
+    t = db.Table
+    t("test-Calendar").put_item(Item={"id": "c9", "account_id": "acc1", "title": "Amistoso", "category": "match",
+                                      "event_start": 1764100000000, "user_group": "ws1", "tour_id": "t2",
+                                      "club_match_id": "m2"})
+    t("test-Tour").update_item(Key={"id": "t2"}, UpdateExpression="SET calendar_event_id = :c",
+                               ExpressionAttributeValues={":c": "c9"})
+    t("test-ClubMatch").update_item(Key={"id": "m2"}, UpdateExpression="SET calendar_event_id = :c",
+                                    ExpressionAttributeValues={":c": "c9"})
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 0
+    stored = club_events(db)
+    assert "cm_m2" not in stored and stored["t2"]["club_match_id"] == "m2"
+    legacy_ids_are_unique(db)
+
+
+def test_a_stale_copy_written_by_the_app_or_with_an_unclaimed_live_id_stays_a_conflict(db, capsys):
+    migrate_events.run("prod", execute=True, now=NOW)
+    db.Table("test-Calendar").update_item(Key={"id": "c3"}, UpdateExpression="SET tour_id = :t",
+                                          ExpressionAttributeValues={":t": "t7"})
+    db.Table("test-Tour").put_item(Item={"id": "t7", "account_id": "acc1", "tour_name": "Sin fecha",
+                                         "event_type": "money", "calendar_event_id": "c3", "user_group": "ws1"})
+    db.Table("test-ClubEvent").update_item(Key={"id": "cal_c3"}, UpdateExpression="SET app_written_at = :w",
+                                           ExpressionAttributeValues={":w": LATER})
+    capsys.readouterr()
+    assert migrate_events.run("prod", execute=True, refresh=True, read_lambda_env=frozen, now=LATER) == 1
     stored = club_events(db)
     assert "cal_c3" in stored and "t7" not in stored
-    assert "cal_c3" in out and "t7" in out
+    assert "cal_c3" in capsys.readouterr().out
 
 
 def test_missing_accounts_duplicates_and_malformed_values_are_reported_not_raised(db, capsys):
