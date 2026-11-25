@@ -1,4 +1,4 @@
-"""The event write switch for the migration freeze (plan remove-tour-term, D5 and M-prod steps 5-10).
+"""The event write switch for the migration freeze (D5 and the migration runbook steps 5-10, docs/NAMING.md).
 
 EVENT_WRITES=frozen refuses every event write with WritesFrozen (the router answers 503 with FROZEN_DETAIL); `on`,
 unset or any other value allows them, so a typo can never freeze the club by accident. Read on every check: an env

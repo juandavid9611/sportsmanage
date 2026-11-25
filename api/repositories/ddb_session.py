@@ -116,7 +116,7 @@ def participation_table():
 
 
 def club_event_table():
-    """The canonical club Event (plan remove-tour-term): what Tour, Calendar and ClubMatch held."""
+    """The canonical club Event (docs/NAMING.md): one record per club event."""
     return dynamodb.Table(os.getenv("CLUB_EVENT_TABLE_NAME"))
 
 

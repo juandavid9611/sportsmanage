@@ -101,7 +101,7 @@ class TestDeleteSafely(unittest.TestCase):
         self.assertEqual(svc.event_repo.calls, [(WS, ACC)])
 
     def test_has_a_detail_only_or_match_only_event(self):
-        for event_id in ("tour_1", "cm_m1", "cal_c1"):
+        for event_id in ("event_1", "cm_m1", "cal_c1"):
             svc, *_ = make(events=[{"id": event_id}])
             self.assertEqual(self.blocked(svc).code, "has_events")
 

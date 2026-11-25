@@ -44,7 +44,7 @@ class VotationService:
         end_date: str | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Compute candidate list from training tour data over a date window.
+        Compute candidate list from training event data over a date window.
         Pass either `month` ("YYYY-MM") or both `start_date`/`end_date` ("YYYY-MM-DD").
         """
         if month is not None:
@@ -54,40 +54,40 @@ class VotationService:
             window_start = date.fromisoformat(start_date)
             window_end = date.fromisoformat(end_date)
 
-        # Events with details only: migrated calendar-only and match-only events had no tour (never counted).
-        tours = [e for kind in ("training", "match")
+        # Events with details only: migrated calendar-only and match-only events had no details (never counted).
+        events = [e for kind in ("training", "match")
                  for e in self.event_repo.list_all_of_workspace(workspace_id, account_id, type=kind)
                  if has_details(e)]
         if self._participation_reads is None:
-            return self._candidates_from(tours, window_start, window_end, min_pct)
+            return self._candidates_from(events, window_start, window_end, min_pct)
         return self._participation_reads.read(
-            "votation_preview", account_id, tours,
+            "votation_preview", account_id, events,
             lambda t: self._candidates_from(t, window_start, window_end, min_pct),
         )
 
     def _candidates_from(
-        self, tours: list[dict[str, Any]], window_start: date, window_end: date, min_pct: int
+        self, events: list[dict[str, Any]], window_start: date, window_end: date, min_pct: int
     ) -> list[dict[str, Any]]:
-        training_tours = [t for t in tours if t.get("type") == "training"]
-        match_tours = [t for t in tours if t.get("type") == "match"]
+        training_events = [t for t in events if t.get("type") == "training"]
+        match_events = [t for t in events if t.get("type") == "match"]
 
-        window_tours = [
-            t for t in training_tours
+        window_events = [
+            t for t in training_events
             if self._in_window(t.get("start_at"), window_start, window_end)
         ]
-        window_match_tours = [
-            t for t in match_tours
+        window_match_events = [
+            t for t in match_events
             if self._in_window(t.get("start_at"), window_start, window_end)
         ]
 
-        if not window_tours:
+        if not window_events:
             return []
 
-        total = len(window_tours)
-        total_matches = len(window_match_tours)
+        total = len(window_events)
+        total_matches = len(window_match_events)
         player_map: dict[str, dict] = {}
 
-        for session in window_tours:
+        for session in window_events:
             bookers = session.get("bookers") or {}
             for booker in bookers.values():
                 pid = booker.get("id")
@@ -109,7 +109,7 @@ class VotationService:
                 player_map[pid]["goals"] += int(booker.get("goals") or 0)
                 player_map[pid]["assists"] += int(booker.get("assists") or 0)
 
-        for session in window_match_tours:
+        for session in window_match_events:
             bookers = session.get("bookers") or {}
             for booker in bookers.values():
                 pid = booker.get("id")

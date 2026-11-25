@@ -185,8 +185,8 @@ class WorkspaceService:
                              workspace_id, account_id)
             raise WorkspaceDeleteError("Could not delete workspace") from exc
 
-    def delete(self, tour_id: str, account_id: str) -> None:
-        self.repo.delete(tour_id, account_id)
+    def delete(self, event_id: str, account_id: str) -> None:
+        self.repo.delete(event_id, account_id)
 
     def _get_new_workspace(self, item, account_id: str) -> dict[str, Any]:
         return {

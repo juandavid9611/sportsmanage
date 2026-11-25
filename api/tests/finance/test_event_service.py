@@ -1,6 +1,6 @@
 """EventService on moto: writes, the freeze, the Participation mirrors (booker rows `{event_id}#{user_id}`, lineup
 rows `lineup#<club_match_id>#<entry>`), tenant isolation, lists and cursors. Behaviour tests ported from
-test_tour_participation_hooks, test_event_hooks, services/test_calendar_participate and the club match tests."""
+the old participation and event hook tests, the calendar participate tests and the club match tests."""
 import pytest
 
 from api.schemas.files import FileSpec

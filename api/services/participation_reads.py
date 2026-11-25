@@ -154,32 +154,32 @@ class ParticipationReads:
         self._suspect: dict[tuple[str, str], float] = {}
         self._last_alert: dict[tuple[str, str, str], float] = {}
 
-    def read(self, label: str, account_id: str, tours: list[dict[str, Any]],
+    def read(self, label: str, account_id: str, events: list[dict[str, Any]],
              compute: Callable[[list[dict[str, Any]]], Any]) -> Any:
         mode = self._mode()
         if mode == "off":
-            return compute(tours)
+            return compute(events)
         if mode == "on":
             try:
-                return compute(self._participation_tours(account_id, tours))
+                return compute(self._participation_events(account_id, events))
             except Exception as exc:  # noqa: BLE001 - never break the reader
                 self._report_error(label, account_id, exc)
-                return compute(tours)
-        primary = compute(tours)
-        self._shadow(label, account_id, tours, compute, primary)
+                return compute(events)
+        primary = compute(events)
+        self._shadow(label, account_id, events, compute, primary)
         return primary
 
-    def _participation_tours(self, account_id: str, tours: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return with_participation_bookers(tours, self._repo.list_by_account(account_id))
+    def _participation_events(self, account_id: str, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return with_participation_bookers(events, self._repo.list_by_account(account_id))
 
-    def _shadow(self, label, account_id, tours, compute, primary) -> None:
+    def _shadow(self, label, account_id, events, compute, primary) -> None:
         key = (label, account_id)
         now = self._clock()
         if now - self._last_check.get(key, float("-inf")) < self._interval:
             return
         self._last_check[key] = now
         try:
-            alternative = compute(self._participation_tours(account_id, tours))
+            alternative = compute(self._participation_events(account_id, events))
             same = canonical(alternative) == canonical(primary)
             sizes = (_size(primary), _size(alternative))
         except Exception as exc:  # noqa: BLE001 - the shadow path must never break the request

@@ -91,7 +91,7 @@ def test_permission_matrix(world, name, role):
     client, repo = world
     memberships = [member("coach", workspace="ws9")] if role == "outsider" else [member(role)]
     if role == "outsider" and name == "get":
-        allowed = True  # like GET /tours/{id}: an account member of any workspace can read an event by id
+        allowed = True  # like GET /events/{id}: an account member of any workspace can read an event by id
     else:
         allowed = role in ROUTES[name][4]
     before = repo.get("ev1", ACC)

@@ -23,6 +23,8 @@ from di import get_event_service
 
 logger = logging.getLogger(__name__)
 
+# The old prefixes these routers serve until R4 (the product-route classification and the wiring test read them).
+LEGACY_PREFIXES = ("/calendar", "/tours")
 ACCOUNT_MEMBERS = PermissionChecker(required_permissions=["admin", "user"])
 MATCH_DELETE_DETAIL = "Este evento es un partido de un torneo: elimínalo desde el torneo."
 MATCH_READERS = WorkspacePermissionChecker(required_permissions=["user", "team_owner"])  # club_tournaments.ALL_ROLES
@@ -51,6 +53,8 @@ tours_router = APIRouter(prefix="/tours", tags=["tours"], deprecated=True,
 matches_router = APIRouter(prefix="/club-tournaments/{tournament_id}/matches", tags=["club-tournaments"],
                            deprecated=True, dependencies=[Depends(ClubAccountChecker()),
                                                           Depends(deprecated_route_used)])
+# The old routers app.py includes with the club guard (the match router has its own hard guard), until R4.
+LEGACY_ROUTERS = (calendar_router, tours_router)
 
 
 # ── /calendar ──

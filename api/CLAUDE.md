@@ -20,7 +20,7 @@ FastAPI 0.115+ backend deployed as AWS Lambda via the Mangum adapter (`handler =
 ### Layered structure
 
 ```
-api/           → FastAPI routers; one file per domain (tours, users, calendar, …)
+api/           → FastAPI routers; one file per domain (events, users, payments, …)
 api/schemas/   → Pydantic request/response models
 services/      → Business logic — no HTTP, no DB access
 repositories/  → DynamoDB + S3 only; one file per entity

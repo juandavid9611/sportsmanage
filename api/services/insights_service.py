@@ -62,7 +62,7 @@ class InsightsService:
 
     def _window_events(self, pillar: str, account_id: str, now: datetime, days: int, scope: Scope):
         """The pillar's events in the window, read from the account's start index. Events with details only:
-        migrated calendar-only and match-only events had no tour and never counted."""
+        migrated calendar-only and match-only events had no details and never counted."""
         since = (now - timedelta(days=days)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
         until = (now + timedelta(seconds=1)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
         events = [e for e in self._events.list_by_account_window(account_id, since, until) if has_details(e)]

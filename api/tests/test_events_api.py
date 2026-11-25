@@ -131,8 +131,12 @@ def test_the_app_serves_the_canonical_and_legacy_event_routes():
     import app as app_module
     paths = {(m, r.path) for r in app_module.app.routes for m in getattr(r, "methods", ())}
     for route in (("GET", "/events"), ("POST", "/events"), ("PUT", "/events/{event_id}"),
-                  ("POST", "/calendar/{calendar_event_id}/participate"), ("GET", "/tours/{tour_id}"),
+                  ("POST", "/calendar/{calendar_event_id}/participate"),
                   ("PUT", "/club-tournaments/{tournament_id}/matches/{match_id}/lineup")):
         assert route in paths, route
-    legacy = [r for r in app_module.app.routes if getattr(r, "path", "").startswith(("/calendar", "/tours"))]
+    from api.legacy_routes import LEGACY_ROUTERS
+    for router in LEGACY_ROUTERS:
+        assert all((m, r.path) in paths for r in router.routes for m in r.methods), router.prefix
+    from api.legacy_routes import LEGACY_PREFIXES
+    legacy = [r for r in app_module.app.routes if getattr(r, "path", "").startswith(LEGACY_PREFIXES)]
     assert legacy and all(r.deprecated for r in legacy)

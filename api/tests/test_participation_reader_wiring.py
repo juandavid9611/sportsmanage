@@ -37,13 +37,13 @@ def reads(mode, repo):
     return ParticipationReads(repo, mode=lambda: mode, alert=lambda **kw: None)
 
 
-def rows_for(tours, overrides=None):
-    """Participation rows mirroring the tours' bookers (as the sync would write them)."""
+def rows_for(events, overrides=None):
+    """Participation rows mirroring the events' bookers (as the sync would write them)."""
     out = []
-    for tour in tours:
-        for uid, b in tour.get("bookers", {}).items():
-            b = {**b, **((overrides or {}).get((tour["id"], uid), {}))}
-            out.append(from_booker({"id": tour["id"], "account_id": ACC}, uid, b, STAMP))
+    for event in events:
+        for uid, b in event.get("bookers", {}).items():
+            b = {**b, **((overrides or {}).get((event["id"], uid), {}))}
+            out.append(from_booker({"id": event["id"], "account_id": ACC}, uid, b, STAMP))
     return out
 
 
@@ -68,20 +68,20 @@ class FakeEventRepo:
 USERS = [{"id": "u1", "name": "Ana", "avatarUrl": "https://cdn/ana.png"},
          {"id": "u2", "name": "Beto", "avatarUrl": None}]
 
-USER_TOURS = [
+USER_EVENTS = [
     {"id": "t1", "account_id": ACC, "type": "match",
      "bookers": {"u1": bk("u1", goals=2, assists=1), "u2": bk("u2", late=True, goals=1)}},
     {"id": "t2", "account_id": ACC, "type": "training",
      "bookers": {"u1": bk("u1", late=True), "u2": bk("u2", approved=False, assists=2)}},
     {"id": "t3", "account_id": ACC, "type": "match", "bookers": {}},
-    # A migrated calendar-only event had no tour: never counted (same numbers as before).
+    # A migrated calendar-only event had no event: never counted (same numbers as before).
     {"id": "cal_c9", "account_id": ACC, "type": "match"},
 ]
 
 
-def user_svc(tours, participation_reads="unset"):
+def user_svc(events, participation_reads="unset"):
     kwargs = {} if participation_reads == "unset" else {"participation_reads": participation_reads}
-    svc = UserService(None, None, None, None, event_repo=FakeEventRepo(tours), membership_svc=None,
+    svc = UserService(None, None, None, None, event_repo=FakeEventRepo(events), membership_svc=None,
                       get_account_svc=None, **kwargs)
     svc.get = lambda user_id, account_id: {"id": user_id}
     svc.list_users = lambda account_id, group=None, include_disabled=False: [dict(u) for u in USERS]
@@ -98,10 +98,10 @@ USER_READERS = {
 @pytest.mark.parametrize("name", USER_READERS)
 def test_user_reader_parity_in_every_mode(name):
     read = USER_READERS[name]
-    baseline = read(user_svc(USER_TOURS))
+    baseline = read(user_svc(USER_EVENTS))
     assert baseline
     for mode in MODES:
-        svc = user_svc(USER_TOURS, reads(mode, Repo(rows_for(USER_TOURS))))
+        svc = user_svc(USER_EVENTS, reads(mode, Repo(rows_for(USER_EVENTS))))
         assert read(svc) == baseline, mode
 
 
@@ -109,7 +109,7 @@ def test_user_reader_parity_in_every_mode(name):
 def test_user_reader_off_never_touches_the_repo(name):
     read = USER_READERS[name]
     repo = Repo(fail=True)
-    assert read(user_svc(USER_TOURS, reads("off", repo))) == read(user_svc(USER_TOURS, None))
+    assert read(user_svc(USER_EVENTS, reads("off", repo))) == read(user_svc(USER_EVENTS, None))
     assert repo.calls == 0
 
 
@@ -117,8 +117,8 @@ def test_user_reader_off_never_touches_the_repo(name):
 def test_user_reader_on_falls_back_when_the_repo_fails(name):
     read = USER_READERS[name]
     repo = Repo(fail=True)
-    svc = user_svc(USER_TOURS, reads("on", repo))
-    assert read(svc) == read(user_svc(USER_TOURS))
+    svc = user_svc(USER_EVENTS, reads("on", repo))
+    assert read(svc) == read(user_svc(USER_EVENTS))
     assert repo.calls >= 1
 
 
@@ -134,22 +134,22 @@ def test_wins_draws_loses_counts_the_match_events_with_details():
 
 
 def test_assists_stats_on_serves_participation():
-    rows = rows_for(USER_TOURS, {("t1", "u1"): {"approved": False}})
-    out = {m: USER_READERS["assists_stats"](user_svc(USER_TOURS, reads(m, Repo(rows)))) for m in MODES}
+    rows = rows_for(USER_EVENTS, {("t1", "u1"): {"approved": False}})
+    out = {m: USER_READERS["assists_stats"](user_svc(USER_EVENTS, reads(m, Repo(rows)))) for m in MODES}
     assert out["on"][0]["current"] == 0
     assert out["shadow"][0]["current"] == out["off"][0]["current"] == 1
 
 
 def test_workspace_assists_stats_on_serves_participation():
-    rows = rows_for(USER_TOURS, {("t1", "u1"): {"approved": False}})
-    out = {m: USER_READERS["workspace_assists_stats"](user_svc(USER_TOURS, reads(m, Repo(rows)))) for m in MODES}
+    rows = rows_for(USER_EVENTS, {("t1", "u1"): {"approved": False}})
+    out = {m: USER_READERS["workspace_assists_stats"](user_svc(USER_EVENTS, reads(m, Repo(rows)))) for m in MODES}
     assert out["on"][0]["stats"][0]["current"] == 0
     assert out["shadow"][0]["stats"][0]["current"] == out["off"][0]["stats"][0]["current"] == 1
 
 
 def test_top_goals_on_serves_participation():
-    rows = rows_for(USER_TOURS, {("t1", "u1"): {"goals": 5}})
-    out = {m: USER_READERS["top_goals_and_assists"](user_svc(USER_TOURS, reads(m, Repo(rows)))) for m in MODES}
+    rows = rows_for(USER_EVENTS, {("t1", "u1"): {"goals": 5}})
+    out = {m: USER_READERS["top_goals_and_assists"](user_svc(USER_EVENTS, reads(m, Repo(rows)))) for m in MODES}
     assert out["on"][0]["goals"] == 5
     assert out["shadow"][0]["goals"] == out["off"][0]["goals"] == 2
 
@@ -160,7 +160,7 @@ def vms(day):
     return datetime(2026, 11, day, 12, tzinfo=timezone.utc).isoformat()
 
 
-VOTE_TOURS = [
+VOTE_EVENTS = [
     {"id": "v1", "account_id": ACC, "type": "training", "start_at": vms(3),
      "bookers": {"u1": bk("u1", goals=1), "u2": bk("u2", approved=False)}},
     {"id": "v2", "account_id": ACC, "type": "training", "start_at": vms(10),
@@ -183,9 +183,9 @@ class FakeVoteEventRepo:
         return [dict(e) for e in self.events if e["type"] == type]
 
 
-def votation(tours, participation_reads="unset"):
+def votation(events, participation_reads="unset"):
     kwargs = {} if participation_reads == "unset" else {"participation_reads": participation_reads}
-    return VotationService(None, FakeVoteEventRepo(tours), None, None, **kwargs)
+    return VotationService(None, FakeVoteEventRepo(events), None, None, **kwargs)
 
 
 def preview(svc, min_pct=40):
@@ -193,15 +193,15 @@ def preview(svc, min_pct=40):
 
 
 def test_votation_parity_in_every_mode():
-    baseline = preview(votation(VOTE_TOURS))
+    baseline = preview(votation(VOTE_EVENTS))
     assert len(baseline) == 2
     for mode in MODES:
-        assert preview(votation(VOTE_TOURS, reads(mode, Repo(rows_for(VOTE_TOURS))))) == baseline, mode
+        assert preview(votation(VOTE_EVENTS, reads(mode, Repo(rows_for(VOTE_EVENTS))))) == baseline, mode
 
 
 def test_votation_off_never_touches_the_repo():
     repo = Repo(fail=True)
-    assert preview(votation(VOTE_TOURS, reads("off", repo))) == preview(votation(VOTE_TOURS, None))
+    assert preview(votation(VOTE_EVENTS, reads("off", repo))) == preview(votation(VOTE_EVENTS, None))
     assert repo.calls == 0
 
 
@@ -212,8 +212,8 @@ def test_votation_empty_window_returns_empty_in_every_mode():
 
 
 def test_votation_on_serves_participation():
-    rows = rows_for(VOTE_TOURS, {("v3", "u1"): {"goals": 7}})
-    got = {m: preview(votation(VOTE_TOURS, reads(m, Repo(rows)))) for m in MODES}
+    rows = rows_for(VOTE_EVENTS, {("v3", "u1"): {"goals": 7}})
+    got = {m: preview(votation(VOTE_EVENTS, reads(m, Repo(rows)))) for m in MODES}
     goals = lambda res: {c["id"]: c["goals"] for c in res}["u1"]  # noqa: E731
     assert goals(got["on"]) == 1 + 7 + 0
     assert goals(got["shadow"]) == goals(got["off"]) == 1 + 2
@@ -221,7 +221,7 @@ def test_votation_on_serves_participation():
 
 def test_votation_on_falls_back_when_the_repo_fails():
     repo = Repo(fail=True)
-    assert preview(votation(VOTE_TOURS, reads("on", repo))) == preview(votation(VOTE_TOURS))
+    assert preview(votation(VOTE_EVENTS, reads("on", repo))) == preview(votation(VOTE_EVENTS))
     assert repo.calls >= 1
 
 
@@ -232,7 +232,7 @@ def public_booker(uid, approved=True):
             "assists": 1, "avatarUrl": None}
 
 
-PUBLIC_TOURS = [
+PUBLIC_EVENTS = [
     {"id": "p1", "account_id": ACC, "type": "match", "title": "Vs Rojo", "start_at": iso(-3),
      "scores": {"home": 2, "away": 1},
      "bookers": {"id-a": public_booker("a"), "id-b": public_booker("b", approved=False)}},
@@ -242,11 +242,11 @@ PUBLIC_TOURS = [
 ]
 
 
-def public(tours, participation_reads="unset"):
+def public(events, participation_reads="unset"):
     kwargs = {} if participation_reads == "unset" else {"participation_reads": participation_reads}
     return PublicClubService(
         account_repo=FakeAccountRepo({"vittoriacd": account()}), membership_repo=FakeMembershipRepo([]),
-        workspace_repo=FakeWorkspaceRepo(1), event_repo=FakePublicEventRepo(tours), tournament_repo=FakeTournamentRepo([]),
+        workspace_repo=FakeWorkspaceRepo(1), event_repo=FakePublicEventRepo(events), tournament_repo=FakeTournamentRepo([]),
         s3=FakeS3(), clock=lambda: NOW, **kwargs)
 
 
@@ -255,10 +255,10 @@ def overview(svc):
 
 
 def test_public_parity_in_every_mode_and_no_booker_leaks():
-    baseline = overview(public(PUBLIC_TOURS))
+    baseline = overview(public(PUBLIC_EVENTS))
     assert baseline["stats"]["averageAttendancePct"] == pytest.approx(66.7)
     for mode in MODES:
-        got = overview(public(PUBLIC_TOURS, reads(mode, Repo(rows_for(PUBLIC_TOURS)))))
+        got = overview(public(PUBLIC_EVENTS, reads(mode, Repo(rows_for(PUBLIC_EVENTS)))))
         assert got == baseline, mode
         text = json.dumps(got)
         assert "Secret" not in text and "id-a" not in text and "id-b" not in text
@@ -266,13 +266,13 @@ def test_public_parity_in_every_mode_and_no_booker_leaks():
 
 def test_public_off_never_touches_the_repo():
     repo = Repo(fail=True)
-    assert overview(public(PUBLIC_TOURS, reads("off", repo))) == overview(public(PUBLIC_TOURS, None))
+    assert overview(public(PUBLIC_EVENTS, reads("off", repo))) == overview(public(PUBLIC_EVENTS, None))
     assert repo.calls == 0
 
 
 def test_public_on_serves_participation_without_leaking():
-    rows = rows_for(PUBLIC_TOURS, {("p1", "id-b"): {"approved": True}})
-    got = {m: overview(public(PUBLIC_TOURS, reads(m, Repo(rows)))) for m in MODES}
+    rows = rows_for(PUBLIC_EVENTS, {("p1", "id-b"): {"approved": True}})
+    got = {m: overview(public(PUBLIC_EVENTS, reads(m, Repo(rows)))) for m in MODES}
     assert got["on"]["stats"]["averageAttendancePct"] == 100.0
     assert got["shadow"]["stats"]["averageAttendancePct"] == got["off"]["stats"]["averageAttendancePct"]
     assert "Secret" not in json.dumps(got["on"]) and "id-b" not in json.dumps(got["on"])
@@ -280,14 +280,14 @@ def test_public_on_serves_participation_without_leaking():
 
 def test_public_on_falls_back_when_the_repo_fails():
     repo = Repo(fail=True)
-    assert overview(public(PUBLIC_TOURS, reads("on", repo))) == overview(public(PUBLIC_TOURS))
+    assert overview(public(PUBLIC_EVENTS, reads("on", repo))) == overview(public(PUBLIC_EVENTS))
     assert repo.calls >= 1
 
 
 # ── hardening ────────────────────────────────────────────────────────────────
 
 def test_votation_matches_in_window_but_no_trainings_returns_empty_in_every_mode():
-    only_matches = [t for t in VOTE_TOURS if t["type"] == "match"]
+    only_matches = [t for t in VOTE_EVENTS if t["type"] == "match"]
     assert preview(votation(only_matches)) == []
     for mode in MODES:
         assert preview(votation(only_matches, reads(mode, Repo(rows_for(only_matches))))) == []
@@ -295,16 +295,16 @@ def test_votation_matches_in_window_but_no_trainings_returns_empty_in_every_mode
 
 def test_shadow_parity_raises_no_alert():
     alerts = []
-    shadow = ParticipationReads(Repo(rows_for(USER_TOURS)), mode=lambda: "shadow", alert=lambda **kw: alerts.append(kw))
-    svc = user_svc(USER_TOURS, shadow)
+    shadow = ParticipationReads(Repo(rows_for(USER_EVENTS)), mode=lambda: "shadow", alert=lambda **kw: alerts.append(kw))
+    svc = user_svc(USER_EVENTS, shadow)
     for _ in range(3):
         USER_READERS["top_goals_and_assists"](svc)
     assert alerts == []
 
 
 def test_on_mode_empty_name_is_empty_string_not_none():
-    tours = [{"id": "t1", "account_id": ACC, "type": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
-    got = USER_READERS["top_goals_and_assists"](user_svc(tours, reads("on", Repo(rows_for(tours)))))
+    events = [{"id": "t1", "account_id": ACC, "type": "match", "bookers": {"u1": {**bk("u1", goals=1), "name": ""}}}]
+    got = USER_READERS["top_goals_and_assists"](user_svc(events, reads("on", Repo(rows_for(events)))))
     assert got[0]["name"] == ""
 
 

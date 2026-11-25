@@ -1,5 +1,5 @@
 """core/events.py: the canonical Event rules, one test per rule, ported from the tests of the old sources
-(test_events_core, services/test_calendar_participate, test_tour_participation_hooks,
+(test_events_core, services/test_calendar_participate, the old participation hook tests,
 services/test_club_tournament_service)."""
 from decimal import Decimal
 
@@ -62,7 +62,7 @@ def test_event_type_keeps_training_and_match_only():
 
 
 def test_only_migrated_calendar_only_and_match_only_events_have_no_details():
-    assert has_details({"id": "tour_1"}) and has_details({"id": "a1b2"})
+    assert has_details({"id": "event_1"}) and has_details({"id": "a1b2"})
     assert not has_details({"id": "cal_c1"}) and not has_details({"id": "cm_m1"})
 
 
@@ -75,7 +75,7 @@ def body(**over):
     return base
 
 
-def test_a_new_event_gets_the_old_tour_defaults_and_the_write_markers():
+def test_a_new_event_gets_the_old_defaults_and_the_write_markers():
     item = new_event(body(), event_id="e1", account_id="acc1", now=NOW)
     assert item == {
         "id": "e1", "account_id": "acc1", "workspace_id": "ws1", "type": "match", "category": "match",
@@ -167,7 +167,7 @@ def test_update_checks_the_window_against_the_stored_dates_and_refuses_an_empty_
     assert update_fields({"category": "training"}, EXISTING) == {"category": "training", "type": "training"}
 
 
-# ── RSVP (ported from services/test_calendar_participate and test_tour_participation_hooks) ──
+# ── RSVP (ported from services/test_calendar_participate and the old participation hook tests) ──
 
 def event(participants=None, bookers=None, event_id="e1"):
     return {"id": event_id, "participants": participants or {}, "bookers": bookers or {}}
@@ -243,7 +243,7 @@ def test_missing_or_malformed_maps_count_as_empty_and_the_input_is_not_changed()
     assert item == {"id": "e1", "participants": "broken"}
 
 
-# ── booker fields (ported from TourService.update_booker_property) ──
+# ── booker fields (ported from the old booker patch) ──
 
 def test_booker_flags_are_parsed_leniently_like_the_old_patch():
     item = event(bookers={"u1": booker()})

@@ -1,8 +1,8 @@
-"""The canonical club Event (training, match, other): what Tour, Calendar and ClubMatch held, in ONE record stored in
-the `ClubEvent` table (plan remove-tour-term). Pure functions only: attributes, the `/events` wire view, the date and
+"""The canonical club Event (training, match, other): what the three records of the retired model (calendar event,
+event details, club match) held, in ONE record stored in the `ClubEvent` table (docs/NAMING.md). Pure functions only: attributes, the `/events` wire view, the date and
 type rules, body validation, the RSVP rules, booker and lineup validation.
 
-Ids (D3, D4): migrated events keep the read-model id (tour id, "cal_<calendar id>", "cm_<match id>"); new events get a
+Ids (D3, D4): migrated events keep the read-model id (the details id, "cal_<calendar id>", "cm_<match id>"); new events get a
 uuid4 hex. `calendar_event_id` and `club_match_id` hold the legacy ids (sparse indexes resolve them). Absent values are
 omitted, never stored as None: they key sparse indexes.
 """
@@ -65,9 +65,9 @@ def event_type(category: Any) -> str:
 
 
 def has_details(item: dict[str, Any]) -> bool:
-    """Whether the event has what a Tour held (bookers, results, images). Every event has them except a migrated
+    """Whether the event has details (bookers, results, images). Every event has them except a migrated
     calendar-only ("cal_") or match-only ("cm_") one; the RSVP rule writes bookers only on events that have them,
-    as the old participate wrote bookers only when the calendar event had a tour."""
+    as the old participate wrote bookers only when the calendar event had details."""
     return not str(item.get("id", "")).startswith((CAL_PREFIX, MATCH_PREFIX))
 
 
@@ -101,7 +101,7 @@ BODY_FIELDS = frozenset(
 # Removable on update with "" (index keys cannot hold an empty string).
 _REMOVABLE_WITH_BLANK = ("competition_id", "end_at")
 
-# Defaults of a new event, as the old builder gave every tour (builders/tour_builder.py).
+# Defaults of a new event, as the old builder gave every new event.
 SERVICE_BY_GROUP = {"male": "Vittoria Masculino", "female": "Vittoria Femenino"}
 
 
@@ -187,7 +187,7 @@ def _dedup(values: Iterable[str | None]) -> list[str]:
 
 def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str) -> dict[str, Any]:
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
-    tour got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
+    event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
     fields = _validate_fields(body)
     for required in ("workspace_id", "title", "start_at"):
         if not fields.get(required):
@@ -299,7 +299,7 @@ def apply_map_ops(item: dict[str, Any], ops: Iterable[MapOp]) -> dict[str, Any]:
     return out
 
 
-# ── booker fields (PATCH /events/{id}/bookers/{user_id}; the old TourService.update_booker_property rules) ──
+# ── booker fields (PATCH /events/{id}/bookers/{user_id}; the old booker patch rules) ──
 
 BOOKER_BOOL_FIELDS = frozenset({"approved", "late", "yellowCard", "redCard", "mvp"})
 BOOKER_INT_FIELDS = frozenset({"goals", "assists"})

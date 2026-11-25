@@ -1,6 +1,6 @@
-"""The canonical club Event service (plan remove-tour-term, R2.3): every event read and write, on EventRepo.
+"""The canonical club Event service (R2.3, docs/NAMING.md): every event read and write, on EventRepo.
 
-Replaces TourService, CalendarService, the match part of ClubTournamentService and builders/tour_builder.py. Every
+Replaces the services of the retired model (calendar, details, club matches) and its builder. Every
 write first checks EventWrites (the migration freeze), then writes ONE item; after it the Participation mirrors run
 with the stored item before and after the write (booker rows `{event_id}#{user_id}`, lineup rows
 `lineup#<club_match_id>#<roster entry>`). The mirrors and the notifier are best-effort: they never fail a request.

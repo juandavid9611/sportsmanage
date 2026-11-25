@@ -1,6 +1,6 @@
 """/events: the club's events (the canonical Event, table ClubEvent): list, item CRUD, RSVP, bookers, images, lineup.
 
-The old /calendar, /tours and club match routes are served from the same model by api/legacy_routes.py."""
+The old routes of the retired model are served from the same Event by api/legacy_routes.py (until R4)."""
 from contextlib import contextmanager
 from typing import Any
 
@@ -19,8 +19,8 @@ MEMBERS = WorkspacePermissionChecker(required_permissions=["user"])
 # ── The canonical /events family (ClubEvent) ──
 
 router = APIRouter(prefix="/events", tags=["events"])
-ACCOUNT_MEMBERS = PermissionChecker(required_permissions=["admin", "user"])       # as GET /tours/{id}
-EDITORS = WorkspacePermissionChecker(required_permissions=["admin", "coach"])       # as the /tours and /calendar writes
+ACCOUNT_MEMBERS = PermissionChecker(required_permissions=["admin", "user"])       # as the old item read
+EDITORS = WorkspacePermissionChecker(required_permissions=["admin", "coach"])       # as the old writes
 PARTICIPANTS = WorkspacePermissionChecker(required_permissions=["user", "admin", "coach"])  # as /calendar participate
 MANAGERS = WorkspacePermissionChecker(required_permissions=["admin", "coach"])      # as club_tournaments.MANAGERS
 

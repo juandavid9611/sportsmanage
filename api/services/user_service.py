@@ -295,8 +295,8 @@ class UserService:
             self.notifier.send_christmas_greeting(email=user["email"], name=user["name"])
 
     def _events(self, account_id: str, workspace_id: str | None, type: str | None = None) -> list[dict[str, Any]]:
-        """The events these analytics count: the ones with details (what a Tour held; migrated calendar-only and
-        match-only events had no tour and never counted), of one workspace (or the account), optionally of a type."""
+        """The events these analytics count: the ones with details (what the old event details held; migrated calendar-only and
+        match-only events had no details and never counted), of one workspace (or the account), optionally of a type."""
         events = (self.event_repo.list_all_of_workspace(workspace_id, account_id) if workspace_id
                   else self.event_repo.list_by_account(account_id))
         return [e for e in events if has_details(e) and (type is None or e.get("type") == type)]
@@ -369,13 +369,13 @@ class UserService:
             lambda events_: self._workspace_assists_stats_from(users, events_),
         )
 
-    def _workspace_assists_stats_from(self, users: list[dict[str, Any]], tours: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _workspace_assists_stats_from(self, users: list[dict[str, Any]], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # 3. Calculate global totals (total matches, total trainings)
         total_matches = 0
         total_trainings = 0
 
-        for tour in tours:
-            event_type = tour.get("type")
+        for event in events:
+            event_type = event.get("type")
             if event_type == "match":
                 total_matches += 1
             elif event_type == "training":
@@ -392,11 +392,11 @@ class UserService:
                 "training_late_arrives": 0,
             }
             
-            for tour in tours:
-                bookers = tour.get("bookers", {})
+            for event in events:
+                bookers = event.get("bookers", {})
                 if user_id in bookers and bookers[user_id].get("approved", False):
                     is_late = bookers[user_id].get("late", False)
-                    event_type = tour.get("type")
+                    event_type = event.get("type")
                     
                     if event_type == "match":
                         stats["match_assists"] += 1

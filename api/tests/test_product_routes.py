@@ -6,7 +6,9 @@ from auth import RequireProduct
 from core.product import CLUB, TOURNAMENT
 
 # Routers that get a router-level soft guard in app.py.
-CLUB_GUARDED = {"/calendar", "/events", "/tours", "/votations", "/insights", "/orders", "/products", "/products_search"}
+from api.legacy_routes import LEGACY_PREFIXES  # noqa: E402  (the old prefixes, until R4)
+
+CLUB_GUARDED = {"/events", "/votations", "/insights", "/orders", "/products", "/products_search", *LEGACY_PREFIXES}
 TOURNAMENT_GUARDED = {"/tournaments"}
 # Club prefixes that already carry hard per-route guards (ClubAccountChecker / ClubFinanceAdminChecker).
 CLUB_HARD_GUARDED = {

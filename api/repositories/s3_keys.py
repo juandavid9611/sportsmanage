@@ -44,16 +44,9 @@ class KeyBuilder:
         """
         return join(self.account_root(account_id), "expenses", _clean(expense_id), _clean(payment_segment), _clean(filename))
 
-    def tour_image(self, account_id: str, tour_id: str, filename: str) -> str:
-        """
-        Full object key under the tour images prefix, including filename.
-        {env}/accounts/{account_id}/tours/{tour_id}/{filename}
-        """
-        return join(self.account_root(account_id), "tours", _clean(tour_id), _clean(filename))
-    
     def event_image(self, account_id: str, event_id: str, filename: str) -> str:
         """
-        Full object key of a club event image (D13 of remove-tour-term: new uploads; old ones keep `tours/`).
+        Full object key of a club event image (D13: new uploads; images uploaded before keep their old keys).
         {env}/accounts/{account_id}/events/{event_id}/{filename}
         """
         return join(self.account_root(account_id), "events", _clean(event_id), _clean(filename))

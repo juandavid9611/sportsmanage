@@ -1,6 +1,6 @@
 """Participation: one record per (event, person), the single home of a person's attendance and match stats.
 
-Step 1 mirrors `Tour.bookers` into it (the tour id is the event id) so analytics can later read it instead of the
+Step 1 mirrored the bookers into it (`event_id` = the event id) so analytics can later read it instead of the
 whole-map `bookers`. Pure functions only. The id is deterministic, so every write is idempotent.
 """
 
@@ -12,7 +12,7 @@ _FLAGS = (("attended", "approved"), ("late", "late"), ("yellow_card", "yellowCar
 _COUNTERS = (("goals", "goals"), ("assists", "assists"))
 CORE_FIELDS = tuple(name for name, _ in _FLAGS + _COUNTERS)
 
-# Rows mirrored from Tour.bookers carry no `source` (step 1). Other sources (the lineup mirror, step 3) set one and
+# Rows mirrored from Event.bookers carry no `source` (step 1). Other sources (the lineup mirror, step 3) set one and
 # are never read, compared, repaired or deleted as bookers.
 BOOKER_SOURCE = "booker"
 
@@ -56,12 +56,12 @@ def participation_core(item: dict[str, Any]) -> dict[str, Any]:
     return core
 
 
-def from_booker(tour: dict[str, Any], user_id: str, booker: dict[str, Any], now: str) -> dict[str, Any]:
-    """The Participation item for one booker of a tour (tour in stored form)."""
+def from_booker(event: dict[str, Any], user_id: str, booker: dict[str, Any], now: str) -> dict[str, Any]:
+    """The Participation item for one booker of an event (event in stored form)."""
     item: dict[str, Any] = {
-        "id": participation_id(tour["id"], user_id),
-        "account_id": tour["account_id"],
-        "event_id": tour["id"],
+        "id": participation_id(event["id"], user_id),
+        "account_id": event["account_id"],
+        "event_id": event["id"],
         "user_id": user_id,
         **booker_core(booker),
         "created_at": now,
@@ -69,18 +69,18 @@ def from_booker(tour: dict[str, Any], user_id: str, booker: dict[str, Any], now:
     }
     if booker.get("name"):
         item["name"] = booker["name"]
-    if tour.get("calendar_event_id"):
-        item["calendar_event_id"] = tour["calendar_event_id"]
+    if event.get("calendar_event_id"):
+        item["calendar_event_id"] = event["calendar_event_id"]
     return item
 
 
-def _bookers(tour: dict[str, Any] | None) -> dict[str, Any]:
-    bookers = (tour or {}).get("bookers")
+def _bookers(event: dict[str, Any] | None) -> dict[str, Any]:
+    bookers = (event or {}).get("bookers")
     return bookers if isinstance(bookers, dict) else {}
 
 
 def booker_changes(before: dict[str, Any] | None, after: dict[str, Any] | None) -> tuple[list[str], list[str]]:
-    """`(upsert user ids, delete user ids)` between two stored versions of a tour (None = it does not exist).
+    """`(upsert user ids, delete user ids)` between two stored versions of an event (None = it does not exist).
     A user is upserted when it is new or its mirrored fields or name changed."""
     old, new = _bookers(before), _bookers(after)
     upserts = []
@@ -98,27 +98,27 @@ def booker_changes(before: dict[str, Any] | None, after: dict[str, Any] | None) 
     return upserts, deletes
 
 
-def plan_backfill(tours: Iterable[dict[str, Any]], now: str) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-    """`(items, skipped)`: the Participation of every booker of every tour, and the `(tour_id, user_id)` of
+def plan_backfill(events: Iterable[dict[str, Any]], now: str) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """`(items, skipped)`: the Participation of every booker of every event, and the `(event_id, user_id)` of
     bookers that are not a dict (reported, never guessed)."""
     items: list[dict[str, Any]] = []
     skipped: list[tuple[str, str]] = []
-    for tour in tours:
-        for user_id, booker in _bookers(tour).items():
+    for event in events:
+        for user_id, booker in _bookers(event).items():
             if isinstance(booker, dict):
-                items.append(from_booker(tour, user_id, booker, now))
+                items.append(from_booker(event, user_id, booker, now))
             else:
-                skipped.append((tour["id"], user_id))
+                skipped.append((event["id"], user_id))
     return items, skipped
 
 
-def compare(tours: Iterable[dict[str, Any]], participations: Iterable[dict[str, Any]]) -> dict[str, list]:
-    """Drift between `Tour.bookers` (the source of truth in step 1) and the stored Participations."""
+def compare(events: Iterable[dict[str, Any]], participations: Iterable[dict[str, Any]]) -> dict[str, list]:
+    """Drift between `Event.bookers` (the source of truth in step 1) and the stored Participations."""
     expected: dict[str, dict[str, Any]] = {}
-    for tour in tours:
-        for user_id, booker in _bookers(tour).items():
+    for event in events:
+        for user_id, booker in _bookers(event).items():
             if isinstance(booker, dict):
-                expected[participation_id(tour["id"], user_id)] = booker_core(booker)
+                expected[participation_id(event["id"], user_id)] = booker_core(booker)
     actual = {p["id"]: participation_core(p) for p in participations if is_booker_row(p)}
     different = []
     for pid in sorted(expected.keys() & actual.keys()):
@@ -133,40 +133,40 @@ def compare(tours: Iterable[dict[str, Any]], participations: Iterable[dict[str, 
 
 
 def plan_repair(
-    tours: list[dict[str, Any]], participations: list[dict[str, Any]], now: str
+    events: list[dict[str, Any]], participations: list[dict[str, Any]], now: str
 ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-    """`(upserts, deletes)` that make the Participations match `Tour.bookers`: the items to upsert (missing and
+    """`(upserts, deletes)` that make the Participations match `Event.bookers`: the items to upsert (missing and
     different rows) and the `(id, account_id)` of the extra rows to delete (account taken from the stored row)."""
-    drift = compare(tours, participations)
+    drift = compare(events, participations)
     to_upsert = set(drift["missing"]) | {pid for pid, _ in drift["different"]}
     upserts = []
-    for tour in tours:
-        for user_id, booker in _bookers(tour).items():
-            if isinstance(booker, dict) and participation_id(tour["id"], user_id) in to_upsert:
-                upserts.append(from_booker(tour, user_id, booker, now))
+    for event in events:
+        for user_id, booker in _bookers(event).items():
+            if isinstance(booker, dict) and participation_id(event["id"], user_id) in to_upsert:
+                upserts.append(from_booker(event, user_id, booker, now))
     stored = {p["id"]: p.get("account_id", "") for p in participations}
     deletes = [(pid, stored[pid]) for pid in drift["extra"]]
     return upserts, deletes
 
 
-def fresh_upsert(fresh_tour: dict[str, Any] | None, user_id: str, now: str) -> dict[str, Any] | None:
-    """The item to upsert for one user from a FRESH read of the tour, or None (skip) when the tour is gone or
+def fresh_upsert(fresh_event: dict[str, Any] | None, user_id: str, now: str) -> dict[str, Any] | None:
+    """The item to upsert for one user from a FRESH read of the event, or None (skip) when the event is gone or
     the user's booker is gone or not a dict."""
-    booker = _bookers(fresh_tour).get(user_id)
+    booker = _bookers(fresh_event).get(user_id)
     if not isinstance(booker, dict):
         return None
-    return from_booker(fresh_tour, user_id, booker, now)
+    return from_booker(fresh_event, user_id, booker, now)
 
 
-def delete_still_valid(fresh_tour: dict[str, Any] | None, user_id: str) -> bool:
-    """True when a FRESH read of the tour still has this user as a dict booker: the Participation is valid and
+def delete_still_valid(fresh_event: dict[str, Any] | None, user_id: str) -> bool:
+    """True when a FRESH read of the event still has this user as a dict booker: the Participation is valid and
     must not be deleted."""
-    return isinstance(_bookers(fresh_tour).get(user_id), dict)
+    return isinstance(_bookers(fresh_event).get(user_id), dict)
 
 
-def same_environment(tour_table_name: str | None, participation_table_name: str | None) -> bool:
+def same_environment(event_table_name: str | None, participation_table_name: str | None) -> bool:
     """Both tables belong to the same stack: either both are dev (`-dev-` in the name) or neither is."""
-    return ("-dev-" in (tour_table_name or "")) == ("-dev-" in (participation_table_name or ""))
+    return ("-dev-" in (event_table_name or "")) == ("-dev-" in (participation_table_name or ""))
 
 
 def booker_from_participation(item: dict[str, Any]) -> dict[str, Any]:
@@ -198,9 +198,9 @@ def bookers_by_event(participations: Iterable[dict[str, Any]]) -> dict[str, dict
     return grouped
 
 
-def with_participation_bookers(tours: Iterable[dict[str, Any]],
+def with_participation_bookers(events: Iterable[dict[str, Any]],
                                participations: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Copies of the tours whose `bookers` come from Participation (a tour with no rows gets `{}`).
-    The input tours are never mutated."""
+    """Copies of the events whose `bookers` come from Participation (an event with no rows gets `{}`).
+    The input events are never mutated."""
     by_event = bookers_by_event(participations)
-    return [{**tour, "bookers": by_event.get(tour.get("id"), {})} for tour in tours]
+    return [{**event, "bookers": by_event.get(event.get("id"), {})} for event in events]

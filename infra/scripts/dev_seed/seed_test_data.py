@@ -21,6 +21,7 @@ import sys
 import zlib
 import os
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from urllib.parse import quote
@@ -35,7 +36,7 @@ DEFAULT_BRACKET_ACCOUNT = "sportsmanagedev"
 S3_ENV = "dev"
 KINDS = ("shop", "club", "bracket", "all")
 CENT = Decimal("0.01")
-TABLES = ("product", "order", "club_tournament", "club_roster", "club_match", "tournament",
+TABLES = ("product", "order", "club_tournament", "club_roster", "club_event", "tournament",
           "tournament_team", "tournament_player", "tournament_match", "tournament_match_event")
 READ_TABLES = ("account", "user", "memberships")
 KEY_ATTRS = {"product": ["pk", "sk"]}
@@ -267,11 +268,12 @@ POSITIONS = ["Portero", "Defensa", "Defensa", "Defensa", "Defensa", "Mediocampis
              "Mediocampista", "Delantero", "Delantero", "Delantero", "Defensa", "Mediocampista", "Delantero"]
 CLUB_TOURNAMENTS = [("a", "Copa Test A", "Sub-20"), ("b", "Liga Test B", "Libre")]
 MATCH_OFFSETS = [-35, -21, -9, 6, 20]  # dias respecto a hoy: 3 pasados, 2 futuros
+BOGOTA = ZoneInfo("America/Bogota")
 RIVALS = ["Rival Test FC", "Atletico Prueba", "Deportivo Demo", "Union Ficticia", "Club Sintetico"]
 
 
 def build_club(account_id: str, workspace_id: str, user_ids: list[str], now: datetime, today: date) -> dict[str, Any]:
-    tournaments, roster, matches = [], [], []
+    tournaments, roster, events = [], [], []
     warnings: list[str] = []
     for ti, (tk, name, category) in enumerate(CLUB_TOURNAMENTS):
         tid = f"{PREFIX}ct-{tk}"
@@ -312,13 +314,20 @@ def build_club(account_id: str, workspace_id: str, user_ids: list[str], now: dat
                         st, called, minutes = "", False, 0
                     lineup_entries.append({"roster_entry_id": e["id"], "called_up": called, "status": st, "minutes": minutes})
                 lineup = {"entries": lineup_entries, "saved_at": iso(datetime.combine(d, datetime.min.time(), timezone.utc) + timedelta(hours=22))}
-            matches.append({
-                "id": f"{PREFIX}cm-{tk}-{mi + 1}", "account_id": account_id, "workspace_id": workspace_id,
-                "tournament_id": tid, "date": d.isoformat(), "rival": RIVALS[(mi + ti) % len(RIVALS)],
-                "calendar_event_id": None, "lineup": lineup,
+            # A competition match is a club Event (type match): all day at midnight America/Bogota, its own club
+            # match id, absent values omitted (they key sparse indexes).
+            event_id, rival = f"{PREFIX}cm-{tk}-{mi + 1}", RIVALS[(mi + ti) % len(RIVALS)]
+            event = {
+                "id": event_id, "account_id": account_id, "workspace_id": workspace_id, "type": "match",
+                "category": "match", "title": rival, "opponent": rival, "competition_id": tid,
+                "club_match_id": event_id, "start_at": iso(datetime.combine(d, datetime.min.time(), BOGOTA)),
+                "all_day": True, "participants": {}, "bookers": {},
                 "created_at": iso(now - timedelta(days=58)), "updated_at": iso(now - timedelta(days=58)),
-            })
-    return {"club_tournament": tournaments, "club_roster": roster, "club_match": matches, "warnings": warnings}
+            }
+            if lineup:
+                event["lineup"] = lineup
+            events.append(event)
+    return {"club_tournament": tournaments, "club_roster": roster, "club_event": events, "warnings": warnings}
 
 
 # ---- BRACKET (torneo de liga) -----------------------------------------------------------------------------
@@ -359,13 +368,13 @@ def compute_stats(matches: list[dict], events: list[dict], team_ids: list[str], 
     """Misma semantica que tournament_aggregator.recompute_tournament (liga, fase de grupos)."""
     team = {t: _zero_team() for t in team_ids}
     player = {p: _zero_player() for p in player_ids}
-    tour = {"total_goals": 0, "total_yellow_cards": 0, "total_red_cards": 0,
+    tournament_stats = {"total_goals": 0, "total_yellow_cards": 0, "total_red_cards": 0,
             "total_matches": len(matches), "matches_played": 0}
     for m in sorted(matches, key=lambda x: x["date"]):
         if m["status"] != "finished":
             continue
         sh, sa = int(m["score_home"]), int(m["score_away"])
-        tour["matches_played"] += 1
+        tournament_stats["matches_played"] += 1
         h, a = team[m["home_team_id"]], team[m["away_team_id"]]
         for t, gf, ga in ((h, sh, sa), (a, sa, sh)):
             t["played"] += 1
@@ -388,17 +397,17 @@ def compute_stats(matches: list[dict], events: list[dict], team_ids: list[str], 
             p["goals"] += 1
             if et == "penalty_scored":
                 p["penalties"] += 1
-            tour["total_goals"] += 1
+            tournament_stats["total_goals"] += 1
             if ev.get("assist_player_id"):
                 player[ev["assist_player_id"]]["assists"] += 1
         elif et == "own_goal":
             p["own_goals"] += 1
-            tour["total_goals"] += 1
+            tournament_stats["total_goals"] += 1
         elif et == "yellow_card":
-            p["yellow_cards"] += 1; t["yellow_cards"] += 1; tour["total_yellow_cards"] += 1
+            p["yellow_cards"] += 1; t["yellow_cards"] += 1; tournament_stats["total_yellow_cards"] += 1
         elif et in RED_TYPES:
-            p["red_cards"] += 1; t["red_cards"] += 1; tour["total_red_cards"] += 1
-    return team, player, tour
+            p["red_cards"] += 1; t["red_cards"] += 1; tournament_stats["total_red_cards"] += 1
+    return team, player, tournament_stats
 
 
 def score_from_events(events: list[dict], home: str, away: str) -> tuple[int, int]:
@@ -451,7 +460,7 @@ def build_bracket(account_id: str, now: datetime, today: date) -> dict[str, Any]
                 match["score_home"], match["score_away"] = score_from_events(mevs, team_ids[hi], team_ids[ai])
                 events.extend(mevs)
             matches.append(match)
-    team_stats, player_stats, tour_stats = compute_stats(matches, events, team_ids, [p["id"] for p in players])
+    team_stats, player_stats, tournament_totals = compute_stats(matches, events, team_ids, [p["id"] for p in players])
     for ti in range(4):
         teams.append({"id": team_ids[ti], "tournament_id": tid, "name": TEAM_NAMES[ti], "short_name": TEAM_SHORT[ti],
                       "logo_url": "", "seed": ti + 1, "manager_name": "", "contact_email": "", "contact_phone": "",
@@ -468,7 +477,7 @@ def build_bracket(account_id: str, now: datetime, today: date) -> dict[str, Any]
         "num_teams": 4, "tiebreaker_order": [], "options": {}, "description": "Torneo sintetico de prueba (td-)",
         "logo_url": "", "start_date": (today - timedelta(days=14)).isoformat(), "end_date": (today + timedelta(days=14)).isoformat(),
         "location": "Ciudad de Prueba", "created_at": iso(now - timedelta(days=30)), "payments_enabled": False,
-        "team_count": 4, "stats": tour_stats,
+        "team_count": 4, "stats": tournament_totals,
     }
     return {"tournament": [tournament], "tournament_team": teams, "tournament_player": players,
             "tournament_match": matches, "tournament_match_event": events, "warnings": []}
@@ -522,7 +531,7 @@ def tables_for(kinds: set[str]) -> list[str]:
     if "shop" in kinds:
         out += ["product", "order"]
     if "club" in kinds:
-        out += ["club_tournament", "club_roster", "club_match"]
+        out += ["club_tournament", "club_roster", "club_event"]
     if "bracket" in kinds:
         out += ["tournament", "tournament_team", "tournament_player", "tournament_match", "tournament_match_event"]
     return out
@@ -588,7 +597,7 @@ def run(args: argparse.Namespace, session: Any, today: date | None = None, now: 
         user_ids = sorted({m["USER_ID"] for m in mem if m.get("USER_ID") and m["USER_ID"] not in personas
                            and m["USER_ID"] in {u["id"] for u in users}})
         club = build_club(args.account_id, workspace_id, user_ids, now, today)
-        data.update({k: club[k] for k in ("club_tournament", "club_roster", "club_match")})
+        data.update({k: club[k] for k in ("club_tournament", "club_roster", "club_event")})
         data["warnings"] += club["warnings"]
     if "bracket" in kinds:
         br = build_bracket(args.bracket_account_id, now, today)
