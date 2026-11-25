@@ -54,7 +54,8 @@ export function ProductShopView({ products, loading, error, onRetry }) {
 
   const openFilters = useBoolean();
 
-  const [sortBy, setSortBy] = useState('featured');
+  // The shop opens sorted by price, cheapest first (the pretemporada combos read from Base to Elite).
+  const [sortBy, setSortBy] = useState('priceAsc');
 
   const [searchQuery, setSearchQuery] = useState('');
 
