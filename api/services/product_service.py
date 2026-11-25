@@ -7,11 +7,18 @@ from api.schemas.files import FileSpec
 from services.product_rules import (
     effective_price, matches_query, normalize_price_sale, to_decimal, validate_price_sale,
 )
+from services.combo_rules import normalize_combo, wire_combo
 from services.search_token import decode_token, encode_token, fingerprint
 
 logger = logging.getLogger(__name__)
 
 SORTS = ("featured", "newest", "priceDesc", "priceAsc")
+
+
+def _check_combo_vs_variants(combo, sizes, colors) -> None:
+    """A combo takes the sizes of each of its items; the product-level size/color would be a second, ambiguous choice."""
+    if combo and (sizes or colors):
+        raise ValueError("Un combo no usa tallas ni colores del producto: las tallas van en cada ítem del combo")
 
 
 class ProductService:
@@ -20,7 +27,11 @@ class ProductService:
         self.s3 = s3
 
     def create_product(self, data: ProductCreate, account_id: str) -> ProductOut:
-        raw = self.repo.create(data.model_dump(by_alias=False), account_id)
+        """Raises ValueError (ComboError) for an invalid combo."""
+        payload = data.model_dump(by_alias=False)
+        payload["combo"] = normalize_combo(payload.get("combo"))
+        _check_combo_vs_variants(payload["combo"], payload.get("sizes"), payload.get("colors"))
+        raw = self.repo.create(payload, account_id)
         return self._map_product(raw)
 
     def list_products(self, account_id: str, include_drafts: bool = True) -> list[ProductOut]:
@@ -113,6 +124,15 @@ class ProductService:
             if "price_sale" not in patch and sale is not None and to_decimal(sale) <= 0:
                 sale = None  # legacy 0 meant "no discount"
             validate_price_sale(price, sale)
+
+        if "combo" in patch:
+            patch["combo"] = normalize_combo(patch["combo"])
+        if {"combo", "sizes", "colors"} & set(patch):
+            _check_combo_vs_variants(
+                patch["combo"] if "combo" in patch else current.get("combo"),
+                patch["sizes"] if "sizes" in patch else current.get("sizes"),
+                patch["colors"] if "colors" in patch else current.get("colors"),
+            )
 
         removed_keys: list[str] = []
         if "images" in patch:
@@ -232,6 +252,7 @@ class ProductService:
             sale_label=Label(**sale_label),
             sizes=item.get("sizes", []),
             sub_description=item.get("sub_description"),
+            combo=wire_combo(item.get("combo")),
         )
 
 

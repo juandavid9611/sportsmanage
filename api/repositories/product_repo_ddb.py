@@ -98,6 +98,8 @@ class ProductRepo:
             "total_reviews": 0,
             "new_label": {"enabled": True, "content": "NEW"},
         }
+        if payload.get("combo"):
+            item["combo"] = payload["combo"]  # already validated by combo_rules.normalize_combo
         item.update(_build_gsi_attrs(item))
         self.table.put_item(Item=item, ConditionExpression="attribute_not_exists(pk)")
         return item
@@ -160,7 +162,7 @@ class ProductRepo:
         "price_sale": "price_sale", "inventory_type": "inventory_type", "code": "code",
         "sku": "sku", "description": "description_html", "sub_description": "sub_description",
         "cover_url": "cover_url", "gender": "genders", "tags": "tags", "images": "images",
-        "colors": "colors", "sizes": "sizes",
+        "colors": "colors", "sizes": "sizes", "combo": "combo",
     }
     NUMERIC_ATTRS = {"price", "price_sale", "taxes", "available", "quantity"}
     GSI_TRIGGERS = {"category", "price", "price_sale", "genders", "tags"}

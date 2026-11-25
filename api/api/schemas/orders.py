@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Union
 from datetime import datetime
 from core.casing import camel_alias
 from services.order_rules import MAX_ORDER_LINES, ORDER_STATUSES
@@ -25,6 +25,19 @@ class OrderCheckUpdate(CamelModel):
     note: Optional[str] = None
 
 
+class ComboValueOut(CamelModel):
+    field_key: str
+    label: str
+    value: Union[int, str]
+
+
+class ComboSelectionOut(CamelModel):
+    """One item of a bought combo with what the buyer filled in (empty `values` = included, nothing to choose)."""
+    item_key: str
+    item_name: str
+    values: List[ComboValueOut] = []
+
+
 class OrderItem(CamelModel):
     id: str
     sku: str
@@ -35,6 +48,7 @@ class OrderItem(CamelModel):
     available: int
     colors: List[str]
     size: str
+    combo: Optional[List[ComboSelectionOut]] = None  # only for combo products
 
 
 class OrderEvent(CamelModel):
@@ -99,6 +113,8 @@ class OrderLineIn(CamelModel):
     quantity: int = Field(ge=1, le=1000)
     color: Optional[str] = None
     size: Optional[str] = None
+    # Combos only: {item_key: {field_key: value}} (sizes, chaqueta o saco, name and number on the shirt...).
+    combo_selections: Optional[Dict[str, Dict[str, Any]]] = None
 
 
 class CustomerIn(CamelModel):

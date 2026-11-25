@@ -12,6 +12,7 @@ from services.order_rules import (
     RESTOCK_STATUSES, ShopError, aggregate_quantities, can_transition, compute_totals, money,
 )
 from services.payment_request_service import PaymentRequestService
+from services.combo_rules import ComboError, installment_settings, validate_selections
 from services.product_rules import effective_price
 from api.schemas.orders import Order, OrderCreate, OrderUpdate, OrderCheckUpdate
 from api.schemas.payments import BulkPutPaymentRequest
@@ -118,6 +119,8 @@ class OrderService:
 
         order_items, priced = self._build_items(lines, products)
         totals = compute_totals(priced, payload.shipping, payload.discount)
+        # Combos may allow installments and a fixed due date (pretemporada); a normal product keeps the shop default.
+        payment_settings = installment_settings([products[l["product_id"]].get("combo") or None for l in lines])
 
         customer = payload.customer
         email = token_email or customer.email
@@ -160,7 +163,7 @@ class OrderService:
             raise ShopError("out_of_stock", "Stock insuficiente: otro pedido se llevo las ultimas unidades")
 
         try:
-            payment_request_id = self._create_payment_request_for_order(item, account_id)
+            payment_request_id = self._create_payment_request_for_order(item, account_id, payment_settings)
         except Exception:
             logger.exception("Payment request creation failed for order %s; cancelling", order_id)
             self._cancel_after_failure(item, account_id)
@@ -189,6 +192,7 @@ class OrderService:
         for line in lines:
             p = products[line["product_id"]]
             color, size = line.get("color"), line.get("size")
+            combo = self._combo_line(p, line)
             if p.get("colors") and color not in p["colors"]:
                 raise ShopError("invalid", f"Color invalido para {p['name']}")
             if p.get("sizes") and size not in p["sizes"]:
@@ -205,9 +209,27 @@ class OrderService:
                 "available": int(p.get("available", 0)),
                 "colors": [color] if color else [],
                 "size": size or "",
+                **({"combo": combo} if combo is not None else {}),
             })
             priced.append((unit, line["quantity"]))
         return order_items, priced
+
+    @staticmethod
+    def _combo_line(product: dict, line: dict):
+        """What the buyer filled in for a combo (validated), None for a normal product. A combo line is one combo:
+        each one carries its own sizes, name and number, so buying two means two lines."""
+        selections = line.get("combo_selections")
+        combo = product.get("combo")
+        if not combo:
+            if selections:
+                raise ShopError("invalid", f"{product['name']} no es un combo")
+            return None
+        if int(line["quantity"]) != 1:
+            raise ShopError("invalid", f"Cada combo {product['name']} se compra por separado (cantidad 1)")
+        try:
+            return validate_selections(combo, selections, product["name"])
+        except ComboError as exc:
+            raise ShopError("invalid", str(exc)) from None
 
     def _notify(self, fn, label: str) -> None:
         try:
@@ -339,7 +361,9 @@ class OrderService:
         refreshed = self.repo.get_by_id(order_id, account_id) or existing
         return Order.model_validate(refreshed)
 
-    def _create_payment_request_for_order(self, order_item: dict, account_id: str) -> Optional[str]:
+    def _create_payment_request_for_order(
+        self, order_item: dict, account_id: str, payment_settings: tuple = (False, None, None)
+    ) -> Optional[str]:
         customer = order_item.get("customer") or {}
         if not customer.get("email") or not customer.get("id"):
             return None
@@ -355,6 +379,9 @@ class OrderService:
         except ValueError:
             due_dt = datetime.now(timezone.utc) + timedelta(days=PAYMENT_DUE_DAYS_DEFAULT)
         due_date = due_dt.isoformat()
+        allow_installments, max_installments, combo_due = payment_settings
+        if combo_due and combo_due >= create_date[:10]:  # a past date would make the charge overdue at once
+            due_date = f"{combo_due}T23:59:59"
 
         description_items = ", ".join(
             f"{i.get('name', '')} x{i.get('quantity', 1)}" for i in (order_item.get("items") or [])
@@ -374,6 +401,8 @@ class OrderService:
             }],
             userPrice=total_amount,
             orderId=order_item["id"],
+            allowInstallments=allow_installments,
+            maxInstallments=max_installments,
         )
         created = self.payment_request_svc.bulk_create(bulk, account_id)
         if not created:
