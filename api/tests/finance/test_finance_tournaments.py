@@ -6,6 +6,7 @@ import pytest
 
 from api.schemas.finance_tournaments import (CreateFinanceTournament, FinanceTournamentChargesIn,
                                              UpdateFinanceTournament)
+from core.charge_subject import subject_attrs
 from repositories.ddb_session import payment_request_table
 from services.bank_account_service import FinanceError
 from services.finance_tournament_service import charge_id, compute_summary
@@ -17,10 +18,12 @@ from tests.finance.test_expenses_support import ACC, FOREIGN_WS, WS, build_env, 
 
 
 def put_pr(item_id, *, tournament_id=None, user_id=PAYEE, **kwargs):
-    """A stored payment request, optionally linked to a finance tournament."""
+    """A stored payment request, optionally linked to a finance tournament as the app links it (`tournament_id` and
+    the finance_tournament subject the charge list reads)."""
     item = _put_pr(item_id, user=user_id, **kwargs)
     if tournament_id:
         item["tournament_id"] = tournament_id
+        item.update(subject_attrs("finance_tournament", tournament_id))
         payment_request_table().put_item(Item=item)
     return item
 

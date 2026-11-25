@@ -20,8 +20,7 @@ class Repo:
         return None
 
 
-def test_endpoint_fines_carry_the_tournament_subject(finance_db, monkeypatch):
-    monkeypatch.delenv("CHARGE_SUBJECT_WRITES", raising=False)
+def test_endpoint_fines_carry_the_tournament_subject(finance_db):
     tournament = {"id": "t9", "name": "Copa", "payments_enabled": True, "rules": {"yellow_card_fee": 5000}}
     asyncio.run(create_tournament_match_charges(
         TournamentMatchChargesRequest(tournamentId="t9", matchId="m1"),

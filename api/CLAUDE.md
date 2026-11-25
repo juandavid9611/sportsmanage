@@ -51,8 +51,8 @@ reads and writes in `services/event_service.py` (`EventService`), routes in `api
 - Every event write checks `EventWrites` (`EVENT_WRITES=frozen` answers 503 during the migration freeze).
 - After each write `EventService` runs the Participation hooks (`ParticipationSync`, `EventLineupSync`) with the
   stored event before and after; they never fail the request.
-- `api/legacy_routes.py` + `core/legacy_wire.py` serve the old calendar, details and club-match routes from the
-  same events until R4; `tests/test_legacy_routes.py` replays the golden fixtures of the retired code.
+- The old calendar, details and club-match routes were removed in R4: `/events` is the only event API (old ids
+  still resolve through `EventRepo.resolve`).
 - `migrations/event_migration/` is the one-off copy into `ClubEvent` and its tooling (deleted in R5).
 - Guards: `tests/test_no_old_tables.py` (no code reads the retired tables or their switches) and
   `tests/test_no_tour_term.py` (the retired term stays out of the code; allowlist and history in `docs/NAMING.md`).

@@ -14,8 +14,8 @@ const DETECT = /(?<!walk)(?<!pho)tour(?!nament)/i;
 // The guided-tour onboarding (walktour feature, stored User.tour_preferences): lines that match are skipped.
 const STOP =
   /[Tt]our_?[Pp]references|tour-preferences|tourPrefs|[Ss]een(Invoice)?Tour|mark_tour_seen|tour_key|tourKey|tour_invoice_|tour-seen|[Tt]ourHelpers|handleTourCallback|markTourSeen/;
-// Files that may still hold the term: the legacy redirects (until R4), the walktour library, this guard.
-const ALLOW_FILES = new Set(['src/routes/legacy-paths.js', 'src/utils/no-tour-term.test.js']);
+// Files that may still hold the term: the walktour library and this guard (the legacy redirects went in R4).
+const ALLOW_FILES = new Set(['src/utils/no-tour-term.test.js']);
 const ALLOW_DIRS = ['src/components/walktour/'];
 const TEXT = /\.(js|jsx|ts|tsx|json|css|md)$/;
 

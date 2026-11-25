@@ -6,7 +6,7 @@ Ids (D3, D4): migrated events keep the read-model id (the details id, "cal_<cale
 uuid4 hex. `calendar_event_id` and `club_match_id` hold the legacy ids (sparse indexes resolve them). Absent values are
 omitted, never stored as None: they key sparse indexes.
 """
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
@@ -140,16 +140,10 @@ def _scores(value: Any) -> dict[str, int]:
     return out
 
 
-def _bookers(value: Any) -> dict[str, dict]:
-    if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in value.items()):
-        raise EventValidationError("bookers must map a user id to a booker.")
-    return value
-
-
-def _validate_fields(body: dict[str, Any], *, allow_bookers: bool = False) -> dict[str, Any]:
-    """The stored form of the given (non-None) body fields. `bookers` is only accepted for the legacy details body
-    (the old details update replaced the whole map); on /events the bookers change through RSVP and the booker patch."""
-    unknown = sorted(set(body) - BODY_FIELDS - ({"bookers"} if allow_bookers else set()))
+def _validate_fields(body: dict[str, Any]) -> dict[str, Any]:
+    """The stored form of the given (non-None) body fields. The bookers change through RSVP and the booker patch,
+    never through a body."""
+    unknown = sorted(set(body) - BODY_FIELDS)
     if unknown:
         raise EventValidationError(f"Unknown event fields: {', '.join(unknown)}.")
     out: dict[str, Any] = {}
@@ -178,8 +172,6 @@ def _validate_fields(body: dict[str, Any], *, allow_bookers: bool = False) -> di
             out[key] = value
         elif key == "scores":
             out[key] = _scores(value)
-        elif key == "bookers":
-            out[key] = _bookers(value)
         elif key == "type":
             if value not in EVENT_TYPES:
                 raise EventValidationError(f"type must be one of {', '.join(EVENT_TYPES)}.")
@@ -216,22 +208,11 @@ def _service_category(category: Any) -> Any:
     return "match" if category == "friendly" else category
 
 
-def details_defaults(event: dict[str, Any]) -> dict[str, Any]:
-    """The fields the old builder gave every new details record, for the ones `event` lacks (an event that gets
-    details later, such as a competition match put on the calendar, gets what the old code created then)."""
-    defaults = {
-        "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "content": "", "tags": [], "publish": "draft",
-        "staff": [], "services": _dedup([SERVICE_BY_GROUP.get(event.get("workspace_id")),
-                                         _service_category(event.get("category"))]),
-    }
-    return {k: v for k, v in defaults.items() if event.get(k) is None}
-
-
 def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
-              has_details: bool = True, allow_bookers: bool = False) -> dict[str, Any]:
+              has_details: bool = True) -> dict[str, Any]:
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
     event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
-    fields = _validate_fields(body, allow_bookers=allow_bookers)
+    fields = _validate_fields(body)
     fields["type"] = event_type(fields.get("category"))  # no category: type other, no category stored (as before)
     if fields["type"] == "training":
         fields["title"] = training_title(fields.get("start_at"))  # a typed title is ignored
@@ -267,11 +248,11 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
     return {k: v for k, v in item.items() if v is not None}
 
 
-def update_fields(body: dict[str, Any], existing: dict[str, Any], *, allow_bookers: bool = False) -> dict[str, Any]:
+def update_fields(body: dict[str, Any], existing: dict[str, Any]) -> dict[str, Any]:
     """The changes an update body makes to `existing`: {attribute: value}, where None means REMOVE. A None in the
     body leaves the attribute as is (the old PUT semantics); "" removes `end_at` or `competition_id`. The workspace
     of an event never changes."""
-    fields = _validate_fields(body, allow_bookers=allow_bookers)
+    fields = _validate_fields(body)
     workspace = fields.pop("workspace_id", None)
     if workspace is not None and workspace != existing.get("workspace_id"):
         raise EventValidationError("An event cannot move to another workspace.")
@@ -397,15 +378,6 @@ LINEUP_STAT_COUNTERS = {"goals": "goals", "assists": "assists"}
 LINEUP_STAT_FLAGS = {"mvp": "mvp", "late": "late", "yellowCard": "yellow_card", "redCard": "red_card"}
 LINEUP_STAT_KEYS = (*LINEUP_STAT_COUNTERS.values(), *LINEUP_STAT_FLAGS.values())
 MAX_STAT_COUNT = 99
-
-
-def validate_match_date(value: str) -> str:
-    """A legacy match date "YYYY-MM-DD"."""
-    try:
-        date.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise EventValidationError(f"Invalid match date '{value}', expected YYYY-MM-DD")
-    return value
 
 
 def parse_lineup_stat(name: str, value: str) -> tuple[str, int | bool]:

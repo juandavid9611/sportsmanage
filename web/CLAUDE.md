@@ -35,7 +35,9 @@ revalidates the cached `/events` keys) and reads it through the pure views of `s
 (calendar item, details view model, engagement match row; `node --test`). A competition match IS an event with
 `competition_id` (created off the calendar with `competition_only=true`, removed with
 `DELETE /events/{id}/competition`). `GET /events` needs workspace membership: an account admin who is not a member gets 403 and the
-lists stay empty. See `docs/NAMING.md`.
+lists stay empty. The event pages live under `/dashboard/events/*` (`paths.dashboard.events`); the old-path
+redirects were removed in R4. `src/utils/no-tour-term.test.js` (`node --test`) keeps the retired term out of
+`web/src` (only the guided-tour onboarding family and `components/walktour/**` may say it). See `docs/NAMING.md`.
 - `src/pages/` — thin route-level wrappers that render sections
 - `src/routes/sections/` — route definitions
 - `src/components/` — shared, reusable UI primitives
