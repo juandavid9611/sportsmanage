@@ -13,10 +13,13 @@ const CALENDAR_ENDPOINT = endpoints.calendar;
 // GET /events (the Event read model) lists are refreshed after every calendar write. The Event index can trail the
 // write by a moment, so they are revalidated shortly after instead of immediately.
 const EVENTS_SETTLE_MS = 1500;
+const EVENTS_SETTLE_AGAIN_MS = 5000;
 const isEventsKey = (key) => typeof key === 'string' && key.startsWith(`${endpoints.events}?`);
 
+// Twice (1.5 s and 5 s): sturdier against a slow index. A no-op when no /events key is cached (flag off).
 function revalidateEventLists() {
   setTimeout(() => mutate(isEventsKey), EVENTS_SETTLE_MS);
+  setTimeout(() => mutate(isEventsKey), EVENTS_SETTLE_AGAIN_MS);
 }
 
 const swrOptions = {

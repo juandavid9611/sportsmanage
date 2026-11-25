@@ -2,7 +2,12 @@ import useSWR from 'swr';
 import { useMemo } from 'react';
 
 import axios, { endpoints } from 'src/utils/axios';
-import { toCalendarItems, startOfLocalDayIso, eventsReadsEnabled } from 'src/utils/event-view';
+import {
+  toCalendarItems,
+  startOfLocalDayIso,
+  eventsReadsEnabled,
+  shouldRetryEventsError,
+} from 'src/utils/event-view';
 
 import { useGetEvents } from './calendar';
 
@@ -13,7 +18,12 @@ const OVERRIDE_KEY = 'sm:events-reads'; // per-browser override: localStorage.se
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
-const swrOptions = { revalidateIfStale: true, revalidateOnFocus: true, revalidateOnReconnect: true };
+const swrOptions = {
+  revalidateIfStale: true,
+  revalidateOnFocus: true,
+  revalidateOnReconnect: true,
+  shouldRetryOnError: shouldRetryEventsError,
+};
 
 function readOverride() {
   try {
@@ -39,7 +49,9 @@ async function fetchAllPages(url) {
     cursor = res.data?.next_cursor;
     if (!cursor) return items;
   }
-  throw new Error('Too many event pages');
+  const tooMany = new Error('Too many event pages');
+  tooMany.permanent = true;
+  throw tooMany;
 }
 
 // Upcoming events of a workspace (from local midnight today), in the GET /calendar item shape.

@@ -426,6 +426,10 @@ the sources.
   listed; the window starts at local midnight today (the card hides older events
   anyway); `tourId`/`clubMatchId` are the paired ids only; `createTour` is not
   carried; `start`/`end` are always epoch ms.
+- Events more than 366 days ahead are dropped by `/events` but shown by `/calendar`.
+- `/calendar` items whose `start` is an ISO string are hidden on the card today (the
+  card compares `start >= Date`, which is false for a string) but appear via
+  `/events` because `start` is now numeric: a visible bug fix.
 
 **Operator scripts** (`api/migrations/`), both print the Calendar, Tour,
 ClubMatch and Event table names first and exit with code 2 when they belong to

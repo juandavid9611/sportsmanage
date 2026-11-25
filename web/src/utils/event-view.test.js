@@ -8,6 +8,7 @@ import {
   toCalendarItems,
   startOfLocalDayIso,
   eventsReadsEnabled,
+  shouldRetryEventsError,
   patchEventParticipation,
 } from './event-view.js';
 /* eslint-enable import/extensions */
@@ -98,4 +99,26 @@ test('optimistic participation patch adds and removes only the current user', ()
   assert.deepEqual(patchEventParticipation([EVENT], 'other', user, true), [EVENT]);
   assert.equal(patchEventParticipation(undefined, 'c1', user, true), undefined);
   assert.deepEqual(EVENT.participants, { u1: 'Ana' }); // inputs are not mutated
+});
+
+test('patch keeps the name of a user already present', () => {
+  const user = { id: 'u1', displayName: 'Otro' };
+  const [same] = patchEventParticipation([EVENT], 'c1', user, true);
+  assert.deepEqual(same.participants, { u1: 'Ana' });
+});
+
+test('participants null defaults to an empty map', () => {
+  assert.deepEqual(toCalendarItem({ ...EVENT, participants: null }).participants, {});
+});
+
+test('an unparseable start_at is dropped from the list', () => {
+  const bad = { ...EVENT, calendar_event_id: 'c5', start_at: 'not a date' };
+  assert.deepEqual(toCalendarItems([bad, EVENT]).map((e) => e.id), ['c1']);
+});
+
+test('retry predicate: permanent errors are not retried', () => {
+  [403, 404, 503].forEach((status) => assert.equal(shouldRetryEventsError({ status }), false));
+  assert.equal(shouldRetryEventsError({ permanent: true }), false);
+  assert.equal(shouldRetryEventsError({ status: 500 }), true);
+  assert.equal(shouldRetryEventsError(new Error('network')), true);
 });

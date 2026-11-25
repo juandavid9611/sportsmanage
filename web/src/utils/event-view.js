@@ -30,6 +30,7 @@ export function toCalendarItems(events) {
   return (events || [])
     .filter((event) => !!event.calendar_event_id && !!event.start_at)
     .map(toCalendarItem)
+    .filter((item) => Number.isFinite(item.start))
     .sort((a, b) => a.start - b.start);
 }
 
@@ -61,4 +62,11 @@ export function patchEventParticipation(events, calendarId, user, value) {
     }
     return { ...event, participants };
   });
+}
+
+// SWR retry predicate for the /events list: permanent failures (403, 404, 503, the page-limit error) are not
+// retried (the hook falls back to /calendar at once); anything else keeps SWR's default retry.
+export function shouldRetryEventsError(error) {
+  if (error?.permanent) return false;
+  return ![403, 404, 503].includes(error?.status);
 }
