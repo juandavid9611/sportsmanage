@@ -8,7 +8,6 @@ import { iconButtonClasses } from '@mui/material/IconButton';
 import { useBoolean } from 'src/hooks/use-boolean';
 
 import { CONFIG } from 'src/config-global';
-
 import { _contacts, _notifications } from 'src/_mock';
 import { varAlpha, stylesMode } from 'src/theme/styles';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -23,13 +22,13 @@ import { useAuthContext } from 'src/auth/hooks';
 import { Main } from './main';
 import { NavMobile } from './nav-mobile';
 import { layoutClasses } from '../classes';
-import { filterNavByAccountType } from '../nav-filter';
-import { filterClubNav, isAreaNavEnabled } from '../nav-areas';
 import { NavVertical } from './nav-vertical';
 import { NavHorizontal } from './nav-horizontal';
 import { _account } from '../config-nav-account';
 import { HeaderBase } from '../core/header-base';
+import { filterNavByAccountType } from '../nav-filter';
 import { LayoutSection } from '../core/layout-section';
+import { filterClubNav, isAreaNavEnabled } from '../nav-areas';
 import { getTeamOwnerNavData } from '../config-nav-team-owner';
 import { getClubAreaNavData, getNavData as getDashboardNavData } from '../config-nav-dashboard';
 
