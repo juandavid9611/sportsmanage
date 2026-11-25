@@ -222,3 +222,47 @@ def test_same_environment_needs_every_table_in_the_same_stack():
     assert same_environment("jmanage-dev-Tour", "jmanage-dev-Event", "jmanage-dev-Calendar")
     assert same_environment("jmanage-Tour", "jmanage-Event")
     assert not same_environment("jmanage-dev-Tour", "jmanage-Event")
+
+
+# ── step 2 web reads: description, color, RSVP list (Calendar only) ──
+
+def test_description_color_and_participants_come_from_the_calendar_only():
+    item = build_event(Sources(cal(description="Traer peto", color="#00AB55", participants={"u1": "Ana", "u2": "Luis"}),
+                               tour(description="tour text", color="#FF0000"), match()), NOW)
+    assert item["description"] == "Traer peto" and item["color"] == "#00AB55"
+    assert item["participants"] == {"u1": "Ana", "u2": "Luis"}
+
+
+def test_empty_or_malformed_participants_and_blank_texts_are_omitted():
+    for raw in ({}, None, ["u1"], "u1"):
+        item = build_event(Sources(cal(participants=raw, description="", color=None)), NOW)
+        assert not {"participants", "description", "color"} & item.keys()
+
+
+def test_participant_names_are_kept_as_strings():
+    item = build_event(Sources(cal(participants={"u1": None, "u2": "Luis"})), NOW)
+    assert item["participants"] == {"u1": "", "u2": "Luis"}
+
+
+def test_tour_only_and_match_only_events_have_no_rsvp_fields():
+    for sources in (Sources(tour=tour(calendar_event_id=None)), Sources(match=match(calendar_event_id=None))):
+        assert not {"participants", "description", "color"} & build_event(sources, NOW).keys()
+
+
+def test_the_new_fields_are_compared_by_the_reconcile():
+    assert {"description", "color", "participants"} <= set(EVENT_FIELDS)
+    expected = [build_event(Sources(cal(participants={"u1": "Ana"})), NOW)]
+    stored = [build_event(Sources(cal(participants={})), NOW)]
+    assert compare(expected, stored)["different"] == [("cal_c1", {"participants": ({"u1": "Ana"}, None)})]
+
+
+def test_non_string_participant_names_and_non_string_texts_are_dropped():
+    item = build_event(Sources(cal(participants={"u1": {"x": 1}, "u2": Decimal("3"), "u3": "Luis"},
+                                   description={"a": 1}, color=Decimal("5"))), NOW)
+    assert item["participants"] == {"u3": "Luis"}
+    assert "description" not in item and "color" not in item
+
+
+def test_blank_whitespace_texts_are_omitted():
+    item = build_event(Sources(cal(description="   ", color="\n")), NOW)
+    assert "description" not in item and "color" not in item

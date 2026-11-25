@@ -147,6 +147,10 @@ class CalendarService:
             {"participants": participants}
         )
         
+        # The RSVP list is mirrored on the Event (a read model of the card fields). Best-effort; an RSVP never
+        # changes links or lineups, so the lineup resync is skipped.
+        self._refresh_event(account_id, calendar_ids=[calendar_event_id], lineups=False)
+
         tour_id = existing.get("tour_id")
         if tour_id:
             tour = self.tour_svc.get(tour_id, account_id)
@@ -290,12 +294,13 @@ class CalendarService:
             return self._link_match(new_match, event_id, account_id)  # date/rival sync happens after the update
         return None
 
-    def _refresh_event(self, account_id: str, *, calendar_ids=(), tour_ids=(), match_ids=()) -> None:
+    def _refresh_event(self, account_id: str, *, calendar_ids=(), tour_ids=(), match_ids=(), lineups=True) -> None:
         """Rebuild the Events of the touched sources. Best-effort: never reaches the request."""
         if self.event_sync is None:
             return
         try:
-            self.event_sync.refresh(account_id, calendar_ids=calendar_ids, tour_ids=tour_ids, match_ids=match_ids)
+            self.event_sync.refresh(account_id, calendar_ids=calendar_ids, tour_ids=tour_ids, match_ids=match_ids,
+                                    lineups=lineups)
         except Exception:  # noqa: BLE001 - the mirror must never break the request
             logger.warning("event mirror failed", exc_info=True)
 

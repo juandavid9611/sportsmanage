@@ -88,3 +88,10 @@ def test_sources_read_fresh_and_tenant_checked(finance_db):
     assert sources.get("calendar", "c1", "acc1")["tour_id"] == "t1"
     assert sources.get("tour", "t1", "acc1") is None
     assert sources.get("match", "nope", "acc1") is None
+
+
+def test_upsert_removes_the_rsvp_fields_when_the_calendar_no_longer_has_them(repo):
+    repo.upsert(match_event(participants={"u1": "Ana"}, color="#00AB55", description="Traer peto"))
+    repo.upsert(match_event(synced_at=LATER))
+    stored = repo.get("t1", "acc1")
+    assert not {"participants", "color", "description"} & stored.keys()
