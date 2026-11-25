@@ -1,0 +1,2851 @@
+{
+ "account_id": "acc1",
+ "competition": {
+  "account_id": "acc1",
+  "id": "ct1",
+  "name": "Liga",
+  "workspace_id": "ws1"
+ },
+ "events": [
+  {
+   "account_id": "acc1",
+   "all_day": false,
+   "app_written_at": "2026-10-01T15:00:00+00:00",
+   "bookers": {
+    "u1": {
+     "approved": true,
+     "assists": 1,
+     "avatarUrl": null,
+     "goals": 2,
+     "guests": 1,
+     "id": "u1",
+     "late": false,
+     "mvp": false,
+     "name": "Ana",
+     "redCard": false,
+     "yellowCard": false
+    },
+    "u2": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 0,
+     "guests": 1,
+     "id": "u2",
+     "late": false,
+     "mvp": false,
+     "name": "Beto",
+     "redCard": false,
+     "yellowCard": false
+    },
+    "u3": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 1,
+     "guests": 1,
+     "id": "u3",
+     "late": true,
+     "mvp": false,
+     "name": "Caro",
+     "redCard": false,
+     "yellowCard": false
+    },
+    "u6": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 0,
+     "guests": 1,
+     "id": "u6",
+     "late": false,
+     "mvp": false,
+     "name": "Fede",
+     "redCard": false,
+     "yellowCard": false
+    }
+   },
+   "calendar_event_id": "m1",
+   "category": "match",
+   "club_match_id": "m1",
+   "competition_id": "ct1",
+   "content": "",
+   "created_at": "2026-10-01T15:00:00+00:00",
+   "has_details": true,
+   "id": "m1",
+   "images": [],
+   "lineup": {
+    "entries": [
+     {
+      "assists": 1,
+      "called_up": true,
+      "goals": 3,
+      "minutes": 90,
+      "roster_entry_id": "r1",
+      "status": "titular"
+     },
+     {
+      "called_up": true,
+      "goals": 1,
+      "minutes": 30,
+      "mvp": true,
+      "roster_entry_id": "r2",
+      "status": "suplente"
+     },
+     {
+      "called_up": true,
+      "minutes": 20,
+      "roster_entry_id": "r6",
+      "status": "suplente"
+     },
+     {
+      "assists": 1,
+      "called_up": true,
+      "minutes": 90,
+      "roster_entry_id": "r7",
+      "status": "titular",
+      "yellow_card": true
+     }
+    ],
+    "saved_at": "2026-10-01T15:00:00+00:00"
+   },
+   "opponent": "Rojos",
+   "participants": {
+    "u1": "Ana",
+    "u2": "Beto",
+    "u6": "Fede"
+   },
+   "publish": "draft",
+   "scores": {
+    "away": 0,
+    "home": 0
+   },
+   "services": [],
+   "staff": [],
+   "start_at": "2026-10-04T15:00:00+00:00",
+   "tags": [],
+   "title": "vs Rojos",
+   "type": "match",
+   "updated_at": "2026-10-01T15:00:00+00:00",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "all_day": false,
+   "app_written_at": "2026-10-01T15:00:00+00:00",
+   "bookers": {
+    "u1": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 0,
+     "guests": 1,
+     "id": "u1",
+     "late": false,
+     "mvp": false,
+     "name": "Ana",
+     "redCard": false,
+     "yellowCard": false
+    }
+   },
+   "calendar_event_id": "t1",
+   "category": "training",
+   "content": "",
+   "created_at": "2026-10-01T15:00:00+00:00",
+   "has_details": true,
+   "id": "t1",
+   "images": [],
+   "participants": {
+    "u1": "Ana"
+   },
+   "publish": "draft",
+   "scores": {
+    "away": 0,
+    "home": 0
+   },
+   "services": [],
+   "staff": [],
+   "start_at": "2026-10-02T23:00:00+00:00",
+   "tags": [],
+   "title": "Entrenamiento",
+   "type": "training",
+   "updated_at": "2026-10-01T15:00:00+00:00",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "all_day": false,
+   "app_written_at": "2026-10-01T15:00:00+00:00",
+   "calendar_event_id": "c1",
+   "category": "other",
+   "content": "",
+   "created_at": "2026-10-01T15:00:00+00:00",
+   "has_details": false,
+   "id": "c1",
+   "images": [],
+   "participants": {
+    "u2": "Beto"
+   },
+   "publish": "draft",
+   "scores": {
+    "away": 0,
+    "home": 0
+   },
+   "services": [],
+   "staff": [],
+   "start_at": "2026-10-03T23:00:00+00:00",
+   "tags": [],
+   "title": "Asado",
+   "type": "other",
+   "updated_at": "2026-10-01T15:00:00+00:00",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "all_day": false,
+   "app_written_at": "2026-10-01T15:00:00+00:00",
+   "bookers": {},
+   "category": "match",
+   "club_match_id": "m2",
+   "competition_id": "ct1",
+   "content": "",
+   "created_at": "2026-10-01T15:00:00+00:00",
+   "has_details": false,
+   "id": "m2",
+   "images": [],
+   "lineup": {
+    "entries": [
+     {
+      "called_up": true,
+      "goals": 3,
+      "minutes": 90,
+      "roster_entry_id": "r2",
+      "status": "titular"
+     },
+     {
+      "called_up": false,
+      "minutes": 0,
+      "roster_entry_id": "r1",
+      "status": ""
+     }
+    ],
+    "saved_at": "2026-10-01T15:00:00+00:00"
+   },
+   "opponent": "Rojos",
+   "participants": {},
+   "publish": "draft",
+   "scores": {
+    "away": 0,
+    "home": 0
+   },
+   "services": [],
+   "staff": [],
+   "start_at": "2026-10-11T15:00:00+00:00",
+   "tags": [],
+   "title": "vs Azules",
+   "type": "match",
+   "updated_at": "2026-10-01T15:00:00+00:00",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "all_day": false,
+   "app_written_at": "2026-10-01T15:00:00+00:00",
+   "bookers": {},
+   "calendar_event_id": "m3",
+   "category": "match",
+   "club_match_id": "m3",
+   "competition_id": "ct1",
+   "content": "",
+   "created_at": "2026-10-01T15:00:00+00:00",
+   "has_details": true,
+   "id": "m3",
+   "images": [],
+   "opponent": "Rojos",
+   "participants": {},
+   "publish": "draft",
+   "scores": {
+    "away": 0,
+    "home": 0
+   },
+   "services": [],
+   "staff": [],
+   "start_at": "2026-10-18T15:00:00+00:00",
+   "tags": [],
+   "title": "vs Verdes",
+   "type": "match",
+   "updated_at": "2026-10-01T15:00:00+00:00",
+   "workspace_id": "ws1"
+  }
+ ],
+ "now": "2026-11-25T10:00:00+00:00",
+ "operations": {
+  "attendance_patch_counter": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 3,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "name": "goals",
+    "op": "attendance_patch",
+    "user": "u2",
+    "value": "3"
+   },
+   "error": null
+  },
+  "attendance_patch_flag": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": true
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "name": "yellowCard",
+    "op": "attendance_patch",
+    "user": "u2",
+    "value": "true"
+   },
+   "error": null
+  },
+  "attendance_patch_present": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": false,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "name": "approved",
+    "op": "attendance_patch",
+    "user": "u2",
+    "value": "false"
+   },
+   "error": null
+  },
+  "attendance_patch_unknown_field": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "name": "name",
+    "op": "attendance_patch",
+    "user": "u2",
+    "value": "x"
+   },
+   "error": "EventValidationError"
+  },
+  "attendance_patch_without_record": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "name": "goals",
+    "op": "attendance_patch",
+    "user": "u5",
+    "value": "1"
+   },
+   "error": "EventValidationError"
+  },
+  "delete_event": {
+   "after": {
+    "m1": null
+   },
+   "call": {
+    "event": "m1",
+    "op": "delete"
+   },
+   "error": null
+  },
+  "lineup_save": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 80,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": false,
+        "goals": 1,
+        "minutes": 0,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": ""
+       },
+       {
+        "called_up": true,
+        "minutes": 10,
+        "roster_entry_id": "r3",
+        "status": "suplente"
+       }
+      ],
+      "saved_at": "2026-11-25T10:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "entries": [
+     {
+      "called_up": true,
+      "minutes": 80,
+      "roster_entry_id": "r1",
+      "status": "titular"
+     },
+     {
+      "called_up": false,
+      "minutes": 0,
+      "roster_entry_id": "r2",
+      "status": ""
+     },
+     {
+      "called_up": true,
+      "minutes": 10,
+      "roster_entry_id": "r3",
+      "status": "suplente"
+     }
+    ],
+    "event": "m1",
+    "op": "lineup_save"
+   },
+   "error": null
+  },
+  "lineup_save_duplicate_entry": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "entries": [
+     {
+      "called_up": true,
+      "minutes": 0,
+      "roster_entry_id": "r1",
+      "status": ""
+     },
+     {
+      "called_up": false,
+      "minutes": 0,
+      "roster_entry_id": "r1",
+      "status": ""
+     }
+    ],
+    "event": "m1",
+    "op": "lineup_save"
+   },
+   "error": "EventValidationError"
+  },
+  "lineup_save_empty": {
+   "after": {
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [],
+      "saved_at": "2026-11-25T10:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "entries": [],
+    "event": "m2",
+    "op": "lineup_save"
+   },
+   "error": null
+  },
+  "lineup_save_new_match": {
+   "after": {
+    "m3": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r2",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "minutes": 45,
+        "roster_entry_id": "r1",
+        "status": "suplente"
+       }
+      ],
+      "saved_at": "2026-11-25T10:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "entries": [
+     {
+      "called_up": true,
+      "minutes": 90,
+      "roster_entry_id": "r2",
+      "status": "titular"
+     },
+     {
+      "called_up": true,
+      "minutes": 45,
+      "roster_entry_id": "r1",
+      "status": "suplente"
+     }
+    ],
+    "event": "m3",
+    "op": "lineup_save"
+   },
+   "error": null
+  },
+  "lineup_save_not_a_competition_match": {
+   "after": {
+    "t1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": null,
+     "participants": {
+      "u1": "Ana"
+     }
+    }
+   },
+   "call": {
+    "entries": [],
+    "event": "t1",
+    "op": "lineup_save"
+   },
+   "error": "EventValidationError"
+  },
+  "lineup_save_unknown_entry": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "entries": [
+     {
+      "called_up": true,
+      "minutes": 0,
+      "roster_entry_id": "r9",
+      "status": ""
+     }
+    ],
+    "event": "m1",
+    "op": "lineup_save"
+   },
+   "error": "EventValidationError"
+  },
+  "lineup_stat_patch_guest": {
+   "after": {
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "goals": 2,
+        "minutes": 90,
+        "roster_entry_id": "r2",
+        "status": "titular"
+       },
+       {
+        "called_up": false,
+        "minutes": 0,
+        "roster_entry_id": "r1",
+        "status": ""
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "event": "m2",
+    "name": "goals",
+    "op": "lineup_stat_patch",
+    "roster_entry_id": "r2",
+    "value": "2"
+   },
+   "error": null
+  },
+  "lineup_stat_patch_guest_flag": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": false,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "name": "mvp",
+    "op": "lineup_stat_patch",
+    "roster_entry_id": "r2",
+    "value": "false"
+   },
+   "error": null
+  },
+  "lineup_stat_patch_not_called_up": {
+   "after": {
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r2",
+        "status": "titular"
+       },
+       {
+        "called_up": false,
+        "minutes": 0,
+        "roster_entry_id": "r1",
+        "status": ""
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "event": "m2",
+    "name": "goals",
+    "op": "lineup_stat_patch",
+    "roster_entry_id": "r1",
+    "value": "1"
+   },
+   "error": "EventValidationError"
+  },
+  "lineup_stat_patch_out_of_range": {
+   "after": {
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r2",
+        "status": "titular"
+       },
+       {
+        "called_up": false,
+        "minutes": 0,
+        "roster_entry_id": "r1",
+        "status": ""
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "event": "m2",
+    "name": "goals",
+    "op": "lineup_stat_patch",
+    "roster_entry_id": "r2",
+    "value": "100"
+   },
+   "error": "EventValidationError"
+  },
+  "remove_from_competition_bare_match": {
+   "after": {
+    "m2": null
+   },
+   "call": {
+    "event": "m2",
+    "op": "remove_from_competition"
+   },
+   "error": null
+  },
+  "remove_from_competition_on_the_calendar": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": null,
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "remove_from_competition"
+   },
+   "error": null
+  },
+  "rename_guest": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    },
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r2",
+        "status": "titular"
+       },
+       {
+        "called_up": false,
+        "minutes": 0,
+        "roster_entry_id": "r1",
+        "status": ""
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "competition": "ct1",
+    "name": "Nuevo",
+    "op": "rename_guest",
+    "roster_entry_id": "r2"
+   },
+   "error": null
+  },
+  "rsvp_no_called_up": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "rsvp",
+    "user": "u6",
+    "value": false
+   },
+   "error": null
+  },
+  "rsvp_no_not_signed_up": {
+   "after": {
+    "t1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": null,
+     "participants": {
+      "u1": "Ana"
+     }
+    }
+   },
+   "call": {
+    "event": "t1",
+    "op": "rsvp",
+    "user": "u2",
+    "value": false
+   },
+   "error": null
+  },
+  "rsvp_no_untouched": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "rsvp",
+    "user": "u2",
+    "value": false
+   },
+   "error": null
+  },
+  "rsvp_no_with_recorded_data": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "rsvp",
+    "user": "u1",
+    "value": false
+   },
+   "error": null
+  },
+  "rsvp_yes_after_a_kept_withdrawal": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u3": "Caro",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "rsvp",
+    "user": "u3",
+    "value": true
+   },
+   "error": null
+  },
+  "rsvp_yes_again": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "rsvp",
+    "user": "u1",
+    "value": true
+   },
+   "error": null
+  },
+  "rsvp_yes_new_user": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u5": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u5",
+       "late": false,
+       "mvp": false,
+       "name": "Eva",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u5": "Eva",
+      "u6": "Fede"
+     }
+    }
+   },
+   "call": {
+    "event": "m1",
+    "op": "rsvp",
+    "user": "u5",
+    "value": true
+   },
+   "error": null
+  },
+  "rsvp_yes_training": {
+   "after": {
+    "t1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": null,
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto"
+     }
+    }
+   },
+   "call": {
+    "event": "t1",
+    "op": "rsvp",
+    "user": "u2",
+    "value": true
+   },
+   "error": null
+  },
+  "rsvp_yes_without_details": {
+   "after": {
+    "c1": {
+     "bookers": null,
+     "lineup": null,
+     "participants": {
+      "u2": "Beto",
+      "u5": "Eva"
+     }
+    }
+   },
+   "call": {
+    "event": "c1",
+    "op": "rsvp",
+    "user": "u5",
+    "value": true
+   },
+   "error": null
+  },
+  "strip_roster_entry_guest": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "assists": 1,
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r1",
+        "status": "titular"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    },
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": false,
+        "minutes": 0,
+        "roster_entry_id": "r1",
+        "status": ""
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {}
+    },
+    "m3": {
+     "bookers": {},
+     "lineup": null,
+     "participants": {}
+    }
+   },
+   "call": {
+    "competition": "ct1",
+    "op": "strip_roster_entry",
+    "roster_entry_id": "r2"
+   },
+   "error": null
+  },
+  "strip_roster_entry_user": {
+   "after": {
+    "m1": {
+     "bookers": {
+      "u1": {
+       "approved": true,
+       "assists": 1,
+       "avatarUrl": null,
+       "goals": 2,
+       "guests": 1,
+       "id": "u1",
+       "late": false,
+       "mvp": false,
+       "name": "Ana",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u2": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u2",
+       "late": false,
+       "mvp": false,
+       "name": "Beto",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u3": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 1,
+       "guests": 1,
+       "id": "u3",
+       "late": true,
+       "mvp": false,
+       "name": "Caro",
+       "redCard": false,
+       "yellowCard": false
+      },
+      "u6": {
+       "approved": true,
+       "assists": 0,
+       "avatarUrl": null,
+       "goals": 0,
+       "guests": 1,
+       "id": "u6",
+       "late": false,
+       "mvp": false,
+       "name": "Fede",
+       "redCard": false,
+       "yellowCard": false
+      }
+     },
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "goals": 1,
+        "minutes": 30,
+        "mvp": true,
+        "roster_entry_id": "r2",
+        "status": "suplente"
+       },
+       {
+        "called_up": true,
+        "minutes": 20,
+        "roster_entry_id": "r6",
+        "status": "suplente"
+       },
+       {
+        "assists": 1,
+        "called_up": true,
+        "minutes": 90,
+        "roster_entry_id": "r7",
+        "status": "titular",
+        "yellow_card": true
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {
+      "u1": "Ana",
+      "u2": "Beto",
+      "u6": "Fede"
+     }
+    },
+    "m2": {
+     "bookers": {},
+     "lineup": {
+      "entries": [
+       {
+        "called_up": true,
+        "goals": 3,
+        "minutes": 90,
+        "roster_entry_id": "r2",
+        "status": "titular"
+       }
+      ],
+      "saved_at": "2026-10-01T15:00:00+00:00"
+     },
+     "participants": {}
+    }
+   },
+   "call": {
+    "competition": "ct1",
+    "op": "strip_roster_entry",
+    "roster_entry_id": "r1"
+   },
+   "error": null
+  }
+ },
+ "roster": [
+  {
+   "account_id": "acc1",
+   "id": "r1",
+   "tournament_id": "ct1",
+   "user_id": "u1",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "guest_name": "Invitado",
+   "id": "r2",
+   "tournament_id": "ct1",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "id": "r3",
+   "tournament_id": "ct1",
+   "user_id": "u3",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "id": "r6",
+   "tournament_id": "ct1",
+   "user_id": "u6",
+   "workspace_id": "ws1"
+  },
+  {
+   "account_id": "acc1",
+   "id": "r7",
+   "tournament_id": "ct1",
+   "user_id": "u7",
+   "workspace_id": "ws1"
+  }
+ ],
+ "users": {
+  "u1": "Ana",
+  "u2": "Beto",
+  "u3": "Caro",
+  "u5": "Eva",
+  "u6": "Fede",
+  "u7": "Gabi"
+ },
+ "views": {
+  "c1": {
+   "bookers": null,
+   "lineup": null,
+   "participants": {
+    "u2": "Beto"
+   }
+  },
+  "m1": {
+   "bookers": {
+    "u1": {
+     "approved": true,
+     "assists": 1,
+     "avatarUrl": null,
+     "goals": 2,
+     "guests": 1,
+     "id": "u1",
+     "late": false,
+     "mvp": false,
+     "name": "Ana",
+     "redCard": false,
+     "yellowCard": false
+    },
+    "u2": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 0,
+     "guests": 1,
+     "id": "u2",
+     "late": false,
+     "mvp": false,
+     "name": "Beto",
+     "redCard": false,
+     "yellowCard": false
+    },
+    "u3": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 1,
+     "guests": 1,
+     "id": "u3",
+     "late": true,
+     "mvp": false,
+     "name": "Caro",
+     "redCard": false,
+     "yellowCard": false
+    },
+    "u6": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 0,
+     "guests": 1,
+     "id": "u6",
+     "late": false,
+     "mvp": false,
+     "name": "Fede",
+     "redCard": false,
+     "yellowCard": false
+    }
+   },
+   "lineup": {
+    "entries": [
+     {
+      "assists": 1,
+      "called_up": true,
+      "goals": 3,
+      "minutes": 90,
+      "roster_entry_id": "r1",
+      "status": "titular"
+     },
+     {
+      "called_up": true,
+      "goals": 1,
+      "minutes": 30,
+      "mvp": true,
+      "roster_entry_id": "r2",
+      "status": "suplente"
+     },
+     {
+      "called_up": true,
+      "minutes": 20,
+      "roster_entry_id": "r6",
+      "status": "suplente"
+     },
+     {
+      "assists": 1,
+      "called_up": true,
+      "minutes": 90,
+      "roster_entry_id": "r7",
+      "status": "titular",
+      "yellow_card": true
+     }
+    ],
+    "saved_at": "2026-10-01T15:00:00+00:00"
+   },
+   "participants": {
+    "u1": "Ana",
+    "u2": "Beto",
+    "u6": "Fede"
+   }
+  },
+  "m2": {
+   "bookers": {},
+   "lineup": {
+    "entries": [
+     {
+      "called_up": true,
+      "goals": 3,
+      "minutes": 90,
+      "roster_entry_id": "r2",
+      "status": "titular"
+     },
+     {
+      "called_up": false,
+      "minutes": 0,
+      "roster_entry_id": "r1",
+      "status": ""
+     }
+    ],
+    "saved_at": "2026-10-01T15:00:00+00:00"
+   },
+   "participants": {}
+  },
+  "m3": {
+   "bookers": {},
+   "lineup": null,
+   "participants": {}
+  },
+  "t1": {
+   "bookers": {
+    "u1": {
+     "approved": true,
+     "assists": 0,
+     "avatarUrl": null,
+     "goals": 0,
+     "guests": 1,
+     "id": "u1",
+     "late": false,
+     "mvp": false,
+     "name": "Ana",
+     "redCard": false,
+     "yellowCard": false
+    }
+   },
+   "lineup": null,
+   "participants": {
+    "u1": "Ana"
+   }
+  }
+ }
+}
