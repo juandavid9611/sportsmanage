@@ -68,7 +68,7 @@ The goal is a model that is simple to reason about and that makes **pillar insig
 |---|---|---|
 | `Charge`, `Payment` | `PaymentRequest`, `PaymentSubmission` | A generic `subject` (competition, event, order, team fee, manual) replaces `tournament_id`. |
 | `Expense`, `ExpensePayment`, `BankAccount`, `BankAccountAdjustment` | same | Kept (0 rows in prod, free to reshape). An expense points at one `BudgetLine` and one `subject`. |
-| `Budget`, `BudgetLine` | `BudgetItem`, `BudgetQuantity`, `FinanceTournament` | One model: a monthly budget has a period, a competition budget has a subject. |
+| `Budget`, `BudgetLine` | `BudgetItem`, `BudgetQuantity`, `FinanceTournament` | **DROPPED (owner, 2026-11-25):** no storage merge. The club budget (monthly, club-wide: `BudgetItem`/`BudgetQuantity`) and each competition's own budget (`FinanceTournament`) stay separate and independent of each other, and neither depends on Torneos del Club. Only the read model `GET /budgets` presents both in one shape (`kind` monthly or subject); it moves no data. |
 
 - `Order` stops keeping its own payment block and creates a `Charge` only.
 - A person's debt is computed from unpaid charges.
