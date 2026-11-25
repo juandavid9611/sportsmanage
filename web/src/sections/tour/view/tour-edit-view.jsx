@@ -16,7 +16,7 @@ import { TourNewEditForm } from '../tour-new-edit-form';
 export function TourEditView({ tour }) {
   const { t } = useTranslation();
   // Redirect to tour list when workspace changes
-  const { isRedirecting } = useWorkspaceChangeRedirect(paths.dashboard.admin.tour.root);
+  const { isRedirecting } = useWorkspaceChangeRedirect(paths.dashboard.events.root);
 
   if (isRedirecting) {
     return <SplashScreen />;
@@ -28,7 +28,7 @@ export function TourEditView({ tour }) {
         heading={t('edit')}
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('tour'), href: paths.dashboard.admin.tour.root },
+          { name: t('nav_matches'), href: paths.dashboard.events.root },
           { name: tour?.name },
         ]}
         sx={{ mb: { xs: 3, md: 5 } }}

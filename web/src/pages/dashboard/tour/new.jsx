@@ -10,7 +10,7 @@ import { TourCreateView } from 'src/sections/tour/view';
 export default function Page() {
   const { t } = useTranslation();
   const metadata = {
-    title: `${t('label_create_a_new_tour')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
+    title: `${t('label_create_a_new_event')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
   };
 
   return (

@@ -47,7 +47,7 @@ function MatchTourRow({ tour }) {
 
   return (
     <Card
-      onClick={() => router.push(paths.dashboard.admin.tour.details(tour.id))}
+      onClick={() => router.push(paths.dashboard.events.details(tour.id))}
       sx={{
         px: 2.5,
         py: 1.75,

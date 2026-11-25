@@ -150,7 +150,7 @@ export function TourNewEditForm({ currentTour }) {
         toast.success(t('create_success'));
       }
       reset();
-      router.push(paths.dashboard.admin.tour.root);
+      router.push(paths.dashboard.events.root);
     } catch (error) {
       console.error(error);
       toast.error(error.message || t('label_event_save_error'));
@@ -273,13 +273,13 @@ export function TourNewEditForm({ currentTour }) {
       <Stack spacing={3} sx={{ p: 3 }}>
         <div>
           <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-            {t('label_tour_guide')}
+            {t('label_staff')}
           </Typography>
 
           <Field.Autocomplete
             multiple
             name="staff"
-            placeholder={t('label_plus_tour_guides')}
+            placeholder={t('label_plus_staff')}
             disableCloseOnSelect
             options={users.map((user) => user.id)}
             getOptionLabel={(id) => usersById.get(id)?.name || id}
@@ -388,7 +388,7 @@ export function TourNewEditForm({ currentTour }) {
         loading={isSubmitting}
         sx={{ ml: 2 }}
       >
-        {!isEdit ? t('label_create_tour') : t('save_changes')}
+        {!isEdit ? t('label_create_event') : t('save_changes')}
       </LoadingButton>
     </Stack>
   );

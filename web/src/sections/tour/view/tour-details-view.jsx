@@ -19,7 +19,7 @@ import { TourDetailsManualBookers } from '../tour-details-manual-bookers';
 export function TourDetailsView({ tour }) {
   const [publish, setPublish] = useState(tour?.publish);
 
-  const { isRedirecting } = useWorkspaceChangeRedirect(paths.dashboard.admin.tour.root);
+  const { isRedirecting } = useWorkspaceChangeRedirect(paths.dashboard.events.root);
 
   const handleChangePublish = useCallback((newValue) => {
     setPublish(newValue);
@@ -32,8 +32,8 @@ export function TourDetailsView({ tour }) {
   return (
     <DashboardContent>
       <TourDetailsToolbar
-        backLink={paths.dashboard.admin.tour.root}
-        editLink={paths.dashboard.admin.tour.edit(`${tour?.id}`)}
+        backLink={paths.dashboard.events.root}
+        editLink={paths.dashboard.events.edit(`${tour?.id}`)}
         liveLink="#"
         publish={publish || ''}
         onChangePublish={handleChangePublish}

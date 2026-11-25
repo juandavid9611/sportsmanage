@@ -271,7 +271,7 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
                 size="medium"
                 color="inherit"
                 endIcon={<Iconify icon="eva:arrow-ios-forward-fill" width={18} sx={{ ml: -0.5 }} />}
-                onClick={() => router.push(paths.dashboard.admin.tour.details(currentEvent.id))}
+                onClick={() => router.push(paths.dashboard.events.details(currentEvent.id))}
               >
                 {t('label_go_to_post')}
               </Button>

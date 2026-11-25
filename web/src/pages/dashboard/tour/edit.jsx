@@ -18,7 +18,7 @@ import { TourEditView } from 'src/sections/tour/view';
 export default function Page() {
   const { t } = useTranslation();
   const metadata = {
-    title: `${t('page_title_tour_edit')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
+    title: `${t('page_title_event_edit')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
   };
 
   const { id = '' } = useParams();

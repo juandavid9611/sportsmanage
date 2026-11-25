@@ -15,11 +15,11 @@ export function TourCreateView() {
   return (
     <DashboardContent>
       <CustomBreadcrumbs
-        heading={t('label_create_a_new_tour')}
+        heading={t('label_create_a_new_event')}
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('tour'), href: paths.dashboard.admin.tour.root },
-          { name: t('label_new_tour') },
+          { name: t('nav_matches'), href: paths.dashboard.events.root },
+          { name: t('label_new_event') },
         ]}
         sx={{ mb: { xs: 3, md: 5 } }}
       />

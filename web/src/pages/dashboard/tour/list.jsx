@@ -10,7 +10,7 @@ import { TourListView } from 'src/sections/tour/view';
 export default function Page() {
   const { t } = useTranslation();
   const metadata = {
-    title: `${t('page_title_tour_list')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
+    title: `${t('page_title_event_list')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
   };
 
   return (

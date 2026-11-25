@@ -167,7 +167,7 @@ export function OverviewAppView() {
     steps: walktourSteps,
   });
 
-  // Start the tour once the API check resolves (only runs when local flag was absent)
+  // Start the walktour once the API check resolves (only runs when local flag was absent)
   useEffect(() => {
     if (hasSeenTour) return;
     if (tourPrefsLoading) return;
@@ -191,7 +191,7 @@ export function OverviewAppView() {
       }
     }
 
-    // When tour completes, 'reset' action fires (before 'stop')
+    // When the walktour completes, 'reset' action fires (before 'stop')
     if (action === 'reset') {
       localStorage.setItem('documents-feature-seen', 'true');
       setHasSeenTour(true);

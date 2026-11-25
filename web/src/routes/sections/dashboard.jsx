@@ -12,6 +12,8 @@ import { AdminOnlyGuard } from 'src/auth/guard/admin-only-guard';
 import { ClubFinanceGuard } from 'src/auth/guard/club-finance-guard';
 import { TournamentOnlyGuard } from 'src/auth/guard/tournament-only-guard';
 
+import { legacyEventRoutes } from 'src/routes/legacy-paths';
+
 // ----------------------------------------------------------------------
 
 const IndexPage = lazy(() => import('src/pages/dashboard'));
@@ -31,11 +33,11 @@ const UserInvoiceListPage = lazy(() => import('src/pages/dashboard/invoice/user-
 const UserListPage = lazy(() => import('src/pages/dashboard/user/list'));
 const UserEditPage = lazy(() => import('src/pages/dashboard/user/edit'));
 const OwnUserEditPage = lazy(() => import('src/pages/dashboard/user/own-edit'));
-// Tour
-const TourDetailsPage = lazy(() => import('src/pages/dashboard/tour/details'));
-const TourListPage = lazy(() => import('src/pages/dashboard/tour/list'));
-const TourCreatePage = lazy(() => import('src/pages/dashboard/tour/new'));
-const TourEditPage = lazy(() => import('src/pages/dashboard/tour/edit'));
+// Club events
+const ClubEventDetailsPage = lazy(() => import('src/pages/dashboard/tour/details'));
+const ClubEventListPage = lazy(() => import('src/pages/dashboard/tour/list'));
+const ClubEventCreatePage = lazy(() => import('src/pages/dashboard/tour/new'));
+const ClubEventEditPage = lazy(() => import('src/pages/dashboard/tour/edit'));
 // Product
 const ProductDetailsPage = lazy(() => import('src/pages/dashboard/product/details'));
 const ProductListPage = lazy(() => import('src/pages/dashboard/product/list'));
@@ -151,15 +153,15 @@ export const dashboardRoutes = [
         ],
       },
       {
-        path: 'tour',
+        path: 'events',
         children: [
-          { element: <TourListPage />, index: true },
-          { path: 'list', element: <TourListPage /> },
-          { path: ':id', element: <TourDetailsPage /> },
-          { path: 'new', element: <TourCreatePage /> },
-          { path: ':id/edit', element: <TourEditPage /> },
+          { element: <ClubEventListPage />, index: true },
+          { path: 'new', element: <ClubEventCreatePage /> },
+          { path: ':id', element: <ClubEventDetailsPage /> },
+          { path: ':id/edit', element: <ClubEventEditPage /> },
         ],
       },
+      ...legacyEventRoutes,
       {
         path: 'product',
         element: (
