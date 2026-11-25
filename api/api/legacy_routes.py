@@ -106,9 +106,29 @@ async def create_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
     return to_calendar_item(event)
 
 
+def check_move_target(target: str, account_id: str, user: dict, memberships=None, workspaces=None) -> None:
+    """Moving an event needs an editor role in the TARGET workspace too, which must be one of the account's.
+    The services are built only when a move is asked for."""
+    import di
+    workspaces = workspaces or di.get_workspace_service()
+    memberships = memberships or di.get_membership_service()
+    if not workspaces.get(target, account_id):
+        raise HTTPException(status_code=400, detail=f"Workspace {target} not found")
+    from auth import _meets_required_tier
+    role = memberships.get_user_role_in_workspace(user.get("sub"), account_id, target)
+    if not _meets_required_tier(role, ["admin", "coach"]):
+        raise HTTPException(status_code=403, detail=f"Workspace admin permission required in {target}.")
+
+
+def get_move_target_check():
+    """The move check as a dependency (tests swap it)."""
+    return check_move_target
+
+
 @calendar_router.put("", dependencies=[Depends(EDITORS)])
 async def update_calendar_event(put: PutCalendarEvent, workspace_id: str = Query(...),
-                                account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
+                                account_id: str = Depends(get_account_id), user: dict = Depends(get_current_user),
+                                svc=Depends(get_event_service), move_target=Depends(get_move_target_check)):
     svc = _service(svc)
     event = _calendar_event(svc, put.id, account_id, workspace_id)
     if put.clubMatchId is not None and (put.clubMatchId or None) != event.get("club_match_id"):
@@ -116,6 +136,8 @@ async def update_calendar_event(put: PutCalendarEvent, workspace_id: str = Query
     body = calendar_body(put, only_set=True)
     # The old update stored the body's group as the event's workspace (it could move the event): kept, explicitly.
     move_to = body.pop("workspace_id", None)
+    if move_to and move_to != event.get("workspace_id"):
+        move_target(move_to, account_id, user)
     if is_match(event) and body.get("title"):
         body["opponent"] = body["title"]  # the old update copied the title onto the linked match's rival
     with event_errors():
@@ -257,9 +279,12 @@ def _competition(svc, tournament_id: str, workspace_id: str, account_id: str) ->
 
 
 def _match(svc, tournament_id: str, match_id: str, workspace_id: str, account_id: str) -> dict[str, Any]:
+    """A match of a competition of this workspace. The competition decides the workspace (a match whose calendar
+    event was moved to another workspace by the legacy PUT /calendar stays a match of its competition)."""
+    competition = svc.competitions.get(tournament_id, account_id)
     event = svc.get(match_id, account_id)
-    if (not event or not is_match(event) or event.get("competition_id") != tournament_id
-            or event.get("workspace_id") != workspace_id):
+    if (not competition or competition.get("workspace_id") != workspace_id or not event or not is_match(event)
+            or event.get("competition_id") != tournament_id):
         raise HTTPException(status_code=404, detail="Match not found")
     return event
 

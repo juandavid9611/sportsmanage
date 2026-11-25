@@ -342,15 +342,76 @@ def test_delete_tour_of_a_competition_match_is_409_and_keeps_it(legacy):
     assert client.delete("/tours/plain", params=W).status_code == 200 and svc.repo.get("plain", ACC) is None
 
 
+class TargetWorkspaces:
+    """Fakes for the move check: the account's workspaces and the caller's role in each."""
+
+    def __init__(self, roles):
+        self.roles = roles
+
+    def get(self, workspace_id, account_id):
+        return {"id": workspace_id} if workspace_id in self.roles else None
+
+    def get_user_role_in_workspace(self, user_id, account_id, workspace_id):
+        return self.roles.get(workspace_id)
+
+
+def move(client, group):
+    body = {"id": "c2", "title": "Cuota", "start": 1764518400000, "end": 1764522000000, "description": None,
+            "category": "money", "group": group}
+    return client.put("/calendar", params=W, json=body)
+
+
+def target(client, roles):
+    from api import legacy_routes
+    fake = TargetWorkspaces(roles)
+    client.app.dependency_overrides[legacy_routes.get_move_target_check] = lambda: (
+        lambda t, a, u: legacy_routes.check_move_target(t, a, u, memberships=fake, workspaces=fake))
+
+
 def test_put_calendar_with_another_group_moves_the_event_like_the_old_route(legacy):
     client, svc, _ = legacy
     migrated(svc)
-    body = {"id": "c2", "title": "Cuota", "start": 1764518400000, "end": 1764522000000, "description": None,
-            "category": "money", "group": "ws-other"}
-    assert client.put("/calendar", params=W, json=body).status_code == 200
+    target(client, {WS: "admin", "ws-other": "coach"})
+    assert move(client, "ws-other").status_code == 200
     assert svc.repo.get("cal_c2", ACC)["workspace_id"] == "ws-other"
     with pytest.raises(Exception):
         svc.update("cal_c2", ACC, {"workspace_id": "ws-third"})  # the /events path still refuses a move
+
+
+@pytest.mark.parametrize("role", [None, "user", "team_owner"])
+def test_moving_to_a_workspace_needs_an_editor_role_there(legacy, role):
+    client, svc, _ = legacy
+    migrated(svc)
+    target(client, {WS: "admin", "ws-other": role})
+    res = move(client, "ws-other")
+    assert res.status_code == 403
+    assert svc.repo.get("cal_c2", ACC)["workspace_id"] == WS
+
+
+def test_moving_to_a_workspace_of_no_one_is_400(legacy):
+    client, svc, _ = legacy
+    migrated(svc)
+    target(client, {WS: "admin"})
+    assert move(client, "ws-nowhere").status_code == 400
+    assert svc.repo.get("cal_c2", ACC)["workspace_id"] == WS
+
+
+def test_a_competition_match_moved_to_another_workspace_keeps_working(legacy):
+    client, svc, _ = legacy
+    migrated(svc)
+    target(client, {WS: "admin", "ws-other": "admin"})
+    body = {"id": "cal-old", "title": "vs Viejos", "start": 1764000000000, "end": 1764007200000,
+            "description": None, "category": "match", "group": "ws-other"}
+    assert client.put("/calendar", params=W, json=body).status_code == 200
+    moved = svc.repo.get("tour_old", ACC)
+    assert moved["workspace_id"] == "ws-other" and moved["competition_id"] == "ct-golden"
+    # Documented effect: it stays a match of its competition (listed and editable there) while the calendar shows
+    # it in the new workspace.
+    assert [m["id"] for m in client.get("/club-tournaments/ct-golden/matches", params=W).json()] == ["m-old"]
+    assert client.put("/club-tournaments/ct-golden/matches/m-old/lineup", params=W,
+                      json={"entries": [{"rosterEntryId": "r-user", "calledUp": True}]}).status_code == 200
+    assert client.post("/calendar/cal-old/participate", params={"workspace_id": "ws-other"},
+                       json={"value": True}).status_code == 200
 
 
 def test_a_migrated_match_put_on_the_calendar_gets_details_bookers_and_counts(legacy):
