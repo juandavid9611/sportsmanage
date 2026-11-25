@@ -550,3 +550,34 @@ def test_old_routes_ignore_a_typed_title_for_a_training(legacy):
     assert created["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
     client.put(f"/tours/{created['id']}", params=W, json={"name": "Otro nombre"})
     assert svc.repo.get(created["id"], ACC)["title"] == created["title"]
+
+
+def test_the_old_routes_never_undo_a_friendly(legacy):
+    client, svc, _ = legacy
+    friendly = svc.create({"workspace_id": WS, "title": "Amistoso vs Azules", "category": "friendly",
+                           "start_at": "2025-11-20T15:00:00+00:00", "end_at": "2025-11-20T17:00:00+00:00"},
+                          ACC, notify=False)
+    item = next(c for c in client.get("/calendar", params=W).json() if c["id"] == friendly["id"])
+    assert item["category"] == "match"
+    put = {k: item[k] for k in ("id", "title", "category", "start", "end", "description", "group")}
+    assert client.put("/calendar", params=W, json={**put, "title": "Amistoso 2"}).status_code == 200
+    stored = svc.repo.get(friendly["id"], ACC)
+    assert stored["category"] == "friendly" and stored["title"] == "Amistoso 2"
+    tour = client.get(f"/tours/{friendly['id']}").json()
+    assert client.put(f"/tours/{friendly['id']}", params=W, json={"eventType": tour["eventType"]}).status_code == 200
+    assert svc.repo.get(friendly["id"], ACC)["category"] == "friendly"
+    assert client.put("/calendar", params=W, json={**put, "category": "training"}).status_code == 200
+    assert svc.repo.get(friendly["id"], ACC)["category"] == "training"
+
+
+def test_a_match_stays_a_match_on_the_old_routes_and_no_category_stays_absent(legacy):
+    client, svc, _ = legacy
+    created = client.post("/calendar", params=W, json={"id": "x", "title": "vs Rojos", "category": "match",
+                                                       "start": 1764000000000, "end": 1764007200000,
+                                                       "description": None, "group": WS}).json()
+    client.put("/calendar", params=W, json={"id": created["id"], "title": "vs Rojos 2", "category": "match",
+                                            "start": 1764000000000, "end": 1764007200000, "description": None,
+                                            "group": WS})
+    assert svc.repo.get(created["id"], ACC)["category"] == "match"
+    detail = client.post("/tours", params=W, json={"name": "Sin tipo", "available": {"startDate": 1764000000000}})
+    assert detail.json()["eventType"] is None and detail.json()["services"] == []

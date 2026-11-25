@@ -112,6 +112,14 @@ def _category_in(body: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
+def keep_friendly(body: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """An old-bundle update of a friendly sends back "match" (the bundle shows a friendly as a match): that never
+    turns the friendly into a match. Any other category in the body applies (friendly -> training works)."""
+    if body.get("category") == "match" and stored.get("category") == "friendly":
+        body.pop("category")
+    return body
+
+
 def has_tour(event: dict[str, Any]) -> bool:
     """Whether the old model had a details record for this event: the stored `has_details` marker."""
     return has_details(event)
