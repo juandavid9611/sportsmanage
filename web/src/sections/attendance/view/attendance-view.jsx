@@ -137,8 +137,8 @@ export function AttendanceView() {
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   const { user } = useAuthContext();
   const {
-    clubEvents: tours,
-    clubEventsLoading: toursLoading,
+    clubEvents,
+    clubEventsLoading,
     clubEventsForbidden,
   } = useGetClubEventViews({
     workspaceId: selectedWorkspace?.id,
@@ -151,10 +151,10 @@ export function AttendanceView() {
   const [sortBy, setSortBy] = useState('name');
   const [localSessions, setLocalSessions] = useState(null);
 
-  const sourceTours = localSessions ?? tours;
+  const sourceClubEvents = localSessions ?? clubEvents;
 
   const allSessions = orderBy(
-    sourceTours.filter((tour) => getDateParts(tour.available?.startDate)?.year === YEAR),
+    sourceClubEvents.filter((clubEvent) => getDateParts(clubEvent.available?.startDate)?.year === YEAR),
     ['available.startDate'],
     ['asc']
   );
@@ -163,12 +163,12 @@ export function AttendanceView() {
     selectedMonth === null
       ? allSessions
       : allSessions.filter(
-          (tour) => getDateParts(tour.available?.startDate)?.month === selectedMonth
+          (clubEvent) => getDateParts(clubEvent.available?.startDate)?.month === selectedMonth
         );
 
   const monthCounts = {};
-  allSessions.forEach((tour) => {
-    const m = getDateParts(tour.available?.startDate)?.month;
+  allSessions.forEach((clubEvent) => {
+    const m = getDateParts(clubEvent.available?.startDate)?.month;
     if (m != null) monthCounts[m] = (monthCounts[m] || 0) + 1;
   });
   const availableMonths = Object.keys(monthCounts)
@@ -219,7 +219,7 @@ export function AttendanceView() {
     return (a.name || '').localeCompare(b.name || '');
   });
 
-  const isEmpty = !toursLoading && allSessions.length === 0;
+  const isEmpty = !clubEventsLoading && allSessions.length === 0;
   const sortConfig = SORT_OPTIONS.find((o) => o.value === sortBy);
   const nextSort =
     SORT_OPTIONS[(SORT_OPTIONS.findIndex((o) => o.value === sortBy) + 1) % SORT_OPTIONS.length];
@@ -230,7 +230,7 @@ export function AttendanceView() {
       if (!entry) return;
 
       const newApproved = !entry.approved;
-      const base = localSessions ?? tours;
+      const base = localSessions ?? clubEvents;
 
       setLocalSessions(
         base.map((s) =>
@@ -252,7 +252,7 @@ export function AttendanceView() {
         toast.error(t('label_error_updating_attendance'));
       }
     },
-    [localSessions, tours, selectedWorkspace?.id, t]
+    [localSessions, clubEvents, selectedWorkspace?.id, t]
   );
 
   return (
@@ -347,7 +347,7 @@ export function AttendanceView() {
                 startIcon={<Iconify icon="solar:cup-star-bold" />}
                 onClick={() =>
                   navigate(paths.dashboard.votaciones.new, {
-                    state: { tours: sourceTours },
+                    state: { clubEvents: sourceClubEvents },
                   })
                 }
                 sx={{ flexShrink: 0, mr: 0.5 }}

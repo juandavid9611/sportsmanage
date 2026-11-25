@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 
+import { legacyEventRoutes } from 'src/routes/legacy-paths';
+
 import { CONFIG } from 'src/config-global';
 import { DashboardLayout } from 'src/layouts/dashboard';
 
@@ -11,8 +13,6 @@ import { ClubOnlyGuard } from 'src/auth/guard/club-only-guard';
 import { AdminOnlyGuard } from 'src/auth/guard/admin-only-guard';
 import { ClubFinanceGuard } from 'src/auth/guard/club-finance-guard';
 import { TournamentOnlyGuard } from 'src/auth/guard/tournament-only-guard';
-
-import { legacyEventRoutes } from 'src/routes/legacy-paths';
 
 // ----------------------------------------------------------------------
 
@@ -34,10 +34,10 @@ const UserListPage = lazy(() => import('src/pages/dashboard/user/list'));
 const UserEditPage = lazy(() => import('src/pages/dashboard/user/edit'));
 const OwnUserEditPage = lazy(() => import('src/pages/dashboard/user/own-edit'));
 // Club events
-const ClubEventDetailsPage = lazy(() => import('src/pages/dashboard/tour/details'));
-const ClubEventListPage = lazy(() => import('src/pages/dashboard/tour/list'));
-const ClubEventCreatePage = lazy(() => import('src/pages/dashboard/tour/new'));
-const ClubEventEditPage = lazy(() => import('src/pages/dashboard/tour/edit'));
+const ClubEventDetailsPage = lazy(() => import('src/pages/dashboard/club-event/details'));
+const ClubEventListPage = lazy(() => import('src/pages/dashboard/club-event/list'));
+const ClubEventCreatePage = lazy(() => import('src/pages/dashboard/club-event/new'));
+const ClubEventEditPage = lazy(() => import('src/pages/dashboard/club-event/edit'));
 // Product
 const ProductDetailsPage = lazy(() => import('src/pages/dashboard/product/details'));
 const ProductListPage = lazy(() => import('src/pages/dashboard/product/list'));

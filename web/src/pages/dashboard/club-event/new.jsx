@@ -3,14 +3,14 @@ import { useTranslation } from 'react-i18next';
 
 import { CONFIG } from 'src/config-global';
 
-import { TourListView } from 'src/sections/tour/view';
+import { ClubEventCreateView } from 'src/sections/club-event/view';
 
 // ----------------------------------------------------------------------
 
 export default function Page() {
   const { t } = useTranslation();
   const metadata = {
-    title: `${t('page_title_event_list')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
+    title: `${t('label_create_a_new_event')} | ${t('label_dashboard')} - ${CONFIG.site.name}`,
   };
 
   return (
@@ -19,7 +19,7 @@ export default function Page() {
         <title> {metadata.title}</title>
       </Helmet>
 
-      <TourListView />
+      <ClubEventCreateView />
     </>
   );
 }

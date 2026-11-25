@@ -121,7 +121,7 @@ export function VotationWizard() {
   const theme = useTheme();
   const navigate = useNavigate();
   const { selectedWorkspace } = useWorkspace();
-  const { clubEvents: tours } = useGetClubEventViews({
+  const { clubEvents } = useGetClubEventViews({
     workspaceId: selectedWorkspace?.id,
     type: 'training',
   });
@@ -133,8 +133,8 @@ export function VotationWizard() {
   const monthOptions = useMemo(() => {
     const seen = new Set();
     const options = [];
-    tours.forEach((tour) => {
-      const d = tour.available?.startDate ? new Date(tour.available.startDate) : null;
+    clubEvents.forEach((clubEvent) => {
+      const d = clubEvent.available?.startDate ? new Date(clubEvent.available.startDate) : null;
       if (!d) return;
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       if (!seen.has(key)) {
@@ -143,7 +143,7 @@ export function VotationWizard() {
       }
     });
     return options.sort((a, b) => a.value.localeCompare(b.value));
-  }, [tours, t]);
+  }, [clubEvents, t]);
 
   const WizardSchema = useMemo(() => getWizardSchema(t), [t]);
 

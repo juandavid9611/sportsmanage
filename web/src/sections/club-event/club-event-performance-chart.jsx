@@ -10,7 +10,7 @@ import { Chart, useChart } from 'src/components/chart';
 
 // ----------------------------------------------------------------------
 
-export function TourPerformanceChart({ bookers = [] }) {
+export function ClubEventPerformanceChart({ bookers = [] }) {
   const { t } = useTranslation();
   const theme = useTheme();
 

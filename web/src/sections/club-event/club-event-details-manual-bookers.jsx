@@ -46,7 +46,7 @@ const MAX_STAT_VALUE = 20;
 const NO_USERS = [];
 
 // `clubEvent`: the details view model (toClubEventView).
-export function TourDetailsManualBookers({ clubEvent }) {
+export function ClubEventDetailsManualBookers({ clubEvent }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { selectedWorkspace, workspaceRole } = useWorkspace();

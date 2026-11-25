@@ -6,11 +6,11 @@ import { DashboardContent } from 'src/layouts/dashboard';
 
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { TourNewEditForm } from '../tour-new-edit-form';
+import { ClubEventNewEditForm } from '../club-event-new-edit-form';
 
 // ----------------------------------------------------------------------
 
-export function TourCreateView() {
+export function ClubEventCreateView() {
   const { t } = useTranslation();
   return (
     <DashboardContent>
@@ -24,7 +24,7 @@ export function TourCreateView() {
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
-      <TourNewEditForm />
+      <ClubEventNewEditForm />
     </DashboardContent>
   );
 }

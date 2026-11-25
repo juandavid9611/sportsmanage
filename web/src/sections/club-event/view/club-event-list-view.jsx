@@ -14,8 +14,8 @@ import { Label } from 'src/components/label';
 import { EmptyContent } from 'src/components/empty-content';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { TourList } from '../tour-list';
-import { TourSeasonStats } from '../tour-season-stats';
+import { ClubEventList } from '../club-event-list';
+import { ClubEventSeasonStats } from '../club-event-season-stats';
 
 // ----------------------------------------------------------------------
 
@@ -35,8 +35,8 @@ const MONTH_NAMES = [
   'month_dec_abbr',
 ];
 
-function getTs(tour) {
-  const s = tour.available?.startDate;
+function getTs(clubEvent) {
+  const s = clubEvent.available?.startDate;
   if (!s) return 0;
   const n = Number(s);
   return Number.isFinite(n) ? n : new Date(s).getTime();
@@ -44,19 +44,19 @@ function getTs(tour) {
 
 // ----------------------------------------------------------------------
 
-export function TourListView() {
+export function ClubEventListView() {
   const { t } = useTranslation();
   const { selectedWorkspace } = useWorkspace();
-  const { clubEvents: tours, clubEventsForbidden } = useGetClubEventViews({
+  const { clubEvents, clubEventsForbidden } = useGetClubEventViews({
     workspaceId: selectedWorkspace?.id,
     type: 'match',
   });
 
-  // Derive available months from tours, sorted newest first
+  // Derive available months from clubEvents, sorted newest first
   const months = useMemo(() => {
     const seen = new Map();
-    tours.forEach((tour) => {
-      const ts = getTs(tour);
+    clubEvents.forEach((clubEvent) => {
+      const ts = getTs(clubEvent);
       if (!ts) return;
       const d = new Date(ts);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -65,7 +65,7 @@ export function TourListView() {
       }
     });
     return [...seen.values()].sort((a, b) => b.key.localeCompare(a.key));
-  }, [tours, t]);
+  }, [clubEvents, t]);
 
   // Default to the current (or most recent) month
   const defaultMonth = useMemo(() => {
@@ -80,9 +80,9 @@ export function TourListView() {
   const sorted = useMemo(() => {
     const filtered =
       activeMonth === 'all'
-        ? tours
-        : tours.filter((tour) => {
-            const ts = getTs(tour);
+        ? clubEvents
+        : clubEvents.filter((clubEvent) => {
+            const ts = getTs(clubEvent);
             if (!ts) return false;
             const d = new Date(ts);
             const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -91,23 +91,23 @@ export function TourListView() {
 
     const now = Date.now();
     const upcoming = orderBy(
-      filtered.filter((tour) => getTs(tour) >= now),
+      filtered.filter((clubEvent) => getTs(clubEvent) >= now),
       ['available.startDate'],
       ['asc']
     );
     const past = orderBy(
-      filtered.filter((tour) => getTs(tour) < now),
+      filtered.filter((clubEvent) => getTs(clubEvent) < now),
       ['available.startDate'],
       ['desc']
     );
     return [...upcoming, ...past];
-  }, [tours, activeMonth]);
+  }, [clubEvents, activeMonth]);
 
   const countFor = (key) =>
     key === 'all'
-      ? tours.length
-      : tours.filter((tour) => {
-          const ts = getTs(tour);
+      ? clubEvents.length
+      : clubEvents.filter((clubEvent) => {
+          const ts = getTs(clubEvent);
           if (!ts) return false;
           const d = new Date(ts);
           return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === key;
@@ -121,7 +121,7 @@ export function TourListView() {
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
-      <TourSeasonStats tours={tours} />
+      <ClubEventSeasonStats clubEvents={clubEvents} />
 
       {months.length > 0 && (
         <Tabs
@@ -137,7 +137,7 @@ export function TourListView() {
               <span>
                 {t('all')}{' '}
                 <Label color="default" sx={{ ml: 0.75 }}>
-                  {tours.length}
+                  {clubEvents.length}
                 </Label>
               </span>
             }
@@ -167,7 +167,7 @@ export function TourListView() {
         />
       )}
 
-      <TourList tours={sorted} />
+      <ClubEventList clubEvents={sorted} />
     </DashboardContent>
   );
 }

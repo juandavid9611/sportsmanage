@@ -23,7 +23,7 @@ const PUBLISH_LABEL = {
   draft: 'draft',
 };
 
-export function TourDetailsToolbar({
+export function ClubEventDetailsToolbar({
   publish,
   backLink,
   editLink,

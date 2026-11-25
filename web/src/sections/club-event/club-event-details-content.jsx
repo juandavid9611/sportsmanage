@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography';
 import { fDateTime } from 'src/utils/format-time';
 
 import { useGetUsers } from 'src/actions/user';
-import { TOUR_SERVICE_OPTIONS } from 'src/_mock';
+import { CLUB_EVENT_SERVICE_OPTIONS } from 'src/_mock';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Image } from 'src/components/image';
@@ -24,14 +24,14 @@ import { Iconify } from 'src/components/iconify';
 import { Markdown } from 'src/components/markdown';
 import { Lightbox, useLightBox } from 'src/components/lightbox';
 
-import { TourPerformanceChart } from './tour-performance-chart';
+import { ClubEventPerformanceChart } from './club-event-performance-chart';
 
 // ----------------------------------------------------------------------
 
-function computeAIInsights(tour, bookers, t) {
+function computeAIInsights(clubEvent, bookers, t) {
   // No final score yet (e.g. the match hasn't been played, or the result just
   // hasn't been logged) — there's no result to narrate.
-  if (!tour?.scores) return [];
+  if (!clubEvent?.scores) return [];
 
   const insights = [];
   const yellowCards = bookers.filter((b) => b.yellowCard).length;
@@ -41,7 +41,7 @@ function computeAIInsights(tour, bookers, t) {
   const topAssist = [...bookers]
     .filter((b) => b.assists > 0)
     .sort((a, b) => b.assists - a.assists)[0];
-  const { home, away } = tour.scores;
+  const { home, away } = clubEvent.scores;
   const margin = home - away;
   const result = margin > 0 ? 'victory' : margin === 0 ? 'draw' : 'loss';
 
@@ -135,27 +135,27 @@ function computeAIInsights(tour, bookers, t) {
 
 // ----------------------------------------------------------------------
 
-export function TourDetailsContent({ tour }) {
+export function ClubEventDetailsContent({ clubEvent }) {
   const { t } = useTranslation();
   const [notesOpen, setNotesOpen] = useState(false);
 
   const { selectedWorkspace } = useWorkspace();
   const { users } = useGetUsers(selectedWorkspace);
   // Coaching staff: user ids (names re-derived from the workspace users; an unknown value is shown as is).
-  const staffNames = (tour?.staff || []).map((id) => users.find((u) => u.id === id)?.name || id);
+  const staffNames = (clubEvent?.staff || []).map((id) => users.find((u) => u.id === id)?.name || id);
 
-  const slides = tour?.images?.map((s) => ({ src: s })) || [];
-  const bookers = useMemo(() => Object.values(tour?.bookers || {}), [tour?.bookers]);
+  const slides = clubEvent?.images?.map((s) => ({ src: s })) || [];
+  const bookers = useMemo(() => Object.values(clubEvent?.bookers || {}), [clubEvent?.bookers]);
   const mvp = bookers.find((b) => b.mvp);
   const yellowList = bookers.filter((b) => b.yellowCard);
   const redList = bookers.filter((b) => b.redCard);
   const lateList = bookers.filter((b) => b.late);
   const totalGoals = bookers.reduce((s, b) => s + b.goals, 0);
   const totalAssists = bookers.reduce((s, b) => s + b.assists, 0);
-  const aiInsights = useMemo(() => computeAIInsights(tour, bookers, t), [tour, bookers, t]);
+  const aiInsights = useMemo(() => computeAIInsights(clubEvent, bookers, t), [clubEvent, bookers, t]);
 
-  const hasScore = !!tour?.scores;
-  const { home, away } = tour?.scores || {};
+  const hasScore = !!clubEvent?.scores;
+  const { home, away } = clubEvent?.scores || {};
   const resultType = !hasScore
     ? 'pending'
     : home > away
@@ -236,7 +236,7 @@ export function TourDetailsContent({ tour }) {
               variant="caption"
               sx={{ color: 'rgba(255,255,255,0.5)', letterSpacing: 0.5 }}
             >
-              {fDateTime(tour?.available?.startDate)}
+              {fDateTime(clubEvent?.available?.startDate)}
             </Typography>
           </Stack>
           <Box
@@ -252,7 +252,7 @@ export function TourDetailsContent({ tour }) {
               variant="caption"
               sx={{ color: 'rgba(255,255,255,0.5)', letterSpacing: 0.5 }}
             >
-              {tour?.location}
+              {clubEvent?.location}
             </Typography>
           </Stack>
         </Stack>
@@ -634,8 +634,8 @@ export function TourDetailsContent({ tour }) {
         {t('label_match_type')}
       </Typography>
       <Stack direction="row" flexWrap="wrap" gap={0.75}>
-        {TOUR_SERVICE_OPTIONS.map((service) => {
-          const active = tour?.services?.includes(service.label);
+        {CLUB_EVENT_SERVICE_OPTIONS.map((service) => {
+          const active = clubEvent?.services?.includes(service.label);
           return (
             <Chip
               key={service.label}
@@ -705,7 +705,7 @@ export function TourDetailsContent({ tour }) {
 
   // ── Notes ─────────────────────────────────────────────────────────────
 
-  const renderNotes = tour?.content && (
+  const renderNotes = clubEvent?.content && (
     <Card sx={{ overflow: 'hidden' }}>
       <Button
         fullWidth
@@ -731,7 +731,7 @@ export function TourDetailsContent({ tour }) {
       <Collapse in={notesOpen}>
         <Divider />
         <Box sx={{ px: 3, py: 2.5 }}>
-          <Markdown>{tour.content}</Markdown>
+          <Markdown>{clubEvent.content}</Markdown>
         </Box>
       </Collapse>
     </Card>
@@ -752,7 +752,7 @@ export function TourDetailsContent({ tour }) {
       >
         {/* Left column */}
         <Stack spacing={3}>
-          <TourPerformanceChart bookers={bookers} />
+          <ClubEventPerformanceChart bookers={bookers} />
           {renderDiscipline}
           {renderGallery}
           {renderNotes}

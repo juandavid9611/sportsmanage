@@ -9,13 +9,13 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { SplashScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { TourNewEditForm } from '../tour-new-edit-form';
+import { ClubEventNewEditForm } from '../club-event-new-edit-form';
 
 // ----------------------------------------------------------------------
 
-export function TourEditView({ tour }) {
+export function ClubEventEditView({ clubEvent }) {
   const { t } = useTranslation();
-  // Redirect to tour list when workspace changes
+  // Redirect to the event list when the workspace changes
   const { isRedirecting } = useWorkspaceChangeRedirect(paths.dashboard.events.root);
 
   if (isRedirecting) {
@@ -29,12 +29,12 @@ export function TourEditView({ tour }) {
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
           { name: t('nav_matches'), href: paths.dashboard.events.root },
-          { name: tour?.name },
+          { name: clubEvent?.name },
         ]}
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
-      <TourNewEditForm currentTour={tour} />
+      <ClubEventNewEditForm currentClubEvent={clubEvent} />
     </DashboardContent>
   );
 }

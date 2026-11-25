@@ -11,7 +11,7 @@ import { useGetClubEvent } from 'src/actions/club-events';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
-import { TourDetailsView } from 'src/sections/tour/view';
+import { ClubEventDetailsView } from 'src/sections/club-event/view';
 
 // ----------------------------------------------------------------------
 
@@ -23,8 +23,8 @@ export default function Page() {
 
   const { id = '' } = useParams();
 
-  const { clubEvent, clubEventLoading } = useGetClubEvent(id);
-  const tour = useMemo(() => toClubEventView(clubEvent), [clubEvent]);
+  const { clubEvent: data, clubEventLoading } = useGetClubEvent(id);
+  const clubEvent = useMemo(() => toClubEventView(data), [data]);
 
   return (
     <>
@@ -32,7 +32,7 @@ export default function Page() {
         <title> {metadata.title}</title>
       </Helmet>
 
-      {clubEventLoading ? <SplashScreen /> : <TourDetailsView tour={tour} />}
+      {clubEventLoading ? <SplashScreen /> : <ClubEventDetailsView clubEvent={clubEvent} />}
     </>
   );
 }

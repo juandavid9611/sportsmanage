@@ -23,7 +23,7 @@ import { fIsAfter, fTimestamp } from 'src/utils/format-time';
 
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
-import { _tags, TOUR_SERVICE_OPTIONS } from 'src/_mock';
+import { _tags, CLUB_EVENT_SERVICE_OPTIONS } from 'src/_mock';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
   createClubEvent,
@@ -39,7 +39,7 @@ import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-export function getNewTourSchema(t) {
+export function getNewClubEventSchema(t) {
   return zod
     .object({
       name: zod.string().min(1, { message: t('name_required') }),
@@ -75,40 +75,40 @@ export function getNewTourSchema(t) {
     });
 }
 
-export function TourNewEditForm({ currentTour }) {
+export function ClubEventNewEditForm({ currentClubEvent }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { selectedWorkspace } = useWorkspace();
   const { users } = useGetUsers(selectedWorkspace);
   const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
-  const isEdit = !!currentTour?.id;
+  const isEdit = !!currentClubEvent?.id;
 
   const defaultValues = useMemo(
     () => ({
-      name: currentTour?.name || '',
-      content: currentTour?.content || '',
-      images: currentTour?.images || [],
-      staff: currentTour?.staff || [],
+      name: currentClubEvent?.name || '',
+      content: currentClubEvent?.content || '',
+      images: currentClubEvent?.images || [],
+      staff: currentClubEvent?.staff || [],
       available: {
-        startDate: currentTour?.available?.startDate || null,
-        endDate: currentTour?.available?.endDate || null,
+        startDate: currentClubEvent?.available?.startDate || null,
+        endDate: currentClubEvent?.available?.endDate || null,
       },
-      location: currentTour?.location || '',
-      services: currentTour?.services || [],
-      tags: currentTour?.tags || [],
+      location: currentClubEvent?.location || '',
+      services: currentClubEvent?.services || [],
+      tags: currentClubEvent?.tags || [],
       scores: {
-        home: currentTour?.scores?.home || 0,
-        away: currentTour?.scores?.away || 0,
+        home: currentClubEvent?.scores?.home || 0,
+        away: currentClubEvent?.scores?.away || 0,
       },
     }),
-    [currentTour]
+    [currentClubEvent]
   );
 
-  const NewTourSchema = useMemo(() => getNewTourSchema(t), [t]);
+  const NewClubEventSchema = useMemo(() => getNewClubEventSchema(t), [t]);
 
   const methods = useForm({
     mode: 'all',
-    resolver: zodResolver(NewTourSchema),
+    resolver: zodResolver(NewClubEventSchema),
     defaultValues,
   });
 
@@ -123,15 +123,15 @@ export function TourNewEditForm({ currentTour }) {
   const values = watch();
 
   useEffect(() => {
-    if (currentTour) {
+    if (currentClubEvent) {
       reset(defaultValues);
     }
-  }, [currentTour, defaultValues, reset]);
+  }, [currentClubEvent, defaultValues, reset]);
 
   const onSubmit = handleSubmit(async (data) => {
     try {
       if (isEdit) {
-        await updateClubEvent(currentTour.id, toDetailsBody(data), selectedWorkspace?.id);
+        await updateClubEvent(currentClubEvent.id, toDetailsBody(data), selectedWorkspace?.id);
         toast.success(t('update_success'));
       } else {
         // A new event from this screen is a match (the list it belongs to); title, dates and location are edited
@@ -160,9 +160,9 @@ export function TourNewEditForm({ currentTour }) {
   // Uploads the newly added files and sets them as the event's images (the API replaces the list).
   const handleUploadFiles = useCallback(async () => {
     const files = (values.images || []).filter((file) => typeof file !== 'string');
-    if (!currentTour?.id || !files.length) return;
+    if (!currentClubEvent?.id || !files.length) return;
     try {
-      const response = await presignClubEventImages(currentTour.id, files, selectedWorkspace?.id);
+      const response = await presignClubEventImages(currentClubEvent.id, files, selectedWorkspace?.id);
       const uploads = Promise.all(files.map((file) => uploadFileToS3(file, response.urls[file.name])));
       toast.promise(uploads, {
         loading: t('label_loading_ellipsis'),
@@ -171,14 +171,14 @@ export function TourNewEditForm({ currentTour }) {
       });
       await uploads;
       await addClubEventImages(
-        currentTour.id,
+        currentClubEvent.id,
         files.map((file) => file.name),
         selectedWorkspace?.id
       );
     } catch (error) {
       console.error('File upload failed', error);
     }
-  }, [currentTour?.id, values.images, selectedWorkspace?.id, t]);
+  }, [currentClubEvent?.id, values.images, selectedWorkspace?.id, t]);
 
   const handleRemoveFile = useCallback(
     (inputFile) => {
@@ -335,7 +335,7 @@ export function TourNewEditForm({ currentTour }) {
           <Typography variant="subtitle2">{t('label_services')}</Typography>
           <Field.MultiCheckbox
             name="services"
-            options={TOUR_SERVICE_OPTIONS}
+            options={CLUB_EVENT_SERVICE_OPTIONS}
             sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' }}
           />
         </Stack>
