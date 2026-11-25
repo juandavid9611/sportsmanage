@@ -310,3 +310,18 @@ def test_diff_by_id_reports_ids_and_field_names_only():
     left = [{"id": "a", "title": "x", "color": "1"}, {"id": "b", "title": "y"}]
     right = [{"id": "a", "title": "x", "color": "2"}, {"id": "c", "title": "z"}]
     assert diff_by_id(left, right) == {"missing": ["b"], "extra": ["c"], "different": [("a", ["color"])]}
+
+
+def test_to_utc_iso_is_none_for_instants_outside_the_representable_range():
+    for raw in ("9999-12-31T23:00:00", "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59"):
+        assert to_utc_iso(raw) is None
+
+
+def test_next_events_projection_normalizes_like_build_event():
+    row = {"id": "c1", "start": START_MS, "title": "vs Rojos", "location": "Cancha 1", "description": "   ", "color": " \n",
+           "participants": {"u1": "Ana", "u2": 5, "u3": None}}
+    out = next_events_projection([row])[0]
+    assert out["description"] is None and out["color"] is None
+    assert out["participants"] == {"u1": "Ana", "u3": ""}
+    event = build_event(Sources(cal(description="   ", color=" \n", participants=row["participants"])), NOW)
+    assert next_events_projection([row]) == next_events_projection([calendar_view(event)])

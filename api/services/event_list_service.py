@@ -53,7 +53,7 @@ def decode_cursor(cursor: str | None, *, workspace_id: str, since: str, until: s
     except (binascii.Error, UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise InvalidQuery("Invalid cursor.") from exc
     if (not isinstance(key, dict) or set(key) != _CURSOR_KEYS
-            or not all(isinstance(v, str) for v in key.values())
+            or not all(isinstance(v, str) and v for v in key.values())
             or key["workspace_id"] != workspace_id or not since <= key["start_at"] <= until):
         raise InvalidQuery("Invalid cursor.")
     return key

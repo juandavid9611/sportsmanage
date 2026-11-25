@@ -67,3 +67,17 @@ def test_our_own_cursor_decodes_to_the_start_key():
 def test_garbage_cursor_is_refused():
     with pytest.raises(InvalidQuery):
         decode_cursor("%%%not-base64", workspace_id="ws1", since=SINCE, until="2027-11-26T05:00:00+00:00")
+
+
+@pytest.mark.parametrize("since,until", [("9999-12-31T23:00:00", None), ("0001-01-01T00:00:00+14:00", None),
+                                         (SINCE, "9999-12-31T23:59:59")])
+def test_unrepresentable_instants_are_invalid_queries_not_crashes(since, until):
+    with pytest.raises(InvalidQuery):
+        window(since, until)
+
+
+@pytest.mark.parametrize("field", ["id", "workspace_id", "start_at"])
+def test_a_cursor_with_an_empty_field_is_refused(field):
+    key = {"id": "t1", "workspace_id": "ws1", "start_at": "2026-11-26T00:00:00+00:00", field: ""}
+    with pytest.raises(InvalidQuery):
+        decode_cursor(raw_cursor(key), workspace_id="ws1", since=SINCE, until="2027-11-26T05:00:00+00:00")

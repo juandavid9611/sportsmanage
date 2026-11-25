@@ -58,11 +58,11 @@ def to_utc_iso(raw: Any) -> str | None:
         pass
     try:
         parsed = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
-    except ValueError:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=BOGOTA)
+        return parsed.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    except (ValueError, OverflowError):  # unreadable, or an instant that does not exist in UTC (year 1 / 9999)
         return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=BOGOTA)
-    return parsed.astimezone(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def event_type(category: Any) -> str:
@@ -377,6 +377,7 @@ def calendar_view(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _blank(value: Any) -> Any:
+    """title and location: build_event keeps them as stored unless None or empty (`_first`), so does this."""
     return None if value is None or value == "" else value
 
 
@@ -389,16 +390,14 @@ def next_events_projection(items: Iterable[dict[str, Any]]) -> list[dict[str, An
         start = to_utc_iso(item.get("start"))
         if start is None:
             continue
-        raw = item.get("participants")
         out.append({
             "id": item.get("id"),
             "title": _blank(item.get("title")),
             "start": start,
             "location": _blank(item.get("location")),
-            "description": _blank(item.get("description")),
-            "color": _blank(item.get("color")),
-            "participants": {str(k): "" if v is None else str(v) for k, v in raw.items()}
-            if isinstance(raw, dict) else {},
+            "description": _text(item.get("description")),
+            "color": _text(item.get("color")),
+            "participants": _participants(item) or {},
         })
     return sorted(out, key=lambda row: (row["start"], str(row["id"])))
 
