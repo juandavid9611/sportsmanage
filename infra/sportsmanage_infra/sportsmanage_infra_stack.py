@@ -640,6 +640,7 @@ class SportsManageInfraStack(Stack):
                 "FINANCE_TOURNAMENT_TABLE_NAME": finance_tournament_table.table_name,
                 "PARTICIPATION_TABLE_NAME": participation_table.table_name,
                 "EVENT_TABLE_NAME": event_table.table_name,
+                "LINEUP_MIRROR": "on",
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",

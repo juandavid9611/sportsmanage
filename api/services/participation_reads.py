@@ -1,6 +1,6 @@
 """Where per-person attendance and stats are read from: `Tour.bookers`, `Participation`, or both compared (shadow).
 
-PARTICIPATION_READS = off | shadow | on (unset or anything else means shadow).
+PARTICIPATION_READS = off | shadow | on (unset or anything else means on).
   off     read Tour.bookers only (Participation untouched)
   shadow  compute from both, SERVE Tour.bookers, alert Slack when they persistently disagree
   on      serve Participation (falls back to Tour.bookers if that path fails)
@@ -20,7 +20,7 @@ from utils.slack_alerts import alert_with_stack
 logger = logging.getLogger(__name__)
 
 MODES = ("off", "shadow", "on")
-DEFAULT_MODE = "shadow"
+DEFAULT_MODE = "on"
 _MISMATCH_SUPPRESS_SEC = 3600
 _ERROR_SUPPRESS_SEC = 900
 _SUSPECT_TTL_FACTOR = 10

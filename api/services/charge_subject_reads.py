@@ -1,5 +1,5 @@
 """Where the charges of a subject are read from: the legacy `tournament_id_index`, the `subject_index`, or both
-compared (shadow). CHARGE_SUBJECT_READS = off | shadow | on (unset or anything else = shadow).
+compared (shadow). CHARGE_SUBJECT_READS = off | shadow | on (unset or anything else = on).
   off     legacy only
   shadow  read both, SERVE legacy, alert Slack when the id sets disagree twice in a row (GSIs are eventually
           consistent, so one mismatch right after a write is expected); at most one comparison per (label, account,
@@ -18,7 +18,7 @@ from utils.slack_alerts import alert_with_stack
 
 logger = logging.getLogger(__name__)
 MODES = ("off", "shadow", "on")
-DEFAULT_MODE = "shadow"
+DEFAULT_MODE = "on"
 _COMPARE_EVERY_SEC = 120
 _MISMATCH_SUPPRESS_SEC = 3600
 _ERROR_SUPPRESS_SEC = 900
