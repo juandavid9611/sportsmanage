@@ -516,6 +516,31 @@ def get_club_tournament_service() -> ClubTournamentService:
     )
 
 
+def get_event_writes():
+    from services.event_writes import EventWrites
+    return EventWrites()
+
+
+def get_club_event_service():
+    """The canonical club Event service (ClubEvent table), or None when CLUB_EVENT_TABLE_NAME is not configured
+    (the /events item routes then answer 503). Part 3 of remove-tour-term renames it get_event_service."""
+    if not os.environ.get("CLUB_EVENT_TABLE_NAME"):
+        return None
+    from repositories.club_event_repo_ddb import ClubEventRepo
+    from services.club_event_service import ClubEventService
+    participation_sync = lineup_sync = None
+    if os.environ.get("PARTICIPATION_TABLE_NAME"):
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.event_lineup_sync import EventLineupSync
+        from services.participation_sync import ParticipationSync
+        participation_sync = ParticipationSync(ParticipationRepo())
+        lineup_sync = EventLineupSync(ParticipationRepo(), ClubRosterRepo())
+    return ClubEventService(
+        ClubEventRepo(), writes=get_event_writes(), s3=S3Adapter(), notifier=get_notification_orchestator(),
+        user_svc=get_user_service(), competitions=ClubTournamentRepo(), roster=ClubRosterRepo(),
+        participation_sync=participation_sync, lineup_sync=lineup_sync)
+
+
 def get_competition_service():
     """Account-wide competition reads (stored in ClubTournament), for finance and other modules."""
     from services.competition_service import CompetitionService
