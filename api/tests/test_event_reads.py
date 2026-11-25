@@ -40,11 +40,11 @@ def identity(tours):
 
 
 def test_mode_parsing(monkeypatch):
-    for raw, expected in (("off", "off"), ("ON", "on"), (" shadow ", "shadow"), ("", "shadow"), ("x", "shadow")):
+    for raw, expected in (("off", "off"), ("ON", "on"), (" shadow ", "shadow"), ("", "on"), ("x", "on")):
         monkeypatch.setenv("EVENT_READS", raw)
         assert event_reads_mode() == expected
     monkeypatch.delenv("EVENT_READS")
-    assert event_reads_mode() == "shadow"
+    assert event_reads_mode() == "on"
 
 
 def test_tour_view_and_projection_line_up_with_a_tour():

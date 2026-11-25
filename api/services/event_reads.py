@@ -1,6 +1,6 @@
 """Where the pillar insights read their list of events from: Tour (today), the Event mirror, or both compared (shadow).
 
-EVENT_READS = off | shadow | on (unset or anything else means shadow).
+EVENT_READS = off | shadow | on (unset or anything else means on).
   off     list tours only (the Event table is not touched)
   shadow  compute from both, SERVE the tours, alert Slack when the two persistently disagree
   on      serve the events (falls back to the tours if that path fails)
@@ -20,7 +20,7 @@ from utils.slack_alerts import alert_with_stack
 logger = logging.getLogger(__name__)
 
 MODES = ("off", "shadow", "on")
-DEFAULT_MODE = "shadow"
+DEFAULT_MODE = "on"
 _MISMATCH_SUPPRESS_SEC = 3600
 _ERROR_SUPPRESS_SEC = 900
 _SUSPECT_TTL_FACTOR = 10

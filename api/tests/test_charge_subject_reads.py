@@ -25,8 +25,8 @@ def boom():
 
 def test_mode_parsing(monkeypatch):
     monkeypatch.delenv("CHARGE_SUBJECT_READS", raising=False)
-    assert reads_mode() == "shadow"
-    for raw, mode in (("OFF", "off"), (" on ", "on"), ("bogus", "shadow")):
+    assert reads_mode() == "on"
+    for raw, mode in (("OFF", "off"), (" on ", "on"), ("shadow", "shadow"), ("bogus", "on"), ("", "on")):
         monkeypatch.setenv("CHARGE_SUBJECT_READS", raw)
         assert reads_mode() == mode
 

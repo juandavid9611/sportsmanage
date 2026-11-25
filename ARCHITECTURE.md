@@ -226,9 +226,9 @@ the public overview). Their computation is unchanged; only the source of
 `bookers` differs (`with_participation_bookers` in `api/core/participation.py`).
 The env var `PARTICIPATION_READS` (`api/services/participation_reads.py`) is
 `off`, `shadow` or `on`, case-insensitive; unset or any other value means
-`shadow`.
+`on`.
 - `off`: reads `Tour.bookers` only; Participation is not touched.
-- `shadow` (the default): computes from both, serves `Tour.bookers` and compares
+- `shadow`: computes from both, serves `Tour.bookers` and compares
   the two results order-insensitively. At most one comparison per label and
   account per 120 s per warm container. A mismatch alerts Slack only when the
   same label and account mismatches again on a later check (the account index is
@@ -240,7 +240,7 @@ The env var `PARTICIPATION_READS` (`api/services/participation_reads.py`) is
   shadow can be told apart from one that is not running. A failing
   Participation path alerts too (once per 15 min per label and account), with the
   exception type only, and never breaks the request.
-- `on`: serves Participation, and falls back to `Tour.bookers` (with the same
+- `on` (the default): serves Participation, and falls back to `Tour.bookers` (with the same
   error alert) if that path fails.
 
 The alert state lives in the warm Lambda container, so an account whose analytics
@@ -249,13 +249,13 @@ verify those with `reconcile_participation.py`. `get_participation_reads`
 (`api/di.py`) is a process-wide singleton and returns None when
 `PARTICIPATION_TABLE_NAME` is unset; the readers then behave exactly as before.
 
-**Way back:** set `PARTICIPATION_READS=off` (or `shadow`) on the API Lambda
+**Way back:** set `PARTICIPATION_READS=shadow` (or `off`) on the API Lambda
 environment, with no code deploy. Do NOT use
 `aws lambda update-function-configuration --environment Variables={...}` with
 only that variable: it REPLACES the whole variable map and would remove the
 table names. Change it in the AWS console, or read the current variables, merge
-`PARTICIPATION_READS` and write them all back. The code default returns on the
-next CDK deploy.
+`PARTICIPATION_READS` and write them all back. The code default is `on`, so
+an unset variable means `on`.
 
 **Known differences under `on`:** ties in sorted outputs are ordered by user id
 instead of sign-up order; a booker with no name appears with an empty name; keys
@@ -391,20 +391,20 @@ different environments:
 **Reads (`EVENT_READS`):** only the pillar insights use the Event list
 (`InsightsService`, through `EventReads` in `api/services/event_reads.py`).
 `EVENT_READS` is `off`, `shadow` or `on`, case-insensitive; unset or any other
-value means `shadow`.
+value means `on`.
 - `off`: lists tours only; the Event table is not touched.
-- `shadow` (the default): computes from both, serves the tours and compares the
+- `shadow`: computes from both, serves the tours and compares the
   fields the insights use (id, kind, group, start, home and away score). At most
   one check per label and account per 120 s per warm container; a mismatch alerts
   Slack (`Event read mismatch`) only when it is seen again on a later check, at
   most once per hour per label and account. Alerts carry no names or values. A
   failing Event path alerts as `Event read failed` and never breaks the request.
-- `on`: serves the events (falling back to the tours, with the same alert, if that
+- `on` (the default): serves the events (falling back to the tours, with the same alert, if that
   path fails) and never loads the tours otherwise.
 
 The way back is the same as for Participation: set `EVENT_READS=shadow` or `off`
-in the console, with no code deploy. Do not set `EVENT_READS=on` before the
-backfill has run and the reconcile is clean: an empty but healthy Event table
+in the console, with no code deploy. `on` is the default, so the
+backfill must have run and the reconcile be clean: an empty but healthy Event table
 serves an empty list, with no fallback to the tours.
 
 **Known differences under `on`:** scheduling comes from the calendar event, so a
@@ -531,13 +531,13 @@ API response or request schema changes.
 
 `CHARGE_SUBJECT_READS` (`api/services/charge_subject_reads.py`) picks where
 `PaymentRequestsRepo.list_by_tournament` reads: `off` = `tournament_id_index` only;
-`shadow` (default, also for unset or unknown values) = serve `tournament_id_index`,
+`shadow` = serve `tournament_id_index`,
 also read `subject_index` and compare the id sets (at most once per label,
 account and subject per 120 s per warm container; one mismatch is only a suspect because GSIs are
 eventually consistent, two consecutive ones alert Slack with counts only, no
 PII; any error in the subject path is swallowed and alerted, never reaches the
-request); `on` = serve `subject_index`, falling back to the legacy query (and
-alerting) on error. Way back: set `CHARGE_SUBJECT_READS=off`; change it from the
+request); `on` (default, also for unset or unknown values) = serve `subject_index`, falling back to the legacy query (and
+alerting) on error. Way back: set `CHARGE_SUBJECT_READS=shadow` (or `off`); change it from the
 console or merge the whole variable map, because
 `aws lambda update-function-configuration --environment` replaces it. Gate for `on`:
 the reconcile reports no drift and shadow has stayed quiet (the log line
