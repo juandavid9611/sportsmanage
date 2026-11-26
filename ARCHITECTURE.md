@@ -38,7 +38,7 @@ Major sub-domains (one folder per domain on both api and web):
 
 | Domain          | What it represents                                                   |
 |-----------------|----------------------------------------------------------------------|
-| **Event**       | A club event (training, match, other): schedule, RSVP, attendance and stats, results, details, and for a match its competition and lineup. One record (`ClubEvent` table); see "Event (canonical)" |
+| **Event**       | A club event (training, match, other): schedule, results, details, and for a match its competition. One record (`ClubEvent` table); see "Event (canonical)". Its people (RSVP, attendance, call-up, stats) are Participations |
 | **Tournament**  | Tournaments → Groups → Teams → Players → Matches → Match events      |
 | **Competition / RosterEntry** | The club's record of a tournament it plays in and its players. Stored in `ClubTournament` and `ClubRosterEntry` (names kept on purpose, ids unchanged); served to the web by `/club-tournaments`; `CompetitionService` (`services/competition_service.py`) is the account-wide reader for other modules; `core/competition.py` defines the subject key `competition#<id>` that finance uses from step 4. |
 | **PaymentRequest** | Invoicing — fees, dues, late penalties; processed nightly        |
@@ -157,8 +157,9 @@ existing=...)` from the new feature's service.
 ### Event (canonical)
 
 A club event (training, match or other) is ONE record, an **Event**, in the `ClubEvent` table (env
-`CLUB_EVENT_TABLE_NAME`). It holds everything the three records of the retired model held: scheduling, the RSVP
-list and the bookers, scores and the detail fields, and for a match the opponent, the competition and the lineup.
+`CLUB_EVENT_TABLE_NAME`). It holds scheduling, scores and the detail fields, and for a match the opponent, the
+competition and `lineup_saved_at`. Every per-person fact of the event (RSVP, attendance, call-up, stats) is a
+Participation row (see "Participation").
 The pure rules are in `api/core/events.py`, storage in `api/repositories/event_repo_ddb.py` (`EventRepo`), every
 read and write in `api/services/event_service.py` (`EventService`). History of the term change: `docs/NAMING.md`.
 
@@ -169,17 +170,21 @@ read and write in `api/services/event_service.py` (`EventService`). History of t
 is a 400), `title` (typed for a match, friendly or other; for a training ALWAYS generated from its start,
 "Entrenamiento <Weekday> <d> de <Month> de <yyyy> - <h:mm AM/PM>" in America/Bogota, and a typed one is ignored),
 `start_at`/`end_at` (ISO-8601 UTC, whole seconds; a match-only event is all day at midnight
-America/Bogota), `all_day`, `location`, `description`, `color`, `participants` (RSVP: user id -> name),
-`bookers` (user id -> booker with `approved`, `late`, `yellowCard`, `redCard`, `mvp`, `goals`, `assists`),
-`scores`, `images`, `services`, `content`, `tags`, `publish`, `staff`, `opponent`, `competition_id`, `lineup`,
+America/Bogota), `all_day`, `location`, `description`, `color`, `scores`, `images`, `services`, `content`, `tags`,
+`publish`, `staff`, `opponent`, `competition_id`, `lineup_saved_at` (when a coach last saved the call-up: the match
+counts as "registrada"; set by every lineup save, removed when the event leaves its competition),
 `calendar_event_id`, `club_match_id`, `created_at`, `updated_at`; the copy sets `migrated_at` and
 `migration_digest`, every app write sets `app_written_at`. GSIs: `account_id_index`, `account_start_index`,
-`workspace_start_index`, `competition_index`, `calendar_index`, `match_index`.
+`workspace_start_index`, `competition_index`, `calendar_index`, `match_index`. Stored items of events created
+before the participation fold still carry the retired maps `participants`, `bookers` and `lineup`
+(`core.events.RETIRED_ATTRIBUTES`): frozen since the fold, never read by the app and never on the wire; they are the
+rollback source and are stripped in release C of the fold-in plan.
 
 **Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
-details record held (bookers, results, images): the copy sets it when the old group had one; events created on
+details record held (attendance, results, images): the copy sets it when the old group had one; events created on
 the calendar or as details have it; a competition match created off the calendar does not, until it is put on the
-calendar. RSVP writes bookers and the readers count the event only when it is True; the id never decides.
+calendar. A sign-up records attendance only when it is True, and the readers count the event only when it is True;
+the id never decides.
 
 **Ids (D3, D4).** Migrated events keep the id the read model used (the old details id, else `cal_<calendar id>`,
 else `cm_<match id>`); new events get a uuid4 hex. `calendar_event_id` is the legacy calendar id (an event created
@@ -196,21 +201,37 @@ working. Every read checks `account_id` (also per GSI row) and every write is co
 | `POST /events?workspace_id=`, `PUT /events/{id}?workspace_id=`, `DELETE /events/{id}?workspace_id=` | workspace `admin`/`coach`; 400 when the event is in another workspace; the workspace never changes |
 | `POST /events?workspace_id=&competition_only=true` | workspace `admin`/`coach`; creates a competition match as the old club-tournament match create (not on the calendar, no notice, no details, `club_match_id` = its id); 400 without `competition_id`; without the flag the create is unchanged |
 | `DELETE /events/{id}/competition?workspace_id=` | workspace `admin`/`coach`; `EventService.remove_from_competition`: an event on the calendar or with details only leaves its competition (answers `{"event_id", "outcome": "removed_from_competition"}`), a bare match is deleted (`"outcome": "deleted"`); 404 when missing, 400 in another workspace, 503 while frozen |
-| `POST /events/{id}/participate?workspace_id=` | workspace `user`/`coach`/`admin`; a withdrawn user keeps a booker with recorded stats |
-| `PATCH /events/{id}/bookers/{user_id}?workspace_id=` | workspace `admin`/`coach` |
+| `POST /events/{id}/participate?workspace_id=` | workspace `user`/`coach`/`admin`; `{value: bool}`, the caller's RSVP (rules in "Participation") |
+| `GET /events/{id}/participations?workspace_id=` | account `admin`/`user`, the event in that workspace; `{event_id, items, summary}` |
+| `PATCH /events/{id}/participations/{person_id}?workspace_id=` | workspace `admin`/`coach`; partial `{attended?, late?, goals?, assists?, yellow_card?, red_card?, mvp?}`, answers the row view; `person_id` is a user id or the URL-encoded `guest%23<roster entry id>`; 409 after a lost race |
+| `PUT /events/{id}/lineup?workspace_id=` | workspace `admin`/`coach`; `{entries: [{roster_entry_id, called_up, lineup_status: starter, sub or "", minutes}]}`, at most 99 entries (one transaction) |
 | `POST /events/{id}/images/presign`, `POST /events/{id}/images` | workspace `admin`/`coach`; keys `{env}/accounts/{a}/events/{id}/{file}` (older images keep their stored keys) |
-| `PUT /events/{id}/lineup`, `PATCH /events/{id}/lineup/{roster_entry_id}` | workspace `admin`/`coach` |
+
+**People on the wire.** `GET /events/{id}` and every write answer carry `participations` (the row views) and
+`participation_summary` (`going`, `attended`, `present`, `called_up`); the list carries them only with
+`include=participations` (`include` is accepted on the list, the item and every write answer).
+
+**Compatibility window (P1 to P2 of the fold-in plan).** An old web bundle still reads the old maps and writes
+through the old patch routes, so until P2: a view requested WITHOUT `include=participations` also carries
+`participants`, `bookers` and `lineup` rendered from the rows in their exact old shapes
+(`api/core/participation_compat.py`, served by `api/api/events_compat.py`); `PATCH /events/{id}/bookers/{user_id}`
+and `PATCH /events/{id}/lineup/{roster_entry_id}` (`{name, value}`) stay as aliases of the participation patch; the
+lineup body still accepts the old `status: titular|suplente`. Every old-wire answer logs at WARNING `legacy event
+wire served route=<template> account=<id>` (ids only; at most once per route and account per minute). The window
+ends with P2: once the web sends `include=participations` on every `/events` call (W1) and that log has been silent
+for 24 hours, the compat modules, the alias routes, the `status` alias and the `lineup#` read filter are deleted.
 
 **Write freeze.** Every write first calls `EventWrites.check()` (`api/services/event_writes.py`): with
 `EVENT_WRITES=frozen` on the Lambda every event write answers 503 `{"detail": "Mantenimiento: los eventos no se
 pueden editar por unos minutos."}`; `on`, unset or anything else allows writes. Reads keep working. Change it in the
 console or by read-merge-write of the whole env map (a `cdk deploy` rewrites the map).
 
-**Participation hooks.** After each write `EventService` calls `ParticipationSync` with the stored event before and
-after (booker rows `{event_id}#{user_id}`) and `EventLineupSync` for match events (lineup rows
-`lineup#<club_match_id>#<roster entry>`, `event_id` = the event id). Both are best-effort (log + Slack, never fail
-the request). Deleting a competition takes its matches out of it (an event on the calendar stays; the others are
-deleted); removing a roster entry strips it from the lineups.
+**People writes.** Every per-person write goes through `ParticipationService` (`api/services/
+participation_service.py`), called by `EventService`; there are no mirrors. Deleting an event deletes the event
+first, then its rows (an orphan row is invisible and listed by `reconcile_fold.py`). Leaving a competition clears
+the call-ups of the event's rows (guest rows deleted) and removes `lineup_saved_at`. Deleting a competition takes
+its matches out of it (an event on the calendar stays; the others are deleted); removing a roster entry clears its
+call-ups, and a guest rename updates the guest's rows.
 
 **Legacy routes (removed in R4).** The old calendar, details and `/club-tournaments/{id}/matches*` routes were
 served from the same Events by adapters during R2-R3 and are gone: `/events` is the only event API. Old ids still
@@ -225,25 +246,55 @@ The runbook (M-dev, M-prod, rollback) is section 8 of the plan in `docs/superpow
 
 ### Participation
 
-A Participation is one record per event and person in the `Participation` table: booker rows (`{event_id}#{user_id}`,
-fields `attended`, `late`, `yellow_card`, `red_card`, `mvp`, `goals`, `assists`, `name`, `event_id`,
-`calendar_event_id`, `user_id`) mirrored from `Event.bookers`, and lineup rows (`source = "lineup"`,
-`lineup#<club_match_id>#<roster entry>`, with `called_up`, `lineup_status`, `minutes` and the six stats, guests as
-`guest#<roster entry>`) mirrored from `Event.lineup`. Indexes: `event_index`, `user_index`, `account_id_index`,
-`match_index` (lineup rows only). Booker readers ignore lineup rows (`is_booker_row`). A called-up user of a match
-has two rows (booker and lineup) whose stats can disagree; `reconcile_lineups.py` reports those conflicts.
+A **Participation** is the single stored copy of every per-person fact of an event: one row per event and person in
+the `Participation` table (env `PARTICIPATION_TABLE_NAME`; PITR on, RETAIN). A person is a user (the Cognito id) or
+a named guest of a competition roster (`guest#<roster entry id>`). Pure rules in `api/core/participation.py`,
+storage in `api/repositories/participation_repo_ddb.py`, every write in `api/services/participation_service.py`.
 
-**Reads.** The analytics (`user_service`), the votation preview and the public overview take their `bookers`
-from Participation or from the events, by `PARTICIPATION_READS` (`off`: event bookers; `shadow`: both, serve the
-event bookers, alert Slack on a persistent mismatch with field names only; `on`, the default: Participation, with
-a fallback to the event bookers). Way back without a deploy: set `PARTICIPATION_READS=shadow` on the Lambda (merge
-the env map, never replace it). Under `on`, ties sort by user id, a nameless booker reads as an empty name and
-avatar snapshots are not carried (the web re-derives avatars from live users).
+**The row** (absent values are omitted, never None): `id` = `{event_id}#{person_id}`, `account_id`,
+`workspace_id` and `event_id` (the event's; an event never changes workspace), `user_id` (the person id, also for a
+guest), `guest: true` for a guest, `name` (a display snapshot; the web re-derives users' names and avatars from live
+users), `rsvp` (`"yes"`/`"no"`, absent = never answered) and `rsvp_at`, `attended` and `late` (the attendance
+record), `roster_entry_id`, `called_up`, `lineup_status` (`starter`, `sub` or `""`; the UI says Titular/Suplente)
+and `minutes` (the call-up), `goals`, `assists`, `yellow_card`, `red_card`, `mvp` (counters 0 to 99, flags),
+`created_at`, `updated_at`. Not written any more: `source`, `club_match_id`, `competition_id`; old rows may still
+hold `calendar_event_id` (removed in release C). Indexes: `event_index (event_id, user_id)`,
+`user_index (user_id, event_id)`, `account_id_index`, and `match_index`, empty since the fold (dropped in C).
 
-**Operator scripts** (`api/migrations/`, they print their table names first and exit 2 on a dev/prod mix):
-`backfill_participation.py` (create-only), `reconcile_participation.py` (`--repair` writes only Participation),
-`backfill_lineups.py`, `reconcile_lineups.py` (`--repair` re-syncs drifted match events, lineup rows only). Run them
-from the main checkout with the table names exported in the shell.
+**RSVP and withdrawal (D2).** A sign-up sets `rsvp = "yes"`, `name`, `rsvp_at` and, only when the event
+`has_details`, `attended = true` if the row had no attendance record yet (an existing record is never reset). A
+withdrawal keeps what was recorded: with stats or `late` recorded the row keeps its attendance and gets
+`rsvp = "no"`; else with a call-up the row gets `rsvp = "no"` and loses `attended`; else the row is deleted. A
+withdrawal never writes an answer on a row that had none.
+
+**Call-up (D4).** A lineup save writes every sent entry's row (creating the row of a guest or of a user who never
+signed up), clears the call-up fields of rows whose roster entry is not in the body (a row left with nothing is
+deleted), and sets the event's `lineup_saved_at`, all in one `TransactWriteItems` (at most 99 entries plus the
+event). Stats survive a save: they are separate fields. "Convocado" follows attendance on the server: when a write
+sets `attended` on a user's row of a competition match and the user has a roster entry in that competition, the
+same write sets `called_up = attended` and `roster_entry_id` (and, when false, `lineup_status = ""` and
+`minutes = 0`). It never sets `lineup_saved_at`: only a coach's save registers a match.
+
+**Writes (D5).** Every write first calls `EventWrites.check()` (the freeze covers them) and is one conditional
+`UpdateItem` on one row (`account_id` must match; only the given fields are set) or one transaction for a lineup
+save or a cascade. RSVP, withdrawal, the call-up and the cascades read the rows strongly consistent and condition
+each write on the row as read (`updated_at`); a lost race is retried, then answers 409. Counters are absolute values.
+
+**Reader rule.** Attendance and stats count only on attendance records: a user's row with `attended` present
+(`core.participation.is_attendance_record`), on events that `has_details`. Sign-up-only, call-up-only and guest rows
+are never counted (guests never have an attendance record). The analytics (`user_service`), the votation preview
+and the public overview read the rows through `ParticipationService.attendance_by_event`, the insights through the
+repo with the same rule; there is no second source, so a read failure is a 5xx. Until P2 every repo read drops leftover `lineup#` rows of the old mirror (a one-line
+filter in the repo). `api/migrations/usage_report.py` counts the users with `rsvp` "yes" on calendar events.
+
+**Fold scripts** (`api/migrations/participation_fold/`, plan `docs/superpowers/plans/2026-11-25-participation-fold-in.md`;
+they print their table names first and exit 2 on a dev/prod mix; exports and reports hold personal data and go to
+`~/sportsmanage-exports/`, never the repo): `export_tables.py` (PITR check, on-demand backups, export),
+`fold_participation.py` (dry run and report; `--execute --decisions --function --expect-digest` only while the API
+Lambda is frozen), `reconcile_fold.py` (read-only; `--repair-orphans` with the owner's OK), `verify_fold.py` (HTTP
+snapshot, compare and dev write checks) and `reverse_fold.py` (the rollback, owner OK). The cutover runbook is
+`docs/runbooks/participation-fold-cutover.md`. `api/migrations/event_migration/merge_events.py` repoints every row
+of the absorbed event and refuses before the fold.
 
 ### Pillar insights (v1)
 
@@ -286,7 +337,8 @@ no active membership. The response carries `pillar`, `scope` (`kind`,
 **Data sources:** events (`match` and `training`) come from `EventRepo.list_by_account_window`
 (events with details only; see "Event (canonical)" above); per-player
 numbers come from Participation (`list_by_user` for a player, `list_by_account`
-for coach and admin). Only rows with `attended` true count. The training roster
+for coach and admin). Only attendance records count (see "Participation"), and of those only rows with `attended`
+true. The training roster
 comes from one `list_users` call (active members whose active memberships fall in
 scope), and each member is measured against the training sessions of their own
 workspaces only; attendance at sessions outside those workspaces, or at sessions
@@ -311,9 +363,8 @@ cost grows with club history (mitigation later: time-bounded queries, caching).
 Rankings include ex-members who still have rows in the matches, and the service
 `clock` must return an aware datetime.
 
-**Consistency:** the numbers come from the Participation mirror, not from
-`Event.bookers`. If the mirror drifts (see `reconcile_participation.py`), the
-insights will differ from the event screens until the reconcile is run.
+**Consistency:** the numbers come from the Participation rows, the single copy the
+event screens also show, so the insights and the screens cannot drift apart.
 
 ### Charge subject (step 4)
 

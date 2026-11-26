@@ -1,0 +1,215 @@
+# Runbook: participation fold cutover (M-P)
+
+This is the cutover of release P1 of `docs/superpowers/plans/2026-11-25-participation-fold-in.md`. It moves every
+per-person fact of the club events (sign-ups, attendance, call-ups, stats) from the three maps on the `ClubEvent`
+items into one `Participation` row per event and person. Prod writes happen only inside a short freeze that the
+owner schedules and announces. Run it on dev first, as a full rehearsal with the write checks, and paste the dev
+output (counts, notes, conflict ids, timings; never names) into the P1 PR for the review and the owner.
+
+Who decides: the owner approves the slot, the conflict decisions and any write outside the freeze. The operator
+runs the steps, stops at the first unexpected output and tells the owner. A rollback is the owner's call; the
+operator proposes it with the evidence.
+
+## What users notice
+
+During the freeze (steps 4 to 10, about 15 to 20 minutes) every RSVP, attendance, stat, call-up and event edit
+answers "Mantenimiento: los eventos no se pueden editar por unos minutos." Reads keep working.
+
+Between step 6 (P1 is live) and the end of step 7 (the fold) the old web reads its people from rows that are not
+folded yet: event lists and details show nobody signed up, and matches show no call-up. Attendance, stats,
+analytics, the votation preview, the public overview and the insights stay right. Run steps 6 and 7 back to back to
+keep this to a minute or two. The freeze notice says so, for example: "Entre las 22:00 y las 22:20 no se pueden
+editar eventos, asistencias ni convocatorias. Durante unos minutos las listas de confirmados y las convocatorias
+pueden verse vacías; nada se pierde."
+
+After the cutover the documented changes are: "Convocado" follows attendance on the server for a rostered player
+(no coach screen needs to open), a match counts as "registrada" only after a coach saves the call-up, and the
+public overview shows its real numbers (commit 7ce26ae fixes its event projection; before it, the overview could
+be empty). Nothing else changes on screen.
+
+## Before the day
+
+1. P0 is done: the owner reviewed `conflicts.md` and `decisions.json` holds a decision for every pair (default: the
+   attendance value, "booker", for all 24 known pairs).
+2. P1 is reviewed and ready on its branch, not merged. No `infra/**` change is merged or deployed from step 4 to
+   step 10: a `cdk deploy` rewrites the Lambda env and drops `EVENT_WRITES`.
+3. Two checkouts. The main checkout `/Users/juan.arevalo/repos/sportsmanage` on the P1 commit runs the fold
+   scripts. A PRE-P1 checkout runs the "before" reads: on prod it is `main` as deployed, on dev it is `develop`
+   before the merge. Create it once:
+
+       git -C /Users/juan.arevalo/repos/sportsmanage worktree add ~/sportsmanage-pre-p1 origin/main
+
+   (for dev use `origin/develop`). The P1 `usage_report.py` counts sign-ups from rows that exist only after the
+   fold, so the "before" usage report MUST come from this pre-P1 checkout.
+4. The shell of both checkouts has the AWS profile of the environment and the table names of the API Lambda
+   exported. For prod (dev: `jmanage-api-dev`; its tables have `-dev-` in the name):
+
+       export FN=jmanage-api-prod ENV=prod
+       eval "$(aws lambda get-function-configuration --function-name $FN --query Environment.Variables --output json \
+         | python3 -c 'import json,sys; v=json.load(sys.stdin); print("\n".join(f"export {k}={v[k]}" for k in v if k.endswith("_TABLE_NAME")))')"
+
+   Every script prints its table names first and stops (exit 2) on a dev/prod mix or a mismatch with `--env`.
+5. An admin id token for the HTTP checks: log in to the app, copy a fresh `.idToken` and `export SM_ID_TOKEN=...`
+   (a leading "Bearer " is fine). It is never printed; an expired token is refused, so take a fresh one at step 9.
+   Also note the API base URL, the account id and the workspace ids (`WS=ws1,ws2`).
+
+## The steps
+
+Run from `/Users/juan.arevalo/repos/sportsmanage/api` unless a step says the pre-P1 checkout. `OUT` is the export
+folder of the day, for example `OUT=~/sportsmanage-exports/prod-20261201T2200`; it holds personal data and stays
+outside the repo (0700 folder, 0600 files).
+
+0. Save the current code and env for a rollback (writes allowed):
+
+       mkdir -m 700 -p $OUT
+       curl -s -o $OUT/lambda-before.zip "$(aws lambda get-function --function-name $FN --query Code.Location --output text)"
+       aws lambda get-function-configuration --function-name $FN --query Environment > $OUT/env-before.json
+       chmod 600 $OUT/env-before.json $OUT/lambda-before.zip
+
+   Expected: a zip of a few MB and a JSON with `Variables`, without `EVENT_WRITES` (or with `on`).
+
+1. Export and back up the four tables:
+
+       .venv/bin/python -m migrations.participation_fold.export_tables --env $ENV --out $OUT
+
+   Expected: the four table names, one line per table with its item count and the ARN of its on-demand backup, and
+   "Export written to $OUT/<env>-<timestamp>" (four `<table>.jsonl.gz` files and `manifest.json`). Exit 0. Exit 3
+   means point-in-time recovery is off on a table: stop.
+
+2. Snapshot the screens and count the invoice users with the PRE-P1 code (writes allowed). The snapshot only
+   calls the live API, which still runs the old code, so it runs from the main checkout. The usage report reads
+   the tables directly, so it MUST run from the pre-P1 checkout (same exported names):
+
+       cd /Users/juan.arevalo/repos/sportsmanage/api
+       .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
+         --workspaces $WS --snapshot $OUT/before.json
+       cd ~/sportsmanage-pre-p1/api
+       /Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python migrations/usage_report.py --month <last full month> --year <year>
+       mv migrations/usage_report_*.log $OUT/before-usage.log; mv migrations/reporte_vittoria_*.html $OUT/before-invoice.html
+
+   Expected: "read statuses: 200: N" (the participations reads answer 404 on the old code; that is listed as NOT
+   200 and is fine) and "snapshot of N reads written". The usage report prints its four sections.
+
+3. Dry run with the decisions, and compare with the P0 report:
+
+       .venv/bin/python -m migrations.participation_fold.fold_participation --env $ENV \
+         --decisions $OUT/decisions.json --report $OUT/dry1
+
+   (copy the reviewed `decisions.json` from the P0 folder into `$OUT` first). Expected: counts close to P0 (about
+   279 events and 5.1k rows on prod; about 24 conflict pairs; `deletes_lineup_row` about 231), no line "conflict
+   pairs without a decision". A NEW conflict pair goes to the owner now; record the decision in `decisions.json`
+   and rerun into a new folder.
+
+4. Freeze. Merge `EVENT_WRITES=frozen` into the WHOLE env map (never replace it with only that variable):
+
+       aws lambda get-function-configuration --function-name $FN --query Environment > $OUT/env-now.json
+       python3 -c 'import json; e=json.load(open("'$OUT'/env-now.json")); e["Variables"]["EVENT_WRITES"]="frozen"; json.dump(e, open("'$OUT'/env-frozen.json","w"))'
+       chmod 600 $OUT/env-now.json $OUT/env-frozen.json
+       aws lambda update-function-configuration --function-name $FN --environment file://$OUT/env-frozen.json --query LastUpdateStatus
+       aws lambda wait function-updated --function-name $FN
+
+   Confirm in the app (or with curl) that an RSVP answers 503 with the "Mantenimiento" message.
+
+5. Wait 3 minutes (old containers drain; the Lambda timeout is 120 s). Then the frozen dry run:
+
+       .venv/bin/python -m migrations.participation_fold.fold_participation --env $ENV \
+         --decisions $OUT/decisions.json --report $OUT/dry2
+
+   Note the printed `digest=<P>`. Expected: the same counts as step 3 (only writes made before the freeze can
+   differ) and no pair without a decision. `$OUT/dry2/plan.json` is the list of documented differences for step 9.
+
+6. Release P1 (code only, the env is kept). Prod: merge the P1 branch to `main` (`api-deploy.yml` runs
+   `update-function-code`); dev: merge it to `develop`. Watch the Action finish, then confirm:
+   `GET /events/<id>/participations?workspace_id=<ws>` answers 200 and a participation PATCH answers 503. Go to
+   step 7 at once (see "What users notice").
+
+7. The fold:
+
+       .venv/bin/python -m migrations.participation_fold.fold_participation --env $ENV \
+         --decisions $OUT/decisions.json --execute --function $FN --expect-digest <P>
+
+   Expected: the dry-run output, then "written: N rows updated or created, M events (lineup_saved_at), K rows
+   deleted" and the last line `done digest=<P>`, in under a minute. Refusals: exit 4 (the Lambda is not frozen or
+   another function was given), exit 2 (that Lambda serves other tables), exit 5 (a pair has no decision), exit 1
+   "the plan changed since the dry run" (something wrote between steps 5 and 7: run step 5 again, look at what
+   changed, use the new digest). Exit 1 with "INCOMPLETE" lists writes that did not apply: stay frozen, run step 5
+   again (it plans only what is left) and step 7 with its digest; a rerun after a complete run writes 0.
+
+8. Reconcile:
+
+       .venv/bin/python -m migrations.participation_fold.reconcile_fold --env $ENV --decisions $OUT/decisions.json
+
+   Expected: every list at 0 and "No drift.", exit 0.
+
+9. Verify (fresh `SM_ID_TOKEN`), then count the invoice users with the P1 code:
+
+       .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
+         --workspaces $WS --compare $OUT/before.json --plan $OUT/dry2/plan.json --accept-public-overview-change
+       .venv/bin/python migrations/usage_report.py --month <same month> --year <year>
+       mv migrations/usage_report_*.log $OUT/after-usage.log; mv migrations/reporte_vittoria_*.html $OUT/after-invoice.html
+       diff $OUT/before-usage.log $OUT/after-usage.log
+
+   Expected: "No differences." and exit 0 (`--accept-public-overview-change` only skips the public overview, which
+   7ce26ae fixes; the owner looks at the public page at step 11). Any other DIFF line is a stop: the compat
+   rendering differs from the old maps (fix forward while frozen, or roll back). The usage diff must show the same
+   event and user counts (only the generation time may differ). On dev, also run the write checks in the test
+   workspace, then reconcile again:
+
+       .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <dev API URL> --account <account id> \
+         --write-checks --env dev --workspace <test workspace>
+
+   Expected: every line "ok" and exit 0. The write checks run on prod only with the owner's OK (`--env prod
+   --i-have-owner-ok`), and they need writes, so after step 10.
+
+10. Unfreeze: read-merge-write the env map again without `EVENT_WRITES`:
+
+        aws lambda get-function-configuration --function-name $FN --query Environment > $OUT/env-frozen-now.json
+        python3 -c 'import json; e=json.load(open("'$OUT'/env-frozen-now.json")); e["Variables"].pop("EVENT_WRITES", None); json.dump(e, open("'$OUT'/env-open.json","w"))'
+        chmod 600 $OUT/env-frozen-now.json $OUT/env-open.json
+        aws lambda update-function-configuration --function-name $FN --environment file://$OUT/env-open.json --query LastUpdateStatus
+        aws lambda wait function-updated --function-name $FN
+        date -u +%Y-%m-%dT%H:%M:%SZ   # T_unfreeze
+
+    Record T_unfreeze. An RSVP works again.
+
+11. Owner spot check, in the app (the old web, through the old wire): one RSVP yes and no, one attendance toggle,
+    one stat edit, one call-up save, and a look at the public page and the insights. Then:
+
+        .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
+          --workspaces $WS --compare $OUT/before.json --plan $OUT/dry2/plan.json --accept-public-overview-change
+        .venv/bin/python -m migrations.participation_fold.reconcile_fold --env $ENV --decisions $OUT/decisions.json \
+          --since <T_unfreeze>
+
+    Expected: the compare shows only the owner's own edits; the reconcile lists them as `app_written` (and a
+    withdrawal as `gone_since`), "No drift.", exit 0.
+
+12. Release W1 (the web). The P2 gate (removing the old wire) can only go quiet once the web sends
+    `include=participations` on EVERY `/events` call that returns event views (list, item, create, update,
+    participate, lineup save): any call without it still logs `legacy event wire served`.
+
+## Rollback
+
+Before step 10 (still frozen), the users wrote nothing:
+
+1. Old code: `aws lambda update-function-code --function-name $FN --zip-file fileb://$OUT/lambda-before.zip`, then
+   `aws lambda wait function-updated --function-name $FN` (or re-run `api-deploy.yml` on the previous commit).
+2. If step 7 ran, restore the old row layout without touching the maps (they never changed). Dry run first, then
+   execute:
+
+       .venv/bin/python -m migrations.participation_fold.reverse_fold --env $ENV --since <step 7 start> --rows-only \
+         --decisions $OUT/decisions.json --i-have-owner-ok
+       .venv/bin/python -m migrations.participation_fold.reverse_fold --env $ENV --since <step 7 start> --rows-only \
+         --decisions $OUT/decisions.json --i-have-owner-ok --execute --function $FN
+
+   Expected: "people written back into the maps: 0", the `lineup#` rows to put, the sign-up-only and guest rows to
+   delete, then "done". A rerun writes nothing.
+3. Unfreeze (step 10).
+
+After step 10, prefer a fix forward. If the owner decides to roll back: freeze (step 4), wait 3 minutes, run
+`reverse_fold.py --since <T_unfreeze> --decisions $OUT/decisions.json --i-have-owner-ok` without `--rows-only` (dry
+run, then `--execute --function $FN`): it writes the people the app changed since the unfreeze back into the maps,
+then restores the old row layout. Then the old code (rollback step 1) and unfreeze. PITR (35 days) and the step 1
+backups cover the rest.
+
+If a script damages data: restore the step 1 backup or PITR into a NEW table, compare, and copy back only the
+affected items, with the owner's OK.
