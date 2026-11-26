@@ -132,7 +132,7 @@ class OrderService:
             "id": order_id,
             "account_id": account_id,
             "workspace_id": payload.workspace_id,
-            "order_number": self.repo.new_order_number(),
+            "order_number": self.repo.new_order_number(account_id),  # "001", "002"... per club
             "created_at": now,
             "taxes": Decimal("0"),
             "items": order_items,

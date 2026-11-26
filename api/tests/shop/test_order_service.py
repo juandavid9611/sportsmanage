@@ -69,8 +69,8 @@ class FakeOrderRepo:
         self.alive = {"p1"}
 
     @staticmethod
-    def new_order_number():
-        return "#T-1"
+    def new_order_number(account_id):
+        return "001"
 
     def create_with_stock(self, item, account_id, quantities):
         if self.fail_stock:
