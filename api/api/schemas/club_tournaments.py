@@ -37,6 +37,10 @@ class RosterBulkIn(CamelModel):
 
 
 class LineupEntryIn(CamelModel):
+    # Unknown fields are refused (422) before anything is written: an old web bundle sends the retired `status` and
+    # builds its entries from the old `lineup` map the API no longer serves (a save would wipe the call-up).
+    model_config = {**CamelModel.model_config, "extra": "forbid"}
+
     roster_entry_id: str
     called_up: bool
     lineup_status: str = ""           # 'starter' | 'sub' | '' (validated by core.participation)

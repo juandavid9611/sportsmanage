@@ -493,19 +493,34 @@ def test_write_answers_carry_the_people_with_or_without_include(world, name, inc
     assert PEOPLE_KEYS <= res.json().keys() and not LEGACY_KEYS & res.json().keys()
 
 
-def test_the_lineup_body_takes_lineup_status_and_ignores_the_old_status(world):
-    client, _ = world
+def test_the_lineup_body_takes_lineup_status_and_refuses_the_old_status(world):
+    client, repo = world
     c = client([member("coach")])
     res = c.put("/events/ev1/lineup", params={**W, "include": "participations"},
                 json={"entries": [{"roster_entry_id": "r1", "called_up": True, "lineup_status": "starter",
                                    "minutes": 70}]})
     assert res.status_code == 200, res.text
     assert row("ev1#u-player")["lineup_status"] == "starter" and row("ev1#u-player")["minutes"] == 70
-    # P2 removed the `status` alias: an old body's `status` is an unknown field, ignored like any other.
+    before_row, before_event = row("ev1#u-player"), repo.get("ev1", ACC)
+    # P2 removed the `status` alias: an entry that carries it (an old bundle) is refused before anything is written.
     res = c.put("/events/ev1/lineup", params=W,
                 json={"entries": [{"rosterEntryId": "r1", "calledUp": True, "status": "suplente"}]})
-    assert res.status_code == 200 and row("ev1#u-player")["lineup_status"] == ""
-    assert res.json()["participations"][0]["lineup_status"] == ""
+    assert res.status_code == 422, res.text
+    assert row("ev1#u-player") == before_row and repo.get("ev1", ACC) == before_event
     bad = c.put("/events/ev1/lineup", params=W, json={"entries": [{"roster_entry_id": "r1", "called_up": True,
                                                                    "lineup_status": "titular"}]})
     assert bad.status_code == 400
+
+
+def test_an_old_bundle_lineup_save_is_refused_and_writes_nothing(world):
+    """The old web rebuilt its entries from the retired `lineup` map: without it every entry goes out not called up,
+    with `status`. Saved, that would wipe the call-up and bump lineup_saved_at; refused, nothing changes."""
+    client, repo = world
+    add_guest()
+    before = {pid: row(pid) for pid in ("ev1#u-player", "ev1#guest#r2")}
+    before_event = repo.get("ev1", ACC)
+    body = {"entries": [{"rosterEntryId": "r1", "calledUp": False, "status": "titular", "minutes": 0},
+                        {"rosterEntryId": "r2", "calledUp": False, "status": "", "minutes": 0}]}
+    res = client([member("coach")]).put("/events/ev1/lineup", params=W, json=body)
+    assert res.status_code == 422, res.text
+    assert {pid: row(pid) for pid in before} == before and repo.get("ev1", ACC) == before_event
