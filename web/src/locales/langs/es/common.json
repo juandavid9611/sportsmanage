@@ -2498,5 +2498,17 @@
   "label_mark_provider": "Marcar como enviada al proveedor",
   "label_unmark_provider": "Enviada al proveedor. Clic para quitar",
   "label_mark_delivered": "Marcar como entregada",
-  "label_unmark_delivered": "Entregada. Clic para quitar"
+  "label_unmark_delivered": "Entregada. Clic para quitar",
+  "label_invoice_export": "Exportar Excel",
+  "label_invoice_export_help": "Descarga los cobros que ves en la tabla (pestaña y filtros actuales)",
+  "label_invoice_export_done": "Excel descargado con {{count}} cobros",
+  "label_invoice_export_file_name": "pagos-totales",
+  "label_invoice_export_sheet_requests": "Por cobro",
+  "label_invoice_export_sheet_summary": "Resumen por estado",
+  "label_invoice_export_type": "Tipo de cobro",
+  "label_invoice_export_description": "Descripción",
+  "label_invoice_export_created": "Creado",
+  "label_invoice_export_paid": "Pagado",
+  "label_invoice_export_remaining": "Saldo",
+  "label_invoice_export_count": "Cobros"
 }

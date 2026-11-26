@@ -2498,5 +2498,17 @@
   "label_mark_provider": "Mark as sent to the supplier",
   "label_unmark_provider": "Sent to the supplier. Click to remove",
   "label_mark_delivered": "Mark as delivered",
-  "label_unmark_delivered": "Delivered. Click to remove"
+  "label_unmark_delivered": "Delivered. Click to remove",
+  "label_invoice_export": "Export Excel",
+  "label_invoice_export_help": "Downloads the payment requests shown in the table (current tab and filters)",
+  "label_invoice_export_done": "Excel downloaded with {{count}} payment requests",
+  "label_invoice_export_file_name": "total-payments",
+  "label_invoice_export_sheet_requests": "By payment request",
+  "label_invoice_export_sheet_summary": "Summary by status",
+  "label_invoice_export_type": "Payment type",
+  "label_invoice_export_description": "Description",
+  "label_invoice_export_created": "Created",
+  "label_invoice_export_paid": "Paid",
+  "label_invoice_export_remaining": "Balance",
+  "label_invoice_export_count": "Requests"
 }

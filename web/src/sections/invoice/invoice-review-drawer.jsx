@@ -44,13 +44,7 @@ const STATUS_COLOR = {
 // Panel lateral de revisión de comprobantes (solo admin) en la lista de cobros: se revisa sin salir de la
 // lista ni perder los filtros. `nextId` es el siguiente cobro por revisar de la lista actual (o null);
 // `onOpenInvoice(id)` cambia el cobro del panel y `onClose` lo cierra.
-export function InvoiceReviewDrawer({
-  invoiceId,
-  pendingCount,
-  nextId,
-  onOpenInvoice,
-  onClose,
-}) {
+export function InvoiceReviewDrawer({ invoiceId, pendingCount, nextId, onOpenInvoice, onClose }) {
   const { t } = useTranslation();
   const open = !!invoiceId;
 
@@ -154,7 +148,10 @@ function ReviewContent({ invoiceId, nextId, onOpenInvoice, onClose }) {
   // Vuelve a pedir el cobro: la API responde con URLs firmadas nuevas (duran unos 15 minutos).
   const reloadInvoice = () => {
     setFailedSrcs(new Set());
-    mutate((key) => typeof key === 'string' && key.startsWith(`${endpoints.paymentRequests}/${invoiceId}`));
+    mutate(
+      (key) =>
+        typeof key === 'string' && key.startsWith(`${endpoints.paymentRequests}/${invoiceId}`)
+    );
   };
 
   // Salta al siguiente cobro por revisar de la lista; sin más, avisa y cierra el panel.
@@ -234,7 +231,11 @@ function ReviewContent({ invoiceId, nextId, onOpenInvoice, onClose }) {
           >
             <AmountRow label={t('total')} value={fCurrency(invoice.totalAmount)} />
             <AmountRow label={t('label_installments_paid_so_far')} value={fCurrency(paidAmount)} />
-            <AmountRow label={t('label_remaining_balance')} value={fCurrency(remainingBalance)} strong />
+            <AmountRow
+              label={t('label_remaining_balance')}
+              value={fCurrency(remainingBalance)}
+              strong
+            />
           </Stack>
 
           {installmentsEnabled && (

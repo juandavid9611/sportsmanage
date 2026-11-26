@@ -1,4 +1,5 @@
 import { fDate } from 'src/utils/format-time';
+import { downloadExcel } from 'src/utils/excel-download';
 
 import { PRODUCT_SIZE_OPTIONS } from 'src/_mock';
 
@@ -124,82 +125,50 @@ export function buildProductionTotals(rows) {
   );
 }
 
-const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCE6F1' } };
-
-function styleSheet(sheet) {
-  const header = sheet.getRow(1);
-  header.font = { bold: true };
-  header.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-  header.height = 30;
-  header.eachCell((cell) => {
-    cell.fill = HEADER_FILL;
-    cell.border = { bottom: { style: 'medium' } };
-  });
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } };
-}
-
-// Builds the .xlsx and triggers the download. exceljs is loaded on demand (large bundle).
+// Builds the supplier .xlsx of these orders and downloads it; returns the garment count.
 export async function downloadSupplierExcel({ orders, workspaceNames, t, fileName, scope }) {
-  const { default: ExcelJS } = await import('exceljs');
-
   const rows = buildSupplierRows(orders, workspaceNames, scope).map((r) => ({
     ...r,
     payment: t(r.payment),
   }));
   const totals = buildProductionTotals(rows);
 
-  const workbook = new ExcelJS.Workbook();
-  workbook.created = new Date();
-
-  const detail = workbook.addWorksheet(t('label_export_sheet_players'));
-  detail.columns = [
-    { header: t('label_export_player'), key: 'player', width: 30 },
-    { header: t('category'), key: 'category', width: 16 },
-    { header: t('label_export_combo'), key: 'combo', width: 22 },
-    { header: t('label_export_product'), key: 'product', width: 26 },
-    { header: t('word_size'), key: 'size', width: 8 },
-    { header: t('label_export_sleeve'), key: 'sleeve', width: 14 },
-    { header: t('label_export_jersey_name'), key: 'jerseyName', width: 18 },
-    { header: t('label_jersey_number'), key: 'jerseyNumber', width: 10 },
-    { header: t('word_quantity'), key: 'quantity', width: 10 },
-    { header: t('label_export_payment'), key: 'payment', width: 12 },
-    { header: t('order'), key: 'orderNumber', width: 14 },
-    { header: t('label_date'), key: 'date', width: 14 },
-    { header: t('label_export_email'), key: 'email', width: 28 },
-    { header: t('label_export_phone'), key: 'phone', width: 16 },
-  ];
-  detail.addRows(rows);
-  styleSheet(detail);
-
-  const summary = workbook.addWorksheet(t('label_export_sheet_totals'));
-  summary.columns = [
-    { header: t('label_export_product'), key: 'product', width: 26 },
-    { header: t('word_size'), key: 'size', width: 8 },
-    { header: t('label_export_sleeve'), key: 'sleeve', width: 14 },
-    { header: t('word_quantity'), key: 'quantity', width: 10 },
-  ];
-  summary.addRows(totals);
-  const totalRow = summary.addRow({
-    product: t('total'),
-    quantity: totals.reduce((sum, r) => sum + r.quantity, 0),
+  await downloadExcel({
+    fileName,
+    sheets: [
+      {
+        name: t('label_export_sheet_players'),
+        columns: [
+          { header: t('label_export_player'), key: 'player', width: 30 },
+          { header: t('category'), key: 'category', width: 16 },
+          { header: t('label_export_combo'), key: 'combo', width: 22 },
+          { header: t('label_export_product'), key: 'product', width: 26 },
+          { header: t('word_size'), key: 'size', width: 8 },
+          { header: t('label_export_sleeve'), key: 'sleeve', width: 14 },
+          { header: t('label_export_jersey_name'), key: 'jerseyName', width: 18 },
+          { header: t('label_jersey_number'), key: 'jerseyNumber', width: 10 },
+          { header: t('word_quantity'), key: 'quantity', width: 10 },
+          { header: t('label_export_payment'), key: 'payment', width: 12 },
+          { header: t('order'), key: 'orderNumber', width: 14 },
+          { header: t('label_date'), key: 'date', width: 14 },
+          { header: t('label_export_email'), key: 'email', width: 28 },
+          { header: t('label_export_phone'), key: 'phone', width: 16 },
+        ],
+        rows,
+      },
+      {
+        name: t('label_export_sheet_totals'),
+        columns: [
+          { header: t('label_export_product'), key: 'product', width: 26 },
+          { header: t('word_size'), key: 'size', width: 8 },
+          { header: t('label_export_sleeve'), key: 'sleeve', width: 14 },
+          { header: t('word_quantity'), key: 'quantity', width: 10 },
+        ],
+        rows: totals,
+        totalRow: { product: t('total'), quantity: totals.reduce((sum, r) => sum + r.quantity, 0) },
+      },
+    ],
   });
-  totalRow.font = { bold: true };
-  totalRow.border = { top: { style: 'thin' } };
-  styleSheet(summary);
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
 
   return rows.length;
 }
