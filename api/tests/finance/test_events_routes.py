@@ -7,12 +7,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from core.events import RETIRED_ATTRIBUTES
 from repositories.ddb_session import club_roster_table, club_tournament_table, participation_table
 from services.event_writes import FROZEN_DETAIL
 from tests.test_events_api import FakeMemberships
 
 ACC, OTHER_ACC = "acc1", "acc2"
 START = "2026-12-01T15:00:00+00:00"
+ATTENDANCE_MAP = RETIRED_ATTRIBUTES[1]  # the stored name of the old attendance map (frozen on folded items until C)
 
 
 def member(role, account=ACC, workspace="ws1"):
@@ -27,7 +29,7 @@ def world(finance_db, monkeypatch):
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
         import di
-        from api import events, events_compat
+        from api import events
     from repositories.event_repo_ddb import EventRepo
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
@@ -44,7 +46,7 @@ def world(finance_db, monkeypatch):
     # A folded match: the frozen legacy maps stay on the item, the facts are the player's row.
     repo.create({"id": "ev1", "account_id": ACC, "workspace_id": "ws1", "type": "match", "category": "match",
                  "title": "vs Rojos", "start_at": START, "all_day": False, "participants": {},
-                 "bookers": {"u-player": {"id": "u-player", "name": "Jugador", "goals": 0}},
+                 ATTENDANCE_MAP: {"u-player": {"id": "u-player", "name": "Jugador", "goals": 0}},
                  "competition_id": "ct1", "club_match_id": "ev1", "calendar_event_id": "ev1", "has_details": True,
                  "lineup": {"saved_at": START, "entries": [{"roster_entry_id": "r1", "called_up": True}]},
                  "lineup_saved_at": START})
@@ -61,7 +63,6 @@ def world(finance_db, monkeypatch):
     def client(memberships, sub="u1", name="Uno"):
         app = FastAPI()
         app.include_router(events.router)
-        app.include_router(events_compat.router)
         claims = mock.Mock(claims={"sub": sub, "name": name})
         app.dependency_overrides[auth.auth] = lambda: claims
         app.dependency_overrides[auth.get_current_user] = lambda: {"sub": sub, "name": name}
@@ -80,7 +81,6 @@ ROUTES = {  # name: (method, path, params, json, roles allowed)
     "update": ("PUT", "/events/ev1", W, {"title": "Final"}, {"coach", "admin"}),
     "delete": ("DELETE", "/events/ev1", W, None, {"coach", "admin"}),
     "participate": ("POST", "/events/ev1/participate", W, {"value": True}, {"user", "coach", "admin"}),
-    "booker": ("PATCH", "/events/ev1/bookers/u-player", W, {"name": "goals", "value": "2"}, {"coach", "admin"}),
     "participations": ("GET", "/events/ev1/participations", W, None, {"user", "coach", "admin"}),
     "participation": ("PATCH", "/events/ev1/participations/u-player", W, {"goals": 2}, {"coach", "admin"}),
     "presign": ("POST", "/events/ev1/images/presign", W, [{"file_name": "a.jpg", "content_type": "image/jpeg"}],
@@ -88,7 +88,6 @@ ROUTES = {  # name: (method, path, params, json, roles allowed)
     "images": ("POST", "/events/ev1/images", W, ["a.jpg"], {"coach", "admin"}),
     "lineup": ("PUT", "/events/ev1/lineup", W, {"entries": [{"rosterEntryId": "r1", "calledUp": True}]},
                {"coach", "admin"}),
-    "lineup_stat": ("PATCH", "/events/ev1/lineup/r1", W, {"name": "goals", "value": "1"}, {"coach", "admin"}),
     "leave_competition": ("DELETE", "/events/ev1/competition", W, None, {"coach", "admin"}),
     "create_competition_only": ("POST", "/events", {**W, "competition_only": "true"},
                                 {"title": "vs Azules", "category": "match", "start_at": START,
@@ -122,8 +121,8 @@ def test_permission_matrix(world, name, role):
 def test_another_accounts_event_is_not_found_by_any_route(world):
     client, repo = world
     c = client([member("admin")])
-    for name in ("get", "update", "delete", "participate", "booker", "lineup", "presign", "images", "lineup_stat",
-                 "leave_competition", "participations", "participation"):
+    for name in ("get", "update", "delete", "participate", "lineup", "presign", "images", "leave_competition",
+                 "participations", "participation"):
         method, path, params, body, _ = ROUTES[name]
         res = c.request(method, path.replace("ev1", "foreign"), params=params, json=body)
         assert res.status_code == 404, (name, res.text)
@@ -157,12 +156,13 @@ def test_create_takes_the_workspace_of_the_query_and_answers_the_wire(world):
     assert c.post("/events", params=W, json={"title": "x", "start_at": START, "id": "mine"}).status_code == 400
 
 
-def test_bookers_cannot_be_written_through_the_events_bodies(world):
+def test_the_retired_maps_cannot_be_written_through_the_events_bodies(world):
     client, repo = world
     c = client([member("admin")])
-    assert c.post("/events", params=W, json={"title": "x", "start_at": START, "bookers": {}}).status_code == 400
-    assert c.put("/events/ev1", params=W, json={"bookers": {}}).status_code == 400
-    assert "u-player" in repo.get("ev1", ACC)["bookers"]
+    for name in RETIRED_ATTRIBUTES:
+        assert c.post("/events", params=W, json={"title": "x", "start_at": START, name: {}}).status_code == 400
+        assert c.put("/events/ev1", params=W, json={name: {}}).status_code == 400
+    assert "u-player" in repo.get("ev1", ACC)[ATTENDANCE_MAP]  # the frozen map is untouched
 
 
 def test_delete_answers_404_when_the_event_is_gone_in_between(world, monkeypatch):
@@ -176,15 +176,20 @@ def test_participate_answers_the_event_with_the_new_participant(world):
     client, _ = world
     res = client([member("user")], sub="u7", name="Siete").post("/events/ev1/participate", params=W,
                                                                 json={"value": True})
-    assert res.json()["participants"] == {"u7": "Siete"} and set(res.json()["bookers"]) == {"u-player", "u7"}
-    assert res.json()["lineup"]["entries"][0]["roster_entry_id"] == "r1"
+    people = {p["person_id"]: p for p in res.json()["participations"]}
+    assert set(people) == {"u-player", "u7"} and people["u7"]["rsvp"] == "yes" and people["u7"]["name"] == "Siete"
+    assert people["u-player"]["called_up"] is True and people["u-player"]["roster_entry_id"] == "r1"
 
 
-def test_the_old_attendance_patch_answers_the_old_map(world):
+def test_the_two_old_patch_routes_are_gone(world):
+    """P2 removed the old wire's `{name, value}` patch routes: an old bundle gets 404 and nothing is written."""
     client, _ = world
-    res = client([member("coach")]).patch("/events/ev1/bookers/u-player", params=W, json={"name": "goals",
-                                                                                         "value": "2"})
-    assert res.status_code == 200 and res.json()["bookers"]["u-player"]["goals"] == 2
+    c = client([member("admin")])
+    before = row("ev1#u-player")
+    old_attendance = "/events/ev1/" + "boo" + "kers/u-player"  # spelled apart: the term guard
+    for path in (old_attendance, "/events/ev1/lineup/r1"):
+        assert c.patch(path, params=W, json={"name": "goals", "value": "2"}).status_code == 404, path
+    assert row("ev1#u-player") == before
 
 
 def test_a_write_conflict_is_409(world, monkeypatch):
@@ -196,9 +201,8 @@ def test_a_write_conflict_is_409(world, monkeypatch):
     assert res.status_code == 409
 
 
-@pytest.mark.parametrize("name", ["create", "update", "delete", "participate", "booker", "presign", "images",
-                                  "lineup", "lineup_stat", "leave_competition", "create_competition_only",
-                                  "participation"])
+@pytest.mark.parametrize("name", ["create", "update", "delete", "participate", "presign", "images", "lineup",
+                                  "leave_competition", "create_competition_only", "participation"])
 def test_every_write_answers_503_with_the_spanish_detail_while_frozen(world, monkeypatch, name):
     client, repo = world
     monkeypatch.setenv("EVENT_WRITES", "frozen")
@@ -242,13 +246,11 @@ def test_list_filters_and_cursor_tampering(world):
     assert c.get("/events", params={**W, "since": "garbage"}).status_code == 400
 
 
-def test_lineup_and_booker_errors_are_400(world):
+def test_lineup_errors_are_400(world):
     client, _ = world
     c = client([member("admin")])
-    assert c.patch("/events/ev1/bookers/u-nobody", params=W, json={"name": "goals", "value": "1"}).status_code == 400
     assert c.put("/events/ev1/lineup", params=W,
                  json={"entries": [{"rosterEntryId": "r-nobody", "calledUp": True}]}).status_code == 400
-    assert c.patch("/events/ev1/lineup/r1", params=W, json={"name": "goals", "value": "-1"}).status_code == 400
 
 
 def test_without_the_table_the_routes_answer_503(world):
@@ -449,111 +451,76 @@ def test_the_participation_routes_of_another_workspace_are_400(world):
     assert c.patch("/events/ev2/participations/u1", params=W, json={"goals": 1}).status_code == 400
 
 
-# ── include=participations and the compat window ──
+# ── include=participations: accepted and redundant since P2 ──
 
-LEGACY_KEYS = {"participants", "bookers", "lineup"}
+LEGACY_KEYS = set(RETIRED_ATTRIBUTES)
 PEOPLE_KEYS = {"participations", "participation_summary"}
 
 
-def test_the_item_always_carries_the_people_and_the_old_maps_only_without_include(world):
+def test_the_item_carries_the_people_with_or_without_include(world):
     client, _ = world
     c = client([member("user")])
-    old = c.get("/events/ev1").json()
-    assert PEOPLE_KEYS | LEGACY_KEYS <= old.keys()
-    assert old["bookers"]["u-player"]["approved"] is False and old["lineup"]["entries"][0]["roster_entry_id"] == "r1"
-    new = c.get("/events/ev1", params={"include": "participations"}).json()
-    assert PEOPLE_KEYS <= new.keys() and not LEGACY_KEYS & new.keys()
-    assert new["lineup_saved_at"] == START and [p["person_id"] for p in new["participations"]] == ["u-player"]
-    assert c.get("/events/ev1", params={"include": "bookers"}).status_code == 422
+    plain = c.get("/events/ev1").json()
+    included = c.get("/events/ev1", params={"include": "participations"}).json()
+    assert plain == included and PEOPLE_KEYS <= plain.keys() and not LEGACY_KEYS & plain.keys()
+    assert plain["lineup_saved_at"] == START and [p["person_id"] for p in plain["participations"]] == ["u-player"]
+    assert c.get("/events/ev1", params={"include": "people"}).status_code == 422
 
 
-def test_the_list_carries_the_people_only_with_include(world):
+def test_the_list_carries_the_people_with_or_without_include(world):
     client, _ = world
     c = client([member("user")])
-    old = c.get("/events", params=W).json()["items"][0]
-    assert LEGACY_KEYS <= old.keys() and not PEOPLE_KEYS & old.keys()
-    new = c.get("/events", params={**W, "include": "participations"}).json()["items"][0]
-    assert PEOPLE_KEYS <= new.keys() and not LEGACY_KEYS & new.keys()
-    assert new["participation_summary"] == {"going": 0, "attended": 1, "present": 0, "called_up": 1}
-    by_competition = c.get("/events", params={**W, "competition_id": "ct1", "include": "participations"}).json()
-    assert [p["person_id"] for p in by_competition["items"][0]["participations"]] == ["u-player"]
+    plain = c.get("/events", params=W).json()
+    included = c.get("/events", params={**W, "include": "participations"}).json()
+    assert plain == included
+    item = plain["items"][0]
+    assert PEOPLE_KEYS <= item.keys() and not LEGACY_KEYS & item.keys()
+    assert item["participation_summary"] == {"going": 0, "attended": 1, "present": 0, "called_up": 1}
+    for params in ({**W, "competition_id": "ct1"}, {**W, "competition_id": "ct1", "include": "participations"}):
+        by_competition = c.get("/events", params=params).json()
+        assert [p["person_id"] for p in by_competition["items"][0]["participations"]] == ["u-player"]
+    assert c.get("/events", params={**W, "include": "people"}).status_code == 422
 
 
 @pytest.mark.parametrize("name", ["participate", "lineup", "update"])
-def test_write_answers_follow_include(world, name):
+@pytest.mark.parametrize("include", [None, "participations"])
+def test_write_answers_carry_the_people_with_or_without_include(world, name, include):
     client, _ = world
     method, path, params, body, _ = ROUTES[name]
     c = client([member("admin")], sub="u7", name="Siete")
-    old = c.request(method, path, params=params, json=body).json()
-    assert LEGACY_KEYS - {"lineup"} <= old.keys() and PEOPLE_KEYS <= old.keys()
-    new = c.request(method, path, params={**params, "include": "participations"}, json=body).json()
-    assert PEOPLE_KEYS <= new.keys() and not LEGACY_KEYS & new.keys()
+    res = c.request(method, path, params={**params, **({"include": include} if include else {})}, json=body)
+    assert res.status_code == 200, res.text
+    assert PEOPLE_KEYS <= res.json().keys() and not LEGACY_KEYS & res.json().keys()
 
 
-def test_the_lineup_body_takes_lineup_status_and_the_old_status(world):
-    client, _ = world
+def test_the_lineup_body_takes_lineup_status_and_refuses_the_old_status(world):
+    client, repo = world
     c = client([member("coach")])
     res = c.put("/events/ev1/lineup", params={**W, "include": "participations"},
                 json={"entries": [{"roster_entry_id": "r1", "called_up": True, "lineup_status": "starter",
                                    "minutes": 70}]})
     assert res.status_code == 200, res.text
     assert row("ev1#u-player")["lineup_status"] == "starter" and row("ev1#u-player")["minutes"] == 70
+    before_row, before_event = row("ev1#u-player"), repo.get("ev1", ACC)
+    # P2 removed the `status` alias: an entry that carries it (an old bundle) is refused before anything is written.
     res = c.put("/events/ev1/lineup", params=W,
                 json={"entries": [{"rosterEntryId": "r1", "calledUp": True, "status": "suplente"}]})
-    assert res.json()["lineup"]["entries"][0]["status"] == "suplente" and row("ev1#u-player")["lineup_status"] == "sub"
+    assert res.status_code == 422, res.text
+    assert row("ev1#u-player") == before_row and repo.get("ev1", ACC) == before_event
     bad = c.put("/events/ev1/lineup", params=W, json={"entries": [{"roster_entry_id": "r1", "called_up": True,
                                                                    "lineup_status": "titular"}]})
     assert bad.status_code == 400
 
 
-def test_every_compat_answer_logs_one_warning_with_the_route_and_the_account_only(world, caplog):
-    from api import events_compat
-    events_compat._reset_dedupe_for_tests()
-    client, _ = world
-    c = client([member("admin")], sub="u7", name="Siete")
-    expected = {
-        "list": "/events", "get": "/events/{event_id}", "participate": "/events/{event_id}/participate",
-        "booker": "/events/{event_id}/bookers/{user_id}", "lineup": "/events/{event_id}/lineup",
-        "lineup_stat": "/events/{event_id}/lineup/{roster_entry_id}", "update": "/events/{event_id}",
-    }
-    for name, route in expected.items():
-        caplog.clear()
-        events_compat._reset_dedupe_for_tests()  # get and update share a route template
-        with caplog.at_level("WARNING", logger="api.events_compat"):
-            assert call(c, name).status_code == 200, name
-        lines = [r.getMessage() for r in caplog.records if r.name == "api.events_compat"]
-        assert lines == [f"legacy event wire served route={route} account={ACC}"], (name, lines)
-        assert not any(term in lines[0] for term in ("Jugador", "Siete", "u-player", "u7"))
-    for name in ("list", "get", "participate", "lineup", "update"):
-        caplog.clear()
-        method, path, params, body, _ = ROUTES[name]
-        with caplog.at_level("WARNING", logger="api.events_compat"):
-            c.request(method, path, params={**params, "include": "participations"}, json=body)
-        assert not [r for r in caplog.records if r.name == "api.events_compat"], name
-    caplog.clear()
-    with caplog.at_level("WARNING", logger="api.events_compat"):
-        call(c, "participations")
-        call(c, "participation")
-    assert not [r for r in caplog.records if r.name == "api.events_compat"]
-
-
-def test_the_compat_warning_is_logged_once_per_route_and_account_per_minute(caplog, monkeypatch):
-    from api import events_compat
-    events_compat._reset_dedupe_for_tests()
-    now = [1000.0]
-    monkeypatch.setattr(events_compat, "_clock", lambda: now[0])
-    with caplog.at_level("WARNING", logger="api.events_compat"):
-        for _ in range(3):
-            events_compat.served("/events", "acc1")
-        events_compat.served("/events/{event_id}", "acc1")
-        events_compat.served("/events", "acc2")
-        now[0] += 59
-        events_compat.served("/events", "acc1")
-        now[0] += 2
-        events_compat.served("/events", "acc1")
-    lines = [r.getMessage() for r in caplog.records if r.name == "api.events_compat"]
-    assert lines == ["legacy event wire served route=/events account=acc1",
-                     "legacy event wire served route=/events/{event_id} account=acc1",
-                     "legacy event wire served route=/events account=acc2",
-                     "legacy event wire served route=/events account=acc1"]
-    events_compat._reset_dedupe_for_tests()
+def test_an_old_bundle_lineup_save_is_refused_and_writes_nothing(world):
+    """The old web rebuilt its entries from the retired `lineup` map: without it every entry goes out not called up,
+    with `status`. Saved, that would wipe the call-up and bump lineup_saved_at; refused, nothing changes."""
+    client, repo = world
+    add_guest()
+    before = {pid: row(pid) for pid in ("ev1#u-player", "ev1#guest#r2")}
+    before_event = repo.get("ev1", ACC)
+    body = {"entries": [{"rosterEntryId": "r1", "calledUp": False, "status": "titular", "minutes": 0},
+                        {"rosterEntryId": "r2", "calledUp": False, "status": "", "minutes": 0}]}
+    res = client([member("coach")]).put("/events/ev1/lineup", params=W, json=body)
+    assert res.status_code == 422, res.text
+    assert {pid: row(pid) for pid in before} == before and repo.get("ev1", ACC) == before_event

@@ -85,7 +85,8 @@ def _unchanged(event: dict, placeholder: str) -> tuple[str, dict]:
 
 
 def _unfolded_rows(table_name: str, event_ids) -> list[str]:
-    """The ids of old mirror rows (`lineup#...` or with `source`) of the events: the repo's reads hide them."""
+    """The ids of old mirror rows (`lineup#...` or with `source`) of the events, read from the table directly
+    (the fold deleted them all; the repo no longer filters them since P2)."""
     from boto3.dynamodb.conditions import Key
     out = []
     for event_id in event_ids:

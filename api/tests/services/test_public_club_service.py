@@ -356,7 +356,8 @@ class TestPrivacy(unittest.TestCase):
 
     def test_no_pii_like_keys_at_any_depth_and_no_pii_values(self):
         out = self._out()
-        bad_keys = ("email", "phone", "avatar", "userid", "user_id", "booker", "manager", "owner", "paid", "assist")
+        bad_keys = ("email", "phone", "avatar", "userid", "user_id", "participation", "manager", "owner", "paid",
+                    "assist")
 
         def walk(node):
             if isinstance(node, dict):

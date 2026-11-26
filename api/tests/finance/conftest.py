@@ -49,7 +49,7 @@ TABLES = {
     ]),
     # Tournaments budgeted in Finanzas (not "Torneos del Club"): payment requests and expenses link them.
     "FinanceTournament": ("FINANCE_TOURNAMENT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
-    # Attendance and match stats per (event, person); the event bookers are mirrored into it.
+    # The per-person facts of an event (sign-up, attendance, call-up, stats): one row per (event, person).
     "Participation": ("PARTICIPATION_TABLE_NAME", [
         ("account_id_index", "account_id", "id", S),
         ("event_index", "event_id", "user_id", S),

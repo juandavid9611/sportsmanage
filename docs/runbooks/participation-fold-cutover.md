@@ -1,5 +1,7 @@
 # Runbook: participation fold cutover (M-P)
 
+> Note (2026-11-26): release P2 removed the API's compatibility window (old-wire maps, the two old patch routes, the `legacy event wire served` log); the rollback section's `reverse_fold` stays valid until C strips the maps, and a rollback now reverts P2, then P1, then the W1 web.
+
 This is the cutover of release P1 of `docs/superpowers/plans/2026-11-25-participation-fold-in.md`. It moves every
 per-person fact of the club events (sign-ups, attendance, call-ups, stats) from the three maps on the `ClubEvent`
 items into one `Participation` row per event and person. Prod writes happen only inside a short freeze that the
@@ -233,25 +235,31 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
     lost row (both are `gone_since`): the step 8 run is the one that proves no row was lost.
 
     Then clean up: `$OUT` keeps the exports, the reports, `decisions.json`, `before.json` and `lambda-before.zip`
-    (the rollback needs them until P2). Delete it all after C + 30 days, as the plan says. No env map was written
+    (the rollback needs them until C). Delete it all after C + 30 days, as the plan says. No env map was written
     to disk.
 
-12. Release W1 (the web). The P2 gate (removing the old wire) can only go quiet once the web sends
-    `include=participations` on EVERY `/events` call that returns event views (list, item, create, update,
-    participate, lineup save): any call without it still logs `legacy event wire served`.
+12. Release W1 (the web): it reads the people only from `participations`. (Until P2 the API also served the old
+    wire to calls without `include=participations` and logged them; P2 removed both, so that log no longer exists.)
 
 ## Rollback
 
-The owner decides; the operator proposes it with the evidence. In both paths below, the P1 merge stays on `main`
-(or `develop`) after the Lambda is rolled back, so the next push touching `api/**` would deploy P1 again onto
-data in the old layout. Revert the P1 merge on that branch (`git revert -m 1 <merge commit>`, pushed, which
-redeploys the pre-P1 code) as part of the rollback, and nobody pushes to that branch until the revert is in.
+The owner decides; the operator proposes it with the evidence. In both paths below, the API releases stay on
+`main` (or `develop`) after the Lambda is rolled back, so the next push touching `api/**` would deploy them again
+onto data in the old layout. Revert them on that branch as part of the rollback, newest first: P2 (its merge with
+`git revert -m 1 <P2 merge commit>`, or its commits newest first if it landed without a merge), THEN the P1 merge
+(`git revert -m 1 <P1 merge commit>`); reverting P1 alone conflicts with P2 on top of it. Push once both reverts
+are in (the push redeploys the pre-P1 code); nobody pushes to that branch until then.
+
+The web must go back too: the pre-P1 API serves no `participations`, so W1 would show every event without people.
+Revert the W1 release of the web (Vercel redeploys the pre-W1 bundle, which reads the old maps) right after the
+API is back on the pre-P1 code.
 
 Before step 10 (still frozen), the users wrote nothing:
 
 1. Old code: `aws lambda update-function-code --function-name $FN --zip-file fileb://$OUT/lambda-before.zip`, then
-   `aws lambda wait function-updated --function-name $FN`; then revert the P1 merge (above). Reverting the merge
-   alone also works (its push redeploys the old code); the zip is the faster path.
+   `aws lambda wait function-updated --function-name $FN`; then revert P2 and P1 and the W1 web (above). The
+   reverts alone also work (their push redeploys the old code); the zip is the faster path. The zip swap keeps the
+   Lambda env, so `EVENT_WRITES=frozen` stays.
 2. If step 7 ran, restore the old row layout without touching the maps (they never changed). Dry run first, then
    execute:
 
@@ -274,8 +282,11 @@ rows the fold deleted because the maps do not hold them (`orphan_row`, `stale_ro
 export has them. A drifted attendance row (`booker_row_drift`) comes back as its map says (the maps win), and the
 old `lineup#` rows are rebuilt in the old mirror's full shape.
 
-After step 10, prefer a fix forward. If the owner decides to roll back: freeze (step 4), wait 3 minutes, then the
-dry run:
+After step 10, prefer a fix forward. If the owner decides to roll back: freeze (step 4), wait 3 minutes, then put
+the old code back BEFORE the execute (rollback step 1: the zip swap, then the reverts of P2, P1 and W1). The P2 API
+no longer drops `lineup#` rows on read, so with it live every read during the execute would show the rebuilt
+`lineup#` rows as extra people; the pre-P1 code reads the maps (frozen, so at worst a few minutes stale until the
+execute writes the app's changes back). Then the dry run:
 
     .venv/bin/python -m migrations.participation_fold.reverse_fold --env $ENV --since <T_unfreeze> \
       --decisions $OUT/decisions.json --i-have-owner-ok
@@ -286,7 +297,7 @@ T_unfreeze: written back, but nothing should have written then), `call_up_not_re
 unfreeze on a match without a saved call-up: the old web will not show it) and `lineup_without_match_id` (a call-up
 on an event without a legacy match id: no `lineup#` rows can be rebuilt). Then execute with `--execute --function
 $FN`. After it, run the dry run again: it must list nothing to write ("events to write: 0", "old-layout rows to
-put: 0", "rows to delete: 0"). Then put the old code back (rollback step 1, including the revert of the merge) and
+put: 0", "rows to delete: 0"). Check the old code is live (step 1 above, done before the execute) and
 unfreeze. PITR (35 days) and the step 1 backups cover the rest.
 
 If that execute (or the `--rows-only` one of the frozen path) does not finish (exit 1), stay frozen and do NOT
