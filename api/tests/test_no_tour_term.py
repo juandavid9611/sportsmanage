@@ -14,6 +14,7 @@ STOP = re.compile(r"[Tt]our_?[Pp]references|tour-preferences|tourPrefs|[Ss]een(I
 ALLOWED = {
     "docs/": "forever (historical docs, D10)",
     "tests/test_no_tour_term.py": "forever (this guard)",
+    "tests/test_no_retired_switches.py": "forever (names the retired env vars it guards)",
 }
 
 
