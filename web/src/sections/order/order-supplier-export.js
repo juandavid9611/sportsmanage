@@ -10,6 +10,9 @@ const PAID_STATUSES = new Set(['paid', 'completed']);
 
 export const isOrderPaid = (order) => PAID_STATUSES.has(order?.status);
 
+// Cancelled/refunded orders are never sent to the supplier.
+export const isOrderExportable = (order) => !EXCLUDED_STATUSES.has(order?.status);
+
 // Export scopes offered in the order list menu.
 export const EXPORT_SCOPES = {
   all: () => true,

@@ -2485,5 +2485,14 @@
   "label_export_scope_paid_help": "Pagadas o completadas",
   "label_export_scope_file_all": "todas",
   "label_export_scope_file_unpaid": "no-pagadas",
-  "label_export_scope_file_paid": "pagadas"
+  "label_export_scope_file_paid": "pagadas",
+  "label_send_to_supplier": "Proveedor (Excel)",
+  "label_send_to_supplier_help": "Descarga el Excel de las órdenes seleccionadas y las marca como enviadas al proveedor",
+  "label_mark_delivered_help": "Marca las órdenes seleccionadas como entregadas",
+  "label_sent_to_supplier_done": "Excel descargado ({{count}} prendas) y {{orders}} órdenes marcadas como enviadas al proveedor",
+  "label_marked_delivered_done": "{{count}} órdenes marcadas como entregadas",
+  "label_already_delivered": "Las órdenes seleccionadas ya están entregadas",
+  "label_bulk_check_partial": "No se pudieron marcar {{failed}} de {{total}} órdenes. Inténtalo de nuevo.",
+  "label_provider_check_note": "Excel enviado al proveedor el {{date}}",
+  "label_export_scope_file_selected": "seleccion"
 }

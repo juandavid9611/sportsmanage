@@ -5,6 +5,7 @@ import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 import Tabs from '@mui/material/Tabs';
 import Card from '@mui/material/Card';
+import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
@@ -25,8 +26,13 @@ import { fIsAfter, fIsBetween } from 'src/utils/format-time';
 
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { deleteOrder, useGetOrders } from 'src/actions/order';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import {
+  deleteOrder,
+  useGetOrders,
+  setOrderDeliveryCheck,
+  setOrderProviderCheck,
+} from 'src/actions/order';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -50,8 +56,8 @@ import {
 import { OrderTableRow } from '../order-table-row';
 import { ORDER_STATUS_OPTIONS } from '../order-status';
 import { OrderTableToolbar } from '../order-table-toolbar';
-import { downloadSupplierExcel } from '../order-supplier-export';
 import { OrderTableFiltersResult } from '../order-table-filters-result';
+import { isOrderExportable, downloadSupplierExcel } from '../order-supplier-export';
 
 // ----------------------------------------------------------------------
 
@@ -202,6 +208,69 @@ export function OrderListView() {
     [exportMenu, tableData, workspaceNames, t]
   );
 
+  const [bulkBusy, setBulkBusy] = useState(null); // 'provider' | 'delivery' | null
+
+  const selectedOrders = useMemo(
+    () => tableData.filter((row) => table.selected.includes(row.id)),
+    [tableData, table.selected]
+  );
+
+  // Selected orders -> Excel for the supplier, then mark them as sent (provider check).
+  // Orders already marked keep their original date; cancelled/refunded are skipped.
+  const handleSendSelectedToSupplier = useCallback(async () => {
+    const toExport = selectedOrders.filter(isOrderExportable);
+    if (!toExport.length) {
+      toast.warning(t('label_export_supplier_empty'));
+      return;
+    }
+    setBulkBusy('provider');
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const count = await downloadSupplierExcel({
+        orders: toExport,
+        workspaceNames,
+        t,
+        scope: 'all',
+        fileName: `${t('label_export_file_name')}-${t('label_export_scope_file_selected')}-${today}.xlsx`,
+      });
+      const pending = toExport.filter((o) => !o.providerCheck?.checked);
+      const failed = await runInBatches(pending, (o) =>
+        setOrderProviderCheck(o.id, true, t('label_provider_check_note', { date: today }))
+      );
+      if (failed) {
+        toast.warning(t('label_bulk_check_partial', { failed, total: pending.length }));
+      } else {
+        toast.success(t('label_sent_to_supplier_done', { count, orders: toExport.length }));
+        table.onSelectAllRows(false, []);
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(t('label_export_supplier_failed'));
+    } finally {
+      setBulkBusy(null);
+    }
+  }, [selectedOrders, workspaceNames, t, table]);
+
+  const handleMarkSelectedDelivered = useCallback(async () => {
+    const pending = selectedOrders.filter((o) => isOrderExportable(o) && !o.deliveryCheck?.checked);
+    if (!pending.length) {
+      toast.info(t('label_already_delivered'));
+      return;
+    }
+    setBulkBusy('delivery');
+    try {
+      const failed = await runInBatches(pending, (o) => setOrderDeliveryCheck(o.id, true));
+      if (failed) {
+        toast.warning(t('label_bulk_check_partial', { failed, total: pending.length }));
+      } else {
+        toast.success(t('label_marked_delivered_done', { count: pending.length }));
+        table.onSelectAllRows(false, []);
+      }
+    } finally {
+      setBulkBusy(null);
+    }
+  }, [selectedOrders, t, table]);
+
   const handleViewRow = useCallback(
     (id) => {
       router.push(paths.dashboard.order.details(id));
@@ -308,11 +377,44 @@ export function OrderListView() {
                 )
               }
               action={
-                <Tooltip title={t('delete')}>
-                  <IconButton color="primary" onClick={confirm.onTrue}>
-                    <Iconify icon="solar:trash-bin-trash-bold" />
-                  </IconButton>
-                </Tooltip>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Tooltip title={t('label_send_to_supplier_help')}>
+                    <span>
+                      <LoadingButton
+                        size="small"
+                        variant="contained"
+                        loading={bulkBusy === 'provider'}
+                        disabled={!!bulkBusy}
+                        onClick={handleSendSelectedToSupplier}
+                        startIcon={<Iconify icon="solar:delivery-bold" />}
+                      >
+                        {t('label_send_to_supplier')}
+                      </LoadingButton>
+                    </span>
+                  </Tooltip>
+
+                  <Tooltip title={t('label_mark_delivered_help')}>
+                    <span>
+                      <LoadingButton
+                        size="small"
+                        variant="soft"
+                        color="success"
+                        loading={bulkBusy === 'delivery'}
+                        disabled={!!bulkBusy}
+                        onClick={handleMarkSelectedDelivered}
+                        startIcon={<Iconify icon="eva:checkmark-circle-2-fill" />}
+                      >
+                        {t('label_delivered')}
+                      </LoadingButton>
+                    </span>
+                  </Tooltip>
+
+                  <Tooltip title={t('delete')}>
+                    <IconButton color="primary" onClick={confirm.onTrue}>
+                      <Iconify icon="solar:trash-bin-trash-bold" />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
               }
             />
 
@@ -463,4 +565,15 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
   }
 
   return inputData;
+}
+
+// Runs `fn` over the orders a few at a time; returns how many failed.
+async function runInBatches(orders, fn, size = 5) {
+  let failed = 0;
+  for (let i = 0; i < orders.length; i += size) {
+    // eslint-disable-next-line no-await-in-loop
+    const results = await Promise.allSettled(orders.slice(i, i + size).map(fn));
+    failed += results.filter((r) => r.status === 'rejected').length;
+  }
+  return failed;
 }
