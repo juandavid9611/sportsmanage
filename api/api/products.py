@@ -6,6 +6,7 @@ from auth import PermissionChecker, get_account_id, get_account_role
 from di import get_product_service
 from services.product_service import ProductService
 from services.search_token import InvalidTokenError
+from services.shop_gate import require_shop_open
 
 
 search_router = APIRouter(prefix="/products_search", tags=["products"])
@@ -16,7 +17,7 @@ def _can_see_drafts(role: str) -> bool:
     return role == "admin"
 
 
-@search_router.get("", dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"]))])
+@search_router.get("", dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"])), Depends(require_shop_open)])
 async def search_products(
     q: str | None = Query(None),
     category: str | None = Query(None),
@@ -52,7 +53,7 @@ async def search_products(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.get("", dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"]))])
+@router.get("", dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"])), Depends(require_shop_open)])
 async def list_products(
     account_id: str = Depends(get_account_id),
     role: str = Depends(get_account_role),
@@ -70,7 +71,7 @@ async def create_product(
     return svc.create_product(payload, account_id)
 
 
-@router.get("/{product_id}", dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"]))])
+@router.get("/{product_id}", dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"])), Depends(require_shop_open)])
 async def get_product(
     product_id: str,
     account_id: str = Depends(get_account_id),
