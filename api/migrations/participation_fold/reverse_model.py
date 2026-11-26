@@ -4,9 +4,10 @@ Two parts:
   1. The event maps (`participants`, `bookers`, `lineup` on the ClubEvent item) are what the OLD code reads. They
      stayed frozen since the fold, so a person whose row still equals the fold of the maps (the fold target) is
      untouched: the maps keep that person exactly as stored. In the default mode the people the app changed after
-     the unfreeze are written back into the maps from their rows: a row written after --since that differs from
-     its target, a row the maps do not hold (a new sign-up, a new call-up), and a target whose row is gone (a
-     withdrawal deleted it). `lineup.saved_at` follows `lineup_saved_at` (the lineup map of an event that
+     the unfreeze are written back into the maps from their rows: a row that differs from its target, a row the
+     maps do not hold (a new sign-up, a new call-up), and a target whose row is gone (a withdrawal deleted it).
+     A differing row whose `updated_at` is before --since is written back too (nothing else writes between the
+     fold and the unfreeze, so it is an app write) and listed as `changed_before_since` for the operator. `lineup.saved_at` follows `lineup_saved_at` (the lineup map of an event that
      left its competition, no `competition_id` any more, is removed). An event already in the old layout (a rerun)
      is left as it is. With `rows_only` (a rollback while still frozen,
      when the users could not write) the maps are never changed.
@@ -142,7 +143,7 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
     for row in rows:
         by_event.setdefault(row.get("event_id"), []).append(row)
     notes: dict[str, list[str]] = {"call_up_not_restored": [], "lineup_without_match_id": [], "orphan_row": [],
-                                   "differs_before_since": []}
+                                   "changed_before_since": []}
     event_ids = {e["id"] for e in events}
     notes["orphan_row"] = sorted(str(r.get("id")) for r in rows if r.get("event_id") not in event_ids)
     event_writes, puts, deletes, changed = [], [], [], []
@@ -171,8 +172,9 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
                     if not (sets or removes):
                         continue
                     if not _since(row, cut, to_utc):
-                        notes["differs_before_since"].append(rid)
-                        continue
+                        # Nothing writes between the fold and the unfreeze and the reconcile proved the rows equal
+                        # their targets, so a difference is an app write: written back, and listed (a stop rule).
+                        notes["changed_before_since"].append(rid)
                 person = (row or target)["user_id"]
                 _rewrite_person(maps, person, row, target, True, notes, rid)
                 changed.append(rid)

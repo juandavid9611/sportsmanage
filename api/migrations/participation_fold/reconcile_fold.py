@@ -7,7 +7,7 @@ unread until C) with the same decisions as the fold, and compares them with the 
 different rows (field names only, never values). Invariants checked on every stored row: no `lineup#` row, no
 `source`, the id is `{event_id}#{user_id}`, one row per (event, person), the event exists, and `account_id` and
 `workspace_id` equal the event's. With --since <ISO> (the unfreeze time), rows the app wrote after it
-(`updated_at > --since`) and target rows that are gone (an app withdrawal deletes a row) are listed apart and not
+(`updated_at >= --since`) and target rows that are gone (an app withdrawal deletes a row) are listed apart and not
 counted as drift; the invariants still apply to them.
 
 --repair-orphans --i-have-owner-ok deletes the rows whose event does not exist (an event delete that failed half
@@ -40,7 +40,7 @@ def _written_since(row: dict[str, Any], cut: str | None) -> bool:
     if not cut or not row.get("updated_at"):
         return False
     stamp = to_utc_iso(str(row["updated_at"]))
-    return stamp is not None and stamp > cut
+    return stamp is not None and stamp >= cut  # the same rule as reverse_fold
 
 
 def invariants(events: dict[str, dict], rows: list[dict[str, Any]]) -> dict[str, list[str]]:
@@ -134,7 +134,7 @@ def run(env: str, *, decisions_file: str | None = None, since: str | None = None
     for kind in DRIFT_KINDS:
         common.show(kind, result[kind])
     if cut:
-        common.show(f"app_written (updated after {cut}; not drift)", result["app_written"])
+        common.show(f"app_written (updated at or after {cut}; not drift)", result["app_written"])
         common.show("gone_since (a target row the app deleted after --since, e.g. a withdrawal; not drift)",
                     result["gone_since"])
     drift = any(result[kind] for kind in DRIFT_KINDS)

@@ -478,19 +478,19 @@ def test_reverse_writes_the_app_changes_since_the_unfreeze_back_into_the_maps(le
     t.delete_item(Key={"id": "e_train#u3"})  # Carla withdrew
     t.update_item(Key={"id": "e_match#u2"}, UpdateExpression="SET goals = :g, updated_at = :t",
                   ExpressionAttributeValues={":g": 4, ":t": later})
-    t.update_item(Key={"id": "e_match#u1"}, UpdateExpression="SET goals = :g",  # not since the cut: untouched
+    t.update_item(Key={"id": "e_match#u1"}, UpdateExpression="SET goals = :g",  # no stamp: still an app write
                   ExpressionAttributeValues={":g": 9})
     assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, decisions_file=path) == common.EXIT_OK
     out = capsys.readouterr().out
-    assert "[DRY RUN]" in out and "e_match#u1" in out  # listed as differs_before_since
+    assert "[DRY RUN]" in out and "changed_before_since: 1" in out and "e_match#u1" in out
     assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, execute=True, decisions_file=path) == common.EXIT_OK
     events = {e["id"]: e for e in legacy_db.Table("test-ClubEvent").scan()["Items"]}
     train, match = events["e_train"], events["e_match"]
     assert train["participants"] == {"u1": "Ana Pérez", "u5": "Dario Paz"}
     assert train["bookers"]["u5"]["approved"] is True and train["bookers"]["u5"]["id"] == "u5"
     assert match["bookers"]["u2"]["goals"] == 4 and match["bookers"]["u2"]["id"] == "Beto Gómez"  # extra keys kept
-    assert [e["goals"] for e in match["lineup"]["entries"]] == [1, 4, 0]
-    assert match["bookers"]["u1"]["goals"] == 1
+    assert [e["goals"] for e in match["lineup"]["entries"]] == [9, 4, 0]
+    assert match["bookers"]["u1"]["goals"] == 9  # never lost
     assert "lineup_saved_at" not in match
     rows = rows_by_id(legacy_db)
     assert "e_train#u5" in rows and "e_train#u3" not in rows and rows["lineup#m1#r2"]["goals"] == 4
