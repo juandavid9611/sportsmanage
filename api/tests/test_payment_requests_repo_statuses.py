@@ -42,16 +42,16 @@ def _repo(monkeypatch, items):
 
 def test_statuses_only_for_the_account_and_retries_unprocessed(monkeypatch):
     items = {
-        "a": {"id": "a", "status": "approval_pending", "account_id": "acc"},
-        "b": {"id": "b", "status": "paid", "account_id": "acc"},
-        "x": {"id": "x", "status": "pending", "account_id": "other"},
+        "a": {"id": "a", "payment_status": "approval_pending", "account_id": "acc"},
+        "b": {"id": "b", "payment_status": "paid", "account_id": "acc"},
+        "x": {"id": "x", "payment_status": "pending", "account_id": "other"},
     }
     repo, _ = _repo(monkeypatch, items)
     assert repo.get_statuses(["a", "x", "missing", "a", None, "b"], "acc") == {"a": "approval_pending", "b": "paid"}
 
 
 def test_statuses_are_read_in_pages_of_100(monkeypatch):
-    items = {str(i): {"id": str(i), "status": "pending", "account_id": "acc"} for i in range(250)}
+    items = {str(i): {"id": str(i), "payment_status": "pending", "account_id": "acc"} for i in range(250)}
     repo, client = _repo(monkeypatch, items)
     client.unprocessed_once = False
     assert len(repo.get_statuses(list(items), "acc")) == 250

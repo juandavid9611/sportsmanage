@@ -59,14 +59,15 @@ class PaymentRequestsRepo:
         for start in range(0, len(ids), 100):
             request = {name: {
                 "Keys": [{"id": i} for i in ids[start:start + 100]],
-                "ProjectionExpression": "#id, #st, account_id",
-                "ExpressionAttributeNames": {"#id": "id", "#st": "status"},
+                "ProjectionExpression": "#id, payment_status, account_id",
+                "ExpressionAttributeNames": {"#id": "id"},
             }}
             for _ in range(5):  # retry unprocessed keys (throttling) a few times
                 resp = client.batch_get_item(RequestItems=request)
                 for item in resp.get("Responses", {}).get(name, []):
-                    if item.get("account_id") == account_id and item.get("status"):
-                        out[item["id"]] = item["status"]
+                    status = item.get("payment_status")  # stored name; the service exposes it as `status`
+                    if item.get("account_id") == account_id and status:
+                        out[item["id"]] = getattr(status, "value", status)
                 request = resp.get("UnprocessedKeys") or {}
                 if not request:
                     break
