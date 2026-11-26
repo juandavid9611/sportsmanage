@@ -690,3 +690,10 @@ def test_rows_only_refuses_to_overwrite_an_app_write(legacy_db, tmp_path, capsys
     assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=True,
                    discard_app_writes=True, decisions_file=path) == common.EXIT_OK
     assert rows_by_id(legacy_db)["e_match#u2"]["goals"] == 0
+
+
+def test_reverse_refuses_maps_holding_a_dynamodb_set():
+    from migrations.participation_fold import reverse_model
+    item = {"id": "e", "account_id": "acc1", "participants": {"u1": "Ana"}, "bookers": {"u1": {"tags": {"a", "b"}}}}
+    with pytest.raises(ValueError, match="DynamoDB set"):
+        reverse_model.build([item], {}, [], {}, "2026-12-01T00:00:00+00:00", "now")

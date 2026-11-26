@@ -273,6 +273,6 @@ def to_plain(value: Any) -> Any:
         return {k: to_plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [to_plain(v) for v in value]
-    if isinstance(value, set):
-        return sorted(to_plain(v) for v in value)
+    if isinstance(value, set):  # a DynamoDB set becomes a sorted list: fine for reports, never written back
+        return sorted(to_plain(v) for v in value)  # (reverse_model refuses maps that hold a set)
     return value

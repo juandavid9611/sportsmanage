@@ -125,6 +125,16 @@ def _old_rows(event: dict[str, Any], maps: dict[str, Any], roster_by_id: dict[st
     return rows
 
 
+def _has_set(value: Any) -> bool:
+    if isinstance(value, (set, frozenset)):
+        return True
+    if isinstance(value, dict):
+        return any(_has_set(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_set(v) for v in value)
+    return False
+
+
 def _same(desired: dict[str, Any], stored: dict[str, Any]) -> bool:
     strip = lambda item: {k: v for k, v in to_plain(item).items() if k not in _STAMPS}  # noqa: E731
     return strip(desired) == strip(stored)
@@ -162,6 +172,8 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
                        "bookers": event.get("bookers") if isinstance(event.get("bookers"), dict) else {}}
         if isinstance(event.get("lineup"), dict):
             stored_maps["lineup"] = event["lineup"]
+        if _has_set(stored_maps):  # to_plain would turn a DynamoDB set into a list, which the old code never wrote
+            raise ValueError(f"a DynamoDB set in the maps of event {event['id']}: fix it by hand before reversing")
         maps = to_plain(copy.deepcopy(stored_maps))
         if "lineup" in maps and not isinstance(maps["lineup"].get("entries"), list):
             maps["lineup"]["entries"] = []
