@@ -17,9 +17,10 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { toParticipationPatch } from 'src/utils/club-event-view';
 import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
 
-import { patchLineupEntryStat } from 'src/actions/club-events';
+import { patchParticipation } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetEngagementRoster, useGetEngagementTournaments } from 'src/actions/engagement';
 
@@ -28,16 +29,17 @@ import { Iconify } from 'src/components/iconify';
 import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------------
-// An event's own "bookers" are strictly real-user entries (a dict keyed by
-// user id). A coach can only call up a player with no account yet through
+// The attendance card lists users only (a guest never has an attendance
+// record). A coach can only call up a player with no account yet through
 // "Torneos del Club" (src/actions/engagement.js), when this event is a match
-// of a club competition (its `competitionId` and `lineup`). This surfaces
+// of a club competition (its `competitionId` and call-ups). This surfaces
 // those guest call-ups here too, with the same goals/assists/incidents
-// controls the bookers get, so this screen stops under-reporting who was
-// actually convocado — the roster/lineup themselves still get edited over
-// there.
+// controls the attendance card has (each one writes ONE field of the guest's
+// participation, `guest#<roster entry id>`), so this screen stops
+// under-reporting who was actually convocado — the roster and the call-up
+// themselves still get edited over there.
 
-const STATUS_LABEL_KEY = { titular: 'label_starter', suplente: 'label_substitute' };
+const STATUS_LABEL_KEY = { starter: 'label_starter', sub: 'label_substitute' };
 
 // Matches the API's own 0-99 range on the generous side, and the increment
 // button never needs to go further for a single match.
@@ -48,7 +50,7 @@ const MAX_STAT_VALUE = 20;
 const NO_USERS = [];
 
 // `clubEvent`: the details view model (toClubEventView).
-export function ClubEventDetailsManualBookers({ clubEvent }) {
+export function ClubEventGuestCallUps({ clubEvent }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
@@ -59,7 +61,7 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
 
   const eventId = clubEvent?.id;
   const competitionId = clubEvent?.competitionId || null;
-  const lineup = clubEvent?.lineup;
+  const callUps = clubEvent?.callUps;
 
   const { tournaments } = useGetEngagementTournaments(competitionId ? workspaceId : null);
 
@@ -71,13 +73,13 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
   const [savingIds, setSavingIds] = useState({});
 
   const guestCalled = useMemo(() => {
-    if (!lineup) return [];
-    const entriesById = new Map(lineup.entries.map((entry) => [entry.roster_entry_id, entry]));
+    if (!callUps?.length) return [];
+    const entriesById = new Map(callUps.map((entry) => [entry.roster_entry_id, entry]));
     return roster
       .filter((player) => player.isGuest)
       .map((player) => ({ player, entry: entriesById.get(player.id) }))
       .filter(({ entry }) => entry?.called_up);
-  }, [roster, lineup]);
+  }, [roster, callUps]);
 
   // Clears a single field's local override, letting the row fall back to
   // whatever the server/SWR cache has for it — used both to drop a stale
@@ -92,7 +94,7 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
   }, []);
 
   const handleStatChange = useCallback(
-    async (player, field, newValue) => {
+    async (player, entry, field, newValue) => {
       if (!canEdit) return;
       setLocalEntries((prev) => ({
         ...prev,
@@ -100,7 +102,12 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
       }));
       setSavingIds((prev) => ({ ...prev, [player.id]: true }));
       try {
-        await patchLineupEntryStat(eventId, player.id, field, newValue, workspaceId);
+        await patchParticipation(
+          eventId,
+          entry.personId,
+          toParticipationPatch(field, newValue),
+          workspaceId
+        );
         // The patch already revalidated the event cache, so the real value
         // is on its way in — drop the optimistic override instead of
         // leaving it to shadow a change someone else makes afterwards.
@@ -137,10 +144,10 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
           <Iconify icon="mdi:account-question" width={20} sx={{ color: 'warning.main' }} />
           <Box>
             <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              {t('label_manual_bookers_title')}
+              {t('label_guest_call_ups_title')}
             </Typography>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {t('label_manual_bookers_subtitle', { tournament: tournament?.name || t('label_club_tournaments') })}
+              {t('label_guest_call_ups_subtitle', { tournament: tournament?.name || t('label_club_tournaments') })}
             </Typography>
           </Box>
         </Stack>
@@ -159,13 +166,13 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
 
       <Stack divider={<Divider sx={{ mx: 2.5 }} />}>
         {guestCalled.map(({ player, entry }) => (
-          <GuestBookerRow
+          <GuestCallUpRow
             key={player.id}
             player={player}
             entry={{ ...entry, ...localEntries[player.id] }}
             canEdit={canEdit}
             saving={!!savingIds[player.id]}
-            onChange={(field, value) => handleStatChange(player, field, value)}
+            onChange={(field, value) => handleStatChange(player, entry, field, value)}
           />
         ))}
       </Stack>
@@ -173,9 +180,9 @@ export function ClubEventDetailsManualBookers({ clubEvent }) {
   );
 }
 
-// ── GuestBookerRow ────────────────────────────────────────────────────
+// ── GuestCallUpRow ────────────────────────────────────────────────────
 
-function GuestBookerRow({ player, entry, canEdit, saving, onChange }) {
+function GuestCallUpRow({ player, entry, canEdit, saving, onChange }) {
   const { t } = useTranslation();
   const disabled = !canEdit || saving;
 
@@ -307,9 +314,9 @@ function GuestBookerRow({ player, entry, canEdit, saving, onChange }) {
         </>
       )}
 
-      {entry.status && (
+      {entry.lineup_status && (
         <Chip
-          label={t(STATUS_LABEL_KEY[entry.status] || entry.status)}
+          label={t(STATUS_LABEL_KEY[entry.lineup_status] || entry.lineup_status)}
           size="small"
           variant="outlined"
           sx={{ fontWeight: 700 }}

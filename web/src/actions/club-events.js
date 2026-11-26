@@ -9,6 +9,7 @@ import {
   toCalendarItems,
   toEngagementMatches,
   shouldRetryEventsError,
+  itemKey as eventItemKey,
 } from 'src/utils/club-event-view';
 
 import { CATEGORY_COLORS } from 'src/_mock/_calendar';
@@ -17,7 +18,8 @@ import { PAGE_SIZE, EVENTS_URL, createClubEventsApi } from 'src/actions/club-eve
 // ----------------------------------------------------------------------
 // The club's events: ONE canonical Event per training, match or other event (`/events`, snake_case wire, see
 // ARCHITECTURE.md "Event (canonical)"). Every route takes `?workspace_id=`; the list needs workspace membership
-// (an account admin who is not a member of the workspace gets 403: the lists then stay empty).
+// (an account admin who is not a member of the workspace gets 403: the lists then stay empty). Every list, item and
+// write key asks for `include=participations`: the event's people come as one row per person.
 
 const URL = EVENTS_URL; // endpoints.events
 
@@ -29,7 +31,7 @@ const EMPTY = [];
 const isEventsKey = (key) =>
   typeof key === 'string' && (key.startsWith(`${URL}?`) || key.startsWith(`${URL}/`));
 const isListKey = (key) => typeof key === 'string' && key.startsWith(`${URL}?`);
-const itemKey = (id) => `${URL}/${id}`;
+const itemKey = (id) => eventItemKey(URL, id);
 const swrOptions = {
   revalidateIfStale: true,
   revalidateOnFocus: true,
@@ -59,14 +61,12 @@ export const {
   updateClubEvent,
   deleteClubEvent,
   participateClubEvent, // (id, value, workspaceId, user)
-  patchBooker, // one booker field: goals | assists | approved | late | yellowCard | redCard | mvp -> { bookers }
+  patchParticipation, // (id, personId, fields, workspaceId): attendance/stat fields of one person -> the row
   presignClubEventImages, // File[] -> { urls: { [file name]: presigned PUT url } }
   addClubEventImages, // sets the event's images to these uploaded files -> { images }
   createStandaloneEvent, // the create screen: notify=false, on the calendar, with details
   createCompetitionMatch, // off the calendar, no details, no notice (competition_only)
-  saveLineup, // entries: [{ roster_entry_id, called_up, status, minutes }] -> the event
-  patchLineupEntryStat, // goals|assists|mvp|late|yellowCard|redCard, one at a time -> the event
-  setCalledUp, // several called-up flags in ONE lineup write
+  saveLineup, // entries: [{ roster_entry_id, called_up, lineup_status, minutes }] -> the event
   removeFromCompetition, // -> { event_id, outcome: 'removed_from_competition' | 'deleted' }
 } = api;
 
@@ -119,8 +119,8 @@ export function useGetCalendarItems(filters, options) {
   };
 }
 
-// The events with details (bookers, results, images) as details view models (toClubEventView): the set the event
-// list, attendance and the votation wizard show (events without details have no bookers to count).
+// The events with details (attendance, results, images) as details view models (toClubEventView): the set the
+// event list, attendance and the votation wizard show (events without details have no attendance to count).
 export function useGetClubEventViews(filters, options) {
   const list = useGetClubEvents(filters, options);
   const { clubEvents } = list;

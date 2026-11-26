@@ -4,10 +4,10 @@
 /* eslint-disable import/extensions */
 import { contentTypeFor } from '../utils/upload-content-type.js';
 import {
+  withRsvp,
   replaceEvent,
   toLineupBody,
-  withCalledUp,
-  patchParticipation,
+  INCLUDE_PARTICIPATIONS,
 } from '../utils/club-event-view.js';
 /* eslint-enable import/extensions */
 
@@ -19,6 +19,11 @@ const itemUrl = (path, workspaceId, query = {}) => {
   const params = [['workspace_id', workspaceId], ...Object.entries(query)];
   return `${EVENTS_URL}${path}?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 };
+
+// A write that answers the event view: with its people as `participations` (without `include` the API still
+// renders the retired per-person maps of its compatibility window).
+const viewUrl = (path, workspaceId, query = {}) =>
+  itemUrl(path, workspaceId, { ...query, include: INCLUDE_PARTICIPATIONS });
 
 // The content type of an upload: the file's own, else deduced from its extension, else a generic one.
 export function uploadContentType(file) {
@@ -63,13 +68,13 @@ export function createClubEventsApi({
     const query = {};
     if (competitionOnly) query.competition_only = 'true';
     else if (notify === false) query.notify = 'false';
-    const res = await http.post(itemUrl('', workspaceId, query), body);
+    const res = await http.post(viewUrl('', workspaceId, query), body);
     revalidate();
     return res.data;
   }
 
   async function updateClubEvent(id, body, workspaceId) {
-    const res = await http.put(itemUrl(`/${id}`, workspaceId), body);
+    const res = await http.put(viewUrl(`/${id}`, workspaceId), body);
     setItem(id, res.data);
     revalidate();
     return res.data;
@@ -84,9 +89,9 @@ export function createClubEventsApi({
   // RSVP of the signed-in user. `user` (optional) shows the change in the cached lists at once; then the server copy
   // replaces it, and the lists are revalidated either way (an error undoes the optimistic change).
   async function participateClubEvent(id, value, workspaceId, user) {
-    if (user) patchLists((events) => patchParticipation(events, id, user, value));
+    if (user) patchLists((events) => withRsvp(events, id, user, value));
     try {
-      const res = await http.post(itemUrl(`/${id}/participate`, workspaceId), { value });
+      const res = await http.post(viewUrl(`/${id}/participate`, workspaceId), { value });
       patchLists((events) => replaceEvent(events, res.data));
       setItem(id, res.data);
       return res.data;
@@ -95,11 +100,14 @@ export function createClubEventsApi({
     }
   }
 
-  async function patchBooker(id, userId, { name, value }, workspaceId) {
-    const res = await http.patch(itemUrl(`/${id}/bookers/${userId}`, workspaceId), {
-      name,
-      value: String(value),
-    });
+  // Attendance or stat fields of one person of an event (`personId`: a user id, or `guest#<roster entry id>` for a
+  // guest, URL-encoded). `fields`: a partial snake_case body ({ attended }, { goals: 2 }, { yellow_card: true }, ...;
+  // see toParticipationPatch). Answers the row view.
+  async function patchParticipation(id, personId, fields, workspaceId) {
+    const res = await http.patch(
+      itemUrl(`/${id}/participations/${encodeURIComponent(personId)}`, workspaceId),
+      fields
+    );
     revalidate();
     return res.data;
   }
@@ -145,22 +153,9 @@ export function createClubEventsApi({
 
   // Waits for the first revalidation, so a caller that reacts to the cached lists sees the saved lineup.
   async function saveLineup(id, entries, workspaceId) {
-    const res = await http.put(itemUrl(`/${id}/lineup`, workspaceId), toLineupBody(entries));
+    const res = await http.put(viewUrl(`/${id}/lineup`, workspaceId), toLineupBody(entries));
     await revalidate();
     return res.data;
-  }
-
-  async function patchLineupEntryStat(id, rosterEntryId, field, value, workspaceId) {
-    const res = await http.patch(itemUrl(`/${id}/lineup/${rosterEntryId}`, workspaceId), {
-      name: field,
-      value: String(value),
-    });
-    revalidate();
-    return res.data;
-  }
-
-  async function setCalledUp(match, changes, workspaceId) {
-    return saveLineup(match.id, withCalledUp(match.lineup, changes), workspaceId);
   }
 
   // "Delete" in a competition's match list; the server decides: an event on the calendar or with details only
@@ -177,14 +172,12 @@ export function createClubEventsApi({
     updateClubEvent,
     deleteClubEvent,
     participateClubEvent,
-    patchBooker,
+    patchParticipation,
     presignClubEventImages,
     addClubEventImages,
     createStandaloneEvent,
     createCompetitionMatch,
     saveLineup,
-    patchLineupEntryStat,
-    setCalledUp,
     removeFromCompetition,
   };
 }

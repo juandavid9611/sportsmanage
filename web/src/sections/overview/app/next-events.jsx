@@ -67,15 +67,15 @@ export function NextEvents({ title, list, ...other }) {
 
 function Item({ item, sx, ...other }) {
   const { t } = useTranslation();
-  const participantsCount = Object.entries(item.participants || {}).length || 0;
+  // "Confirmados": the people who answered yes (toCalendarItem `going`), in row order.
+  const going = item.going || [];
+  const participantsCount = going.length;
   const percent = (participantsCount / 20) * 100;
 
   const clickPopover = usePopover();
   const { user } = useAuthContext();
 
-  const userParticipates = Object.entries(item.participants || {}).find(
-    (entry) => entry[0] === user?.id
-  );
+  const userParticipates = !!user?.id && going.some((person) => person.userId === user.id);
   const { copy } = useCopyToClipboard();
   const { selectedWorkspace } = useWorkspace();
   const [saving, setSaving] = useState(false);
@@ -97,13 +97,13 @@ function Item({ item, sx, ...other }) {
   };
 
   const onCopyParticipants = () => {
-    if (!item.participants || Object.keys(item.participants).length === 0) {
+    if (going.length === 0) {
       toast.error(t('label_no_participants_to_copy'));
       return;
     }
 
-    const formattedParticipants = Object.entries(item.participants)
-      .map(([_, name], index) => `${index + 1}. ${name}`)
+    const formattedParticipants = going
+      .map((person, index) => `${index + 1}. ${person.name}`)
       .join('\n');
 
     const textToCopy = ` *${item.title.trim()}*
@@ -225,21 +225,21 @@ ${formattedParticipants}`;
         <Box sx={{ p: 2, width: 280 }}>
           <Box display="flex" alignItems="center" justifyContent="space-between" sx={{ width: 1 }}>
             <Typography variant="subtitle1" gutterBottom>
-              {t('label_participants')}
+              {t('label_confirmed_title')}
             </Typography>
             <IconButton onClick={() => onCopyParticipants()}>
               <Iconify icon="eva:copy-fill" width={24} />
             </IconButton>
           </Box>
           <Scrollbar sx={{ px: 2, pb: 3, pt: 0, maxHeight: '50vh' }}>
-            {Object.entries(item.participants || {}).map((entry, index) =>
-              entry[0] === user?.id ? (
-                <Typography key={entry[0]} variant="body2" sx={{ color: 'text.primary' }}>
-                  {index + 1}. {entry[1]}
+            {going.map((person, index) =>
+              person.userId === user?.id ? (
+                <Typography key={person.personId} variant="body2" sx={{ color: 'text.primary' }}>
+                  {index + 1}. {person.name}
                 </Typography>
               ) : (
-                <Typography key={entry[0]} variant="body2" sx={{ color: 'text.secondary' }}>
-                  {index + 1}. {entry[1]}
+                <Typography key={person.personId} variant="body2" sx={{ color: 'text.secondary' }}>
+                  {index + 1}. {person.name}
                 </Typography>
               )
             )}
