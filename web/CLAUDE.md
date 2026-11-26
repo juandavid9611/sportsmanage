@@ -71,4 +71,3 @@ This app is built on **Minimal UI Kit v6.0.1** — always use its components, ne
 | `VITE_AWS_AMPLIFY_USER_POOL_WEB_CLIENT_ID` | Cognito web client ID |
 | `VITE_AWS_AMPLIFY_REGION` | AWS region |
 | `VITE_MAGICBELL_API_KEY` | In-app notifications |
-| `VITE_NAV_PILLARS` | `on` / `off` (default `off`): club sidebar grouped by areas (`src/layouts/nav-areas.js`). A browser overrides it with `localStorage.navPillars = 'on' \| 'off'`. Tournament accounts and team owners keep the old nav. Not yet in `.env.example` (add `VITE_NAV_PILLARS=off` there by hand). |
