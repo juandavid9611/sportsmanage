@@ -45,7 +45,7 @@ export function DashboardLayout({ sx, children, data }) {
 
   const { user } = useAuthContext();
 
-  const { workspaces } = useWorkspace();
+  const { workspaces, previewRole } = useWorkspace();
   const { isFinanceAdmin } = useClubFinance();
 
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
@@ -58,7 +58,7 @@ export function DashboardLayout({ sx, children, data }) {
           getDashboardNavData(t, i18n.resolvedLanguage),
           activeAccountType,
           isFinanceAdmin,
-          activeRole
+          previewRole ? 'user' : activeRole
         );
   const navData = data?.nav ?? defaultNavData;
 
