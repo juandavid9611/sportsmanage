@@ -63,7 +63,7 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 |---|---|
 | R4 (done 2026-11-25) | nothing left: the API adapters (`/calendar`, `/tours`, club match routes), their tests and golden fixtures, the web redirects of the old `/dashboard/tour/*` pages (`routes/legacy-paths.js`; old links now land on the not-found page) and `ic-tour.svg` are deleted |
 | R5 (cleanup release, old tables dropped) | nothing left: `api/migrations/event_migration/**`, its tests and fixtures, `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the old-table lines of `api/tests/finance/conftest.py`, the `Tour`, `Calendar`, `ClubMatch` and `Event` constructs of the stack (env vars, grants, outputs; CloudFormation orphans the tables, RETAIN) and the old entries of the dev-seed copy and scrub are deleted |
-| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py`, `web/src/utils/no-tour-term.test.js` |
+| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py`, `api/tests/test_no_retired_switches.py` (it names the old env vars it guards), `web/src/utils/no-tour-term.test.js` |
 
 `api/tests/test_no_tour_term.py` enforces this for the API on every test run: it greps every tracked API file with
 `(?i)(?<!walk)(?<!pho)tour(?!nament)` (so `tournament`, `walktour` and `photoUrl` do not count), skips the
@@ -86,7 +86,7 @@ naming one).
 | Until | Paths |
 |---|---|
 | until removed | the stored attribute name `bookers`: the one `RETIRED_ATTRIBUTES` line of `api/core/events.py` (it keeps any leftover map off the wire and out of the bodies; the guard allows that line only) |
-| C (cleanup release) | nothing left: `api/migrations/participation_fold/**`, `api/migrations/event_migration/**`, their tests in `api/tests/migrations/` and `api/tests/fixtures/event_migration/**` are deleted (git history keeps them); the dev seed copies Participation rows and no longer has people-map rules |
+| C (cleanup release, 2026-11-26) | nothing left in the code: a one-off script stripped the maps from the stored `ClubEvent` items and `calendar_event_id` from the rows, and was deleted afterwards (kept on the unmerged branch `feat/strip-event-maps`); `api/migrations/participation_fold/**`, `api/migrations/event_migration/**`, their tests in `api/tests/migrations/` and `api/tests/fixtures/event_migration/**` are deleted (git history keeps them); the dev seed copies Participation rows and removes any leftover people map from a copied event (its `scrub.py` names the three stored attributes for that) |
 | forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`, `docs/runbooks/**`), this section, the guard itself |
 
 P2 removed the compatibility window (`api/api/events_compat.py`, `api/core/participation_compat.py`, their tests and

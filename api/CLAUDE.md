@@ -62,7 +62,8 @@ reads and writes in `services/event_service.py` (`EventService`), routes in `api
   was deleted in the cleanup release (git history keeps it); exports and reports of personal data go to
   `~/sportsmanage-exports/`, never the repo.
 - Guards: `tests/test_no_tour_term.py` and `tests/test_no_booker_term.py` (the retired terms stay out of the code;
-  allowlists and history in `docs/NAMING.md`).
+  allowlists and history in `docs/NAMING.md`) and `tests/test_no_retired_switches.py` (no code or stack env reads the
+  retired event switches or the old table env vars).
 
 ### API response format
 

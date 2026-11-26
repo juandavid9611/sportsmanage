@@ -176,8 +176,10 @@ counts as "registrada"; set by every lineup save, removed when the event leaves 
 `calendar_event_id`, `club_match_id`, `created_at`, `updated_at`; the copy sets `migrated_at` and
 `migration_digest`, every app write sets `app_written_at`. GSIs: `account_id_index`, `account_start_index`,
 `workspace_start_index`, `competition_index`, `calendar_index`, `match_index`. Events created before the
-participation fold carried the retired maps `participants`, `bookers` and `lineup`; release C of the fold-in plan
-strips them from the stored items, and `core.events.RETIRED_ATTRIBUTES` keeps them off the wire and out of the bodies.
+participation fold carried the retired maps `participants`, `bookers` and `lineup`. On 2026-11-26, in the cleanup
+(release C of the fold-in plan), a one-off script stripped them from the stored items; the script was deleted
+afterwards (it is kept on the unmerged branch `feat/strip-event-maps`). `core.events.RETIRED_ATTRIBUTES` still keeps
+any leftover off the wire and out of the bodies.
 
 **Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
 details record held (attendance, results, images): the copy sets it when the old group had one; events created on
@@ -248,8 +250,8 @@ guest), `guest: true` for a guest, `name` (a display snapshot; the web re-derive
 users), `rsvp` (`"yes"`/`"no"`, absent = never answered) and `rsvp_at`, `attended` and `late` (the attendance
 record), `roster_entry_id`, `called_up`, `lineup_status` (`starter`, `sub` or `""`; the UI says Titular/Suplente)
 and `minutes` (the call-up), `goals`, `assists`, `yellow_card`, `red_card`, `mvp` (counters 0 to 99, flags),
-`created_at`, `updated_at`. Not written any more: `source`, `club_match_id`, `competition_id`; old rows may still
-hold `calendar_event_id` (removed in release C). Indexes: `event_index (event_id, user_id)`,
+`created_at`, `updated_at`. Not written any more: `source`, `club_match_id`, `competition_id`, `calendar_event_id`
+(the same one-off script removed `calendar_event_id` from the old rows on 2026-11-26). Indexes: `event_index (event_id, user_id)`,
 `user_index (user_id, event_id)` and `account_id_index` (the old `match_index`, empty since the fold, was dropped in C).
 
 **RSVP and withdrawal (D2).** A sign-up sets `rsvp = "yes"`, `name`, `rsvp_at` and, only when the event
