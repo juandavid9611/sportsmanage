@@ -106,6 +106,9 @@ class Order(CamelModel):
     payment: Payment
     status: str
     payment_request_id: Optional[str] = None
+    # Status of the linked payment request (the same as in "Pagos Totales": approval_pending, pending,
+    # partial, overdue, paid...). Read on each list/get, not stored on the order.
+    payment_status: Optional[str] = None
     provider_check: Optional[CheckMark] = None
     delivery_check: Optional[CheckMark] = None
 

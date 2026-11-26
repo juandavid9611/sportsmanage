@@ -27,7 +27,11 @@ test('getRemainingBalance rounds to 2 decimals so the float subtraction cannot b
   assert.equal(getRemainingBalance(100, 150), 0); // never negative
   assert.equal(getRemainingBalance(undefined, undefined), 0);
   // the rounded balance is exactly what the admin types in the last installment
-  const last = { installmentsEnabled: true, isLast: true, remainingBalance: getRemainingBalance(150.15, 100.1) };
+  const last = {
+    installmentsEnabled: true,
+    isLast: true,
+    remainingBalance: getRemainingBalance(150.15, 100.1),
+  };
   assert.equal(getReviewAmountError('50.05', last), '');
 });
 
@@ -129,10 +133,12 @@ test('getInstallmentSummary counts approved and pending, rejected frees the quot
     left: 3,
     state: 'open',
   });
-  assert.deepEqual(
-    getInstallmentSummary({ ...base, submissions: subs('approved', 'rejected') }),
-    { max: 3, used: 1, left: 2, state: 'open' }
-  );
+  assert.deepEqual(getInstallmentSummary({ ...base, submissions: subs('approved', 'rejected') }), {
+    max: 3,
+    used: 1,
+    left: 2,
+    state: 'open',
+  });
   assert.equal(
     getInstallmentSummary({ ...base, submissions: subs('approved', 'pending_review') }).state,
     'last'
@@ -161,7 +167,10 @@ test('sortSubmissionsByDate puts the newest first and tolerates missing dates', 
     { id: 'c' },
     { id: 'b', submittedAt: '2026-02-01T10:00:00' },
   ]);
-  assert.deepEqual(sorted.map((s) => s.id), ['b', 'a', 'c']);
+  assert.deepEqual(
+    sorted.map((s) => s.id),
+    ['b', 'a', 'c']
+  );
   assert.deepEqual(sortSubmissionsByDate(undefined), []);
 });
 

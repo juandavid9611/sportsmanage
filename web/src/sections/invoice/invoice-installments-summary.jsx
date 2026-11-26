@@ -74,7 +74,11 @@ export function InvoiceInstallmentsSummary({ maxInstallments, submissions, remai
                 direction="row"
                 alignItems="center"
                 spacing={1.5}
-                sx={{ p: 1.5, borderRadius: 1, bgcolor: (theme) => theme.palette.background.neutral }}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1,
+                  bgcolor: (theme) => theme.palette.background.neutral,
+                }}
               >
                 <Iconify icon="solar:bill-list-bold" width={20} sx={{ color: 'text.secondary' }} />
                 <Stack sx={{ flexGrow: 1, minWidth: 0 }}>
