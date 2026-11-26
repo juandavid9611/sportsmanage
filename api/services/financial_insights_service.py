@@ -1,7 +1,8 @@
 """Financial pillar (`GET /insights/financial`). Read-only; independent of Participation.
 
-Scope comes ONLY from the caller's memberships (DynamoDB): `finance:manage` -> the club's money; anyone else -> their
-own charges (read by user, never the account's). Every read is tenant-scoped and every row is re-checked."""
+Club accounts only (checked here on the stored account, whatever the router's soft guard mode). Scope comes ONLY from
+the caller's memberships (DynamoDB): `finance:manage` -> the club's money; anyone else -> their own charges (read by
+user, never the account's). Every read is tenant-scoped and every row is re-checked."""
 import logging
 import time
 from datetime import datetime, timezone
@@ -10,10 +11,14 @@ from zoneinfo import ZoneInfo
 
 from core import financial_insights as fi
 from core.finance_month import month_bounds
-from services.bank_account_service import account_currency
 
 logger = logging.getLogger(__name__)
 CLUB_TZ = ZoneInfo("America/Bogota")
+
+
+def _currency(account: dict[str, Any]) -> str:
+    """`bank_account_service.account_currency` on the account already read (one get per request)."""
+    return ((account.get("settings") or {}).get("currency")) or "COP"
 
 
 def _stats(card_id: str, stats: dict[str, Any]) -> dict[str, Any]:
@@ -41,8 +46,11 @@ class FinancialInsightsService:
         local = now.astimezone(CLUB_TZ)
         period = period or local.strftime("%Y-%m")
         month_bounds(period)  # ValueError unless YYYY-MM
+        account = self._accounts.get(account_id)
+        product = fi.require_club(account)
         scope = fi.resolve_financial_scope(
-            self._memberships.get_user_account_memberships(user_id, account_id), account_id, workspace_id)
+            self._memberships.get_user_account_memberships(user_id, account_id), account_id, workspace_id,
+            product=product)
         if scope.kind == "self":
             rows = [r for r in self._payments.list_by_user(account_id, user_id)
                     if r.get("account_id") == account_id and r.get("user_id") == user_id]
@@ -57,7 +65,7 @@ class FinancialInsightsService:
                       "workspaceIds": sorted(scope.workspace_ids) if scope.workspace_ids else None,
                       "clubWideOmitted": scope.club_wide_omitted},
             "period": period,
-            "currency": account_currency(self._accounts, account_id),
+            "currency": _currency(account),
             "generatedAt": now.isoformat(),
             "cards": cards,
         })

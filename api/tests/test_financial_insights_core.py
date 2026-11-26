@@ -5,14 +5,19 @@ from decimal import Decimal
 
 import pytest
 
+from core import financial_insights as fi
 from core.financial_insights import (
     FinancialScope, budget, cash, collection, expenses_pending, filter_by_workspace, month_balance, my_payments,
-    receivables, resolve_financial_scope, to_plain, top_debtors,
+    receivables, require_club, to_plain, top_debtors,
 )
 from core.finance_debt import paid_amount
 from core.insights import ScopeError
 
 ACC = "acc1"
+
+
+def resolve_financial_scope(memberships, account_id, requested_workspace_id, product="club"):
+    return fi.resolve_financial_scope(memberships, account_id, requested_workspace_id, product=product)
 
 
 def membership(role="user", ws="ws1", status="active", account=ACC):
@@ -73,6 +78,26 @@ def test_disabled_foreign_or_workspaceless_memberships_grant_nothing(bad):
 def test_no_membership_raises():
     with pytest.raises(ScopeError):
         resolve_financial_scope([], ACC, None)
+
+
+def test_the_product_decides_finance_manage():
+    with pytest.raises(TypeError):
+        fi.resolve_financial_scope([membership("admin")], ACC, None)  # the product is never assumed
+    # an admin of a tournament account holds no finance:manage: never the account's money
+    assert resolve_financial_scope([membership("admin")], ACC, None, product="tournament").kind == "self"
+
+
+@pytest.mark.parametrize("account", [
+    None, {"product": "tournament"}, {"product": "galaxy"}, {"settings": {"account_type": "tournament"}},
+])
+def test_require_club_refuses_missing_tournament_and_unknown_accounts(account):
+    with pytest.raises(ScopeError):
+        require_club(account)
+
+
+@pytest.mark.parametrize("account", [{"product": "club"}, {"settings": {"account_type": "club"}}, {}])
+def test_require_club_accepts_club_accounts(account):
+    assert require_club(account) == "club"  # no stored product = club, as account_product and the finance checker
 
 
 def test_legacy_membership_without_account_id_counts():
@@ -184,6 +209,18 @@ def test_receivables_snapshot():
             charge("canceled", "900", user="u5", cid="e")]
     assert receivables(rows) == {"outstanding": 130, "overdueAmount": 30, "overdueCharges": 2, "openCharges": 3,
                                  "debtors": 2}
+
+
+@pytest.mark.parametrize("bad", ["abc", None, {"x": 1}, "", [1]])
+def test_top_debtors_survives_a_legacy_created_time(bad):
+    rows = [charge("pending", "10", user="u1", cid="a", name="Good", created_time=3),
+            charge("pending", "10", user="u1", cid="b", name="Legacy", created_time=1)]
+    rows[1]["created_time"] = bad
+    assert top_debtors(rows)[0]["name"] == "Good"
+    rows.reverse()
+    assert top_debtors(rows)[0]["name"] == "Good"
+    del rows[0]["created_time"]
+    assert top_debtors(rows)[0]["name"] == "Good"
 
 
 def test_top_debtors_order_ties_name_and_no_email():

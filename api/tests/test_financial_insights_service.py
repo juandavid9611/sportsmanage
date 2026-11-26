@@ -67,9 +67,9 @@ class Recorder:
         return call
 
 
-def build(mems, *, account=None, scope="account", charges=CHARGES):
+def build(mems, *, account=None, scope="account", charges=CHARGES, no_account=False):
     memberships = Recorder(get_user_account_memberships=list(mems))
-    accounts = Recorder(get={} if account is None else account)
+    accounts = Recorder(get=lambda account_id: None if no_account else ({} if account is None else account))
     payments = Recorder(list_by_user=lambda account_id, user_id: [dict(c) for c in charges],  # leaky on purpose
                         list_all=lambda account_id: [dict(c) for c in charges])
     if scope == "self":
@@ -226,3 +226,23 @@ def test_the_timing_line_carries_no_names_or_ids(caplog):
     assert len(lines) == 1 and lines[0].startswith("financial insights scope=account rows=4 ms=")
     for leak in ("me", "Person", "acc1", "mail"):
         assert leak not in lines[0].replace("ms=", "")
+
+
+# ---------------------------------------------------------------- product (club only, whatever the router guard says)
+
+@pytest.mark.parametrize("account,no_account", [
+    ({"product": "tournament"}, False), ({"settings": {"account_type": "tournament"}}, False),
+    ({"product": "galaxy"}, False), (None, True),
+])
+def test_a_non_club_or_missing_account_is_refused_before_any_money_read(account, no_account):
+    svc, mems, payments, _ = build([membership("admin")], account=account, no_account=no_account, scope="self")
+    with pytest.raises(ScopeError):
+        svc.get(user_id="me", account_id=ACC)
+    assert payments.calls == [] and mems.calls == []
+
+
+def test_the_account_is_read_once_for_product_and_currency():
+    svc, _, _, _ = build([membership("admin")], account={"product": "club", "settings": {"currency": "EUR"}})
+    accounts = svc._accounts
+    res = svc.get(user_id="me", account_id=ACC)
+    assert res["currency"] == "EUR" and accounts.calls == [("get", (ACC,), {})]

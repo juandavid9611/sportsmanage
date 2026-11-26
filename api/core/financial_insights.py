@@ -8,7 +8,7 @@ period rules mirror the web (`sections/finanzas/income-budget.js::summarizeIncom
 """
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Iterable
 
 from core.budget_model import monthly_budget
@@ -17,7 +17,7 @@ from core.finance_debt import OPEN_STATES, _dec, debt_by_user, outstanding, paid
 from core.finance_money import plain_number
 from core.finance_month import month_bounds, month_key_of
 from core.insights import ScopeError, _active
-from core.product import CLUB
+from core.product import CLUB, account_product
 
 # Not income: canceled; 'rejected' is a submission status, excluded defensively (as the web does).
 NOT_INCOME = ("canceled", "rejected")
@@ -32,12 +32,22 @@ class FinancialScope:
     club_wide_omitted: bool                     # an admin narrowed: budget, month balance and cash are left out
 
 
+def require_club(account: dict[str, Any] | None) -> str:
+    """The financial pillar is a club feature: a missing account, a tournament account or an unknown product is
+    refused (ScopeError -> 403) whatever the router guard's mode, as `ClubFinanceAdminChecker` does."""
+    product = account_product(account) if account is not None else None
+    if product != CLUB:
+        raise ScopeError("the financial pillar is only available for club accounts")
+    return product
+
+
 def resolve_financial_scope(memberships: Iterable[dict[str, Any]], account_id: str,
-                            requested_workspace_id: str | None) -> FinancialScope:
-    """`finance:manage` (any ACTIVE workspace admin of the club) -> the whole account; any other active member ->
-    their own charges only. Memberships are the only source; `requested_workspace_id` can only narrow."""
+                            requested_workspace_id: str | None, *, product: str) -> FinancialScope:
+    """`finance:manage` on the account's real `product` (any ACTIVE workspace admin of a club) -> the whole account;
+    any other active member -> their own charges only. Memberships are the only source; `requested_workspace_id` can
+    only narrow."""
     memberships = list(memberships)
-    if FINANCE_MANAGE in capabilities_for(CLUB, memberships, account_id):
+    if FINANCE_MANAGE in capabilities_for(product, memberships, account_id):
         if requested_workspace_id:
             return FinancialScope("account", frozenset({requested_workspace_id}), True)
         return FinancialScope("account", None, False)
@@ -79,6 +89,18 @@ def progress_pct(part: Decimal, whole: Decimal) -> int:
         return 100 if part > 0 else 0
     pct = min(Decimal(100), max(ZERO, part * 100 / whole))
     return int(pct.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _created(row: dict[str, Any]) -> Decimal:
+    """`created_time` for ordering only; a legacy missing or non-numeric value sorts first (never raises)."""
+    value = row.get("created_time")
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, str)):
+        return Decimal("-Infinity")
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return Decimal("-Infinity")
+    return number if number.is_finite() else Decimal("-Infinity")
 
 
 def _due_day(row: dict[str, Any]) -> str | None:
@@ -152,7 +174,7 @@ def top_debtors(rows: Iterable[dict[str, Any]], top: int = 5) -> list[dict[str, 
         uid = r.get("user_id")
         if uid not in debt:
             continue
-        if uid not in latest or _dec(r.get("created_time")) > _dec(latest[uid].get("created_time")):
+        if uid not in latest or _created(r) > _created(latest[uid]):
             latest[uid] = r
         if _status(r) == "overdue" and outstanding(r) > 0:
             overdue.add(uid)
