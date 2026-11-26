@@ -8,9 +8,12 @@ import Card from '@mui/material/Card';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
+import MenuItem from '@mui/material/MenuItem';
+import MenuList from '@mui/material/MenuList';
 import TableBody from '@mui/material/TableBody';
 import IconButton from '@mui/material/IconButton';
 import LoadingButton from '@mui/lab/LoadingButton';
+import ListItemText from '@mui/material/ListItemText';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
@@ -31,6 +34,7 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
+import { usePopover, CustomPopover } from 'src/components/custom-popover';
 import {
   useTable,
   emptyRows,
@@ -168,27 +172,35 @@ export function OrderListView() {
     }
   }, [dataFiltered.length, dataInPage.length, table, tableData, t]);
 
-  const handleExportSupplier = useCallback(async () => {
-    setExporting(true);
-    try {
-      const count = await downloadSupplierExcel({
-        orders: dataFiltered,
-        workspaceNames,
-        t,
-        fileName: `${t('label_export_file_name')}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-      });
-      if (count) {
-        toast.success(t('label_export_supplier_done', { count }));
-      } else {
-        toast.warning(t('label_export_supplier_empty'));
+  const exportMenu = usePopover();
+
+  // Exports every created order (ignores the table tabs/filters); `scope` picks paid/unpaid.
+  const handleExportSupplier = useCallback(
+    async (scope) => {
+      exportMenu.onClose();
+      setExporting(true);
+      try {
+        const count = await downloadSupplierExcel({
+          orders: tableData,
+          workspaceNames,
+          t,
+          scope,
+          fileName: `${t('label_export_file_name')}-${t(`label_export_scope_file_${scope}`)}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+        });
+        if (count) {
+          toast.success(t('label_export_supplier_done', { count }));
+        } else {
+          toast.warning(t('label_export_supplier_empty'));
+        }
+      } catch (error) {
+        console.error(error);
+        toast.error(t('label_export_supplier_failed'));
+      } finally {
+        setExporting(false);
       }
-    } catch (error) {
-      console.error(error);
-      toast.error(t('label_export_supplier_failed'));
-    } finally {
-      setExporting(false);
-    }
-  }, [dataFiltered, workspaceNames, t]);
+    },
+    [exportMenu, tableData, workspaceNames, t]
+  );
 
   const handleViewRow = useCallback(
     (id) => {
@@ -216,19 +228,16 @@ export function OrderListView() {
             { name: t('list') },
           ]}
           action={
-            <Tooltip title={t('label_export_supplier_help')}>
-              <span>
-                <LoadingButton
-                  variant="contained"
-                  loading={exporting}
-                  disabled={ordersLoading || !dataFiltered.length}
-                  onClick={handleExportSupplier}
-                  startIcon={<Iconify icon="vscode-icons:file-type-excel" />}
-                >
-                  {t('label_export_supplier')}
-                </LoadingButton>
-              </span>
-            </Tooltip>
+            <LoadingButton
+              variant="contained"
+              loading={exporting}
+              disabled={ordersLoading || !tableData.length}
+              onClick={exportMenu.onOpen}
+              startIcon={<Iconify icon="vscode-icons:file-type-excel" />}
+              endIcon={<Iconify icon="eva:arrow-ios-downward-fill" />}
+            >
+              {t('label_export_supplier')}
+            </LoadingButton>
           }
           sx={{ mb: { xs: 3, md: 5 } }}
         />
@@ -363,6 +372,25 @@ export function OrderListView() {
           />
         </Card>
       </DashboardContent>
+
+      <CustomPopover
+        open={exportMenu.open}
+        anchorEl={exportMenu.anchorEl}
+        onClose={exportMenu.onClose}
+        slotProps={{ arrow: { placement: 'top-right' } }}
+      >
+        <MenuList sx={{ maxWidth: 320 }}>
+          {['all', 'unpaid', 'paid'].map((scope) => (
+            <MenuItem key={scope} onClick={() => handleExportSupplier(scope)}>
+              <ListItemText
+                primary={t(`label_export_scope_${scope}`)}
+                secondary={t(`label_export_scope_${scope}_help`)}
+                secondaryTypographyProps={{ sx: { whiteSpace: 'normal' } }}
+              />
+            </MenuItem>
+          ))}
+        </MenuList>
+      </CustomPopover>
 
       <ConfirmDialog
         open={confirm.value}

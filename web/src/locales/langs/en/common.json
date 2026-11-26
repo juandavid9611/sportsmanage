@@ -2401,7 +2401,6 @@
   "label_order_item_notes": "Notes for the supplier",
   "label_order_item_notes_placeholder": "E.g. women's fit, shorts size M",
   "label_export_supplier": "Export for supplier",
-  "label_export_supplier_help": "Downloads an Excel with the filtered orders (excluding cancelled and refunded): one row per garment plus totals per size.",
   "label_export_supplier_done": "Excel downloaded with {{count}} items",
   "label_export_supplier_empty": "No items to export with these filters",
   "label_export_supplier_failed": "Could not generate the Excel",
@@ -2411,5 +2410,17 @@
   "label_export_player": "Player",
   "label_export_product": "Product",
   "label_export_email": "Email",
-  "label_export_phone": "Phone"
+  "label_export_phone": "Phone",
+  "label_export_payment": "Payment",
+  "label_export_payment_paid": "Paid",
+  "label_export_payment_pending": "Pending",
+  "label_export_scope_all": "All created orders",
+  "label_export_scope_all_help": "Paid and unpaid (excluding cancelled and refunded)",
+  "label_export_scope_unpaid": "Unpaid only",
+  "label_export_scope_unpaid_help": "Created, waiting for payment",
+  "label_export_scope_paid": "Paid only",
+  "label_export_scope_paid_help": "Paid or completed",
+  "label_export_scope_file_all": "all",
+  "label_export_scope_file_unpaid": "unpaid",
+  "label_export_scope_file_paid": "paid"
 }

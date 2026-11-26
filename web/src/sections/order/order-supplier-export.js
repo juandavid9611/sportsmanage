@@ -5,6 +5,18 @@ import { PRODUCT_SIZE_OPTIONS } from 'src/_mock';
 // Orders that will never be produced.
 const EXCLUDED_STATUSES = new Set(['cancelled', 'refunded']);
 
+// Money received. `pending` and `processing` are created but not paid yet.
+const PAID_STATUSES = new Set(['paid', 'completed']);
+
+export const isOrderPaid = (order) => PAID_STATUSES.has(order?.status);
+
+// Export scopes offered in the order list menu.
+export const EXPORT_SCOPES = {
+  all: () => true,
+  unpaid: (order) => !isOrderPaid(order),
+  paid: isOrderPaid,
+};
+
 const SIZE_ORDER = PRODUCT_SIZE_OPTIONS.map((o) => o.value);
 
 const sizeRank = (size) => {
@@ -15,10 +27,11 @@ const sizeRank = (size) => {
 const byText = (a, b) => (a || '').localeCompare(b || '', 'es', { sensitivity: 'base' });
 
 // One row per garment line: what the supplier needs to make and label each piece.
-export function buildSupplierRows(orders, workspaceNames = {}) {
+export function buildSupplierRows(orders, workspaceNames = {}, scope = 'all') {
+  const inScope = EXPORT_SCOPES[scope] || EXPORT_SCOPES.all;
   const rows = [];
   orders
-    .filter((order) => !EXCLUDED_STATUSES.has(order.status))
+    .filter((order) => !EXCLUDED_STATUSES.has(order.status) && inScope(order))
     .forEach((order) => {
       (order.items || []).forEach((item) => {
         rows.push({
@@ -32,6 +45,7 @@ export function buildSupplierRows(orders, workspaceNames = {}) {
           jerseyNumber: item.jerseyNumber ? Number(item.jerseyNumber) : '',
           quantity: item.quantity || 0,
           notes: item.notes || '',
+          payment: isOrderPaid(order) ? 'paid' : 'pending',
           orderNumber: order.orderNumber || '',
           date: order.createdAt ? fDate(order.createdAt) : '',
           email: order.customer?.email || '',
@@ -91,10 +105,13 @@ function styleSheet(sheet) {
 }
 
 // Builds the .xlsx and triggers the download. exceljs is loaded on demand (large bundle).
-export async function downloadSupplierExcel({ orders, workspaceNames, t, fileName }) {
+export async function downloadSupplierExcel({ orders, workspaceNames, t, fileName, scope }) {
   const { default: ExcelJS } = await import('exceljs');
 
-  const rows = buildSupplierRows(orders, workspaceNames);
+  const rows = buildSupplierRows(orders, workspaceNames, scope).map((r) => ({
+    ...r,
+    payment: t(r.payment === 'paid' ? 'label_export_payment_paid' : 'label_export_payment_pending'),
+  }));
   const totals = buildProductionTotals(rows);
 
   const workbook = new ExcelJS.Workbook();
@@ -112,6 +129,7 @@ export async function downloadSupplierExcel({ orders, workspaceNames, t, fileNam
     { header: t('label_jersey_number'), key: 'jerseyNumber', width: 10 },
     { header: t('word_quantity'), key: 'quantity', width: 10 },
     { header: t('label_order_item_notes'), key: 'notes', width: 36 },
+    { header: t('label_export_payment'), key: 'payment', width: 12 },
     { header: t('order'), key: 'orderNumber', width: 12 },
     { header: t('label_date'), key: 'date', width: 14 },
     { header: t('label_export_email'), key: 'email', width: 28 },

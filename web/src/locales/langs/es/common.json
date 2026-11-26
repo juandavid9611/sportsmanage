@@ -2401,7 +2401,6 @@
   "label_order_item_notes": "Notas para el proveedor",
   "label_order_item_notes_placeholder": "Ej: tallaje de mujer, pantaloneta talla M",
   "label_export_supplier": "Exportar para proveedor",
-  "label_export_supplier_help": "Descarga un Excel con las órdenes filtradas (sin canceladas ni reembolsadas): una fila por prenda y totales por talla.",
   "label_export_supplier_done": "Excel descargado con {{count}} prendas",
   "label_export_supplier_empty": "No hay prendas para exportar con estos filtros",
   "label_export_supplier_failed": "No se pudo generar el Excel",
@@ -2411,5 +2410,17 @@
   "label_export_player": "Jugador",
   "label_export_product": "Producto",
   "label_export_email": "Correo",
-  "label_export_phone": "Teléfono"
+  "label_export_phone": "Teléfono",
+  "label_export_payment": "Pago",
+  "label_export_payment_paid": "Pagada",
+  "label_export_payment_pending": "Pendiente",
+  "label_export_scope_all": "Todas las órdenes creadas",
+  "label_export_scope_all_help": "Pagadas y no pagadas (sin canceladas ni reembolsadas)",
+  "label_export_scope_unpaid": "Solo no pagadas",
+  "label_export_scope_unpaid_help": "Creadas pendientes de pago",
+  "label_export_scope_paid": "Solo pagadas",
+  "label_export_scope_paid_help": "Pagadas o completadas",
+  "label_export_scope_file_all": "todas",
+  "label_export_scope_file_unpaid": "no-pagadas",
+  "label_export_scope_file_paid": "pagadas"
 }
