@@ -98,6 +98,9 @@ class FakeOrderRepo:
     def append_event(self, oid, account_id, event):
         self.events.append(event["type"])
 
+    def set_check(self, oid, account_id, field, value):
+        self.orders[oid][field] = value
+
     def set_delivery(self, *a):
         pass
 
@@ -315,6 +318,20 @@ class TestOrderLifecycle(unittest.TestCase):
         self.svc.payment_request_svc.statuses = {"pr1": "approval_pending"}
         self.assertEqual(self.svc.list_orders("acc")[0].payment_status, "approval_pending")
         self.assertEqual(self.svc.get_order(self.order.id, "acc").payment_status, "approval_pending")
+
+    def test_every_order_the_service_returns_keeps_the_payment_status(self):
+        # The web swaps the row for the response of a check toggle / update: it must not lose the status.
+        from api.schemas.orders import OrderCheckUpdate, OrderUpdate
+
+        self.svc.payment_request_svc.statuses = {"pr1": "partial"}
+        checked = self.svc.set_provider_check(self.order.id, "acc", "admin-1", OrderCheckUpdate(checked=True))
+        self.assertEqual(checked.payment_status, "partial")
+        again = self.svc.set_provider_check(self.order.id, "acc", "admin-1", OrderCheckUpdate(checked=True))
+        self.assertEqual(again.payment_status, "partial")  # idempotent branch
+        delivered = self.svc.set_delivery_check(self.order.id, "acc", "admin-1", OrderCheckUpdate(checked=True))
+        self.assertEqual(delivered.payment_status, "partial")
+        updated = self.svc.update_order(self.order.id, "acc", OrderUpdate(status="paid"))
+        self.assertEqual(updated.payment_status, "partial")
 
     def test_payment_status_lookup_failure_does_not_break_the_list(self):
         self.svc.payment_request_svc.statuses_fail = True

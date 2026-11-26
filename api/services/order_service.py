@@ -326,7 +326,7 @@ class OrderService:
                     "order_status_changed",
                 )
         refreshed = self.repo.get_by_id(order_id, account_id)
-        return Order.model_validate(refreshed) if refreshed else None
+        return self._with_payment_status([refreshed], account_id)[0] if refreshed else None
 
     def delete_order(self, order_id: str, account_id: str) -> bool:
         """Soft delete: cancel the order, restore stock and cancel the linked payment request."""
@@ -370,7 +370,7 @@ class OrderService:
         previous = (existing.get(field) or {}).get("checked", False)
         if previous == payload.checked:
             # Idempotent: no state change, no event, return current state.
-            return Order.model_validate(existing)
+            return self._with_payment_status([existing], account_id)[0]
 
         check_value = {
             "checked": payload.checked,
@@ -387,7 +387,7 @@ class OrderService:
         self.repo.append_event(order_id, account_id, build_event(event_type, meta=meta))
 
         refreshed = self.repo.get_by_id(order_id, account_id) or existing
-        return Order.model_validate(refreshed)
+        return self._with_payment_status([refreshed], account_id)[0]
 
     def _create_payment_request_for_order(
         self, order_item: dict, account_id: str, payment_settings: tuple = (False, None, None)
