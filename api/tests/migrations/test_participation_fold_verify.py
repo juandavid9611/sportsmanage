@@ -240,3 +240,17 @@ def test_an_attendance_id_the_dry_run_listed_is_not_compared():
     plan = {**PLAN, "notes": {**PLAN["notes"], "attendance_id_mismatch": ["e1#u1"]}}
     assert verify.compare(before, reads(AFTER_MATCH), verify.DryRun(plan)) == []
     assert "event:e1: /bookers/u1/id" in verify.compare(before, reads(AFTER_MATCH), verify.DryRun(PLAN))
+
+
+def test_compare_refuses_a_snapshot_of_another_month(monkeypatch, capsys, tmp_path):
+    saved = tmp_path / "before.json"
+    saved.write_text(json.dumps({**reads(BEFORE_MATCH), "_meta": {"month": "2026-11"}}))
+    monkeypatch.setattr("sys.argv", ["verify", "--base-url", "http://x", "--account", "a", "--compare", str(saved),
+                                     "--month", "2026-12"])
+    monkeypatch.setenv("SM_ID_TOKEN", _jwt({"exp": 9999999999, "sub": "u"}))
+    monkeypatch.setattr(verify, "snapshot", lambda *a, **k: pytest.fail("must refuse before reading"))
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main()
+    assert exit_info.value.code == 2 and "same --month" in capsys.readouterr().out
+    assert verify.compare({**reads(BEFORE_MATCH), "_meta": {"month": "2026-11"}}, reads(AFTER_MATCH),
+                          verify.DryRun(PLAN)) == []  # the meta key is not a read

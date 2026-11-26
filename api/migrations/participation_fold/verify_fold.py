@@ -60,6 +60,7 @@ _STATS = ("goals", "assists", "mvp", "late", "yellow_card", "red_card")
 _STAT_DEFAULTS = {"goals": 0, "assists": 0, "mvp": False, "late": False, "yellow_card": False, "red_card": False}
 _ENTRY_KEY = {"goals": "goals", "assists": "assists", "mvp": "mvp", "late": "late", "yellow_card": "yellowCard",
               "red_card": "redCard"}
+META = "_meta"  # {"month": ...} of a saved snapshot; not a read
 ANALYTICS = ("/assists_stats", "/top_goals_and_assists", "/workspace_assists_stats", "/wins_draws_loses")
 
 
@@ -302,7 +303,7 @@ def compare(before: dict, after: dict, dry: DryRun | None = None, *,
             accept_public_overview: bool = False) -> list[str]:
     dry = dry or DryRun()
     problems = []
-    for key in sorted(before.keys() | after.keys()):
+    for key in sorted((before.keys() | after.keys()) - {META}):
         if key.startswith("participations:"):
             continue  # the participations route exists from P1 on; checked by `agreement`
         if key not in after or key not in before:
@@ -416,7 +417,9 @@ def main() -> None:
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--account", required=True)
     parser.add_argument("--workspaces", default="")
-    parser.add_argument("--month", default=datetime.now(timezone.utc).strftime("%Y-%m"))
+    parser.add_argument("--month", default=datetime.now(timezone.utc).strftime("%Y-%m"),
+                        help="YYYY-MM of the votation previews (and the month before); pass the SAME value to the "
+                             "snapshot and every compare (the default is the current UTC month)")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--snapshot")
     group.add_argument("--compare")
@@ -443,6 +446,15 @@ def main() -> None:
             print("ABORT: write checks on prod need the owner's OK (--i-have-owner-ok).")
             sys.exit(2)
         sys.exit(1 if write_checks(api, args.workspace, token_subject(token)) else 0)
+    before = None
+    if args.compare:
+        with open(args.compare, encoding="utf-8") as fh:
+            before = json.load(fh)
+        month = (before.get(META) or {}).get("month")
+        if month != args.month:
+            print(f"ABORT: the snapshot was taken for month {month!r}, this run would read {args.month!r}: pass the "
+                  "same --month to every run.")
+            sys.exit(2)
     workspaces = [w for w in args.workspaces.split(",") if w]
     reads = snapshot(api, workspaces, month=args.month)
     failed = failed_reads(reads)
@@ -454,7 +466,7 @@ def main() -> None:
     if args.snapshot:
         fd = os.open(args.snapshot, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(reads, fh)
+            json.dump({**reads, META: {"month": args.month}}, fh)
         print(f"snapshot of {len(reads)} reads written to {args.snapshot} (PII: keep it outside the repo)")
         sys.exit(1 if failed else 0)
     plan = None
@@ -463,14 +475,11 @@ def main() -> None:
             plan = json.load(fh)
     else:
         print("WARNING: no --plan: the dry run's documented differences (D8, name_mismatch, orphans) are not ignored.")
-    with open(args.compare, encoding="utf-8") as fh:
-        problems = compare(json.load(fh), reads, DryRun(plan),
-                           accept_public_overview=args.accept_public_overview_change)
+    problems = compare(before, reads, DryRun(plan), accept_public_overview=args.accept_public_overview_change)
     for problem in problems:
         print(f"  DIFF {problem}")
     print("No differences." if not problems else f"{len(problems)} differences.")
     sys.exit(1 if problems or failed else 0)
-
 
 if __name__ == "__main__":
     main()
