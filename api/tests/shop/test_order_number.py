@@ -1,6 +1,4 @@
 """Sequential shop order codes per club ("001", "002", ...) with real DynamoDB semantics (moto)."""
-from concurrent.futures import ThreadPoolExecutor
-
 import boto3
 import pytest
 from moto import mock_aws
@@ -38,13 +36,24 @@ def test_numbers_are_sequential_per_club(repo):
     assert repo.new_order_number("acc1") == "004"
 
 
-def test_concurrent_orders_never_share_a_number(repo):
-    """Atomic `ADD`, not read-then-write: 40 orders taking a number at once get 40 different consecutive ones."""
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        numbers = list(pool.map(lambda _: repo.new_order_number("acc1"), range(40)))
-    assert len(set(numbers)) == 40
-    assert sorted(numbers) == [format_order_number(n) for n in range(1, 41)]
-    assert repo.new_order_number("acc1") == "041"
+def test_a_number_is_one_atomic_add_never_read_then_write(repo, monkeypatch):
+    """Two orders at once never share a number because DynamoDB applies `ADD` atomically and returns the new value.
+    moto is not thread-safe, so a threaded test here is flaky and proves nothing about DynamoDB; the guarantee is the
+    shape of the call: a single update_item with ADD and UPDATED_NEW, and no separate read or put of the counter."""
+    calls = []
+    real = repo.table.update_item
+
+    def spy(**kwargs):
+        calls.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(repo.table, "update_item", spy)
+    monkeypatch.setattr(repo.table, "get_item", lambda **_: pytest.fail("the counter must not be read first"))
+    monkeypatch.setattr(repo.table, "put_item", lambda **_: pytest.fail("the counter must not be overwritten"))
+    numbers = [repo.new_order_number("acc1") for _ in range(40)]
+    assert numbers == [format_order_number(n) for n in range(1, 41)]
+    assert len(calls) == 40
+    assert all(c["UpdateExpression"].startswith("ADD seq :one") and c["ReturnValues"] == "UPDATED_NEW" for c in calls)
 
 
 def test_a_number_that_is_not_used_leaves_a_gap_and_is_never_reused(repo):
