@@ -4,7 +4,8 @@ M-P steps 8 and 11). Read-only by default.
 
 Rebuilds the target rows from `participants`, `bookers` and `lineup` on the ClubEvent items (they stay frozen and
 unread until C) with the same decisions as the fold, and compares them with the stored rows: missing, extra and
-different rows (field names only, never values). Invariants checked on every stored row: no `lineup#` row, no
+different rows (field names only, never values), and the events whose `lineup_saved_at` is not their
+map's `lineup.saved_at` (a lineup_saved_at write of the fold that failed or was skipped). Invariants checked on every stored row: no `lineup#` row, no
 `source`, the id is `{event_id}#{user_id}`, one row per (event, person), the event exists, and `account_id` and
 `workspace_id` equal the event's. With --since <ISO> (the unfreeze time), rows the app wrote after it
 (`updated_at >= --since`) and target rows that are gone (an app withdrawal deletes a row) are listed apart and not
@@ -32,7 +33,7 @@ from core.events import to_utc_iso  # noqa: E402
 from migrations.participation_fold import common, fold_model  # noqa: E402
 from migrations.participation_fold.legacy_rows import LINEUP_SOURCE  # noqa: E402
 
-DRIFT_KINDS = ("missing", "extra", "different", "lineup_row", "has_source", "bad_id", "duplicate_person",
+DRIFT_KINDS = ("missing", "extra", "different", "lineup_saved_at", "lineup_row", "has_source", "bad_id", "duplicate_person",
                "orphan_row", "account_mismatch", "workspace_mismatch")
 
 
@@ -77,7 +78,14 @@ def compare(events: list[dict], roster: dict[str, dict], rows: list[dict], decis
     by_id = {e["id"]: e for e in events}
     plan = fold_model.build(events, roster, rows, decisions, "reconcile")
     stored = {r["id"]: r for r in rows}
-    out: dict[str, list[str]] = {k: [] for k in ("missing", "extra", "different", "app_written", "gone_since")}
+    out: dict[str, list[str]] = {k: [] for k in ("missing", "extra", "different", "app_written", "gone_since",
+                                                  "lineup_saved_at", "app_written_events")}
+    for write in plan.event_writes:  # the event's lineup_saved_at is not the map's lineup.saved_at
+        event = by_id[write["id"]]
+        if since and event.get("app_written_at") and _written_since({"updated_at": event["app_written_at"]}, since):
+            out["app_written_events"].append(write["id"])
+        else:
+            out["lineup_saved_at"].append(write["id"])
     for create in plan.creates:
         out["gone_since" if since else "missing"].append(create["id"])
     for update in plan.updates:
@@ -137,6 +145,8 @@ def run(env: str, *, decisions_file: str | None = None, since: str | None = None
         common.show(f"app_written (updated at or after {cut}; not drift)", result["app_written"])
         common.show("gone_since (a target row the app deleted after --since, e.g. a withdrawal; not drift)",
                     result["gone_since"])
+        common.show("app_written_events (lineup_saved_at changed by the app after --since; not drift)",
+                    result["app_written_events"])
     drift = any(result[kind] for kind in DRIFT_KINDS)
     if repair_orphans and result["orphan_row"]:
         stored = {r["id"]: r for r in rows}

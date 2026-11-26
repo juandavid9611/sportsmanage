@@ -345,7 +345,7 @@ def test_reconcile_finds_the_unfolded_state_and_is_clean_after_execute(fold_db, 
     before = snapshot(fold_db)
     assert reconcile(decisions_file=path) == common.EXIT_DRIFT
     out = capsys.readouterr().out
-    for text in ("lineup_row: 3", "has_source: 3", "orphan_row: 1", "gone#u1", "Drift found."):
+    for text in ("lineup_row: 3", "has_source: 3", "orphan_row: 1", "gone#u1", "lineup_saved_at: 1", "Drift found."):
         assert text in out, text
     assert snapshot(fold_db) == before  # read-only
     assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
@@ -376,6 +376,20 @@ def test_reconcile_lists_app_writes_after_since_apart_and_checks_invariants(fold
     out = capsys.readouterr().out
     for text in ("bad_id: 1", "duplicate_person: 1", "account_mismatch: 1"):
         assert text in out, text
+
+
+def test_reconcile_finds_a_missing_lineup_saved_at(fold_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    events = fold_db.Table("test-ClubEvent")
+    events.update_item(Key={"id": "e_match"}, UpdateExpression="REMOVE lineup_saved_at")
+    capsys.readouterr()
+    assert reconcile(decisions_file=path) == common.EXIT_DRIFT
+    assert "lineup_saved_at: 1" in capsys.readouterr().out
+    events.update_item(Key={"id": "e_match"}, UpdateExpression="SET app_written_at = :t",  # the app's save
+                       ExpressionAttributeValues={":t": "2026-12-01T04:00:00+00:00"})
+    assert reconcile(decisions_file=path, since="2026-12-01T03:30:00+00:00") == common.EXIT_OK
+    assert "app_written_events" in capsys.readouterr().out
 
 
 def test_reconcile_repairs_orphans_only_with_the_owner_ok(fold_db, capsys):
