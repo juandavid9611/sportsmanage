@@ -100,7 +100,7 @@ export function getNavData(t, language) {
           title: t('shop'),
           path: paths.dashboard.shop.root,
           icon: ICONS.product,
-          roles: ['admin', 'user'],
+          roles: ['admin'],
           clubOnly: true,
         },
         {
