@@ -57,7 +57,8 @@ export function DashboardLayout({ sx, children, data }) {
       : filterNavByAccountType(
           getDashboardNavData(t, i18n.resolvedLanguage),
           activeAccountType,
-          isFinanceAdmin
+          isFinanceAdmin,
+          activeRole
         );
   const navData = data?.nav ?? defaultNavData;
 
@@ -216,15 +217,18 @@ export function DashboardLayout({ sx, children, data }) {
 
 // ----------------------------------------------------------------------
 
-function filterNavByAccountType(navGroups, accountType, isFinanceAdmin) {
+function filterNavByAccountType(navGroups, accountType, isFinanceAdmin, role) {
   return navGroups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => {
-      if (accountType === 'tournament' && item.clubOnly) return false;
-      if (item.financeAdmin && !isFinanceAdmin) return false;
-      if (accountType !== 'tournament' && item.tournamentOnly) return false;
-      return true;
-    }),
+    items: group.items
+      .filter((item) => {
+        if (accountType === 'tournament' && item.clubOnly) return false;
+        if (item.financeAdmin && !isFinanceAdmin) return false;
+        if (accountType !== 'tournament' && item.tournamentOnly) return false;
+        return true;
+      })
+      // `adminOnly` items stay in the menu but are disabled for everyone who is not an admin.
+      .map((item) => (item.adminOnly && role !== 'admin' ? { ...item, disabled: true } : item)),
   }));
 }
 
