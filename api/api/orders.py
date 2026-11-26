@@ -5,6 +5,7 @@ from services.order_service import OrderService
 from di import get_order_service
 from auth import PermissionChecker, get_account_id, get_account_role, get_current_user
 from services.order_rules import ShopError
+from services.shop_gate import require_shop_open
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -44,7 +45,7 @@ async def get_order(
         raise HTTPException(status_code=404, detail="Order not found")
     return order
 
-@router.post("", response_model=Order, dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"]))])
+@router.post("", response_model=Order, dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"])), Depends(require_shop_open)])
 async def create_order(
     payload: OrderCreate,
     user: dict = Depends(get_current_user),
