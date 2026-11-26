@@ -154,53 +154,6 @@ def get_team_invitations() -> TeamInvitations | None:
         return None
     return TeamInvitations(platform, TournamentInvitationRepo(), TournamentRepo(), TournamentTeamRepo())
 
-def get_participation_sync():
-    """The Participation mirror, or None when the table is not configured (the API then behaves as before)."""
-    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
-        return None
-    try:
-        from repositories.participation_repo_ddb import ParticipationRepo
-        from services.participation_sync import ParticipationSync
-        return ParticipationSync(ParticipationRepo())
-    except Exception:  # noqa: BLE001 - the mirror must never break a request
-        logging.getLogger(__name__).warning("participation mirror disabled: could not be built", exc_info=True)
-        return None
-
-
-def get_event_lineup_sync():
-    """The lineup mirror (match Event lineups -> Participation lineup rows), always on when the Participation table
-    is configured (the old lineup mirror switch is gone)."""
-    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
-        return None
-    try:
-        from repositories.participation_repo_ddb import ParticipationRepo
-        from services.event_lineup_sync import EventLineupSync
-        return EventLineupSync(ParticipationRepo(), ClubRosterRepo())
-    except Exception:  # noqa: BLE001 - the mirror must never break a request
-        logging.getLogger(__name__).warning("lineup mirror disabled: could not be built", exc_info=True)
-        return None
-
-
-_participation_reads = None
-
-
-def get_participation_reads():
-    """Process-wide reads of attendance/stats through Participation (shadow by default), or None when the table is
-    not configured. One shared instance so the throttle and mismatch state survive across requests."""
-    global _participation_reads
-    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
-        return None
-    if _participation_reads is None:
-        try:
-            from repositories.participation_repo_ddb import ParticipationRepo
-            from services.participation_reads import ParticipationReads
-            _participation_reads = ParticipationReads(ParticipationRepo())
-        except Exception:  # noqa: BLE001 - the reads must never break a request
-            logging.getLogger(__name__).warning("participation reads disabled: could not be built", exc_info=True)
-            return None
-    return _participation_reads
-
-
 _charge_subject_reads = None
 
 
@@ -211,11 +164,6 @@ def get_charge_subject_reads():
         from services.charge_subject_reads import ChargeSubjectReads
         _charge_subject_reads = ChargeSubjectReads()
     return _charge_subject_reads
-
-
-def _reset_participation_reads_for_tests() -> None:
-    global _participation_reads
-    _participation_reads = None
 
 
 def get_insights_service():
@@ -245,7 +193,7 @@ def get_user_service() -> UserService:
         event_repo=get_event_repo(),
         membership_svc=membership_svc, 
         get_account_svc=get_account_service,
-        participation_reads=get_participation_reads(),
+        participations=get_participation_service(),
     )
 
 def get_workspace_service() -> WorkspaceService:
@@ -377,7 +325,7 @@ def get_budget_read_service() -> BudgetReadService:
 def get_votation_service() -> VotationService:
     repo = VotationRepo()
     return VotationService(repo, get_event_repo(), get_user_service(), get_notification_orchestator(),
-                           participation_reads=get_participation_reads())
+                           participations=get_participation_service())
 
 
 def get_tournament_stats_service() -> TournamentStatsService:
@@ -450,7 +398,7 @@ def get_public_club_service() -> PublicClubService:
             tournament_repo=TournamentRepo(),
             tournament_service=get_tournament_service(),
             s3=S3Adapter(),
-            participation_reads=get_participation_reads(),
+            participations=get_participation_service(),
         )
     return _public_club_service
 

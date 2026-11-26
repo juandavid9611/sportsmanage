@@ -210,9 +210,9 @@ class ParticipationRepo:
         """Delete one row; a missing row or another account's row is a no-op."""
         self.apply(pid, account_id, Op(delete=True))
 
-    # ── INTERIM writers of the old mirrors (plan participation-fold-in P1.2): services/participation_sync.py,
-    # services/event_lineup_sync.py, the step-1/step-3 scripts and migrations/event_migration/merge_events.py still
-    # call them; they go with those callers in P1.5/P1.6. ──
+    # ── INTERIM writers of the old mirrors (plan participation-fold-in P1.2): services/event_lineup_sync.py, the
+    # step-1/step-3 scripts and migrations/event_migration/merge_events.py still call them; they go with those
+    # callers in P1.6. ──
 
     def upsert(self, item: dict[str, Any]) -> None:
         """Set every field of `item` (created_at only when the row is new). Refuses to touch another account's row."""

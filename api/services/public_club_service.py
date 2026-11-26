@@ -2,8 +2,8 @@
 
 PRIVACY (hard rule): nothing person-level may leave this module. The response is
 assembled from scratch out of counters and a few allowlisted scalar fields. Raw
-events (which hold bookers with names, avatars, attendance, goals), memberships,
-users and account items are only ever read to be counted or summed, never copied.
+events, their Participation rows (names, attendance, goals), memberships, users and
+account items are only ever read to be counted or summed, never copied.
 """
 
 import threading
@@ -72,7 +72,7 @@ class PublicClubService:
         tournament_service=None,
         s3=None,
         clock: Callable[[], float] = time.time,
-        participation_reads=None,
+        participations=None,
     ):
         self.account_repo = account_repo
         self.membership_repo = membership_repo
@@ -82,7 +82,7 @@ class PublicClubService:
         self.tournament_service = tournament_service
         self.s3 = s3
         self._clock = clock
-        self._participation_reads = participation_reads
+        self._participations = participations  # ParticipationService: the attendance records, counted only
         self._cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
         self._lock = threading.Lock()
 
@@ -115,13 +115,10 @@ class PublicClubService:
         # Events with details only (migrated calendar-only and match-only events had no details: never counted).
         events = [e for e in self.event_repo.list_for_public_overview(account_id, MAX_EVENTS_SCANNED)
                  if has_details(e)]
-        if self._participation_reads is None:
-            match_stats = self._event_stats(events, now)
-        else:
-            # Counters only: the Participation rows stay in memory, nothing person-level leaves this module.
-            match_stats = self._participation_reads.read(
-                "public_event_stats", account_id, events, lambda t: self._event_stats(t, now)
-            )
+        if self._participations is None:
+            raise RuntimeError("Participation is not configured")
+        # Counters only: the Participation rows stay in memory, nothing person-level leaves this module.
+        match_stats = self._event_stats(events, self._participations.attendance_by_event(events, account_id), now)
         active_players, categories = self._players_and_categories(account_id)
 
         return {
@@ -188,9 +185,11 @@ class PublicClubService:
 
     # ── Events -> aggregates ──────────────────────────────────────────
 
-    def _event_stats(self, events: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    def _event_stats(self, events: list[dict[str, Any]], records: dict[str, dict[str, dict[str, Any]]],
+                     now: datetime) -> dict[str, Any]:
+        """Aggregates of the events; attendance % = present (`attended` true) / attendance records of past events."""
         wins = draws = losses = goals_for = goals_against = trainings = 0
-        approved_total = bookers_total = 0
+        present_total = records_total = 0
         past_matches: list[tuple[datetime, dict[str, Any]]] = []
         upcoming: list[tuple[datetime, dict[str, Any]]] = []
 
@@ -207,13 +206,10 @@ class PublicClubService:
                     upcoming.append((start, {"date": _iso(start), "title": _clean_text(event.get("title"))}))
                 continue
 
-            # Past event: aggregate attendance as bare counts (no booker is read by name).
-            bookers = event.get("bookers") or {}
-            if isinstance(bookers, dict) and bookers:
-                bookers_total += len(bookers)
-                approved_total += sum(
-                    1 for b in bookers.values() if isinstance(b, dict) and b.get("approved") is True
-                )
+            # Past event: aggregate attendance as bare counts (no person is read by name).
+            event_records = records.get(event.get("id"), {})
+            records_total += len(event_records)
+            present_total += sum(1 for r in event_records.values() if r.get("attended") is True)
 
             if kind == "training":
                 trainings += 1
@@ -241,7 +237,7 @@ class PublicClubService:
 
         past_matches.sort(key=lambda p: p[0], reverse=True)
         upcoming.sort(key=lambda p: p[0])
-        attendance = round(approved_total * 100 / bookers_total, 1) if bookers_total else None
+        attendance = round(present_total * 100 / records_total, 1) if records_total else None
 
         return {
             "stats": {

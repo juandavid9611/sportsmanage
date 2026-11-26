@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 
 from core.participation import (
-    ParticipationError, call_up_clear_changes, lineup_changes, participation_id, patch_change,
+    ParticipationError, attendance_by_event, call_up_clear_changes, lineup_changes, participation_id, patch_change,
     person_id, rename_guest_changes, rsvp_change, strip_entry_changes,
 )
 from repositories.ddb_transactions import TransactionConflict
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3          # a sign-up or a patch: the read and the write of one row
 CASCADE_ATTEMPTS = 2      # a call-up save or a cascade: the first try, then once more with a fresh read
+EVENT_READ_LIMIT = 25     # a reader over more events reads the account's rows once instead of one query per event
 
 
 class ParticipationConflict(Exception):
@@ -47,7 +48,21 @@ class ParticipationService:
     def for_events(self, events: Iterable[dict[str, Any]], account_id: str) -> dict[str, list[dict[str, Any]]]:
         return self.repo.rows_for_events([e["id"] for e in events], account_id)
 
-    def rows_after(self, event: dict[str, Any], account_id: str, written: Iterable[str]) -> list[dict[str, Any]]:
+    def attendance_by_event(self, events: Iterable[dict[str, Any]],
+                            account_id: str) -> dict[str, dict[str, dict[str, Any]]]:
+        """The attendance records of these events (the only rows the readers count), `{event_id: {user_id: row}}`.
+        Up to EVENT_READ_LIMIT events: their rows by event; more (a whole history): one read of the account's rows,
+        as the readers did before."""
+        ids = list(dict.fromkeys(e["id"] for e in events))
+        if not ids:
+            return {}
+        if len(ids) <= EVENT_READ_LIMIT:
+            rows = [r for event_rows in self.repo.rows_for_events(ids, account_id).values() for r in event_rows]
+        else:
+            rows = self.repo.list_by_account(account_id)
+        return attendance_by_event(rows, ids)
+
+    def rows_after(self,event: dict[str, Any], account_id: str, written: Iterable[str]) -> list[dict[str, Any]]:
         """The event's rows right after a write: the index read, with the written rows read fresh (the index is
         eventually consistent)."""
         rows = {r["id"]: r for r in self.for_event(event, account_id)}

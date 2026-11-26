@@ -313,6 +313,24 @@ def view(row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def is_attendance_record(row: dict[str, Any]) -> bool:
+    """The rows the readers (analytics, votation, public overview, insights) count: a user's attendance record.
+    Sign-up-only, call-up-only and guest rows are not counted (a guest never has an attendance record)."""
+    return has_attendance(row) and not is_guest(row) and bool(row.get("user_id")) and bool(row.get("event_id"))
+
+
+def attendance_by_event(rows: Iterable[dict[str, Any]],
+                        event_ids: Iterable[str] | None = None) -> dict[str, dict[str, dict[str, Any]]]:
+    """`{event_id: {user_id: row}}` of the attendance records among `rows` (of `event_ids` only, when given), each
+    event's records ordered by user id so every reader's result is deterministic."""
+    wanted = None if event_ids is None else set(event_ids)
+    grouped: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in sorted(rows, key=lambda r: (str(r.get("event_id") or ""), str(r.get("user_id") or ""))):
+        if is_attendance_record(row) and (wanted is None or row["event_id"] in wanted):
+            grouped.setdefault(row["event_id"], {})[row["user_id"]] = row
+    return grouped
+
+
 def summary(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
     """Counts of an event's rows: signed up (`rsvp` yes), attendance records, present, called up."""
     rows = list(rows)

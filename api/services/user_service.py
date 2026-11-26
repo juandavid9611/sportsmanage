@@ -11,6 +11,14 @@ from services.notification_orchestator import Notifications
 from services.membership_service import MembershipService
 from core.events import has_details
 
+def _count(value: Any) -> int:
+    """A stored counter (DynamoDB hands numbers back as Decimal; a missing one is 0)."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError, ArithmeticError):
+        return 0
+
+
 class UserNotFound(ValueError):
     """User does not exist or has no membership in the requested account."""
 
@@ -19,7 +27,7 @@ class UserService:
     def __init__(
             self, repo: UserRepo, s3: S3Adapter, notifier: Notifications,
             cog_wrapper: CognitoIdentityProviderWrapper, event_repo, 
-            membership_svc: MembershipService, get_account_svc, participation_reads=None
+            membership_svc: MembershipService, get_account_svc, participations=None
             ):
         self.repo = repo
         self.notifier = notifier
@@ -28,7 +36,7 @@ class UserService:
         self.event_repo = event_repo  # the canonical club Event repo (reads only)
         self.membership_svc = membership_svc
         self._get_account_svc = get_account_svc  # Lazy getter to avoid circular dependency
-        self._participation_reads = participation_reads
+        self._participations = participations  # ParticipationService: the attendance records the analytics count
         self._excluded_fields = ["id", "email"]
         self._custom_mapping_keys = {"name": "user_name", "status": "user_status"}
 
@@ -301,22 +309,21 @@ class UserService:
                   else self.event_repo.list_by_account(account_id))
         return [e for e in events if has_details(e) and (type is None or e.get("type") == type)]
 
-    def _read_events(self, label: str, account_id: str, events: list[dict[str, Any]], compute):
-        """Run a reader's computation on the events' bookers, from Event.bookers or Participation (see ParticipationReads)."""
-        if self._participation_reads is None:
-            return compute(events)
-        return self._participation_reads.read(label, account_id, events, compute)
+    def _records_by_event(self, account_id: str, events: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
+        """The attendance records of these events (Participation rows), `{event_id: {user_id: row}}`."""
+        if self._participations is None:
+            raise RuntimeError("Participation is not configured")
+        return self._participations.attendance_by_event(events, account_id)
 
     def get_assists_stats(self, user_id: str, account_id: str, workspace_id: str) -> list[dict[str, Any]]:
         user = self.get(user_id, account_id)
         if not user:
             raise ValueError(f"User {user_id} not found.")
         items = self._events(account_id, workspace_id)
-        return self._read_events(
-            "assists_stats", account_id, items, lambda events: self._assists_stats_from(user_id, events)
-        )
+        return self._assists_stats_from(user_id, items, self._records_by_event(account_id, items))
 
-    def _assists_stats_from(self, user_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _assists_stats_from(self, user_id: str, items: list[dict[str, Any]],
+                            records: dict[str, dict[str, dict[str, Any]]]) -> list[dict[str, Any]]:
         stats = {
             "match_assists": 0,
             "total_matches": 0,
@@ -330,14 +337,14 @@ class UserService:
                 stats["total_matches"] += 1
             elif item.get("type") == "training":
                 stats["total_trainings"] += 1
-            bookers = item.get("bookers", {})
-            if user_id in bookers:
-                if item.get("type") == "match" and bookers[user_id].get("approved", False):
+            record = records.get(item["id"], {}).get(user_id)
+            if record is not None and record.get("attended"):
+                if item.get("type") == "match":
                     stats["match_assists"] += 1
-                    stats["match_late_arrives"] += 1 if bookers[user_id].get("late") else 0
-                elif item.get("type") == "training" and bookers[user_id].get("approved", False):
+                    stats["match_late_arrives"] += 1 if record.get("late") else 0
+                elif item.get("type") == "training":
                     stats["training_assists"] += 1
-                    stats["training_late_arrives"] += 1 if bookers[user_id].get("late") else 0
+                    stats["training_late_arrives"] += 1 if record.get("late") else 0
         response = [
             {
                 'id': 'Partidos',
@@ -364,12 +371,10 @@ class UserService:
 
         # 2. Get all events for the workspace
         events = self._events(account_id, workspace_id)
-        return self._read_events(
-            "workspace_assists_stats", account_id, events,
-            lambda events_: self._workspace_assists_stats_from(users, events_),
-        )
+        return self._workspace_assists_stats_from(users, events, self._records_by_event(account_id, events))
 
-    def _workspace_assists_stats_from(self, users: list[dict[str, Any]], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _workspace_assists_stats_from(self, users: list[dict[str, Any]], events: list[dict[str, Any]],
+                                      records: dict[str, dict[str, dict[str, Any]]]) -> list[dict[str, Any]]:
         # 3. Calculate global totals (total matches, total trainings)
         total_matches = 0
         total_trainings = 0
@@ -393,9 +398,9 @@ class UserService:
             }
             
             for event in events:
-                bookers = event.get("bookers", {})
-                if user_id in bookers and bookers[user_id].get("approved", False):
-                    is_late = bookers[user_id].get("late", False)
+                record = records.get(event["id"], {}).get(user_id)
+                if record is not None and record.get("attended"):
+                    is_late = record.get("late", False)
                     event_type = event.get("type")
                     
                     if event_type == "match":
@@ -434,32 +439,28 @@ class UserService:
         return results
 
     def get_top_goals_and_assists(self, account_id: str, workspace_id: str) -> list[dict[str, Any]]:
-        # booker.avatarUrl is always None (never populated at booker-creation time in
-        # calendar_service.py), so look up each booker's live avatarUrl from their user record.
+        # A row stores no avatar: each player's live avatarUrl comes from their user record.
         users_by_id = {u["id"]: u for u in self.list_users(account_id, group=workspace_id, include_disabled=False)}
         items = self._events(account_id, workspace_id)
-        return self._read_events(
-            "top_goals_and_assists", account_id, items, lambda events: self._top_goals_from(users_by_id, events)
-        )
+        return self._top_goals_from(users_by_id, items, self._records_by_event(account_id, items))
 
-    def _top_goals_from(self, users_by_id: dict[str, dict[str, Any]], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _top_goals_from(self, users_by_id: dict[str, dict[str, Any]], items: list[dict[str, Any]],
+                        records: dict[str, dict[str, dict[str, Any]]]) -> list[dict[str, Any]]:
         top_goals_and_assists = {}
         for item in items:
-            bookers = item.get("bookers", {})
-            for booker_id in bookers:
-                booker = bookers[booker_id]
-                goals, assists = booker.get("goals") or 0, booker.get("assists") or 0
+            for user_id, record in records.get(item["id"], {}).items():
+                goals, assists = _count(record.get("goals")), _count(record.get("assists"))
                 if goals > 0 or assists > 0:
-                    if booker_id not in top_goals_and_assists:
-                        top_goals_and_assists[booker_id] = {
-                            "id": booker_id,
-                            "name": booker.get("name"),
-                            "avatarUrl": users_by_id.get(booker_id, {}).get("avatarUrl") or booker.get("avatarUrl"),
+                    if user_id not in top_goals_and_assists:
+                        top_goals_and_assists[user_id] = {
+                            "id": user_id,
+                            "name": record.get("name") or "",
+                            "avatarUrl": users_by_id.get(user_id, {}).get("avatarUrl"),
                             "goals": 0,
                             "assists": 0,
                         }
-                    top_goals_and_assists[booker_id]["goals"] += goals
-                    top_goals_and_assists[booker_id]["assists"] += assists
+                    top_goals_and_assists[user_id]["goals"] += goals
+                    top_goals_and_assists[user_id]["assists"] += assists
         sorted_top = sorted(top_goals_and_assists.values(), key=lambda x: (x["goals"], x["assists"]), reverse=True)
         return sorted_top
 
