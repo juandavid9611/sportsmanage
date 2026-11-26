@@ -106,10 +106,12 @@ class BankAccountService:
             raise FinanceError(404, "Bank account not found")
         return item
 
-    def list_accounts(self, workspace_id: str | None, account_id: str) -> list[dict[str, Any]]:
-        """Every bank account of the club; `workspace_id` (optional) keeps only those created in that category."""
+    def list_accounts(self, workspace_id: str | None, account_id: str, *, active_only: bool = False) -> list[dict[str, Any]]:
+        """Every bank account of the club; `workspace_id` (optional) keeps only those created in that category.
+        `active_only` drops deactivated accounts before their balances are read (two reads each)."""
         items = [i for i in self.accounts.list_by_account(account_id)
-                 if not workspace_id or i.get("workspace_id") == workspace_id]
+                 if (not workspace_id or i.get("workspace_id") == workspace_id)
+                 and not (active_only and i.get("is_active") is False)]
         items.sort(key=lambda i: (i.get("name", "").lower(), i["id"]))
         return [self._wire(i, self.balance_of(i, account_id)) for i in items]
 

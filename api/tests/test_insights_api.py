@@ -31,7 +31,7 @@ class FakeAccountSvc:
         return self.account
 
 
-def build(svc, account=None, guarded=False, role="user", authenticated=True, overrides=True):
+def build(svc, account=None, guarded=False, role="user", authenticated=True, overrides=True, fin=None):
     with mock.patch("requests.get") as fake_get:
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
@@ -41,6 +41,7 @@ def build(svc, account=None, guarded=False, role="user", authenticated=True, ove
     deps = [Depends(auth.RequireProduct(CLUB, soft=True))] if guarded else []
     app.include_router(insights.router, dependencies=deps)
     app.dependency_overrides[di.get_insights_service] = lambda: svc
+    app.dependency_overrides[di.get_financial_insights_service] = lambda: fin
     if overrides:
         if authenticated:
             app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "u1"}
@@ -140,3 +141,104 @@ def test_get_insights_service_is_none_when_building_fails(monkeypatch):
     monkeypatch.setenv("PARTICIPATION_TABLE_NAME", "t")
     monkeypatch.setattr(di, "get_event_repo", mock.Mock(side_effect=RuntimeError("no aws")))
     assert di.get_insights_service() is None
+
+
+# ---------------------------------------------------------------- financial (its own service, no Participation)
+
+class FakeFinancial:
+    def __init__(self, error=None):
+        self.error, self.calls = error, []
+
+    def get(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return {"pillar": "financial", "cards": []}
+
+
+def test_financial_passes_identity_workspace_and_period():
+    fin = FakeFinancial()
+    res = build(FakeInsights(), fin=fin).get("/insights/financial", params={"workspace_id": "ws1", "period": "2026-11"})
+    assert res.status_code == 200 and res.json() == {"pillar": "financial", "cards": []}
+    assert fin.calls == [{"user_id": "u1", "account_id": ACC, "workspace_id": "ws1", "period": "2026-11"}]
+
+
+def test_financial_defaults_and_days_is_accepted_and_ignored():
+    fin = FakeFinancial()
+    assert build(FakeInsights(), fin=fin).get("/insights/financial", params={"days": 30}).status_code == 200
+    assert fin.calls == [{"user_id": "u1", "account_id": ACC, "workspace_id": None, "period": None}]
+
+
+def test_financial_works_without_participation():
+    fin = FakeFinancial()
+    assert build(None, fin=fin).get("/insights/financial").status_code == 200 and len(fin.calls) == 1
+
+
+def test_financial_cannot_spoof_identity():
+    fin = FakeFinancial()
+    build(FakeInsights(), fin=fin).get("/insights/financial", params={"user_id": "evil", "account_id": "evil"})
+    assert fin.calls[0]["user_id"] == "u1" and fin.calls[0]["account_id"] == ACC
+
+
+@pytest.mark.parametrize("period", ["2026-13", "2026-1", "202611", "garbage"])
+def test_financial_bad_period_is_422(period):
+    fin = FakeFinancial()
+    assert build(FakeInsights(), fin=fin).get("/insights/financial", params={"period": period}).status_code == 422
+    assert fin.calls == []
+
+
+def test_financial_scope_error_is_403():
+    res = build(FakeInsights(), fin=FakeFinancial(error=ScopeError("x"))).get("/insights/financial")
+    assert res.status_code == 403 and res.json()["detail"] == "You do not have access to that scope."
+
+
+@pytest.mark.parametrize("error", [ValueError("secret@mail.test bad"), RuntimeError("Secret Person"), KeyError("x")])
+def test_an_internal_error_is_a_500_not_a_period_422_and_is_logged_without_its_message(error, caplog):
+    import logging
+    with caplog.at_level(logging.ERROR, logger="api.insights"):
+        res = build(FakeInsights(), fin=FakeFinancial(error=error)).get("/insights/financial",
+                                                                         params={"period": "2026-11"})
+    assert res.status_code == 500 and "period" not in res.text
+    logged = " ".join(r.getMessage() + (r.exc_text or "") for r in caplog.records)
+    assert type(error).__name__ in logged and "secret" not in logged.lower()
+
+
+def test_financial_missing_service_is_503():
+    assert build(FakeInsights(), fin=None).get("/insights/financial").status_code == 503
+
+
+def test_other_pillars_never_reach_the_financial_service():
+    fin, svc = FakeFinancial(), FakeInsights()
+    assert build(svc, fin=fin).get("/insights/competitive").status_code == 200
+    assert fin.calls == [] and len(svc.calls) == 1
+
+
+def test_financial_gate_refuses_other_roles():
+    fin = FakeFinancial()
+    assert build(FakeInsights(), fin=fin, role="guest").get("/insights/financial").status_code in (401, 403)
+    assert fin.calls == []
+
+
+def test_financial_club_guard_refuses_a_tournament_account_in_enforce_mode(monkeypatch):
+    monkeypatch.setenv("PRODUCT_ENFORCEMENT", "enforce")
+    fin = FakeFinancial()
+    res = build(FakeInsights(), fin=fin, account={"id": ACC, "product": TOURNAMENT}, guarded=True).get(
+        "/insights/financial")
+    assert res.status_code == 403 and fin.calls == []
+
+
+def test_get_financial_insights_service_builds_without_participation(monkeypatch):
+    import di
+    from services.financial_insights_service import FinancialInsightsService
+    monkeypatch.delenv("PARTICIPATION_TABLE_NAME", raising=False)
+    for var in ("PAYMENT_REQUEST_TABLE_NAME", "EXPENSE_TABLE_NAME", "BUDGET_ITEM_TABLE_NAME",
+                "BUDGET_QUANTITY_TABLE_NAME", "BANK_ACCOUNT_TABLE_NAME", "BANK_ADJUSTMENT_TABLE_NAME",
+                "EXPENSE_PAYMENT_TABLE_NAME", "MEMBERSHIPS_TABLE_NAME", "ACCOUNT_TABLE_NAME", "WORKSPACE_TABLE_NAME"):
+        monkeypatch.setenv(var, f"t-{var}")
+    assert isinstance(di.get_financial_insights_service(), FinancialInsightsService)
+
+
+def test_get_financial_insights_service_is_none_when_building_fails(monkeypatch):
+    import di
+    monkeypatch.setattr(di, "get_membership_service", mock.Mock(side_effect=RuntimeError("no aws")))
+    assert di.get_financial_insights_service() is None
