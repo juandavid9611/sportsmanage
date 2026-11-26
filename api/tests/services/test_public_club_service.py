@@ -94,28 +94,43 @@ def account(enabled=True, account_type="club", logo="acc/logo.png"):
     }
 
 
-def booker(name, approved=True, **extra):
+def person(name, attended=True, **extra):
+    """A user's attendance record (Participation row) with PII-like extras that must never leave the overview."""
     return {
-        "id": f"u-{name}", "name": name, "email": f"{name}@secret.example", "phone": "+57 300 000 0000",
-        "avatarUrl": f"https://cdn/avatars/{name}.png", "approved": approved, "late": False,
+        "user_id": f"u-{name}", "name": name, "email": f"{name}@secret.example", "phone": "+57 300 000 0000",
+        "avatarUrl": f"https://cdn/avatars/{name}.png", "rsvp": "yes", "attended": attended, "late": False,
         "goals": 2, "assists": 1, "paid": True, **extra,
     }
 
 
-def match(title, start_days, home=None, away=None, bookers=None):
+class FakeParticipations:
+    """ParticipationService.attendance_by_event over the rows the fixtures attach to their events."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def attendance_by_event(self, events, account_id):
+        from core.participation import attendance_by_event
+        return attendance_by_event(self.rows, [e["id"] for e in events])
+
+
+PEOPLE = "_people"  # fixture-only: the rows of an event, moved to FakeParticipations by build()
+
+
+def match(title, start_days, home=None, away=None, people=None):
     t = {
         "id": f"event_{title}", "has_details": True, "type": "match", "title": title, "start_at": iso(start_days),
-        "bookers": bookers or {},
+        PEOPLE: list((people or {}).values()),
     }
     if home is not None:
         t["scores"] = {"home": home, "away": away}
     return t
 
 
-def training(start_days, bookers=None):
+def training(start_days, people=None):
     return {
         "id": f"event_tr{start_days}", "has_details": True, "type": "training", "title": "Entrenamiento",
-        "start_at": iso(start_days), "bookers": bookers or {},
+        "start_at": iso(start_days), PEOPLE: list((people or {}).values()),
     }
 
 
@@ -123,15 +138,19 @@ def build(acc=None, events=None, tournaments=None, teams=None, members=None, cat
     acc = acc if acc is not None else account()
     tournament_repo = FakeTournamentRepo(tournaments or [])
     tsvc = TournamentService(tournament_repo, team_repo=FakeTeamRepo(teams or {}), s3=FakeS3())
+    events = [dict(e) for e in events or []]
+    rows = [{**r, "id": f"{e['id']}#{r['user_id']}", "account_id": "vittoriacd", "event_id": e["id"]}
+            for e in events for r in e.pop(PEOPLE, [])]
     return PublicClubService(
         account_repo=FakeAccountRepo(accounts if accounts is not None else {"vittoriacd": acc}),
         membership_repo=FakeMembershipRepo(members or []),
         workspace_repo=FakeWorkspaceRepo(categories),
-        event_repo=FakeEventRepo(events or []),
+        event_repo=FakeEventRepo(events),
         tournament_repo=tournament_repo,
         tournament_service=tsvc,
         s3=FakeS3(),
         clock=lambda: NOW,
+        participations=FakeParticipations(rows),
     )
 
 
@@ -198,10 +217,10 @@ class TestAggregates(unittest.TestCase):
 
     def test_attendance_pct(self):
         events = [
-            training(-3, {"a": booker("a", True), "b": booker("b", True), "c": booker("c", False), "d": booker("d", False)}),
-            match("A", -2, 1, 0, {"e": booker("e", True), "f": booker("f", False)}),
-            training(-1),  # no bookers: ignored
-            training(4, {"z": booker("z", True)}),  # future: ignored
+            training(-3, {"a": person("a", True), "b": person("b", True), "c": person("c", False), "d": person("d", False)}),
+            match("A", -2, 1, 0, {"e": person("e", True), "f": person("f", False)}),
+            training(-1),  # no attendance records: ignored
+            training(4, {"z": person("z", True)}),  # future: ignored
         ]
         s = build(events=events).get_overview("vittoriacd")["stats"]
         self.assertEqual(s["averageAttendancePct"], 50.0)
@@ -306,9 +325,9 @@ class TestPrivacy(unittest.TestCase):
     def _out(self):
         final = {"final": [{"winner_team_id": "tm1"}]}
         events = [
-            match("Rival FC", -3, 2, 1, {"a": booker("alice"), "b": booker("bob", False)}),
-            match("Next FC", 4, bookers={"a": booker("alice")}),
-            training(-2, {"a": booker("alice"), "b": booker("bob")}),
+            match("Rival FC", -3, 2, 1, {"a": person("alice"), "b": person("bob", False)}),
+            match("Next FC", 4, people={"a": person("alice")}),
+            training(-2, {"a": person("alice"), "b": person("bob")}),
         ]
         ts = [{"id": "t1", "name": "Copa", "season": "2026", "status": "finished", "is_public": True,
                "bracket": final, "created_at": "x", "account_id": "vittoriacd"}]

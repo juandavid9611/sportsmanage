@@ -24,13 +24,13 @@ class VotationService:
         event_repo,
         user_svc,
         notifier: Notifications,
-        participation_reads=None,
+        participations=None,
     ):
         self.repo = repo
         self.event_repo = event_repo  # the canonical club Event repo (reads only)
         self.user_svc = user_svc
         self.notifier = notifier
-        self._participation_reads = participation_reads
+        self._participations = participations  # ParticipationService: the attendance records counted
 
     # ── Candidate preview ────────────────────────────────────────────────
 
@@ -58,16 +58,19 @@ class VotationService:
         events = [e for kind in ("training", "match")
                  for e in self.event_repo.list_all_of_workspace(workspace_id, account_id, type=kind)
                  if has_details(e)]
-        if self._participation_reads is None:
-            return self._candidates_from(events, window_start, window_end, min_pct)
-        return self._participation_reads.read(
-            "votation_preview", account_id, events,
-            lambda t: self._candidates_from(t, window_start, window_end, min_pct),
-        )
+        events = [t for t in events if self._in_window(t.get("start_at"), window_start, window_end)]
+        if not any(t.get("type") == "training" for t in events):
+            return []
+        if self._participations is None:
+            raise RuntimeError("Participation is not configured")
+        records = self._participations.attendance_by_event(events, account_id)
+        return self._candidates_from(events, records, window_start, window_end, min_pct)
 
     def _candidates_from(
-        self, events: list[dict[str, Any]], window_start: date, window_end: date, min_pct: int
+        self, events: list[dict[str, Any]], records: dict[str, dict[str, dict[str, Any]]], window_start: date,
+        window_end: date, min_pct: int,
     ) -> list[dict[str, Any]]:
+        """The candidates from the attendance records of the window's events (`{event_id: {user_id: row}}`)."""
         training_events = [t for t in events if t.get("type") == "training"]
         match_events = [t for t in events if t.get("type") == "match"]
 
@@ -88,38 +91,32 @@ class VotationService:
         player_map: dict[str, dict] = {}
 
         for session in window_events:
-            bookers = session.get("bookers") or {}
-            for booker in bookers.values():
-                pid = booker.get("id")
-                if not pid:
-                    continue
+            for pid, record in records.get(session["id"], {}).items():
                 if pid not in player_map:
                     player_map[pid] = {
                         "id": pid,
-                        "name": booker.get("name", ""),
-                        "avatar_url": booker.get("avatarUrl") or booker.get("avatar_url"),
+                        "name": record.get("name") or "",
+                        "avatar_url": None,  # a row stores no avatar; the web shows the live one
                         "attended": 0,
                         "match_attended": 0,
                         "goals": 0,
                         "assists": 0,
                         "mvp": 0,
                     }
-                if booker.get("approved"):
+                if record.get("attended"):
                     player_map[pid]["attended"] += 1
-                player_map[pid]["goals"] += int(booker.get("goals") or 0)
-                player_map[pid]["assists"] += int(booker.get("assists") or 0)
+                player_map[pid]["goals"] += int(record.get("goals") or 0)
+                player_map[pid]["assists"] += int(record.get("assists") or 0)
 
         for session in window_match_events:
-            bookers = session.get("bookers") or {}
-            for booker in bookers.values():
-                pid = booker.get("id")
-                if not pid or pid not in player_map:
+            for pid, record in records.get(session["id"], {}).items():
+                if pid not in player_map:
                     continue
-                if booker.get("approved"):
+                if record.get("attended"):
                     player_map[pid]["match_attended"] += 1
-                player_map[pid]["goals"] += int(booker.get("goals") or 0)
-                player_map[pid]["assists"] += int(booker.get("assists") or 0)
-                if booker.get("mvp"):
+                player_map[pid]["goals"] += int(record.get("goals") or 0)
+                player_map[pid]["assists"] += int(record.get("assists") or 0)
+                if record.get("mvp"):
                     player_map[pid]["mvp"] += 1
 
         candidates = []

@@ -3,14 +3,17 @@
 
 Merges event B into event A (same account; never two calendar events, never two matches): A keeps everything
 useful of B (B's calendar side when A has none (D12), B's match when A has none, any field A lacks, the union of
-bookers and participants with A's entry winning, the details marker), B's Participation rows are repointed to A
-(booker rows get the id "A#<user>"; lineup rows keep their id and take event_id A), then B is deleted. PITR must be
+the frozen per-person maps with A's entry winning, the details marker), B's Participation rows are repointed to A
+(plan participation-fold-in D11: each row of B becomes the row "A#<person>" of event A, created and B's row deleted
+in one transaction), then B is deleted. A person with a row on both events is a collision: the merge refuses and
+lists the row ids (exit 2) before writing anything. PITR must be
 ENABLED on ClubEvent and Participation (exit 3); the dry run prints every write (ids and field names). Run it while
 writes are frozen. A is written only if neither event changed since it was read (one transaction), the rows are
 repointed next, B is deleted last only if it did not change meanwhile: a conflict exits 1 and a rerun completes
 the merge (every step is idempotent). A rerun keeps A's entries where both have one: a change made to B in between
 is not carried over for those keys. A competition match never ends in another workspace than the side that held it
-(exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
+(exit 2). Only correct AFTER the participation fold (one row per person, no `lineup#` rows): an event that still has
+an old mirror row (`lineup#...` or `source`) is refused (exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
 
 Usage:
     python -m migrations.event_migration.merge_events --env prod --keep A --absorb B --i-have-owner-ok [--execute]
@@ -24,10 +27,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from botocore.exceptions import ClientError  # noqa: E402
 
-from core.participation import is_booker_row, participation_id  # noqa: E402
+from core.participation import Op, participation_id  # noqa: E402
 from migrations.event_migration import common  # noqa: E402
 
-_MATCH_FIELDS = ("club_match_id", "competition_id", "opponent", "lineup")
+_MATCH_FIELDS = ("club_match_id", "competition_id", "opponent", "lineup", "lineup_saved_at")
+# Not carried to a repointed row: the identity (set anew), the old mirror's markers and B's calendar pointer.
+_NOT_REPOINTED = {"id", "created_at", "event_id", "workspace_id", "source", "club_match_id", "competition_id",
+                  "calendar_event_id"}
 # What the calendar side holds (D12: the calendar wins for scheduling, so a calendar-only B gives its scheduling).
 _CALENDAR_FIELDS = ("calendar_event_id", "title", "start_at", "end_at", "all_day", "location", "description",
                     "color", "category", "type", "workspace_id")
@@ -57,11 +63,41 @@ def merged(keep: dict, absorb: dict, now: str) -> dict:
     return out
 
 
+def repoint_plan(rows: list[dict], keep_id: str, kept: dict, now: str) -> list[tuple[str, dict, Op]]:
+    """`[(new row id, B's row, the op creating it on A)]`: every row of B becomes the row of the same person on A
+    (pure). The person, the sign-up, attendance, call-up and stats move unchanged; the row takes A's event and
+    workspace."""
+    plan = []
+    for row in sorted(rows, key=lambda r: r["id"]):
+        fields = {k: v for k, v in row.items() if k not in _NOT_REPOINTED and v is not None}
+        fields.update({"event_id": keep_id, "updated_at": now})
+        if kept.get("workspace_id"):
+            fields["workspace_id"] = kept["workspace_id"]
+        plan.append((participation_id(keep_id, row["user_id"]), row, Op(set=fields)))
+    return plan
+
+
 def _unchanged(event: dict, placeholder: str) -> tuple[str, dict]:
     """A condition that holds only while the item's updated_at is the one read."""
     if event.get("updated_at") is None:
         return "attribute_not_exists(updated_at)", {}
     return f"updated_at = {placeholder}", {placeholder: event["updated_at"]}
+
+
+def _unfolded_rows(table_name: str, event_ids) -> list[str]:
+    """The ids of old mirror rows (`lineup#...` or with `source`) of the events: the repo's reads hide them."""
+    from boto3.dynamodb.conditions import Key
+    out = []
+    for event_id in event_ids:
+        kwargs = {"IndexName": "event_index", "KeyConditionExpression": Key("event_id").eq(event_id)}
+        while True:
+            resp = common.table(table_name).query(**kwargs)
+            out += [r["id"] for r in resp.get("Items", [])
+                    if str(r.get("id", "")).startswith("lineup#") or "source" in r]
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    return sorted(out)
 
 
 def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool = False,
@@ -91,6 +127,10 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     from repositories.participation_repo_ddb import ParticipationRepo
     repo = ParticipationRepo()
     account_id = keep["account_id"]
+    unfolded = _unfolded_rows(names["Participation"], (keep_id, absorb_id))
+    if unfolded:
+        print(f"ABORT: run the participation fold first; these old mirror rows remain: {unfolded}")
+        return common.EXIT_ENV
     rows = repo.list_by_event(absorb_id, account_id)
     now = now or datetime.now(timezone.utc).isoformat()
     item = merged(keep, absorb, now)
@@ -101,16 +141,13 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     changed = sorted(f for f in item if item.get(f) != keep.get(f))
     print(f"ClubEvent put {keep_id}: fields {changed}")
     print(f"ClubEvent delete {absorb_id}")
-    plan = []
-    for row in rows:
-        if is_booker_row(row):
-            new_id = participation_id(keep_id, row["user_id"])
-            plan.append(("create", new_id, {**row, "id": new_id, "event_id": keep_id, "updated_at": now}))
-            plan.append(("delete", row["id"], None))
-        else:
-            plan.append(("update", row["id"], {**row, "event_id": keep_id, "updated_at": now}))
-    for action, row_id, _ in plan:
-        print(f"Participation {action} {row_id}")
+    plan = repoint_plan(rows, keep_id, item, now)
+    collisions = sorted(repo.get_many_consistent([new_id for new_id, _, _ in plan], account_id))
+    if collisions:
+        print(f"ABORT: these people have a row on both events; merge them by hand first: {collisions}")
+        return common.EXIT_ENV
+    for new_id, row, _ in plan:
+        print(f"Participation repoint {row['id']} -> {new_id}")
     if not execute:
         print("[DRY RUN] Nothing written. Run with --execute to apply.")
         return common.EXIT_OK
@@ -130,14 +167,14 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     except TransactionConflict:
         print(f"ABORT: {keep_id} or {absorb_id} changed since they were read; nothing written. Rerun.")
         return common.EXIT_DRIFT
-    # 2. The rows (idempotent: a rerun repoints what is left).
-    for action, row_id, row in plan:
-        if action == "create":
-            repo.create_if_absent(row)
-        elif action == "delete":
-            repo.delete(row_id, account_id)
-        else:
-            repo.upsert(row)
+    # 2. The rows, one person at a time: A's row created (it must still be missing) and B's deleted (it must still be
+    # the version read) in one transaction; a rerun repoints what is left.
+    for new_id, row, op in plan:
+        try:
+            repo.transact([(new_id, account_id, op, None), (row["id"], account_id, Op(delete=True), row)])
+        except TransactionConflict:
+            print(f"STOPPED: the row {row['id']} or {new_id} changed during the merge; rerun to finish.")
+            return common.EXIT_DRIFT
     # 3. B, only if it did not change meanwhile; otherwise a rerun merges its new state and finishes.
     try:
         events.delete_item(Key={"id": absorb_id}, ConditionExpression=f"account_id = :acc AND {absorb_seen}",
