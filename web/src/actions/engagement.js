@@ -165,11 +165,13 @@ export async function removeFromEngagementRoster(tournamentId, entryId, workspac
 }
 
 // matches (from useGetCompetitionMatches) -> { [matchId]: lineup } for the
-// ones with a saved lineup.
+// registered ones: a coach saved the call-up (`lineup_saved_at`, the
+// lineup's `saved_at`). A call-up that only followed attendance (the server
+// rule) does not register a match.
 export function getLineupsByMatch(matches) {
   const map = {};
   (matches || []).forEach((m) => {
-    if (m.lineup) map[m.id] = m.lineup;
+    if (m.lineup?.saved_at) map[m.id] = m.lineup;
   });
   return map;
 }
@@ -191,8 +193,8 @@ export function computeCompromisoStats(roster, lineupsByMatch) {
       const entry = lineupsByMatch[matchId]?.entries?.find((e) => e.roster_entry_id === player.id);
       if (!entry?.called_up) return;
       vecesConvocado += 1;
-      if (entry.status === 'titular') titulares += 1;
-      if (entry.status === 'suplente') suplentes += 1;
+      if (entry.lineup_status === 'starter') titulares += 1;
+      if (entry.lineup_status === 'sub') suplentes += 1;
       minutos += Number(entry.minutes) || 0;
     });
 

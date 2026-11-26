@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { MAX_PAGES, uploadContentType, createClubEventsApi } from './club-events-api.js';
 import {
   listKey,
+  toGoing,
   toMoveBody,
+  toParticipationPatch,
   shouldRetryEventsError,
   competitionRemovalMessageKey,
 } from '../utils/club-event-view.js';
@@ -57,7 +59,7 @@ test('list query: workspace, then the filters that have a value, encoded', () =>
       limit: 200,
     }),
     '/events?workspace_id=ws%201&type=match&since=2026-01-01T05%3A00%3A00.000Z' +
-      '&until=2026-12-31T05%3A00%3A00.000Z&competition_id=c1&limit=200'
+      '&until=2026-12-31T05%3A00%3A00.000Z&competition_id=c1&limit=200&include=participations'
   );
   assert.equal(listKey('/events', { workspaceId: null, type: 'match' }), null);
 });
@@ -114,9 +116,9 @@ test('create: notify and competition_only options', async () => {
   assert.deepEqual(
     calls.map((c) => [c.method, c.url]),
     [
-      ['post', '/events?workspace_id=ws1'],
-      ['post', '/events?workspace_id=ws1&notify=false'],
-      ['post', '/events?workspace_id=ws1&competition_only=true'],
+      ['post', '/events?workspace_id=ws1&include=participations'],
+      ['post', '/events?workspace_id=ws1&notify=false&include=participations'],
+      ['post', '/events?workspace_id=ws1&competition_only=true&include=participations'],
     ]
   );
   assert.equal(counters.revalidate, 3);
@@ -128,7 +130,7 @@ test('a competition match is created off the calendar, all day, with its competi
     { competitionId: 'c1', date: '2026-03-01', rival: ' Rojos ' },
     'ws1'
   );
-  assert.equal(calls[0].url, '/events?workspace_id=ws1&competition_only=true');
+  assert.equal(calls[0].url, '/events?workspace_id=ws1&competition_only=true&include=participations');
   assert.deepEqual(calls[0].body, {
     category: 'match',
     title: 'Rojos',
@@ -181,23 +183,28 @@ test('a drag is a PUT of the move body', async () => {
   );
   assert.deepEqual(calls[0], {
     method: 'put',
-    url: '/events/e1?workspace_id=ws1',
+    url: '/events/e1?workspace_id=ws1&include=participations',
     body: { all_day: true, start_at: '2026-03-01', end_at: '' },
   });
   assert.deepEqual(counters.setItem, [['e1', { id: 'e1' }]]);
 });
 
 test('RSVP: optimistic patch, then the server copy, revalidated even on an error', async () => {
-  const { api, calls, counters } = apiWith(() => ({ id: 'e1', participants: { u1: 'Ana' } }));
+  const serverRow = { id: 'e1#u1', person_id: 'u1', user_id: 'u1', guest: false, name: 'Ana', rsvp: 'yes' };
+  const { api, calls, counters } = apiWith(() => ({ id: 'e1', participations: [serverRow] }));
   await api.participateClubEvent('e1', true, 'ws1', { id: 'u1', displayName: 'Ana' });
   assert.deepEqual(calls[0], {
     method: 'post',
-    url: '/events/e1/participate?workspace_id=ws1',
+    url: '/events/e1/participate?workspace_id=ws1&include=participations',
     body: { value: true },
   });
   const [optimistic, server] = counters.patchLists;
-  assert.deepEqual(optimistic([{ id: 'e1', participants: {} }])[0].participants, { u1: 'Ana' });
-  assert.deepEqual(server([{ id: 'e1' }])[0].participants, { u1: 'Ana' });
+  assert.deepEqual(
+    toGoing(optimistic([{ id: 'e1', participations: [] }])[0].participations),
+    [{ personId: 'u1', userId: 'u1', name: 'Ana' }]
+  );
+  assert.deepEqual(server([{ id: 'e1' }])[0].participations, [serverRow]);
+  assert.deepEqual(counters.setItem, [['e1', { id: 'e1', participations: [serverRow] }]]);
   assert.equal(counters.revalidate, 1);
 
   const failing = apiWith(() => {
@@ -207,21 +214,48 @@ test('RSVP: optimistic patch, then the server copy, revalidated even on an error
   assert.equal(failing.counters.revalidate, 1);
 });
 
-test('lineup save waits for the revalidation; stat patch and booker patch send strings', async () => {
-  const { api, calls } = apiWith(() => ({}));
+test('lineup save sends lineup_status with the people included and waits for the revalidation', async () => {
+  const { api, calls, counters } = apiWith(() => ({ id: 'e1' }));
   await api.saveLineup(
     'e1',
-    [{ roster_entry_id: 'r1', called_up: true, status: 'titular', minutes: '90', goals: 3 }],
+    [{ roster_entry_id: 'r1', called_up: true, lineup_status: 'starter', minutes: '90', goals: 3 }],
     'ws1'
   );
-  await api.patchLineupEntryStat('e1', 'r1', 'goals', 2, 'ws1');
-  await api.patchBooker('e1', 'u1', { name: 'approved', value: true }, 'ws1');
-  assert.deepEqual(calls[0].body, {
-    entries: [{ roster_entry_id: 'r1', called_up: true, status: 'titular', minutes: 90 }],
+  assert.deepEqual(calls[0], {
+    method: 'put',
+    url: '/events/e1/lineup?workspace_id=ws1&include=participations',
+    body: {
+      entries: [{ roster_entry_id: 'r1', called_up: true, lineup_status: 'starter', minutes: 90 }],
+    },
   });
-  assert.equal(calls[1].url, '/events/e1/lineup/r1?workspace_id=ws1');
-  assert.deepEqual(calls[1].body, { name: 'goals', value: '2' });
-  assert.deepEqual(calls[2].body, { name: 'approved', value: 'true' });
+  assert.equal(counters.revalidate, 1);
+});
+
+test('participation patch: ONE snake_case field per call, the person id URL-encoded', async () => {
+  const { api, calls, counters } = apiWith((method, url, body) => ({ person_id: 'x', ...body }));
+  await api.patchParticipation('e1', 'u1', toParticipationPatch('attended', true), 'ws1');
+  await api.patchParticipation('e1', 'guest#r2', toParticipationPatch('goals', 2), 'ws1');
+  const res = await api.patchParticipation(
+    'e1',
+    'guest#r2',
+    toParticipationPatch('yellowCard', true),
+    'ws1'
+  );
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.url, c.body]),
+    [
+      ['patch', '/events/e1/participations/u1?workspace_id=ws1', { attended: true }],
+      ['patch', '/events/e1/participations/guest%23r2?workspace_id=ws1', { goals: 2 }],
+      ['patch', '/events/e1/participations/guest%23r2?workspace_id=ws1', { yellow_card: true }],
+    ]
+  );
+  assert.deepEqual(res, { person_id: 'x', yellow_card: true }); // the row view as the API answers
+  assert.equal(counters.revalidate, 3);
+});
+
+test('the retired routes and helpers are gone', () => {
+  const { api } = apiWith(() => ({}));
+  ['patchLineupEntryStat', 'setCalledUp'].forEach((name) => assert.equal(name in api, false));
 });
 
 test('image presign: the file type, else from the extension, else octet-stream', async () => {
@@ -238,8 +272,8 @@ test('the create screen makes a normal event without a notice; Torneos del Club 
   const { api, calls } = apiWith(() => ({ id: 'e1' }));
   await api.createStandaloneEvent({ category: 'match', title: 'x', competition_id: 'c1' }, 'ws1');
   await api.createCompetitionMatch({ competitionId: 'c1', date: '2026-03-01', rival: 'Rojos' }, 'ws1');
-  assert.equal(calls[0].url, '/events?workspace_id=ws1&notify=false');
+  assert.equal(calls[0].url, '/events?workspace_id=ws1&notify=false&include=participations');
   assert.equal(calls[0].url.includes('competition_only'), false);
   assert.equal(calls[0].body.competition_id, 'c1');
-  assert.equal(calls[1].url, '/events?workspace_id=ws1&competition_only=true');
+  assert.equal(calls[1].url, '/events?workspace_id=ws1&competition_only=true&include=participations');
 });

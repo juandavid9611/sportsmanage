@@ -46,8 +46,8 @@ function matchStatusLabel(lineup, rosterEntryId) {
   if (!lineup) return { text: 'Sin convocatoria cargada', color: 'default' };
   const entry = lineup.entries?.find((e) => e.roster_entry_id === rosterEntryId);
   if (!entry?.called_up) return { text: 'No convocado', color: 'default' };
-  if (entry.status === 'titular') return { text: 'Titular', color: 'success' };
-  if (entry.status === 'suplente') return { text: 'Suplente', color: 'info' };
+  if (entry.lineup_status === 'starter') return { text: 'Titular', color: 'success' };
+  if (entry.lineup_status === 'sub') return { text: 'Suplente', color: 'info' };
   return { text: 'Convocado', color: 'success' };
 }
 
@@ -66,8 +66,8 @@ function MyTournamentDetail({ rosterEntryId, tournament, workspaceId }) {
       const entry = lineupsByMatch[matchId]?.entries?.find((e) => e.roster_entry_id === rosterEntryId);
       if (!entry?.called_up) return;
       called += 1;
-      if (entry.status === 'titular') titular += 1;
-      if (entry.status === 'suplente') suplente += 1;
+      if (entry.lineup_status === 'starter') titular += 1;
+      if (entry.lineup_status === 'sub') suplente += 1;
       minutos += Number(entry.minutes) || 0;
     });
 

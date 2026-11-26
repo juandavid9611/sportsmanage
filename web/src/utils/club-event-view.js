@@ -1,6 +1,10 @@
 // Pure adapters for the canonical club Event (`/events`, snake_case wire: id, workspace_id, type, category, title,
-// start_at, end_at, all_day, location, description, color, participants, bookers, scores, opponent, competition_id,
-// lineup, images, services, content, tags, publish, staff, calendar_event_id, club_match_id, has_details, ...).
+// start_at, end_at, all_day, location, description, color, scores, opponent, competition_id, lineup_saved_at, images,
+// services, content, tags, publish, staff, calendar_event_id, club_match_id, has_details, ...) and its people:
+// `participations`, one row view per (event, person) (requested with `include=participations`; see
+// ARCHITECTURE.md "Participation"): `{ id, event_id, person_id, user_id (null for a guest), guest, roster_entry_id,
+// name, rsvp ("yes" | "no" | null), attended (true | false | null: no attendance record), late, called_up,
+// lineup_status ("starter" | "sub" | ""), minutes, goals, assists, yellow_card, red_card, mvp, updated_at }`.
 // One Event is what the calendar item, the details record and the club match were: every screen reads it through
 // one of the views below. No imports: unit-tested with `node --test`.
 
@@ -66,7 +70,11 @@ export function bogotaDate(iso) {
 
 // ── list key ──
 
-// The SWR key of one `/events` list. Filters with no value are left out.
+// Every `/events` request that answers event views asks for the people as `participations` (without it the API
+// still renders the retired per-person maps of its compatibility window).
+export const INCLUDE_PARTICIPATIONS = 'participations';
+
+// The SWR key of one `/events` list. Filters with no value are left out; the people are always included.
 export function listKey(base, { workspaceId, type, since, until, competitionId, limit } = {}) {
   if (!workspaceId) return null;
   const params = [['workspace_id', workspaceId]];
@@ -75,7 +83,94 @@ export function listKey(base, { workspaceId, type, since, until, competitionId, 
   if (until) params.push(['until', until]);
   if (competitionId) params.push(['competition_id', competitionId]);
   if (limit) params.push(['limit', limit]);
+  params.push(['include', INCLUDE_PARTICIPATIONS]);
   return `${base}?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+}
+
+// The SWR key of one event (GET /events/{id}), with its people.
+export function itemKey(base, id) {
+  return `${base}/${id}?include=${INCLUDE_PARTICIPATIONS}`;
+}
+
+// ── people of an event (Participation rows) ──
+
+const rowsOf = (event) => (Array.isArray(event?.participations) ? event.participations : []);
+
+// A row's user id (null for a guest; older row views may lack `user_id`).
+const userIdOf = (row) => (row.guest ? null : (row.user_id ?? row.person_id ?? null));
+
+// The people who signed up ("Confirmados": RSVP yes), in row order: [{ personId, userId, name }].
+export function toGoing(participations) {
+  return (participations || [])
+    .filter((row) => row.rsvp === 'yes')
+    .map((row) => ({ personId: row.person_id, userId: userIdOf(row), name: row.name ?? '' }));
+}
+
+// The attendance records of an event (user rows with `attended` true or false; a person without one is "Ausente").
+export function toAttendance(participations) {
+  return (participations || [])
+    .filter((row) => !row.guest && row.attended != null)
+    .map((row) => ({
+      personId: row.person_id,
+      userId: userIdOf(row),
+      name: row.name ?? '',
+      attended: row.attended === true,
+      late: !!row.late,
+      goals: row.goals ?? 0,
+      assists: row.assists ?? 0,
+      yellowCard: !!row.yellow_card,
+      redCard: !!row.red_card,
+      mvp: !!row.mvp,
+    }));
+}
+
+// { [personId]: attendance entry } of one event's attendance list.
+export function attendanceByPerson(attendance) {
+  const byPerson = {};
+  (attendance || []).forEach((entry) => {
+    byPerson[entry.personId] = entry;
+  });
+  return byPerson;
+}
+
+// The attendance grid's status of one person: no record -> "Ausente", attended -> "Asistió", else "Dio aviso".
+export const ATTENDANCE_STATUS = { ASISTIO: 'asistio', AVISO: 'aviso', AUSENTE: 'ausente' };
+
+export function attendanceStatus(byPerson, personId) {
+  const entry = byPerson?.[personId];
+  if (!entry) return ATTENDANCE_STATUS.AUSENTE;
+  return entry.attended ? ATTENDANCE_STATUS.ASISTIO : ATTENDANCE_STATUS.AVISO;
+}
+
+// One field of one person's attendance entry changed (a view model or a list of them; inputs are not mutated).
+export function withAttendanceField(view, personId, field, value) {
+  if (!view) return view;
+  return {
+    ...view,
+    attendance: (view.attendance || []).map((entry) =>
+      entry.personId === personId ? { ...entry, [field]: value } : entry
+    ),
+  };
+}
+
+// The view field names of the attendance and stat controls -> the Participation patch fields.
+const PATCH_FIELDS = {
+  attended: 'attended',
+  late: 'late',
+  goals: 'goals',
+  assists: 'assists',
+  yellowCard: 'yellow_card',
+  redCard: 'red_card',
+  mvp: 'mvp',
+};
+const COUNTER_FIELDS = ['goals', 'assists'];
+
+// The body of PATCH /events/{id}/participations/{person_id} for ONE control: counters as whole numbers, flags as
+// booleans (the API refuses strings).
+export function toParticipationPatch(field, value) {
+  const name = PATCH_FIELDS[field];
+  if (!name) throw new Error(`Unknown participation field: ${field}`);
+  return { [name]: COUNTER_FIELDS.includes(name) ? Math.trunc(Number(value) || 0) : !!value };
 }
 
 // ── Event -> FullCalendar item (calendar and next-events) ──
@@ -100,7 +195,7 @@ export function toCalendarItem(event, colors) {
     type: event.type ?? eventTypeOf(event.category),
     competitionId: event.competition_id ?? '',
     opponent: event.opponent ?? '',
-    participants: event.participants ?? {},
+    going: toGoing(rowsOf(event)),
     hasDetails: event.has_details === true,
   };
 }
@@ -133,7 +228,9 @@ export function toClubEventView(event) {
     publish: event.publish ?? 'draft',
     services: event.services ?? [],
     staff: event.staff ?? [],
-    bookers: event.bookers ?? {},
+    attendance: toAttendance(rowsOf(event)),
+    callUps: toLineup(rowsOf(event), event.lineup_saved_at)?.entries ?? [],
+    lineupSavedAt: event.lineup_saved_at ?? null,
     content: event.content ?? '',
     tags: event.tags ?? [],
     scores: event.scores ?? null,
@@ -142,48 +239,61 @@ export function toClubEventView(event) {
     calendarEventId: event.calendar_event_id ?? null,
     competitionId: event.competition_id ?? null,
     opponent: event.opponent ?? '',
-    lineup: toLineup(event.lineup),
     hasDetails: event.has_details === true,
   };
 }
 
-// ── lineup and the engagement match row ──
+// ── call-up (lineup) and the engagement match row ──
 
-// The wire lineup (snake_case, `yellow_card`/`red_card`) in the shape the engagement screens use.
-export function toLineup(lineup) {
-  if (!lineup) return null;
-  return {
-    entries: (lineup.entries || []).map((e) => ({
-      roster_entry_id: e.roster_entry_id,
-      called_up: !!e.called_up,
-      status: e.status || '',
-      minutes: e.minutes ?? 0,
-      goals: e.goals ?? 0,
-      assists: e.assists ?? 0,
-      mvp: !!e.mvp,
-      late: !!e.late,
-      yellowCard: !!e.yellow_card,
-      redCard: !!e.red_card,
-    })),
-    saved_at: lineup.saved_at ?? null,
-  };
+// Code-point order of the roster entry ids (the API's order).
+function byRosterEntry(a, b) {
+  if (a.roster_entry_id === b.roster_entry_id) return 0;
+  return a.roster_entry_id < b.roster_entry_id ? -1 : 1;
 }
 
-// The body of PUT /events/{id}/lineup. Stats are never sent: they are written one field at a time by the stat patch
-// and the API carries them over on a lineup save.
+// The call-up of a match from its rows (every row with a roster entry: user or guest), by roster entry id, in the
+// shape the engagement screens use; `saved_at` is the event's `lineup_saved_at` (set only by a coach's save: the
+// match is "registrada"). Null when nobody holds a call-up and none was saved. The server keeps "Convocado"
+// following a rostered user's attendance, so a row can be called up before the first save.
+export function toLineup(participations, lineupSavedAt) {
+  const entries = (participations || [])
+    .filter((row) => !!row.roster_entry_id)
+    .map((row) => ({
+      personId: row.person_id,
+      userId: userIdOf(row),
+      guest: !!row.guest,
+      name: row.name ?? '',
+      roster_entry_id: row.roster_entry_id,
+      called_up: !!row.called_up,
+      lineup_status: row.lineup_status || '',
+      minutes: row.minutes ?? 0,
+      goals: row.goals ?? 0,
+      assists: row.assists ?? 0,
+      mvp: !!row.mvp,
+      late: !!row.late,
+      yellowCard: !!row.yellow_card,
+      redCard: !!row.red_card,
+    }))
+    .sort(byRosterEntry);
+  if (!entries.length && !lineupSavedAt) return null;
+  return { entries, saved_at: lineupSavedAt ?? null };
+}
+
+// The body of PUT /events/{id}/lineup (`lineup_status` starter | sub | ""). Stats are never sent: they are other
+// fields of the same rows, written one at a time by the participation patch, and a save never touches them.
 export function toLineupBody(entries) {
   return {
     entries: (entries || []).map((e) => ({
       roster_entry_id: e.roster_entry_id,
       called_up: !!e.called_up,
-      status: e.called_up ? e.status || '' : '',
+      lineup_status: e.called_up ? e.lineup_status || '' : '',
       minutes: e.called_up ? Number(e.minutes) || 0 : 0,
     })),
   };
 }
 
-// A competition match (an Event with `competition_id`) as the engagement row: the match IS the event, so the
-// RSVP bookers come with it.
+// A competition match (an Event with `competition_id`) as the engagement row: the match IS the event, so its
+// call-up comes from the event's rows.
 export function toEngagementMatch(event) {
   return {
     id: event.id,
@@ -191,8 +301,7 @@ export function toEngagementMatch(event) {
     date: bogotaDate(event.start_at),
     rival: event.opponent || event.title || '',
     calendar_event_id: event.calendar_event_id ?? null,
-    lineup: toLineup(event.lineup),
-    bookers: event.bookers ?? {},
+    lineup: toLineup(rowsOf(event), event.lineup_saved_at),
     has_details: event.has_details === true,
   };
 }
@@ -202,39 +311,6 @@ export function toEngagementMatches(events) {
   return (events || [])
     .map(toEngagementMatch)
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-}
-
-// The lineup after setting several called-up flags (unchanged entries keep everything, stats included).
-// `changes`: [{ rosterEntryId, calledUp }].
-export function withCalledUp(lineup, changes) {
-  const byId = new Map((lineup?.entries || []).map((e) => [e.roster_entry_id, e]));
-  (changes || []).forEach(({ rosterEntryId, calledUp }) => {
-    const prev = byId.get(rosterEntryId);
-    byId.set(
-      rosterEntryId,
-      prev
-        ? { ...prev, called_up: calledUp, ...(!calledUp && { status: '', minutes: 0 }) }
-        : { roster_entry_id: rosterEntryId, called_up: calledUp, status: '', minutes: 0 }
-    );
-  });
-  return [...byId.values()];
-}
-
-// The called-up changes that make a lineup follow the event's sign-ups: only roster players with an account who
-// have a booker (signed up through the event); everyone else stays coach-managed.
-export function calledUpChanges(roster, bookers, lineup) {
-  const changes = [];
-  (roster || []).forEach((player) => {
-    if (!player.user_id) return;
-    const booker = bookers?.[player.user_id];
-    if (!booker) return;
-    const approved = booker.approved === true;
-    const saved = lineup?.entries?.find((e) => e.roster_entry_id === player.id);
-    if ((saved?.called_up ?? false) !== approved) {
-      changes.push({ rosterEntryId: player.id, calledUp: approved });
-    }
-  });
-  return changes;
 }
 
 // ── request bodies ──
@@ -294,27 +370,6 @@ export function eventListLabelKey(clubEvent) {
   return 'calendar';
 }
 
-// ── the "Convocado" sync of a match lineup with its sign-ups ──
-
-export const MAX_CALLED_UP_SYNC_ATTEMPTS = 3;
-
-// What the sync should write now. `written`: the lineup the last sync saved (the server copy), kept until the cached
-// lineup is at least as recent (`saved_at`), so a stale refetch never triggers a second write; `attempts`: writes in
-// a row that did not settle (capped). Returns { changes, base, written, capped }: `base` is the lineup to apply the
-// changes to.
-export function calledUpSyncPlan({ roster, bookers, savedLineup, written, attempts = 0 }) {
-  const fresh =
-    !written ||
-    (!!savedLineup?.saved_at && !!written.saved_at && savedLineup.saved_at >= written.saved_at);
-  const base = fresh ? savedLineup : written;
-  const keep = fresh ? null : written;
-  const changes = calledUpChanges(roster, bookers, base);
-  if (!changes.length) return { changes: [], base, written: keep, capped: false };
-  if (attempts >= MAX_CALLED_UP_SYNC_ATTEMPTS)
-    return { changes: [], base, written: keep, capped: true };
-  return { changes, base, written: keep, capped: false };
-}
-
 // The details edit form as an update body (title, dates and location are edited on the calendar).
 export function toDetailsBody(values) {
   return dropUndefined({
@@ -330,18 +385,43 @@ export function toDetailsBody(values) {
 
 // ── cached lists ──
 
-// Optimistic RSVP on cached `/events` items: add or remove the current user from one event.
-export function patchParticipation(events, eventId, user, value) {
+// Optimistic RSVP on cached `/events` items: the current user's row of one event answers yes or no (a yes without a
+// row adds one; the name already there is kept). The server copy replaces it once the request returns.
+export function withRsvp(events, eventId, user, value) {
   if (!Array.isArray(events) || !user?.id) return events;
+  const rsvp = value ? 'yes' : 'no';
   return events.map((event) => {
     if (event.id !== eventId) return event;
-    const participants = { ...(event.participants || {}) };
-    if (value) {
-      participants[user.id] = participants[user.id] ?? user.displayName ?? user.name ?? '';
-    } else {
-      delete participants[user.id];
+    const rows = rowsOf(event);
+    const mine = rows.find((row) => !row.guest && (row.user_id ?? row.person_id) === user.id);
+    if (mine) {
+      return {
+        ...event,
+        participations: rows.map((row) => (row === mine ? { ...row, rsvp } : row)),
+      };
     }
-    return { ...event, participants };
+    if (!value) return event;
+    const row = {
+      id: `${eventId}#${user.id}`,
+      event_id: eventId,
+      person_id: user.id,
+      user_id: user.id,
+      guest: false,
+      roster_entry_id: null,
+      name: user.displayName ?? user.name ?? '',
+      rsvp,
+      attended: null,
+      late: false,
+      called_up: false,
+      lineup_status: '',
+      minutes: 0,
+      goals: 0,
+      assists: 0,
+      yellow_card: false,
+      red_card: false,
+      mvp: false,
+    };
+    return { ...event, participations: [...rows, row] };
   });
 }
 
