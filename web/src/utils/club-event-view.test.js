@@ -381,7 +381,15 @@ test('engagement match row: the event itself, with its call-up from the rows', (
   assert.equal(match.rival, 'Rojos FC');
   assert.equal(match.lineup.saved_at, EVENT.lineup_saved_at);
   assert.equal(match.lineup.entries.length, 3);
-  assert.equal('bookers' in match, false);
+  assert.deepEqual(Object.keys(match).sort(), [
+    'calendar_event_id',
+    'date',
+    'has_details',
+    'id',
+    'lineup',
+    'rival',
+    'tournament_id',
+  ]);
   assert.equal(toEngagementMatch({ ...EVENT, participations: [] }).lineup.entries.length, 0);
   assert.equal(toEngagementMatch({ ...EVENT, opponent: undefined }).rival, 'vs Rojos');
   const older = { ...EVENT, id: 'e0', start_at: '2025-10-01T16:00:00+00:00' };
