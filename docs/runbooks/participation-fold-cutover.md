@@ -1,5 +1,7 @@
 # Runbook: participation fold cutover (M-P)
 
+> Historical record: the cleanup release (R5 + C) deleted the tooling this runbook references (`api/migrations/participation_fold/`, `api/migrations/event_migration/`); git history has it.
+
 > Note (2026-11-26): release P2 removed the API's compatibility window (old-wire maps, the two old patch routes, the `legacy event wire served` log); the rollback section's `reverse_fold` stays valid until C strips the maps, and a rollback now reverts P2, then P1, then the W1 web.
 
 This is the cutover of release P1 of `docs/superpowers/plans/2026-11-25-participation-fold-in.md`. It moves every

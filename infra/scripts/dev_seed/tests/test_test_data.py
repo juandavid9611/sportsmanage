@@ -197,7 +197,10 @@ class ClubShapeTests(unittest.TestCase):
             day = datetime.fromisoformat(m["start_at"]).astimezone(ZoneInfo("America/Bogota")).date()
             past = day < TODAY
             self.assertEqual("lineup_saved_at" in m, past)
-            self.assertFalse({"lineup", "participants", "bookers"} & set(m))  # the people are Participation rows
+            self.assertTrue(set(m) <= {"id", "account_id", "workspace_id", "type", "category", "title", "opponent",
+                                       "competition_id", "club_match_id", "start_at", "all_day", "scores",
+                                       "has_details", "created_at", "updated_at", "lineup_saved_at"},
+                            set(m))  # no people maps: the people are Participation rows
             rows = [p for p in self.club["participation"] if p["event_id"] == m["id"]]
             self.assertEqual(bool(rows), past)
             if past:

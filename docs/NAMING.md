@@ -62,7 +62,7 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 | Until | Paths |
 |---|---|
 | R4 (done 2026-11-25) | nothing left: the API adapters (`/calendar`, `/tours`, club match routes), their tests and golden fixtures, the web redirects of the old `/dashboard/tour/*` pages (`routes/legacy-paths.js`; old links now land on the not-found page) and `ic-tour.svg` are deleted |
-| R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` (stored rows of the old tables for the migration tests), `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
+| R5 (cleanup release, old tables dropped) | nothing left: `api/migrations/event_migration/**`, its tests and fixtures, `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the old-table lines of `api/tests/finance/conftest.py`, the `Tour`, `Calendar`, `ClubMatch` and `Event` constructs of the stack (env vars, grants, outputs; CloudFormation orphans the tables, RETAIN) and the old entries of the dev-seed copy and scrub are deleted |
 | forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py`, `web/src/utils/no-tour-term.test.js` |
 
 `api/tests/test_no_tour_term.py` enforces this for the API on every test run: it greps every tracked API file with
@@ -85,10 +85,9 @@ naming one).
 
 | Until | Paths |
 |---|---|
-| C (maps stripped) | the stored attribute name `bookers`: the one `RETIRED_ATTRIBUTES` line of `api/core/events.py` (it keeps the frozen maps off the wire and out of the bodies; the guard allows that line only) and the dev seed (`infra/scripts/dev_seed/`) |
-| C + 30 days | `api/migrations/participation_fold/**` (it reads the old maps and rebuilds them for the rollback) and its tests |
-| R5 of remove-tour-term | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` |
-| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `api/migrations/archive/**`, the guard itself |
+| until removed | the stored attribute name `bookers`: the one `RETIRED_ATTRIBUTES` line of `api/core/events.py` (it keeps any leftover map off the wire and out of the bodies; the guard allows that line only) |
+| C (cleanup release) | nothing left: `api/migrations/participation_fold/**`, `api/migrations/event_migration/**`, their tests in `api/tests/migrations/` and `api/tests/fixtures/event_migration/**` are deleted (git history keeps them); the dev seed copies Participation rows and no longer has people-map rules |
+| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`, `docs/runbooks/**`), this section, the guard itself |
 
 P2 removed the compatibility window (`api/api/events_compat.py`, `api/core/participation_compat.py`, their tests and
 golden fixtures, the old patch body schemas, the old-name wrappers of `EventService`) and renamed every other API
