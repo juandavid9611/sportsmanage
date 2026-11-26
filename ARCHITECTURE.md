@@ -178,7 +178,9 @@ counts as "registrada"; set by every lineup save, removed when the event leaves 
 `workspace_start_index`, `competition_index`, `calendar_index`, `match_index`. Stored items of events created
 before the participation fold still carry the retired maps `participants`, `bookers` and `lineup`
 (`core.events.RETIRED_ATTRIBUTES`): frozen since the fold, never read by the app and never on the wire; they are the
-rollback source and are stripped in release C of the fold-in plan.
+rollback source and are stripped in release C of the fold-in plan by
+`api/migrations/participation_fold/strip_event_maps.py` (which also removes the leftover `calendar_event_id` of the
+Participation rows).
 
 **Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
 details record held (attendance, results, images): the copy sets it when the old group had one; events created on
