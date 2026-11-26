@@ -309,9 +309,11 @@ def test_a_lineup_row_that_drifted_from_its_map_entry_is_listed():
     assert clean.notes["lineup_row_drift"] == []
     drifted = [dict(r) for r in mirrored]
     drifted[0]["goals"] = 7
+    drifted[1]["note"] = "only here"  # an attribute the old mirror never wrote
     stray = {**mirrored[1], "id": "lineup#m1#r_old", "roster_entry_id": "r_old"}
     plan = build([item], drifted + [stray])
     assert plan.notes["lineup_row_drift"] == [f"{drifted[0]['id']} fields=['goals']",
+                                              f"{drifted[1]['id']} fields=['extra:note']",
                                               "lineup#m1#r_old fields=['no_lineup_entry']"]
     assert fm.digest(build([item], drifted)) == fm.digest(clean)  # a note only: the plan and its digest are the same
 

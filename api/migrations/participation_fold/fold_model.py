@@ -12,7 +12,9 @@ Per ClubEvent item, with the roster entries by id and the stored Participation r
   4. `lineup.saved_at` -> `lineup_saved_at` on the event (an event write when it differs).
   5. Stored rows that the target does not hold are deleted: `lineup#...` rows, rows of a missing event
      (`orphan_row`), rows of a person the maps no longer have (`stale_row`). Drift between a stored row and the
-     attendance map is reported (`booker_row_drift`, field names); the maps win.
+     attendance map is reported (`booker_row_drift`, field names); the maps win. A deleted `lineup#` row that differs
+     from what the old mirror derives from its lineup map entry, holds attributes the mirror never wrote
+     (`extra:<name>`) or has no entry is reported (`lineup_row_drift`): its data is only in the export after the fold.
 Absent values are omitted (never None). `created_at`/`updated_at` are added only to the writes, so the targets and
 the digest do not depend on the time of the run.
 """
@@ -23,7 +25,7 @@ from typing import Any, Iterable
 
 from migrations.participation_fold.common import to_plain
 from migrations.participation_fold.legacy_rows import (
-    LINEUP_SOURCE, STAT_FIELDS, STATUS, _core, _int, booker_core, guest_user_id, participation_core,
+    LINEUP_FIELDS, LINEUP_SOURCE, STAT_FIELDS, STATUS, _core, _int, booker_core, guest_user_id, participation_core,
     plan_lineup_rows,
 )
 
@@ -204,6 +206,9 @@ def _diff(target: dict[str, Any], stored: dict[str, Any]) -> tuple[dict[str, Any
     return sets, removes
 
 
+_LINEUP_BOOKKEEPING = {"id", "source", "created_at", "updated_at"}
+
+
 def mirrored_lineup(event: dict[str, Any], roster_by_id: dict[str, dict]) -> dict[str, dict[str, Any]]:
     """The `lineup#` rows the old mirror derived from the event's lineup map, by id (legacy_rows.plan_lineup_rows)."""
     lineup = event.get("lineup") if isinstance(event.get("lineup"), dict) else None
@@ -272,6 +277,8 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
             else:
                 actual = _core(to_plain(stored))
                 drift = [f for f, v in _core(expected).items() if f != "account_id" and actual[f] != v]
+                # Attributes the old mirror never wrote are held only by this row: listed by name.
+                drift += [f"extra:{f}" for f in sorted(set(stored) - set(LINEUP_FIELDS) - _LINEUP_BOOKKEEPING)]
                 if drift:
                     notes["lineup_row_drift"].append(f"{rid} fields={drift}")
         elif rid not in targets:
