@@ -1,5 +1,5 @@
-"""The participation fold scripts on moto (no AWS): environment and PITR guards, the export and the dry run
-(plan participation-fold-in, P0.3 and P0.4)."""
+"""The participation fold scripts on moto (no AWS): environment and PITR guards, the export, the dry run, the
+execute side, the reconcile and the rollback (plan participation-fold-in, P0.3, P0.4 and P1.7)."""
 import gzip
 import hashlib
 import json
@@ -140,11 +140,11 @@ def no_pii(out):
         assert name not in out, name
 
 
-def test_execute_is_refused_in_p0(fold_db, capsys):
+def test_execute_needs_the_expected_digest(fold_db, capsys):
     from migrations.participation_fold import fold_participation
     before = snapshot(fold_db)
     assert fold_participation.run("prod", execute=True) == common.EXIT_ENV
-    assert "available from P1" in capsys.readouterr().out
+    assert "--expect-digest" in capsys.readouterr().out
     assert snapshot(fold_db) == before
 
 
@@ -212,3 +212,298 @@ def test_report_refuses_the_repo_and_existing_files(fold_db, tmp_path):
     (folder / "plan.json").write_text("{}")
     assert fold_participation.run("prod", report=str(folder)) == common.EXIT_ENV
     assert (folder / "plan.json").read_text() == "{}"
+
+
+# ── execute (P1.7) ──
+
+FROZEN = {"EVENT_WRITES": "frozen", "CLUB_EVENT_TABLE_NAME": "test-ClubEvent",
+          "PARTICIPATION_TABLE_NAME": "test-Participation"}
+FOLD_AT = "2026-12-01T03:00:00+00:00"
+
+
+def frozen(_function):
+    return dict(FROZEN)
+
+
+def decisions_file(tmp_path, decisions, name="decisions.json"):
+    path = tmp_path / name
+    path.write_text(json.dumps(decisions))
+    return str(path)
+
+
+def dry_digest(capsys, decisions_path=None):
+    from migrations.participation_fold import fold_participation
+    assert fold_participation.run("prod", decisions_file=decisions_path, now=FOLD_AT) == common.EXIT_OK
+    out = capsys.readouterr().out
+    return out.split("digest=")[1].split()[0]
+
+
+def execute(decisions_path, digest, read_lambda_env=frozen, function="jmanage-api-prod"):
+    from migrations.participation_fold import fold_participation
+    return fold_participation.run("prod", execute=True, decisions_file=decisions_path, function=function,
+                                  expect_digest=digest, read_lambda_env=read_lambda_env, now=FOLD_AT)
+
+
+def test_execute_refuses_unless_frozen_and_serving_these_tables(fold_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    digest = dry_digest(capsys, path)
+    before = snapshot(fold_db)
+    assert execute(path, digest, read_lambda_env=lambda f: {**FROZEN, "EVENT_WRITES": "on"}) == \
+        common.EXIT_NOT_FROZEN
+    assert execute(path, digest, read_lambda_env=lambda f: {}) == common.EXIT_NOT_FROZEN
+    other = {**FROZEN, "PARTICIPATION_TABLE_NAME": "JmanageInfraStack-ParticipationXYZ"}
+    assert execute(path, digest, read_lambda_env=lambda f: other) == common.EXIT_ENV
+    assert execute(path, digest, function=None) == common.EXIT_ENV
+    assert snapshot(fold_db) == before
+
+
+def test_execute_refuses_a_missing_or_invalid_decision(fold_db, tmp_path, capsys):
+    before = snapshot(fold_db)
+    empty = decisions_file(tmp_path, {})
+    digest = dry_digest(capsys, empty)
+    assert execute(empty, digest) == common.EXIT_DECISIONS
+    assert "e_match#u2" in capsys.readouterr().out
+    assert execute(None, digest) == common.EXIT_DECISIONS
+    assert execute(decisions_file(tmp_path, {"e_match#u2": "maybe"}, "bad.json"), digest) == common.EXIT_DECISIONS
+    assert snapshot(fold_db) == before
+
+
+def test_execute_refuses_when_the_plan_changed_since_the_dry_run(fold_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    digest = dry_digest(capsys, path)
+    assert digest != dry_digest(capsys)  # the digest covers the decisions: the dry run must use the same file
+    fold_db.Table("test-ClubEvent").update_item(
+        Key={"id": "e_both"}, UpdateExpression="SET participants.#u = :n",
+        ExpressionAttributeNames={"#u": "u9"}, ExpressionAttributeValues={":n": "Nuevo"})
+    before = snapshot(fold_db)
+    assert execute(path, digest) == common.EXIT_DRIFT
+    assert "plan changed" in capsys.readouterr().out
+    assert snapshot(fold_db) == before
+
+
+def rows_by_id(resource):
+    return {r["id"]: r for r in resource.Table("test-Participation").scan()["Items"]}
+
+
+def test_execute_writes_the_plan_and_a_rerun_writes_nothing(fold_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    digest = dry_digest(capsys, path)
+    assert execute(path, digest) == common.EXIT_OK
+    out = capsys.readouterr().out
+    assert out.rstrip().endswith(f"done digest={digest}")
+    assert "rows deleted" in out
+    no_pii(out)
+    rows = rows_by_id(fold_db)
+    assert not any(rid.startswith("lineup#") or "source" in r for rid, r in rows.items())
+    assert "gone#u1" not in rows
+    assert rows["e_match#guest#r4"]["guest"] is True and rows["e_match#guest#r4"]["assists"] == 1
+    assert rows["e_match#u2"]["rsvp"] == "yes" and rows["e_match#u2"]["mvp"] is False  # D8: attendance wins
+    assert rows["e_match#u2"]["lineup_status"] == "sub" and rows["e_match#u2"]["created_at"] == \
+        "2026-01-01T00:00:00+00:00"
+    assert rows["e_withdrawn#u2"]["rsvp"] == "no" and rows["e_train#u3"] == {
+        "id": "e_train#u3", "account_id": "acc1", "workspace_id": "ws1", "event_id": "e_train", "user_id": "u3",
+        "name": "Carla Ruiz", "rsvp": "yes", "created_at": FOLD_AT, "updated_at": FOLD_AT}
+    event = fold_db.Table("test-ClubEvent").get_item(Key={"id": "e_match"})["Item"]
+    assert event["lineup_saved_at"] == "2026-11-20T03:00:00+00:00" and "app_written_at" not in event
+    assert "bookers" in event and "participants" in event  # the maps stay (frozen, unread) until C
+
+    before = snapshot(fold_db)
+    fresh = dry_digest(capsys, path)
+    assert execute(path, fresh) == common.EXIT_OK
+    out = capsys.readouterr().out
+    assert "written: 0 rows updated or created, 0 events (lineup_saved_at), 0 rows deleted" in out
+    assert snapshot(fold_db) == before
+
+
+def test_execute_never_overwrites_a_row_written_after_the_scan(fold_db, tmp_path, capsys):
+    from migrations.participation_fold import fold_model, fold_participation
+    names = common.table_names(common.TABLES)
+    rows = {r["id"]: r for r in common.scan_all(names["Participation"])}
+    events = common.scan_all(names["ClubEvent"])
+    roster = {r["id"]: r for r in common.scan_all(names["ClubRosterEntry"])}
+    plan = fold_model.build(events, roster, list(rows.values()), {}, FOLD_AT)
+    fold_db.Table("test-Participation").update_item(  # an app write between the read and the fold's write
+        Key={"id": "e_both#u1"}, UpdateExpression="SET goals = :g, updated_at = :t",
+        ExpressionAttributeValues={":g": 7, ":t": "2026-12-01T03:00:30+00:00"})
+    fold_db.Table("test-Participation").put_item(Item={"id": "e_train#u3", "account_id": "acc1",
+                                                       "event_id": "e_train", "user_id": "u3", "rsvp": "no"})
+    results = fold_participation.execute_plan(plan, names, rows, {e["id"]: e for e in events})
+    assert {"e_both#u1", "e_train#u3"} <= set(results["rows"]["conflict"])
+    after = rows_by_id(fold_db)
+    assert after["e_both#u1"]["goals"] == 7 and after["e_train#u3"]["rsvp"] == "no"
+
+
+# ── reconcile (P1.7) ──
+
+def reconcile(**kwargs):
+    from migrations.participation_fold import reconcile_fold
+    return reconcile_fold.run("prod", **kwargs)
+
+
+def test_reconcile_finds_the_unfolded_state_and_is_clean_after_execute(fold_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    before = snapshot(fold_db)
+    assert reconcile(decisions_file=path) == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    for text in ("lineup_row: 3", "has_source: 3", "orphan_row: 1", "gone#u1", "Drift found."):
+        assert text in out, text
+    assert snapshot(fold_db) == before  # read-only
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    capsys.readouterr()
+    assert reconcile(decisions_file=path) == common.EXIT_OK
+    out = capsys.readouterr().out
+    assert "No drift." in out
+    no_pii(out)
+
+
+def test_reconcile_lists_app_writes_after_since_apart_and_checks_invariants(fold_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    t = fold_db.Table("test-Participation")
+    t.update_item(Key={"id": "e_both#u1"}, UpdateExpression="SET goals = :g, updated_at = :t",
+                  ExpressionAttributeValues={":g": 3, ":t": "2026-12-01T04:00:00+00:00"})
+    t.delete_item(Key={"id": "e_train#u3"})  # a withdrawal after the unfreeze
+    capsys.readouterr()
+    assert reconcile(decisions_file=path) == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    assert "e_both#u1 fields=['goals']" in out and "missing: 1" in out
+    assert reconcile(decisions_file=path, since="2026-12-01T03:30:00+00:00") == common.EXIT_OK
+    out = capsys.readouterr().out
+    assert "app_written" in out and "e_both#u1" in out and "gone_since" in out
+    t.put_item(Item={"id": "e_both#x", "account_id": "acc2", "workspace_id": "ws1", "event_id": "e_both",
+                     "user_id": "u1", "updated_at": "2026-12-01T04:00:00+00:00"})
+    assert reconcile(decisions_file=path, since="2026-12-01T03:30:00+00:00") == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    for text in ("bad_id: 1", "duplicate_person: 1", "account_mismatch: 1"):
+        assert text in out, text
+
+
+def test_reconcile_repairs_orphans_only_with_the_owner_ok(fold_db, capsys):
+    assert reconcile(repair_orphans=True) == common.EXIT_ENV
+    assert "gone#u1" in rows_by_id(fold_db)
+    reconcile(repair_orphans=True, owner_ok=True)
+    assert "gone#u1" not in rows_by_id(fold_db)
+    assert "1 orphan rows deleted" in capsys.readouterr().out
+
+
+# ── reverse (P1.7): reverse(fold(state)) == state on the old attributes ──
+
+OLD_ATTRS = ("participants", "bookers", "lineup", "lineup_saved_at")
+CREATED = "2026-01-01T00:00:00+00:00"
+
+
+@pytest.fixture
+def legacy_db(db):
+    """A consistent pre-fold state as the old code wrote it: the maps and their mirror rows (attendance rows from
+    `from_booker`, `lineup#` rows from `plan_lineup_rows`), with a D8 conflict, a guest, a withdrawn user with data
+    and a training with sign-ups only."""
+    from migrations.participation_fold.legacy_rows import from_booker, plan_lineup_rows
+    t = db.Table
+    db.Table("test-Participation").delete_item(Key={"id": "gone#u1"})
+    db.Table("test-ClubEvent").delete_item(Key={"id": "e1"})
+    for entry_id, fields in {"r2": {"user_id": "u2"}, "r4": {"guest_name": "Invitado Uno"}}.items():
+        t("test-ClubRosterEntry").put_item(Item={"id": entry_id, "account_id": "acc1", "tournament_id": "ct1",
+                                                 **fields})
+    base = {"account_id": "acc1", "workspace_id": "ws1", "has_details": True, "start_at": "2026-11-20T01:00:00+00:00",
+            "updated_at": "2026-11-20T00:00:00+00:00"}
+    events = [
+        {"id": "e_train", "title": "Entreno", "calendar_event_id": "c1",
+         "participants": {"u1": "Ana Pérez", "u3": "Carla Ruiz"},
+         "bookers": {"u1": attendance("Ana Pérez"), "u2": attendance("Beto Gómez", goals=Decimal(2))}},
+        {"id": "e_match", "title": "Vs Rojos FC", "type": "match", "competition_id": "ct1", "club_match_id": "m1",
+         "participants": {"u1": "Ana Pérez", "u2": "Beto Gómez"},
+         "bookers": {"u1": attendance("Ana Pérez", goals=Decimal(1)), "u2": attendance("Beto Gómez")},
+         "lineup": {"saved_at": "2026-11-20T03:00:00+00:00", "entries": [
+             {"roster_entry_id": "r1", "called_up": True, "status": "titular", "minutes": Decimal(90),
+              "goals": Decimal(1), "assists": Decimal(0), "mvp": False, "late": False, "yellow_card": False,
+              "red_card": False},
+             {"roster_entry_id": "r2", "called_up": True, "status": "suplente", "minutes": Decimal(20),
+              "goals": Decimal(0), "assists": Decimal(0), "mvp": True, "late": False, "yellow_card": False,
+              "red_card": False},
+             {"roster_entry_id": "r4", "called_up": True, "status": "suplente", "minutes": Decimal(10),
+              "goals": Decimal(0), "assists": Decimal(1), "mvp": False, "late": False, "yellow_card": False,
+              "red_card": False}]}},
+    ]
+    for item in events:
+        item = {**base, **item}
+        t("test-ClubEvent").put_item(Item=item)
+        for user_id, entry in item["bookers"].items():
+            t("test-Participation").put_item(Item=from_booker(item, user_id, entry, CREATED))
+    match = {**base, **events[1], "id": "m1", "tournament_id": "ct1"}
+    roster = {r["id"]: r for r in t("test-ClubRosterEntry").scan()["Items"]}
+    for row in plan_lineup_rows(match, roster, "e_match", CREATED):
+        t("test-Participation").put_item(Item=row)
+    return db
+
+
+def old_state(resource):
+    events = {e["id"]: {k: e.get(k) for k in OLD_ATTRS} for e in resource.Table("test-ClubEvent").scan()["Items"]}
+    rows = {r["id"]: {k: v for k, v in r.items() if k not in ("created_at", "updated_at")}
+            for r in resource.Table("test-Participation").scan()["Items"]}
+    return events, rows
+
+
+def reverse(since, **kwargs):
+    from migrations.participation_fold import reverse_fold
+    kwargs.setdefault("read_lambda_env", frozen)
+    kwargs.setdefault("function", "jmanage-api-prod")
+    return reverse_fold.run("prod", since, now="2026-12-02T00:00:00+00:00", **kwargs)
+
+
+def test_reverse_round_trip_restores_the_old_attributes(legacy_db, tmp_path, capsys):
+    original = old_state(legacy_db)
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    assert old_state(legacy_db) != original
+    for rows_only in (True, False):  # before the unfreeze, and after it with no app write since
+        if not rows_only:
+            assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+        assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=rows_only,
+                       decisions_file=path) == common.EXIT_OK
+        out = capsys.readouterr().out
+        no_pii(out)
+        assert old_state(legacy_db) == original, rows_only
+    before = snapshot(legacy_db)
+    assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, decisions_file=path) == common.EXIT_OK
+    assert snapshot(legacy_db) == before  # a rerun writes nothing
+
+
+def test_reverse_writes_the_app_changes_since_the_unfreeze_back_into_the_maps(legacy_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    t = legacy_db.Table("test-Participation")
+    later = "2026-12-01T05:00:00+00:00"
+    t.put_item(Item={"id": "e_train#u5", "account_id": "acc1", "workspace_id": "ws1", "event_id": "e_train",
+                     "user_id": "u5", "name": "Dario Paz", "rsvp": "yes", "attended": True, "updated_at": later})
+    t.delete_item(Key={"id": "e_train#u3"})  # Carla withdrew
+    t.update_item(Key={"id": "e_match#u2"}, UpdateExpression="SET goals = :g, updated_at = :t",
+                  ExpressionAttributeValues={":g": 4, ":t": later})
+    t.update_item(Key={"id": "e_match#u1"}, UpdateExpression="SET goals = :g",  # not since the cut: untouched
+                  ExpressionAttributeValues={":g": 9})
+    assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, decisions_file=path) == common.EXIT_OK
+    out = capsys.readouterr().out
+    assert "[DRY RUN]" in out and "e_match#u1" in out  # listed as differs_before_since
+    assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, execute=True, decisions_file=path) == common.EXIT_OK
+    events = {e["id"]: e for e in legacy_db.Table("test-ClubEvent").scan()["Items"]}
+    train, match = events["e_train"], events["e_match"]
+    assert train["participants"] == {"u1": "Ana Pérez", "u5": "Dario Paz"}
+    assert train["bookers"]["u5"]["approved"] is True and train["bookers"]["u5"]["id"] == "u5"
+    assert match["bookers"]["u2"]["goals"] == 4 and match["bookers"]["u2"]["id"] == "Beto Gómez"  # extra keys kept
+    assert [e["goals"] for e in match["lineup"]["entries"]] == [1, 4, 0]
+    assert match["bookers"]["u1"]["goals"] == 1
+    assert "lineup_saved_at" not in match
+    rows = rows_by_id(legacy_db)
+    assert "e_train#u5" in rows and "e_train#u3" not in rows and rows["lineup#m1#r2"]["goals"] == 4
+    assert not any(r.get("rsvp") for r in rows.values())
+
+
+def test_reverse_guards(legacy_db, capsys):
+    before = snapshot(legacy_db)
+    assert reverse("2026-12-01T00:00:00+00:00", owner_ok=False) == common.EXIT_ENV
+    assert reverse("yesterday", owner_ok=True) == common.EXIT_ENV
+    assert reverse("2026-12-01T00:00:00+00:00", owner_ok=True, execute=True,
+                   read_lambda_env=lambda f: {**FROZEN, "EVENT_WRITES": ""}) == common.EXIT_NOT_FROZEN
+    legacy_db.meta.client.update_continuous_backups(
+        TableName="test-ClubEvent", PointInTimeRecoverySpecification={"PointInTimeRecoveryEnabled": False})
+    assert reverse("2026-12-01T00:00:00+00:00", owner_ok=True) == common.EXIT_PITR
+    assert snapshot(legacy_db) == before
