@@ -49,7 +49,8 @@ export const PRODUCT_SORT_OPTIONS = [
 export const PRODUCT_CATEGORY_OPTIONS_ES = ['Camisetas', 'Balones', 'Accesorios', 'Otros'];
 
 // values below are i18n keys, resolved via t() at render time (see checkout-steps.jsx).
-export const PRODUCT_CHECKOUT_STEPS = ['label_cart', 'label_billing_and_address', 'payment'];
+// The billing/address step was removed (2026-11-25): the cart goes straight to payment.
+export const PRODUCT_CHECKOUT_STEPS = ['label_cart', 'payment'];
 
 // ----------------------------------------------------------------------
 

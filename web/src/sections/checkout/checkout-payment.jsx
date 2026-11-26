@@ -21,9 +21,6 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { useCheckoutContext } from './context';
 import { CheckoutSummary } from './checkout-summary';
-import { CheckoutDelivery } from './checkout-delivery';
-import { CheckoutBillingInfo } from './checkout-billing-info';
-import { CheckoutPaymentMethods } from './checkout-payment-methods';
 
 // ----------------------------------------------------------------------
 
@@ -48,29 +45,6 @@ const DELIVERY_OPTIONS = [
     disabled: true,
   },
 ];
-
-const PAYMENT_OPTIONS = [
-  {
-    value: 'paypal',
-    label: 'PayPal',
-    description: 'label_payment_paypal_desc',
-    disabled: true,
-  },
-  {
-    value: 'creditcard',
-    label: 'word_credit_debit_card',
-    description: 'label_payment_card_desc',
-    disabled: true,
-  },
-  {
-    value: 'cash',
-    label: 'word_cash',
-    description: 'label_payment_cash_desc',
-    disabled: false,
-  },
-];
-
-const CARD_OPTIONS = [];
 
 // Maps API failures on POST /orders to a clear Spanish message (i18n keys). The API replies
 // with { detail } text; status codes are the primary signal, detail text is a fallback.
@@ -159,36 +133,9 @@ export function CheckoutPayment() {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
-      <Grid container spacing={3}>
-        <Grid xs={12} md={8}>
-          <CheckoutDelivery
-            name="delivery"
-            onApplyShipping={checkout.onApplyShipping}
-            options={DELIVERY_OPTIONS}
-          />
-
-          <CheckoutPaymentMethods
-            name="payment"
-            options={{
-              cards: CARD_OPTIONS,
-              payments: PAYMENT_OPTIONS,
-            }}
-            sx={{ my: 3 }}
-          />
-
-          <Button
-            size="small"
-            color="inherit"
-            onClick={checkout.onBackStep}
-            startIcon={<Iconify icon="eva:arrow-ios-back-fill" />}
-          >
-            {t('label_back')}
-          </Button>
-        </Grid>
-
-        <Grid xs={12} md={4}>
-          <CheckoutBillingInfo billing={checkout.billing} onBackStep={checkout.onBackStep} />
-
+      {/* Only the order summary: pickup at the club, and the money is a charge (cobro) of the order. */}
+      <Grid container justifyContent="center">
+        <Grid xs={12} md={6}>
           <CheckoutSummary
             items={checkout.items}
             total={checkout.subtotal - checkout.discount}
@@ -207,6 +154,16 @@ export function CheckoutPayment() {
           >
             {t('label_complete_order')}
           </LoadingButton>
+
+          <Button
+            size="small"
+            color="inherit"
+            onClick={checkout.onBackStep}
+            startIcon={<Iconify icon="eva:arrow-ios-back-fill" />}
+            sx={{ mt: 2 }}
+          >
+            {t('label_back')}
+          </Button>
         </Grid>
       </Grid>
     </Form>

@@ -23,7 +23,6 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping, i
   const shown = items
     ? summaryWithSavings({ items, subtotal, discount, shipping: shipping || 0 })
     : { subtotal, discount, total };
-  const displayShipping = shipping !== null ? t('word_free') : '-';
 
   return (
     <Card sx={{ mb: 3 }}>
@@ -68,19 +67,6 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping, i
             ) : (
               '-'
             )}
-          </Typography>
-        </Box>
-
-        <Box display="flex">
-          <Typography
-            component="span"
-            variant="body2"
-            sx={{ flexGrow: 1, color: 'text.secondary' }}
-          >
-            {t('label_shipping')}
-          </Typography>
-          <Typography component="span" variant="subtitle2">
-            {shipping ? fCurrency(shipping) : displayShipping}
           </Typography>
         </Box>
 
