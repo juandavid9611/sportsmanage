@@ -2455,5 +2455,8 @@
   "label_order_code": "Código de orden",
   "label_order_payment_reminder_before": "Recuerda hacer el pago a la llave del club",
   "label_order_payment_reminder_after": "y subir el comprobante en el cobro de la orden (en Pagos).",
-  "label_order_go_to_payments": "Ir a pagar y subir comprobante"
+  "label_order_go_to_payments": "Ir a pagar y subir comprobante",
+  "label_payment_type": "Tipo de cobro",
+  "label_payment_type_shop": "Tienda (órdenes)",
+  "label_payment_type_monthly": "Mensualidades"
 }
