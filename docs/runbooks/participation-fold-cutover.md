@@ -98,6 +98,7 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
        /Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python migrations/usage_report.py --month $MONTH --year $YEAR
        mv migrations/usage_report_${MES}_${YEAR}.log $OUT/before-usage.log
        mv migrations/reporte_vittoria_${MES}_${YEAR}.html $OUT/before-invoice.html
+       cd /Users/juan.arevalo/repos/sportsmanage/api   # back to the main checkout for step 3
 
    Expected: "read statuses: 200: N" (the participations reads answer 404 on the old code; that is listed as NOT
    200 and is fine) and "snapshot of N reads written". The usage report prints its four sections.
@@ -121,14 +122,22 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
 4. Freeze. `lambda_env.py` merges `EVENT_WRITES=frozen` into the WHOLE env map: it reads the configuration and
    its RevisionId, refuses when the map is missing or lacks a table-name variable (exit 2, nothing written: wrong
    profile, region or expired session), writes the merged map conditioned on the RevisionId, waits, and reads it
-   back (exit 1 "STOP" when anything differs). Never hand-build the map with a shell substitution: a failed read
-   would send an empty map and wipe every variable.
+   back. It prints counts and AWS error codes only. Never hand-build the map with a shell substitution: a failed
+   read would send an empty map and wipe every variable.
 
        .venv/bin/python -m migrations.participation_fold.lambda_env --function $FN --freeze
 
-   Expected: "<fn>: N variables, EVENT_WRITES=None" then "done: N+1 variables, EVENT_WRITES='frozen'", exit 0. Any
-   other exit is a stop: check the AWS session and run it again; never change the env any other way. Confirm in
-   the app (or with curl) that an RSVP answers 503 with the "Mantenimiento" message.
+   Expected: "<fn>: N variables, EVENT_WRITES=None" (or `'on'` when step 0 showed "on") then "done: N or N+1
+   variables, EVENT_WRITES='frozen'", exit 0. The exit code decides what happens next, and the env is never
+   changed any other way:
+   - exit 2: nothing was written (refused, or AWS rejected the call). Fix the cause (AWS session, profile, region)
+     and run it again.
+   - exit 1 (the map read back differs), 6 (the update was sent but waiting or reading back failed, or the last
+     update Failed), 7 (unexpected) or a traceback: the env MAY BE WRITTEN. Do NOT rerun (a rerun could read a
+     damaged map, see EVENT_WRITES as wanted and say "Nothing to change"). Stop and tell the owner with the
+     variable names it printed. Restoring the env is the owner's call: an infra deploy (`infra-deploy.yml`, a
+     `cdk deploy` of the stack) rewrites the whole map from the stack; compare the variables in the console first.
+   Confirm in the app (or with curl) that an RSVP answers 503 with the "Mantenimiento" message.
 
 5. Wait 3 minutes (old containers drain; the Lambda timeout is 120 s). Then the frozen dry run:
 
@@ -188,14 +197,7 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
    DIFF line, a "read only before/after" line or a FAIL read (any non-200 read except the public overview and the
    participations route) is a stop: fix forward while frozen, or roll back. The usage diff must show the same event
    and user counts; besides the generation time, only the name lines of the dry run's `name_mismatch` users may
-   differ (the attendance name wins). On dev, also run the write checks in the test
-   workspace, then reconcile again:
-
-       .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <dev API URL> --account <account id> \
-         --write-checks --env dev --workspace <test workspace>
-
-   Expected: every line "ok" and exit 0. The write checks run on prod only with the owner's OK (`--env prod
-   --i-have-owner-ok`), and they need writes, so after step 10.
+   differ (the attendance name wins). The write checks need writes, so they run after step 10 (step 11).
 
 10. Unfreeze. First record T_unfreeze, with a margin: take the time BEFORE the env change and subtract one minute,
     so no app write can carry a stamp before it. Then remove `EVENT_WRITES` with the same checked merge:
@@ -203,11 +205,19 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
         date -u -v-1M +%Y-%m-%dT%H:%M:%SZ   # T_unfreeze (macOS; on Linux: date -u -d '-1 minute' ...)
         .venv/bin/python -m migrations.participation_fold.lambda_env --function $FN --unfreeze
 
-    Expected: "done: N variables, EVENT_WRITES=None", exit 0 (any other exit is a stop, as in step 4). An RSVP works
-    again.
+    Expected: "done: N variables, EVENT_WRITES=None", exit 0, and an RSVP works again. Exit codes as in step 4:
+    exit 2 = nothing written, fix and rerun; exit 1, 6, 7 or a traceback = the env may be written, do NOT rerun,
+    stop and tell the owner.
 
-11. Owner spot check, in the app (the old web, through the old wire): one RSVP yes and no, one attendance toggle,
-    one stat edit, one call-up save, and a look at the public page and the insights. Then:
+11. On dev first, the write checks in the test workspace (prod only with the owner's OK: `--env prod
+    --i-have-owner-ok`):
+
+        .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <dev API URL> --account <account id> \
+          --write-checks --env dev --workspace <test workspace>
+
+    Expected: every line "ok" and exit 0. Then the owner's spot check, in the app (the old web, through the old
+    wire): one RSVP yes and no, one attendance toggle, one stat edit, one call-up save, and a look at the public
+    page and the insights. Then:
 
         .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
           --workspaces $WS --month $VMONTH --compare $OUT/before.json --plan $OUT/dry2/plan.json \
@@ -249,9 +259,10 @@ Before step 10 (still frozen), the users wrote nothing:
 
    Expected: "people written back into the maps: 0", `lineup_without_match_id: 0`, `app_written_rows: 0`, the
    `lineup#` rows to put, the sign-up-only and guest rows to delete, then "done". `--rows-only` refuses (exit 1,
-   nothing written) when a row is neither its fold target nor its old-layout row: an app write it would overwrite
-   from the frozen maps. Before the unfreeze that means something wrote during the freeze: stop and tell the owner
-   (`--discard-app-writes` overwrites them, owner OK only). After the unfreeze never use `--rows-only`. A rerun
+   nothing written) when a row is neither its fold target nor its old-layout row, or a fold target's row is gone
+   (listed `<id> (gone)`): an app write or delete it would undo from the frozen maps. Before the unfreeze that means
+   something wrote during the freeze, or (for `(gone)` rows after a step 7 that ended INCOMPLETE) a create the fold
+   never wrote: stop and show the owner (`--discard-app-writes` goes ahead, owner OK only). After the unfreeze never use `--rows-only`. A rerun
    writes nothing; run the dry run once more and check it lists nothing to write.
 3. Unfreeze (step 10).
 
@@ -275,9 +286,14 @@ $FN`. After it, run the dry run again: it must list nothing to write ("events to
 put: 0", "rows to delete: 0"). Then put the old code back (rollback step 1, including the revert of the merge) and
 unfreeze. PITR (35 days) and the step 1 backups cover the rest.
 
-If that execute does not finish (exit 1), stay frozen and rerun the SAME command with the SAME `--since`; never
-switch to `--rows-only` and never use another `--since`. The run writes every event first (its maps and the mark
-`participation_reversed_since`) and stops before any row when an event write fails ("STOPPED before the rows").
+If that execute (or the `--rows-only` one of the frozen path) does not finish (exit 1), stay frozen and do NOT
+unfreeze until it is finished: the API would serve half-rebuilt rows (old attendance rows without sign-ups, so
+sign-ups vanish on screen) and its writes would land on rows the rerun rebuilds. Rerun the SAME command with the
+SAME `--since`; never switch modes. Another `--since` is refused (exit 2, nothing written: the events carry the
+mark of the first run), and a rerun that finds rows written after the first run (`app_written_after_partial`)
+refuses (exit 1) unless the owner accepts discarding them (`--discard-app-writes`). The only other way back from a
+half-done rollback is to finish the fold again (steps 5 to 9, which also clear the marks). The run writes every event first (its maps and the mark
+`participation_reversed_since`, with `participation_reversed_at`) and stops before any row when an event write fails ("STOPPED before the rows").
 On the rerun a marked event's maps are final: only its rows are finished from them (`maps_final` lists those
 events), so a half-done run cannot read its own old-layout rows as app changes and drop a person or a call-up from
 the maps, which by then are the only copy.
