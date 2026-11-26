@@ -4,9 +4,12 @@ and `lineup` and still writes through the two old `{name, value}` patch routes. 
 core/participation_compat.py, once the log line below has been silent for a day.
 
 Every response this module serves logs at WARNING `legacy event wire served route=<template> account=<id>` (ids
-only, never people), the measure of the P2 gate.
+only, never people), the measure of the P2 gate: at most once per (route template, account) per minute and Lambda
+container (an in-memory dedupe), so the log volume stays small while any old-wire use still shows in every hour.
 """
 import logging
+import threading
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -23,7 +26,25 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/events", tags=["events"])
 
 
+DEDUPE_SECONDS = 60.0
+_last_logged: dict[tuple[str, str], float] = {}
+_lock = threading.Lock()
+_clock = time.monotonic
+
+
+def _reset_dedupe_for_tests() -> None:
+    with _lock:
+        _last_logged.clear()
+
+
 def served(route: str, account_id: str) -> None:
+    """Log one old-wire answer (deduplicated per route template and account for DEDUPE_SECONDS)."""
+    key, now = (route, str(account_id)), _clock()
+    with _lock:
+        last = _last_logged.get(key)
+        if last is not None and now - last < DEDUPE_SECONDS:
+            return
+        _last_logged[key] = now
     logger.warning("legacy event wire served route=%s account=%s", route, account_id)
 
 

@@ -507,6 +507,8 @@ def test_the_lineup_body_takes_lineup_status_and_the_old_status(world):
 
 
 def test_every_compat_answer_logs_one_warning_with_the_route_and_the_account_only(world, caplog):
+    from api import events_compat
+    events_compat._reset_dedupe_for_tests()
     client, _ = world
     c = client([member("admin")], sub="u7", name="Siete")
     expected = {
@@ -516,6 +518,7 @@ def test_every_compat_answer_logs_one_warning_with_the_route_and_the_account_onl
     }
     for name, route in expected.items():
         caplog.clear()
+        events_compat._reset_dedupe_for_tests()  # get and update share a route template
         with caplog.at_level("WARNING", logger="api.events_compat"):
             assert call(c, name).status_code == 200, name
         lines = [r.getMessage() for r in caplog.records if r.name == "api.events_compat"]
@@ -532,3 +535,25 @@ def test_every_compat_answer_logs_one_warning_with_the_route_and_the_account_onl
         call(c, "participations")
         call(c, "participation")
     assert not [r for r in caplog.records if r.name == "api.events_compat"]
+
+
+def test_the_compat_warning_is_logged_once_per_route_and_account_per_minute(caplog, monkeypatch):
+    from api import events_compat
+    events_compat._reset_dedupe_for_tests()
+    now = [1000.0]
+    monkeypatch.setattr(events_compat, "_clock", lambda: now[0])
+    with caplog.at_level("WARNING", logger="api.events_compat"):
+        for _ in range(3):
+            events_compat.served("/events", "acc1")
+        events_compat.served("/events/{event_id}", "acc1")
+        events_compat.served("/events", "acc2")
+        now[0] += 59
+        events_compat.served("/events", "acc1")
+        now[0] += 2
+        events_compat.served("/events", "acc1")
+    lines = [r.getMessage() for r in caplog.records if r.name == "api.events_compat"]
+    assert lines == ["legacy event wire served route=/events account=acc1",
+                     "legacy event wire served route=/events/{event_id} account=acc1",
+                     "legacy event wire served route=/events account=acc2",
+                     "legacy event wire served route=/events account=acc1"]
+    events_compat._reset_dedupe_for_tests()
