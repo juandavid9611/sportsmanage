@@ -24,10 +24,17 @@ import { paths } from 'src/routes/paths';
 import { orderBy } from 'src/utils/helper';
 import { fDate } from 'src/utils/format-time';
 import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
+import {
+  attendanceStatus,
+  ATTENDANCE_STATUS,
+  attendanceByPerson,
+  withAttendanceField,
+  toParticipationPatch,
+} from 'src/utils/club-event-view';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { patchBooker, useGetClubEventViews } from 'src/actions/club-events';
+import { patchParticipation, useGetClubEventViews } from 'src/actions/club-events';
 
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
@@ -58,7 +65,7 @@ const MONTH_NAMES = [
   'month_dec_full',
 ];
 
-const STATUS = { ASISTIO: 'asistio', AVISO: 'aviso', AUSENTE: 'ausente' };
+const STATUS = ATTENDANCE_STATUS;
 
 // label values below are i18n keys, resolved via t() at render time.
 const STATUS_CONFIG = {
@@ -104,10 +111,17 @@ function getDateParts(startDate) {
   }
 }
 
-function getStatus(bookers, playerId) {
-  const entry = bookers?.[playerId];
-  if (!entry) return STATUS.AUSENTE;
-  return entry.approved ? STATUS.ASISTIO : STATUS.AVISO;
+// { [personId]: attendance entry } of each session, built once per attendance list.
+const byPersonCache = new WeakMap();
+function attendanceOf(session) {
+  const attendance = session.attendance || [];
+  if (!byPersonCache.has(attendance)) byPersonCache.set(attendance, attendanceByPerson(attendance));
+  return byPersonCache.get(attendance);
+}
+
+// No attendance record -> Ausente, attended -> Asistió, else Dio aviso.
+function getStatus(session, personId) {
+  return attendanceStatus(attendanceOf(session), personId);
 }
 
 function CornerCell({ children, topOffset = 0, sx }) {
@@ -190,16 +204,16 @@ export function AttendanceView() {
 
   const playerMap = {};
   allSessions.forEach((session) => {
-    Object.values(session.bookers || {}).forEach((booker) => {
-      if (!playerMap[booker.id]) {
-        playerMap[booker.id] = { id: booker.id, name: booker.name, avatarUrl: booker.avatarUrl };
+    (session.attendance || []).forEach((entry) => {
+      if (!playerMap[entry.personId]) {
+        playerMap[entry.personId] = { id: entry.personId, name: entry.name };
       }
     });
   });
 
   const playersWithStats = Object.values(playerMap).map((player) => {
     const attended = sessions.filter(
-      (s) => getStatus(s.bookers, player.id) === STATUS.ASISTIO
+      (s) => getStatus(s, player.id) === STATUS.ASISTIO
     ).length;
     const pct = sessions.length > 0 ? Math.round((attended / sessions.length) * 100) : 0;
     return { ...player, attended, pct };
@@ -227,25 +241,23 @@ export function AttendanceView() {
 
   const handleToggle = useCallback(
     async (session, playerId) => {
-      const entry = session.bookers?.[playerId];
+      const entry = attendanceOf(session)[playerId];
       if (!entry) return;
 
-      const newApproved = !entry.approved;
+      const newAttended = !entry.attended;
       const base = localSessions ?? clubEvents;
 
       setLocalSessions(
         base.map((s) =>
-          s.id !== session.id
-            ? s
-            : { ...s, bookers: { ...s.bookers, [playerId]: { ...entry, approved: newApproved } } }
+          s.id !== session.id ? s : withAttendanceField(s, playerId, 'attended', newAttended)
         )
       );
 
       try {
-        await patchBooker(
+        await patchParticipation(
           session.id,
           playerId,
-          { name: 'approved', value: String(newApproved) },
+          toParticipationPatch('attended', newAttended),
           selectedWorkspace?.id
         );
       } catch (err) {
@@ -567,7 +579,7 @@ export function AttendanceView() {
                       const month = getDateParts(session.available?.startDate)?.month;
                       const prevMonth =
                         i > 0 ? getDateParts(sessions[i - 1].available?.startDate)?.month : month;
-                      const status = getStatus(session.bookers, player.id);
+                      const status = getStatus(session, player.id);
                       const { icon, color, label } = STATUS_CONFIG[status];
                       const isInteractive = isAdminOrCoach && status !== STATUS.AUSENTE;
 
@@ -650,7 +662,7 @@ export function AttendanceView() {
 
                   {sessions.map((session) => {
                     const attended = players.filter(
-                      (p) => getStatus(session.bookers, p.id) === STATUS.ASISTIO
+                      (p) => getStatus(session, p.id) === STATUS.ASISTIO
                     ).length;
                     const pct = Math.round((attended / players.length) * 100);
                     return (

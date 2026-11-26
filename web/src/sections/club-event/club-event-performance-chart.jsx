@@ -10,11 +10,12 @@ import { Chart, useChart } from 'src/components/chart';
 
 // ----------------------------------------------------------------------
 
-export function ClubEventPerformanceChart({ bookers = [] }) {
+// `attendance`: the event's attendance records (toClubEventView).
+export function ClubEventPerformanceChart({ attendance = [] }) {
   const { t } = useTranslation();
   const theme = useTheme();
 
-  const contributors = bookers
+  const contributors = attendance
     .filter((b) => b.goals > 0 || b.assists > 0)
     .sort((a, b) => b.goals + b.assists - (a.goals + a.assists))
     .slice(0, 8);

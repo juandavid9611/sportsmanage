@@ -52,22 +52,27 @@ function computeStats(clubEvents) {
     goalsFor += home;
     goalsAgainst += away;
 
-    Object.values(clubEvent.bookers || {}).forEach((b) => {
+    // Keyed by person, never by name: two players with one name stay two players.
+    (clubEvent.attendance || []).forEach((b) => {
       if (b.yellowCard) totalYellow += 1;
       if (b.redCard) totalRed += 1;
       if (b.late) totalLate += 1;
       if (b.mvp) totalMvp += 1;
       if (b.goals > 0) {
-        scorerMap[b.name] = scorerMap[b.name] || { name: b.name, avatarUrl: b.avatarUrl, goals: 0 };
-        scorerMap[b.name].goals += b.goals;
+        scorerMap[b.personId] = scorerMap[b.personId] || {
+          personId: b.personId,
+          name: b.name,
+          goals: 0,
+        };
+        scorerMap[b.personId].goals += b.goals;
       }
       if (b.assists > 0) {
-        assistMap[b.name] = assistMap[b.name] || {
+        assistMap[b.personId] = assistMap[b.personId] || {
+          personId: b.personId,
           name: b.name,
-          avatarUrl: b.avatarUrl,
           assists: 0,
         };
-        assistMap[b.name].assists += b.assists;
+        assistMap[b.personId].assists += b.assists;
       }
     });
   });
@@ -447,12 +452,12 @@ export function ClubEventSeasonStats({ clubEvents = [] }) {
 
   // Player contribution matrix
   const playerMatrix = useMemo(() => {
-    const nameMap = {};
+    const personMap = {};
     chronoClubEvents.forEach((clubEvent) => {
-      Object.values(clubEvent.bookers || {}).forEach((b) => {
-        if (!nameMap[b.name])
-          nameMap[b.name] = { name: b.name, avatarUrl: b.avatarUrl, totalScore: 0 };
-        nameMap[b.name].totalScore +=
+      (clubEvent.attendance || []).forEach((b) => {
+        if (!personMap[b.personId])
+          personMap[b.personId] = { personId: b.personId, name: b.name, totalScore: 0 };
+        personMap[b.personId].totalScore +=
           b.goals * 3 +
           b.assists * 2 +
           (b.mvp ? 2 : 0) -
@@ -460,11 +465,11 @@ export function ClubEventSeasonStats({ clubEvents = [] }) {
           (b.redCard ? 3 : 0);
       });
     });
-    const players = orderBy(Object.values(nameMap), ['totalScore'], ['desc']).slice(0, 10);
+    const players = orderBy(Object.values(personMap), ['totalScore'], ['desc']).slice(0, 10);
     return players.map((p) => ({
       ...p,
       cells: chronoClubEvents.map((clubEvent) => {
-        const b = Object.values(clubEvent.bookers || {}).find((bk) => bk.name === p.name);
+        const b = (clubEvent.attendance || []).find((entry) => entry.personId === p.personId);
         if (!b) return null;
         const events = [];
         if (b.redCard) events.push('red');
@@ -867,7 +872,7 @@ export function ClubEventSeasonStats({ clubEvents = [] }) {
               </Typography>
               {stats.topScorers.slice(0, 5).map((s, i) => (
                 <Stack
-                  key={s.name}
+                  key={s.personId}
                   direction="row"
                   alignItems="center"
                   spacing={1}
@@ -931,7 +936,7 @@ export function ClubEventSeasonStats({ clubEvents = [] }) {
               </Typography>
               {stats.topAssists.slice(0, 5).map((s, i) => (
                 <Stack
-                  key={s.name}
+                  key={s.personId}
                   direction="row"
                   alignItems="center"
                   spacing={1}
@@ -1146,7 +1151,7 @@ export function ClubEventSeasonStats({ clubEvents = [] }) {
             {/* Player rows */}
             {playerMatrix.map((player) => (
               <Stack
-                key={player.name}
+                key={player.personId}
                 direction="row"
                 alignItems="center"
                 sx={{ mb: 0.5, minWidth: 'max-content' }}

@@ -12,10 +12,10 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { SplashScreen } from 'src/components/loading-screen';
 
 import { EVENT_LIST_ROUTES } from '../event-list-routes';
+import { ClubEventGuestCallUps } from '../club-event-guest-call-ups';
 import { ClubEventDetailsContent } from '../club-event-details-content';
-import { ClubEventDetailsBookers } from '../club-event-details-bookers';
 import { ClubEventDetailsToolbar } from '../club-event-details-toolbar';
-import { ClubEventDetailsManualBookers } from '../club-event-details-manual-bookers';
+import { ClubEventAttendanceCard } from '../club-event-attendance-card';
 
 // ----------------------------------------------------------------------
 
@@ -46,12 +46,9 @@ export function ClubEventDetailsView({ clubEvent }) {
 
       <ClubEventDetailsContent clubEvent={clubEvent} />
 
-      <ClubEventDetailsBookers
-        clubEventId={clubEvent?.id}
-        bookers={Object.values(clubEvent?.bookers || {})}
-      />
+      <ClubEventAttendanceCard clubEventId={clubEvent?.id} attendance={clubEvent?.attendance || []} />
 
-      <ClubEventDetailsManualBookers clubEvent={clubEvent} />
+      <ClubEventGuestCallUps clubEvent={clubEvent} />
     </DashboardContent>
   );
 }
