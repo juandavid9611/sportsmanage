@@ -174,70 +174,50 @@ def test_update_refuses_the_key_the_tenant_and_empty_index_keys(repo):
             repo.update("e1", "acc1", bad, now=LATER)
 
 
-# ── atomic map entries (participants, bookers) ──
-
-def test_set_map_entry_sets_and_removes_one_key_without_touching_the_others(repo):
-    repo.create(event(participants={"u1": "Ana"}))
-    after = repo.set_map_entry("e1", "acc1", "participants", "u2", "Beto", now=LATER)
-    assert after["participants"] == {"u1": "Ana", "u2": "Beto"} and after["app_written_at"] == LATER
-    after = repo.set_map_entry("e1", "acc1", "participants", "u1", None, now=LATER)
-    assert after["participants"] == {"u2": "Beto"}
-
-
-def test_set_map_entry_creates_a_missing_map(repo):
-    item = event()
-    del item["bookers"]
-    repo.create(item)
-    after = repo.set_map_entry("e1", "acc1", "bookers", "u1", {"id": "u1", "goals": 0}, now=LATER)
-    assert after["bookers"] == {"u1": {"id": "u1", "goals": 0}}
-    item2 = event("e2")
-    del item2["participants"]
-    repo.create(item2)
-    assert "participants" not in repo.set_map_entry("e2", "acc1", "participants", "u1", None, now=LATER)
-
-
-def test_set_map_entry_is_tenant_scoped_and_only_for_the_rsvp_maps(repo, table):
-    repo.create(event(account_id="acc2"))
-    assert repo.set_map_entry("e1", "acc1", "participants", "u1", "Ana", now=LATER) is None
-    assert repo.set_map_entry("nope", "acc1", "participants", "u1", "Ana", now=LATER) is None
-    assert table.get_item(Key={"id": "e1"})["Item"]["participants"] == {}
-    assert "Item" not in table.get_item(Key={"id": "nope"})
-    with pytest.raises(ValueError):
-        repo.set_map_entry("e1", "acc2", "lineup", "x", 1, now=LATER)
-
-
-# ── lineup entry field (ported from ClubMatchRepo) ──
-
-LINEUP = {"saved_at": NOW, "entries": [{"roster_entry_id": "r1", "called_up": True},
-                                       {"roster_entry_id": "r2", "called_up": True, "goals": 1}]}
-
-
-def test_set_lineup_entry_field_writes_only_that_entry(repo):
-    repo.create(event(lineup=LINEUP))
-    assert repo.set_lineup_entry_field("e1", "acc1", 1, "r2", "goals", 3, now=LATER) is True
-    stored = repo.get("e1", "acc1")
-    assert stored["lineup"]["entries"][1]["goals"] == 3 and "goals" not in stored["lineup"]["entries"][0]
-    assert stored["app_written_at"] == LATER
-
-
-def test_set_lineup_entry_field_refuses_a_moved_entry_another_account_and_non_stat_fields(repo):
-    repo.create(event(lineup=LINEUP))
-    assert repo.set_lineup_entry_field("e1", "acc1", 0, "r2", "goals", 3, now=LATER) is False
-    assert repo.set_lineup_entry_field("e1", "acc2", 1, "r2", "goals", 3, now=LATER) is False
-    assert repo.get("e1", "acc1")["lineup"] == LINEUP
-    with pytest.raises(ValueError):
-        repo.set_lineup_entry_field("e1", "acc1", 1, "r2", "roster_entry_id", "r9", now=LATER)
+def test_the_repo_has_no_writer_of_the_retired_per_person_maps(repo):
+    # Sign-ups, attendance and call-ups are Participation rows (plan participation-fold-in): the event item's
+    # frozen maps are never written.
+    assert not hasattr(repo, "set_map_entry") and not hasattr(repo, "set_lineup_entry_field")
 
 
 def test_list_for_public_overview_projects_and_bounds(repo):
     for i in range(4):
-        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, bookers={"u1": {"approved": True}}))
+        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, bookers={"u1": {"approved": True}},
+                          has_details=True))
     repo.create(event("o1", type="other", category="money"))
     repo.create(event("x", account_id="acc2"))
     items = repo.list_for_public_overview("acc1", 3)
     assert len(items) == 3
-    assert set(items[0]) <= {"id", "type", "title", "start_at", "scores", "bookers"}
+    # The overview counts only events with details (core.events.has_details): the marker must be projected. The
+    # per-person facts are Participation rows, never read from the item.
+    assert set(items[0]) == {"id", "type", "title", "start_at", "scores", "has_details"}
     assert {i["type"] for i in repo.list_for_public_overview("acc1")} == {"match"}
+
+
+def test_the_public_overview_counts_the_stored_events_with_details(repo):
+    from core.participation import Op
+    from repositories.participation_repo_ddb import ParticipationRepo
+    from services.participation_service import ParticipationService
+    from services.public_club_service import PublicClubService
+    from tests.services.test_public_club_service import (
+        FakeAccountRepo, FakeMembershipRepo, FakeS3, FakeTournamentRepo, FakeWorkspaceRepo, account,
+    )
+    repo.create(event("m1", account_id="vittoriacd", start="2026-01-10T15:00:00+00:00",
+                      scores={"home": 2, "away": 1}, has_details=True))
+    repo.create(event("m2", account_id="vittoriacd", start="2026-01-11T15:00:00+00:00",
+                      scores={"home": 5, "away": 0}))  # a competition match without details: never counted
+    rows = ParticipationRepo()
+    for person, attended in (("u1", True), ("u2", False)):
+        rows.apply(f"m1#{person}", "vittoriacd", Op(set={"account_id": "vittoriacd", "event_id": "m1",
+                                                          "user_id": person, "attended": attended,
+                                                          "updated_at": NOW}))
+    svc = PublicClubService(
+        account_repo=FakeAccountRepo({"vittoriacd": account()}), membership_repo=FakeMembershipRepo([]),
+        workspace_repo=FakeWorkspaceRepo(1), event_repo=repo, tournament_repo=FakeTournamentRepo([]), s3=FakeS3(),
+        clock=lambda: 1_800_000_000.0, participations=ParticipationService(rows, roster=None, writes=None))
+    stats = svc.get_overview("vittoriacd")["stats"]
+    assert (stats["matchesPlayed"], stats["wins"], stats["goalsFor"]) == (1, 1, 2)
+    assert stats["averageAttendancePct"] == 50.0
 
 
 def test_list_by_account_window_is_bounded_and_tenant_scoped(repo):

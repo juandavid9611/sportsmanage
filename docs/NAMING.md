@@ -70,3 +70,26 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 guided-tour stoplist and fails on any other hit outside the allowlist above. Shrink the allowlist at each release.
 `web/src/utils/no-tour-term.test.js` (`node --test`) does the same for the tracked files of `web/src` (names and
 content; allowlist since R4: `components/walktour/**` and itself; the guided-tour stoplist lines are skipped).
+
+## Retired term: booker(s)
+
+"Booker" was the travel template's word for a person signed up to a tour. On a club event it held the attendance
+record and the stats of a user (the event's `bookers` map), next to the sign-up list (`participants`) and the
+call-up (`lineup`). The participation fold-in makes **Participation** the single stored copy of those facts (one
+row per event and person) and retires the word: code and wire say `participation(s)`, `attendance`, `call-up` /
+`lineup` and `rsvp`; the UI says "Asistencia y estadísticas", "Confirmados", "Convocados sin cuenta", "Titular" /
+"Suplente". Plan: `docs/superpowers/plans/2026-11-25-participation-fold-in.md` (decisions D1 to D11; D9 is the
+naming one).
+
+### What may still say it, and until when
+
+| Until | Paths |
+|---|---|
+| P2 (old wire removed) | the compatibility window: `api/api/events_compat.py`, `api/core/participation_compat.py` and their tests and golden fixtures (`api/tests/fixtures/participation_fold/**`), the old patch body schema `BookerFieldPatch` and the `LineupEntryStatPatch` docstring in `api/api/schemas/`, the `participate`/`patch_booker`/`patch_lineup_entry_stat` wrappers of `EventService`; in the web every file until W1 renames them (`club-event-details-bookers.jsx`, `club-event-details-manual-bookers.jsx`, `patchBooker`, the `label_manual_bookers_*` keys) |
+| C (maps stripped) | the stored attribute name `bookers` in `core/events.py` `RETIRED_ATTRIBUTES` (it keeps the frozen maps off the wire) and in the dev seed (`infra/scripts/dev_seed/`) |
+| C + 30 days | `api/migrations/participation_fold/**` (it reads the old maps and rebuilds them for the rollback) and its tests |
+| R5 of remove-tour-term | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` |
+| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `api/migrations/archive/**`, the future guard itself |
+
+From P2 on, `api/tests/test_no_booker_term.py` (a copy of `test_no_tour_term.py` with `(?i)booker`) and a web grep
+fail on any hit outside this allowlist. Shrink it at each release.

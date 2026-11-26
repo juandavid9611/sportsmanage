@@ -39,12 +39,13 @@ class RosterBulkIn(CamelModel):
 class LineupEntryIn(CamelModel):
     roster_entry_id: str
     called_up: bool
-    status: str = ""                  # 'titular' | 'suplente' | ''
+    lineup_status: str = ""           # 'starter' | 'sub' | '' (validated by core.participation)
+    status: str = ""                  # the old name: 'titular' | 'suplente' | ''; until P2 (lineup_status wins)
     minutes: int = Field(default=0, ge=0, le=300)
 
 
 class LineupIn(CamelModel):
-    entries: list[LineupEntryIn] = Field(max_length=100)
+    entries: list[LineupEntryIn] = Field(max_length=99)  # one transaction: the entries' rows + the event
 
 
 class LineupEntryStatPatch(BaseModel):

@@ -1,6 +1,7 @@
 """The canonical club Event (training, match, other): what the three records of the retired model (calendar event,
 event details, club match) held, in ONE record stored in the `ClubEvent` table (docs/NAMING.md). Pure functions only: attributes, the `/events` wire view, the date and
-type rules, body validation, the RSVP rules, booker and lineup validation.
+type rules, body validation. The per-person facts (sign-ups, attendance, call-up, stats) are Participation rows
+(core/participation.py), not event attributes.
 
 Ids (D3, D4): migrated events keep the read-model id (the details id, "cal_<calendar id>", "cm_<match id>"); new events get a
 uuid4 hex. `calendar_event_id` and `club_match_id` hold the legacy ids (sparse indexes resolve them). Absent values are
@@ -15,13 +16,17 @@ BOGOTA = ZoneInfo("America/Bogota")  # naive dates are club-local
 CAL_PREFIX = "cal_"
 MATCH_PREFIX = "cm_"
 
-# Every attribute of a stored Event (section 2 of the plan).
+# Every attribute of a stored Event (section 2 of the plan). `lineup_saved_at`: when the coach last saved the
+# call-up (a match is "registrada" from then on).
 EVENT_ATTRIBUTES = (
     "id", "account_id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
-    "description", "color", "participants", "bookers", "scores", "images", "services", "content", "tags", "publish",
-    "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id", "has_details",
+    "description", "color", "scores", "images", "services", "content", "tags", "publish",
+    "staff", "opponent", "competition_id", "lineup_saved_at", "calendar_event_id", "club_match_id", "has_details",
     "created_at", "updated_at", "migrated_at", "migration_digest", "app_written_at",
 )
+# The per-person maps the item carried before plan participation-fold-in. They stay on the stored items, frozen and
+# unread (the rollback source), until its release C strips them; nothing writes them and they never reach the wire.
+RETIRED_ATTRIBUTES = ("participants", "bookers", "lineup")
 # Stored only: the tenant and the migration/app write markers never leave the API.
 INTERNAL_ATTRIBUTES = ("account_id", "migrated_at", "migration_digest", "app_written_at")
 # The `/events` wire (D7), snake_case.
@@ -32,7 +37,7 @@ EVENT_TYPES = ("training", "match", "other")
 
 
 class EventValidationError(ValueError):
-    """An event body, RSVP, booker or lineup change that breaks a rule (HTTP 400)."""
+    """An event body that breaks a rule (HTTP 400)."""
 
 
 # ── dates and type ──
@@ -85,12 +90,12 @@ def training_title(start: Any) -> str:
 
 
 def has_details(item: dict[str, Any]) -> bool:
-    """Whether the event has details (bookers, results, images): the stored `has_details` marker, never the id.
+    """Whether the event has details (attendance, results, images): the stored `has_details` marker, never the id.
 
     The copy sets it when the old group had a details record; every event created on the calendar or as details gets
     it, a competition match created without a calendar entry does not, and putting such a match on the calendar sets
-    it (the old code created the details then). The RSVP rule writes bookers only on events that have it, and the
-    readers count only those events, as the old code counted only the details records."""
+    it (the old code created the details then). A sign-up creates an attendance record only on events that have it,
+    and the readers count only those events, as the old code counted only the details records."""
     return item.get("has_details") is True
 
 
@@ -141,8 +146,8 @@ def _scores(value: Any) -> dict[str, int]:
 
 
 def _validate_fields(body: dict[str, Any]) -> dict[str, Any]:
-    """The stored form of the given (non-None) body fields. The bookers change through RSVP and the booker patch,
-    never through a body."""
+    """The stored form of the given (non-None) body fields. The per-person facts change through their own routes
+    (Participation), never through a body."""
     unknown = sorted(set(body) - BODY_FIELDS)
     if unknown:
         raise EventValidationError(f"Unknown event fields: {', '.join(unknown)}.")
@@ -211,7 +216,7 @@ def _service_category(category: Any) -> Any:
 def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
               has_details: bool = True) -> dict[str, Any]:
     """A new Event item from a create body. Needs a workspace, a title and a start; fills the defaults every old
-    event got (draft, no scores yet, services from the group and category, empty RSVP and booker maps)."""
+    event got (draft, no scores yet, services from the group and category)."""
     fields = _validate_fields(body)
     fields["type"] = event_type(fields.get("category"))  # no category: type other, no category stored (as before)
     if fields["type"] == "training":
@@ -228,8 +233,6 @@ def new_event(body: dict[str, Any], *, event_id: str, account_id: str, now: str,
     item: dict[str, Any] = {
         "type": event_type(category),
         "all_day": False,
-        "participants": {},
-        "bookers": {},
         "scores": {"home": 0, "away": 0},
         "images": [],
         "services": _dedup([SERVICE_BY_GROUP.get(fields["workspace_id"]), _service_category(category)]),
@@ -276,164 +279,3 @@ def update_fields(body: dict[str, Any], existing: dict[str, Any]) -> dict[str, A
         if generated != existing.get("title"):
             fields["title"] = generated
     return fields
-
-
-# ── RSVP (POST /events/{id}/participate; the old CalendarService.participate rules) ──
-
-# Booker fields an admin records after the match. A booker holding any of them is match history.
-BOOKER_RECORDED_FIELDS = ("goals", "assists", "yellowCard", "redCard", "mvp", "late")
-
-
-def booker_has_recorded_data(booker: dict[str, Any] | None) -> bool:
-    return any((booker or {}).get(field) for field in BOOKER_RECORDED_FIELDS)
-
-
-def new_booker(user_id: str, name: str) -> dict[str, Any]:
-    """The booker a sign-up creates (exactly the old shape; `avatarUrl` is re-derived by readers)."""
-    return {"id": user_id, "name": name, "avatarUrl": None, "guests": 1, "approved": True, "late": False,
-            "yellowCard": False, "redCard": False, "mvp": False, "goals": 0, "assists": 0}
-
-
-MapOp = tuple[str, str, Any]  # (map attribute, key, value); value None = remove the key
-
-
-def apply_rsvp(item: dict[str, Any], user: dict[str, Any], value: bool) -> list[MapOp]:
-    """The map changes of one RSVP, as atomic per-key operations:
-
-    - signing up adds the user to `participants` and, when the event has details, creates his booker once (an
-      existing booker is never reset);
-    - withdrawing removes him from `participants`, and removes his booker ONLY if nothing was recorded on it
-      (goals, assists, cards, mvp, late): a withdrawal never erases match history;
-    - signing up twice or withdrawing when not signed up changes nothing.
-    """
-    user_id, user_name = (user or {}).get("sub"), (user or {}).get("name")
-    if not user_id or not user_name:
-        raise EventValidationError("User ID and User Name must be provided.")
-    participants = item.get("participants") if isinstance(item.get("participants"), dict) else {}
-    bookers = item.get("bookers") if isinstance(item.get("bookers"), dict) else {}
-    ops: list[MapOp] = []
-    if value is True:
-        if user_id not in participants:
-            ops.append(("participants", user_id, user_name))
-        if has_details(item) and user_id not in bookers:
-            ops.append(("bookers", user_id, new_booker(user_id, user_name)))
-    elif value is False:
-        if user_id in participants:
-            ops.append(("participants", user_id, None))
-        if has_details(item) and user_id in bookers and not booker_has_recorded_data(bookers[user_id]):
-            ops.append(("bookers", user_id, None))
-    return ops
-
-
-def apply_map_ops(item: dict[str, Any], ops: Iterable[MapOp]) -> dict[str, Any]:
-    """`item` after the map operations (a new dict; the input is not changed)."""
-    out = dict(item)
-    for map_name, key, value in ops:
-        current = dict(out[map_name]) if isinstance(out.get(map_name), dict) else {}
-        if value is None:
-            current.pop(key, None)
-        else:
-            current[key] = value
-        out[map_name] = current
-    return out
-
-
-# ── booker fields (PATCH /events/{id}/bookers/{user_id}; the old booker patch rules) ──
-
-BOOKER_BOOL_FIELDS = frozenset({"approved", "late", "yellowCard", "redCard", "mvp"})
-BOOKER_INT_FIELDS = frozenset({"goals", "assists"})
-
-
-def _parse_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in {"true", "1", "yes", "y", "t"}
-    if isinstance(value, (int, float)):
-        return bool(value)
-    return False
-
-
-def booker_field(item: dict[str, Any], user_id: str, name: str, value: Any) -> tuple[str, Any]:
-    """Validate one booker field patch; returns (field, parsed value). The booker must exist."""
-    bookers = item.get("bookers") if isinstance(item.get("bookers"), dict) else {}
-    if user_id not in bookers:
-        raise EventValidationError(f"Booker {user_id} not found in event {item.get('id')}")
-    if name in BOOKER_BOOL_FIELDS:
-        return name, _parse_bool(value)
-    if name in BOOKER_INT_FIELDS:
-        try:
-            return name, int(value)
-        except (TypeError, ValueError):
-            raise EventValidationError(f"Invalid integer value for {name}: {value}")
-    raise EventValidationError(f"Property {name} not found")
-
-
-# ── lineup (PUT/PATCH /events/{id}/lineup; moved from services/club_tournament_service.py) ──
-
-LINEUP_STATUSES = ("titular", "suplente", "")
-# Per-player match stats on a lineup entry. Keys are the wire (camelCase) names used by the PATCH body; values are
-# the snake_case names stored on the entry.
-LINEUP_STAT_COUNTERS = {"goals": "goals", "assists": "assists"}
-LINEUP_STAT_FLAGS = {"mvp": "mvp", "late": "late", "yellowCard": "yellow_card", "redCard": "red_card"}
-LINEUP_STAT_KEYS = (*LINEUP_STAT_COUNTERS.values(), *LINEUP_STAT_FLAGS.values())
-MAX_STAT_COUNT = 99
-
-
-def parse_lineup_stat(name: str, value: str) -> tuple[str, int | bool]:
-    """Validate one stat patch. Returns the stored key and the parsed value."""
-    if name in LINEUP_STAT_COUNTERS:
-        try:
-            count = int(str(value).strip())
-        except (TypeError, ValueError):
-            raise EventValidationError(f"Invalid integer value for {name}: {value}")
-        if not 0 <= count <= MAX_STAT_COUNT:
-            raise EventValidationError(f"{name} must be between 0 and {MAX_STAT_COUNT}")
-        return LINEUP_STAT_COUNTERS[name], count
-    if name in LINEUP_STAT_FLAGS:
-        flag = str(value).strip().lower()
-        if flag not in ("true", "false"):
-            raise EventValidationError(f"Invalid boolean value for {name}: {value}")
-        return LINEUP_STAT_FLAGS[name], flag == "true"
-    raise EventValidationError(f"Property {name} not found")
-
-
-def validate_lineup(
-    entries: list[dict[str, Any]],
-    roster_ids: set[str],
-    existing_entries: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
-    """Check lineup entries against the competition roster and return them normalized. A lineup save never writes
-    stats: it carries over whatever the previous lineup stored for the same roster entry, so the call-up editor
-    can't wipe or overwrite goals/cards."""
-    previous = {e["roster_entry_id"]: e for e in existing_entries or []}
-    seen: set[str] = set()
-    out = []
-    for e in entries:
-        rid = e["roster_entry_id"]
-        if rid not in roster_ids:
-            raise EventValidationError(f"Roster entry {rid} does not belong to this tournament")
-        if rid in seen:
-            raise EventValidationError(f"Roster entry {rid} appears more than once in the lineup")
-        seen.add(rid)
-        status = e.get("status") or ""
-        if status not in LINEUP_STATUSES:
-            raise EventValidationError(f"Invalid lineup status '{status}'")
-        entry = {
-            "roster_entry_id": rid,
-            "called_up": bool(e["called_up"]),
-            "status": status,
-            "minutes": int(e.get("minutes") or 0),
-        }
-        entry.update({k: previous[rid][k] for k in LINEUP_STAT_KEYS if rid in previous and k in previous[rid]})
-        out.append(entry)
-    return out
-
-
-def lineup_entry_index(item: dict[str, Any], roster_entry_id: str) -> int:
-    """The position of a called-up player's entry in the event's lineup (the stat patch writes that index only)."""
-    entries = (item.get("lineup") or {}).get("entries", [])
-    index = next((i for i, e in enumerate(entries) if e["roster_entry_id"] == roster_entry_id), None)
-    if index is None or not entries[index].get("called_up"):
-        raise EventValidationError("Player is not called up in this match")
-    return index

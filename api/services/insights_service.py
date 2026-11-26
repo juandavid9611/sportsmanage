@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from core.events import has_details
-from core.participation import is_booker_row
+from core.participation import is_attendance_record
 from core.insights import (
     ScopeError, Scope, player_competitive, player_training, resolve_scope, team_competitive, team_training, window_events,
 )
@@ -47,10 +47,10 @@ class InsightsService:
         now = self._clock()
         events = self._window_events(pillar, account_id, now, days, scope)
         if scope.kind == "self":
-            rows = [r for r in self._participations.list_by_user(user_id, account_id) if is_booker_row(r)]
+            rows = [r for r in self._participations.list_by_user(user_id, account_id) if is_attendance_record(r)]
             cards = self._self_cards(pillar, user_id, events, rows)
         else:
-            rows = [r for r in self._participations.list_by_account(account_id) if is_booker_row(r)]
+            rows = [r for r in self._participations.list_by_account(account_id) if is_attendance_record(r)]
             cards = self._team_cards(pillar, events, rows, account_id, scope)
         return _plain({
             "pillar": pillar,

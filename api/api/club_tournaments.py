@@ -36,12 +36,15 @@ router = APIRouter(
 
 
 def _run(fn, what: str = "Tournament"):
-    """Map service errors to HTTP: invalid input 400, missing 404."""
+    """Map service errors to HTTP: invalid input 400, missing 404, a lost race on the call-ups 409."""
     from services.event_writes import WritesFrozen
+    from services.participation_service import ParticipationConflict
     try:
         result = fn()
     except WritesFrozen as e:  # a cascade into the competition's match events during the migration freeze
         raise HTTPException(status_code=503, detail=e.detail)
+    except ParticipationConflict as e:  # a cascade into the call-ups lost a race twice
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if result is None or result is False:

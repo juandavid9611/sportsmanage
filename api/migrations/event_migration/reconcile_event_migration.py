@@ -21,7 +21,10 @@ from migrations.event_migration import common  # noqa: E402
 from migrations.event_migration.migrate_events import load  # noqa: E402
 
 # Set by the copy or by the app, never derived from the sources.
-_NOT_COMPARED = {"migrated_at", "updated_at", "app_written_at", "created_at"}  # created_at: "now" without a source one
+# lineup_saved_at: written by the participation fold from `lineup.saved_at` (compared through the map);
+# participation_reversed_since: the mark of the fold's rollback (participation_fold/reverse_model.py).
+_NOT_COMPARED = {"migrated_at", "updated_at", "app_written_at", "created_at",  # created_at: "now" without a source one
+                 "lineup_saved_at", "participation_reversed_since", "participation_reversed_at"}
 
 
 def _plain(value):

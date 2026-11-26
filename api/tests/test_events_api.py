@@ -17,11 +17,20 @@ class FakeEvents:
     def __init__(self, result=None, error=None):
         self.result, self.error, self.calls = result or {"items": [], "next_cursor": None}, error, []
 
-    def list_events(self, account_id, workspace_id, **kwargs):
-        self.calls.append((account_id, workspace_id, kwargs))
+    def list_events(self, account_id, workspace_id, **kwargs):  # with include=participations
+        self.calls.append((account_id, workspace_id, {**kwargs, "include": "participations"}))
         if self.error:
             raise self.error
         return self.result
+
+    def list_page(self, account_id, workspace_id, **kwargs):  # without include: the compat window
+        self.calls.append((account_id, workspace_id, kwargs))
+        if self.error:
+            raise self.error
+        return self.result["items"], {}, self.result["next_cursor"]
+
+    def view(self, item, rows=None, *, participations=True):
+        return dict(item)
 
 
 class FakeAccountSvc:
@@ -73,12 +82,17 @@ def build(svc, memberships=None, account=None, guarded=False):
 
 def test_since_is_optional_and_the_query_passes_through():
     svc = FakeEvents({"items": [{"id": "t1"}], "next_cursor": "abc"})
-    res = build(svc).get("/events", params={"workspace_id": "ws1"})
+    res = build(svc).get("/events", params={"workspace_id": "ws1", "include": "participations"})
     assert res.status_code == 200 and res.json() == {"items": [{"id": "t1"}], "next_cursor": "abc"}
-    build(svc).get("/events", params={"workspace_id": "ws1", "since": "2026-11-25", "until": "2026-12-01",
-                                      "type": "match", "competition_id": "ct1", "limit": 5, "cursor": "c"})
-    assert svc.calls[-1] == (ACC, "ws1", {"since": "2026-11-25", "until": "2026-12-01", "type": "match",
-                                           "competition_id": "ct1", "limit": 5, "cursor": "c"})
+    query = {"since": "2026-11-25", "until": "2026-12-01", "type": "match", "competition_id": "ct1", "limit": 5,
+             "cursor": "c"}
+    build(svc).get("/events", params={"workspace_id": "ws1", **query, "include": "participations"})
+    assert svc.calls[-1] == (ACC, "ws1", {**query, "include": "participations"})
+    # Without include: the same query, the old maps of the compat window instead of the people.
+    res = build(svc).get("/events", params={"workspace_id": "ws1", **query})
+    assert svc.calls[-1] == (ACC, "ws1", query)
+    assert res.json() == {"items": [{"id": "t1", "participants": {}, "bookers": {}}], "next_cursor": "abc"}
+    assert build(svc).get("/events", params={"workspace_id": "ws1", "include": "people"}).status_code == 422
 
 
 def test_a_member_of_workspace_a_cannot_read_workspace_b():
@@ -131,7 +145,11 @@ def test_the_app_serves_the_canonical_event_routes_and_no_legacy_ones():
     import app as app_module
     paths = {(m, r.path) for r in app_module.app.routes for m in getattr(r, "methods", ())}
     for route in (("GET", "/events"), ("POST", "/events"), ("PUT", "/events/{event_id}"),
-                  ("PUT", "/events/{event_id}/lineup")):
+                  ("PUT", "/events/{event_id}/lineup"), ("GET", "/events/{event_id}/participations"),
+                  ("PATCH", "/events/{event_id}/participations/{person_id}"),
+                  # the old wire's patch routes (api/events_compat.py), until P2
+                  ("PATCH", "/events/{event_id}/bookers/{user_id}"),
+                  ("PATCH", "/events/{event_id}/lineup/{roster_entry_id}")):
         assert route in paths, route
     # R4 removed the retired model's routes (calendar, details, club-tournament matches); a re-added old prefix
     # also fails tests/test_product_routes.py (it is no longer classified).

@@ -298,16 +298,22 @@ def test_coach_of_two_workspaces_measures_members_against_their_own_workspace_se
     assert by_id["u4"]["total"] == 1 and by_id["u4"]["pct"] == 0   # active only in ws2, never showed up
 
 
-def test_rows_of_other_sources_never_count():
-    events = [event("m1", scores={"home": 1, "away": 0})]
-    rows = [row("m1", "me", goals=1), {**row("m1", "me", goals=5), "source": "lineup"}]
+def _not_a_record(r):
+    """A row that is not an attendance record (a call-up or a sign-up only): no `attended`."""
+    return {k: v for k, v in r.items() if k != "attended"}
+
+
+def test_rows_that_are_not_attendance_records_never_count():
+    events = [event("m1", scores={"home": 1, "away": 0}), event("m2", scores={"home": 0, "away": 2})]
+    rows = [row("m1", "me", goals=1), _not_a_record(row("m2", "me", goals=5, called_up=True, roster_entry_id="r1"))]
     svc, parts, _u, _m = build([membership("user")], events, rows, player=True)
     assert svc.get("competitive", user_id="me", account_id="acc1")["cards"][0]["stats"]["goals"] == 1
 
 
-def test_team_scope_ignores_rows_of_other_sources():
+def test_team_scope_ignores_guests_and_rows_that_are_not_attendance_records():
     events = [event("m1", scores={"home": 3, "away": 1})]
-    rows = [row("m1", "u1", goals=3), {**row("m1", "u2", goals=7), "source": "lineup"}]
+    rows = [row("m1", "u1", goals=3), _not_a_record(row("m1", "u2", goals=7, rsvp="yes")),
+            {**_not_a_record(row("m1", "guest#r2", goals=9, called_up=True)), "guest": True}]
     svc, _, _, _m = build([membership("coach", "ws1")], events, rows)
     cards = {c["id"]: c for c in svc.get("competitive", user_id="c", account_id="acc1")["cards"]}
     assert [r["userId"] for r in cards["top_scorers"]["rows"]] == ["u1"]

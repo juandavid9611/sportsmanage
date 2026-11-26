@@ -49,11 +49,19 @@ One canonical `Event` per club event (training, match, other) in the `ClubEvent`
 storage in `repositories/event_repo_ddb.py` (`EventRepo`, `resolve` also accepts legacy calendar and match ids),
 reads and writes in `services/event_service.py` (`EventService`), routes in `api/events.py` (`/events`, snake_case).
 - Every event write checks `EventWrites` (`EVENT_WRITES=frozen` answers 503 during the migration freeze).
-- After each write `EventService` runs the Participation hooks (`ParticipationSync`, `EventLineupSync`) with the
-  stored event before and after; they never fail the request.
+- The per-person facts of an event (sign-up, attendance, call-up, stats) are `Participation` rows, one per event
+  and person (`core/participation.py` rules, `services/participation_service.py`, `repositories/participation_repo_ddb.py`):
+  `GET /events/{id}/participations`, `PATCH /events/{id}/participations/{person_id}`, `include=participations` on
+  the event views. The readers (users analytics, votation, public overview, insights) count only attendance
+  records (`core.participation.is_attendance_record`). Until P2 of `docs/superpowers/plans/2026-11-25-participation-fold-in.md`,
+  `api/events_compat.py` also serves the old `participants`/`bookers`/`lineup` wire (WARNING `legacy event wire served`).
 - The old calendar, details and club-match routes were removed in R4: `/events` is the only event API (old ids
   still resolve through `EventRepo.resolve`).
 - `migrations/event_migration/` is the one-off copy into `ClubEvent` and its tooling (deleted in R5).
+- `migrations/participation_fold/` folds the frozen event maps into the rows and holds the cutover tooling:
+  `export_tables.py`, `fold_participation.py` (dry run; `--execute` only while `EVENT_WRITES=frozen`),
+  `reconcile_fold.py`, `verify_fold.py`, `reverse_fold.py`, `lambda_env.py` (checked freeze/unfreeze). Runbook: `docs/runbooks/participation-fold-cutover.md`.
+  Never touch prod tables outside the owner's freeze; exports and reports go to `~/sportsmanage-exports/`.
 - Guards: `tests/test_no_old_tables.py` (no code reads the retired tables or their switches) and
   `tests/test_no_tour_term.py` (the retired term stays out of the code; allowlist and history in `docs/NAMING.md`).
 

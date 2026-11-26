@@ -1,21 +1,20 @@
 """core/events.py: the canonical Event rules, one test per rule, ported from the tests of the old sources
 (test_events_core, services/test_calendar_participate, the old participation hook tests,
-services/test_club_tournament_service)."""
+services/test_club_tournament_service). The sign-up, attendance and call-up rules moved to the Participation rows:
+tests/test_participation_core.py."""
 from decimal import Decimal
 
 import pytest
 
 from core.events import (
     CATEGORIES, training_title,
-    EVENT_ATTRIBUTES, INTERNAL_ATTRIBUTES, WIRE_FIELDS, EventValidationError, apply_map_ops, apply_rsvp, booker_field,
-    event_type, has_details, lineup_entry_index, new_booker, new_event, parse_lineup_stat, public_view, to_utc_iso,
-    update_fields, validate_lineup,
+    EVENT_ATTRIBUTES, INTERNAL_ATTRIBUTES, RETIRED_ATTRIBUTES, WIRE_FIELDS, EventValidationError, event_type,
+    has_details, new_event, public_view, to_utc_iso, update_fields,
 )
 
 NOW = "2026-11-24T10:00:00+00:00"
 START_MS, END_MS = 1764000000000, 1764007200000
 START, END = "2025-11-24T16:00:00+00:00", "2025-11-24T18:00:00+00:00"
-USER = {"sub": "user-1", "name": "Franco Test"}
 
 
 # ── attributes and wire ──
@@ -23,18 +22,21 @@ USER = {"sub": "user-1", "name": "Franco Test"}
 def test_the_wire_is_d7_and_never_carries_internal_attributes():
     assert WIRE_FIELDS == (
         "id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
-        "description", "color", "participants", "bookers", "scores", "images", "services", "content", "tags",
-        "publish", "staff", "opponent", "competition_id", "lineup", "calendar_event_id", "club_match_id",
+        "description", "color", "scores", "images", "services", "content", "tags",
+        "publish", "staff", "opponent", "competition_id", "lineup_saved_at", "calendar_event_id", "club_match_id",
         "has_details", "created_at", "updated_at")
     assert set(EVENT_ATTRIBUTES) == set(WIRE_FIELDS) | set(INTERNAL_ATTRIBUTES)
+    assert RETIRED_ATTRIBUTES == ("participants", "bookers", "lineup") and not set(RETIRED_ATTRIBUTES) & set(
+        EVENT_ATTRIBUTES)
 
 
-def test_public_view_drops_tenant_markers_and_foreign_attributes_and_turns_decimals_into_numbers():
+def test_public_view_drops_tenant_markers_the_retired_maps_and_foreign_attributes_and_turns_decimals_into_numbers():
     item = {"id": "e1", "account_id": "acc1", "migrated_at": NOW, "migration_digest": "x", "app_written_at": NOW,
             "archived": True, "title": "vs Rojos", "scores": {"home": Decimal("2"), "away": Decimal("1.5")},
-            "bookers": {"u1": {"goals": Decimal("3")}}, "images": ["k"], "location": None}
+            "bookers": {"u1": {"goals": Decimal("3")}}, "participants": {"u1": "Ana"}, "lineup": {"entries": []},
+            "lineup_saved_at": NOW, "images": ["k"], "location": None}
     assert public_view(item) == {"id": "e1", "title": "vs Rojos", "scores": {"home": 2, "away": 1.5},
-                                 "bookers": {"u1": {"goals": 3}}, "images": ["k"]}
+                                 "lineup_saved_at": NOW, "images": ["k"]}
 
 
 # ── dates and type (ported from test_events_core) ──
@@ -170,7 +172,7 @@ def test_a_new_event_gets_the_old_defaults_and_the_write_markers():
     assert item == {
         "id": "e1", "account_id": "acc1", "workspace_id": "ws1", "type": "match", "category": "match",
         "title": "vs Rojos", "start_at": START, "end_at": END, "all_day": False, "location": "Cancha 1",
-        "participants": {}, "bookers": {}, "scores": {"home": 0, "away": 0}, "images": [], "services": ["match"],
+        "scores": {"home": 0, "away": 0}, "images": [], "services": ["match"],
         "content": "", "tags": [], "publish": "draft", "staff": [], "created_at": NOW, "updated_at": NOW,
         "app_written_at": NOW, "has_details": True}
 
@@ -188,7 +190,8 @@ def test_create_needs_a_workspace_a_title_and_a_start():
 
 
 def test_create_rejects_unknown_fields_so_a_body_never_writes_ids_or_maps_it_does_not_own():
-    for field in ("id", "account_id", "participants", "lineup", "app_written_at", "calendar_event_id"):
+    for field in ("id", "account_id", "participants", "lineup", "lineup_saved_at", "app_written_at",
+                  "calendar_event_id"):
         with pytest.raises(EventValidationError, match="Unknown"):
             new_event(body(**{field: "x"}), event_id="e", account_id="a", now=NOW)
 
@@ -267,169 +270,3 @@ def test_update_checks_the_window_against_the_stored_dates_and_refuses_an_empty_
         update_fields({"title": "  "}, EXISTING)
     assert update_fields({"category": "training"}, EXISTING) == {
         "category": "training", "type": "training", "title": "Entrenamiento Lunes 24 de Noviembre de 2025 - 11:00 AM"}
-
-
-# ── RSVP (ported from services/test_calendar_participate and the old participation hook tests) ──
-
-def event(participants=None, bookers=None, event_id="e1"):
-    return {"id": event_id, "participants": participants or {}, "bookers": bookers or {}, "has_details": True}
-
-
-def booker(**over):
-    base = new_booker("user-1", "Franco Test")
-    base.update(over)
-    return base
-
-
-def rsvp(item, value):
-    return apply_map_ops(item, apply_rsvp(item, USER, value))
-
-
-def test_sign_up_adds_the_participant_and_a_default_booker():
-    after = rsvp(event(), True)
-    assert after["participants"] == {"user-1": "Franco Test"}
-    assert after["bookers"]["user-1"] == {"id": "user-1", "name": "Franco Test", "avatarUrl": None, "guests": 1,
-                                          "approved": True, "late": False, "yellowCard": False, "redCard": False,
-                                          "mvp": False, "goals": 0, "assists": 0}
-
-
-def test_signing_up_twice_does_not_duplicate_or_reset_stats():
-    item = event({"user-1": "Franco Test"}, {"user-1": booker(goals=2, assists=1, mvp=True)})
-    assert apply_rsvp(item, USER, True) == []
-
-
-def test_a_migrated_match_with_the_marker_gets_bookers_whatever_its_id():
-    assert ("bookers", "user-1", new_booker("user-1", "Franco Test")) in apply_rsvp(
-        {"id": "cm_m1", "participants": {}, "has_details": True}, USER, True)
-
-
-def test_an_event_without_details_only_records_the_participant():
-    item = {"id": "cal_c1", "participants": {}}
-    assert apply_rsvp(item, USER, True) == [("participants", "user-1", "Franco Test")]
-    assert apply_rsvp({"id": "cal_c1", "participants": {"user-1": "x"}}, USER, False) == [
-        ("participants", "user-1", None)]
-
-
-def test_a_participant_without_a_booker_gets_one_on_sign_up():
-    assert apply_rsvp(event({"user-1": "Franco Test"}), USER, True) == [
-        ("bookers", "user-1", new_booker("user-1", "Franco Test"))]
-
-
-def test_a_user_without_id_or_name_is_rejected():
-    for user in ({"sub": "user-1"}, {"name": "x"}, {}, None):
-        with pytest.raises(EventValidationError):
-            apply_rsvp(event(), user, True)
-
-
-def test_withdrawing_removes_an_untouched_booker():
-    after = rsvp(event({"user-1": "Franco Test", "user-2": "Otro"},
-                       {"user-1": booker(), "user-2": booker(id="user-2")}), False)
-    assert after["participants"] == {"user-2": "Otro"} and list(after["bookers"]) == ["user-2"]
-
-
-@pytest.mark.parametrize("field,value", [("goals", 1), ("assists", 3), ("yellowCard", True), ("redCard", True),
-                                         ("mvp", True), ("late", True)])
-def test_a_withdrawn_user_keeps_a_booker_with_recorded_data(field, value):
-    after = rsvp(event({"user-1": "Franco Test"}, {"user-1": booker(**{field: value})}), False)
-    assert "user-1" not in after["participants"] and after["bookers"]["user-1"][field] == value
-
-
-def test_withdrawing_when_not_signed_up_changes_nothing():
-    assert apply_rsvp(event({}, {"user-2": booker(id="user-2")}), USER, False) == []
-
-
-def test_signing_up_again_after_a_kept_withdrawal_keeps_the_stats():
-    after = rsvp(rsvp(event({"user-1": "Franco Test"}, {"user-1": booker(goals=4)}), False), True)
-    assert after["participants"]["user-1"] == "Franco Test" and after["bookers"]["user-1"]["goals"] == 4
-
-
-def test_missing_or_malformed_maps_count_as_empty_and_the_input_is_not_changed():
-    item = {"id": "e1", "participants": "broken", "has_details": True}
-    after = rsvp(item, True)
-    assert after["participants"] == {"user-1": "Franco Test"} and "user-1" in after["bookers"]
-    assert item == {"id": "e1", "participants": "broken", "has_details": True}
-
-
-# ── booker fields (ported from the old booker patch) ──
-
-def test_booker_flags_are_parsed_leniently_like_the_old_patch():
-    item = event(bookers={"u1": booker()})
-    assert booker_field(item, "u1", "yellowCard", "true") == ("yellowCard", True)
-    assert booker_field(item, "u1", "late", "Yes") == ("late", True)
-    assert booker_field(item, "u1", "mvp", "0") == ("mvp", False)
-    assert booker_field(item, "u1", "approved", "nope") == ("approved", False)
-
-
-def test_booker_counters_must_be_integers():
-    item = event(bookers={"u1": booker()})
-    assert booker_field(item, "u1", "goals", "2") == ("goals", 2)
-    with pytest.raises(EventValidationError):
-        booker_field(item, "u1", "assists", "dos")
-
-
-def test_a_booker_patch_needs_an_existing_booker_and_a_known_property():
-    item = event(bookers={"u1": booker()})
-    with pytest.raises(EventValidationError, match="not found"):
-        booker_field(item, "u2", "goals", "1")
-    with pytest.raises(EventValidationError, match="Property"):
-        booker_field(item, "u1", "name", "x")
-
-
-# ── lineup (ported from services/test_club_tournament_service) ──
-
-ROSTER = {"r1", "r2", "r3"}
-
-
-def test_validate_lineup_normalizes_entries():
-    out = validate_lineup([{"roster_entry_id": "r1", "called_up": True, "status": "titular", "minutes": 90},
-                           {"roster_entry_id": "r2", "called_up": False}], ROSTER)
-    assert out == [{"roster_entry_id": "r1", "called_up": True, "status": "titular", "minutes": 90},
-                   {"roster_entry_id": "r2", "called_up": False, "status": "", "minutes": 0}]
-    assert validate_lineup([], ROSTER) == []
-
-
-def test_validate_lineup_rejects_unknown_duplicate_and_bad_status():
-    for entries in ([{"roster_entry_id": "zzz", "called_up": True}],
-                    [{"roster_entry_id": "r1", "called_up": True}, {"roster_entry_id": "r1", "called_up": True}],
-                    [{"roster_entry_id": "r1", "called_up": True, "status": "capitan"}]):
-        with pytest.raises(EventValidationError):
-            validate_lineup(entries, ROSTER)
-
-
-def test_stats_survive_a_lineup_save_and_a_new_entry_gets_none():
-    previous = [{"roster_entry_id": "r1", "called_up": True, "goals": 2, "yellow_card": True}]
-    out = validate_lineup([{"roster_entry_id": "r1", "called_up": True, "status": "titular", "goals": 99,
-                            "assists": 99}, {"roster_entry_id": "r2", "called_up": True}], ROSTER, previous)
-    assert out[0]["goals"] == 2 and out[0]["yellow_card"] is True and "assists" not in out[0]
-    assert set(out[1]) == {"roster_entry_id", "called_up", "status", "minutes"}
-
-
-def test_parse_lineup_stat_counters_and_flags():
-    assert parse_lineup_stat("goals", "3") == ("goals", 3)
-    assert parse_lineup_stat("assists", "0") == ("assists", 0)
-    assert parse_lineup_stat("yellowCard", "true") == ("yellow_card", True)
-    assert parse_lineup_stat("redCard", "False") == ("red_card", False)
-    assert parse_lineup_stat("mvp", "true") == ("mvp", True)
-
-
-def test_parse_lineup_stat_rejects_bad_values_and_properties():
-    for bad in ("-1", "1.5", "", "abc", "100"):
-        with pytest.raises(EventValidationError):
-            parse_lineup_stat("goals", bad)
-    with pytest.raises(EventValidationError):
-        parse_lineup_stat("mvp", "maybe")
-    for name in ("approved", "minutes", "yellow_card", ""):
-        with pytest.raises(EventValidationError):
-            parse_lineup_stat(name, "1")
-
-
-def test_lineup_entry_index_needs_a_called_up_player():
-    item = {"lineup": {"saved_at": "x", "entries": [{"roster_entry_id": "r1", "called_up": False},
-                                                    {"roster_entry_id": "r2", "called_up": True}]}}
-    assert lineup_entry_index(item, "r2") == 1
-    for rid in ("r1", "zzz"):
-        with pytest.raises(EventValidationError):
-            lineup_entry_index(item, rid)
-    with pytest.raises(EventValidationError):
-        lineup_entry_index({"lineup": None}, "r2")
-

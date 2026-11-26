@@ -296,3 +296,28 @@ def test_conflict_key_and_counts():
     plan = build([match()])
     assert plan.counts["conflict_pairs"] == 1 and plan.counts["conflict_fields"] == 1
     assert plan.counts["review_fields"] == 1 and plan.counts["events"] == 1
+
+
+# ── what the fold deletes or renders differently, listed for the owner ──
+
+def test_a_lineup_row_that_drifted_from_its_map_entry_is_listed():
+    from migrations.participation_fold.legacy_rows import plan_lineup_rows
+    item = match()
+    mirrored = plan_lineup_rows({"id": "m1", "account_id": "acc1", "lineup": item["lineup"], "tournament_id": "ct1"},
+                                ROSTER, "e_match", "2026-01-01T00:00:00+00:00")
+    clean = build([item], mirrored)
+    assert clean.notes["lineup_row_drift"] == []
+    drifted = [dict(r) for r in mirrored]
+    drifted[0]["goals"] = 7
+    drifted[1]["note"] = "only here"  # an attribute the old mirror never wrote
+    stray = {**mirrored[1], "id": "lineup#m1#r_old", "roster_entry_id": "r_old"}
+    plan = build([item], drifted + [stray])
+    assert plan.notes["lineup_row_drift"] == [f"{drifted[0]['id']} fields=['goals']",
+                                              f"{drifted[1]['id']} fields=['extra:note']",
+                                              "lineup#m1#r_old fields=['no_lineup_entry']"]
+    assert fm.digest(build([item], drifted)) == fm.digest(clean)  # a note only: the plan and its digest are the same
+
+
+def test_an_attendance_entry_whose_id_is_not_its_user_is_listed():
+    plan = build([event("e1", bookers={"u1": booker("Ana", id="u1"), "u2": booker("Beto", id="someone")})])
+    assert plan.notes["attendance_id_mismatch"] == ["e1#u2"]

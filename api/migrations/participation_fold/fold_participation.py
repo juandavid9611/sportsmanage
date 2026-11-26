@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fold the per-person event data into one Participation row per (event, person) (plan participation-fold-in,
-P0.4). In P0 this is a DRY RUN only: it never writes a table.
+P0.4 and P1.7). A DRY RUN by default: it never writes a table without --execute.
 
   1. prints the table names (exit 2 when one is missing, they mix dev and prod, or do not match --env);
   2. point-in-time recovery must be ENABLED on ClubEvent, Participation, ClubRosterEntry, ClubTournament (exit 3);
@@ -8,11 +8,24 @@ P0.4). In P0 this is a DRY RUN only: it never writes a table.
   4. prints counts, note lists and conflicts: ids, field names and counts only, never names or values;
   5. with --report <dir> (a 0700 folder outside the repo) writes, 0600: conflicts.md (the owner's review, in
      Spanish), decisions.json (a template: "booker" for every conflicting pair) and plan.json (the full plan).
-`--execute` is refused (exit 2): it is available from P1.
-Exit codes: 0 ok, 2 environment or report folder refused, 3 PITR not enabled.
+With --decisions <decisions.json> the plan (and its digest) uses the owner's decisions; the pairs without one are
+listed. The digest to give to --execute is the one of the frozen dry run WITH the same decisions file.
+
+--execute --decisions <file> --function <API Lambda> --expect-digest <sha> --i-have-owner-ok writes the plan, and
+refuses unless: the owner's OK is given (exit 2),
+the Lambda has EVENT_WRITES=frozen (exit 4) and serves these ClubEvent and Participation tables (exit 2), every
+conflict pair has a decision (exit 5), and the fresh plan's digest equals --expect-digest (exit 1). It writes with
+8 threads (one boto3 session each): row updates and creates first, then the event writes (lineup_saved_at), the
+deletes last; every write is conditioned on the item as read, so it never overwrites an app write (a failed
+condition is listed, exit 1). It prints the counts and a final `done digest=<sha>`. A rerun writes only what is
+left: after a complete run the fresh plan is empty (its digest differs: take it from a new dry run).
+Exit codes: 0 ok, 1 digest changed or writes not applied, 2 environment or report folder refused, 3 PITR not
+enabled, 4 not frozen, 5 decisions missing or invalid.
 
 Usage (table names exported in the shell):
     python -m migrations.participation_fold.fold_participation --env prod --report ~/sportsmanage-exports/prod-<ts>
+    python -m migrations.participation_fold.fold_participation --env prod --decisions decisions.json \
+        --execute --function jmanage-api-prod --expect-digest <sha> --i-have-owner-ok
 """
 import argparse
 import json
@@ -186,17 +199,59 @@ def _print_plan(plan: fold_model.FoldPlan, digest: str) -> None:
     print(f"digest={digest}")
 
 
-def run(env: str, *, report: str | None = None, execute: bool = False, now: str | None = None) -> int:
-    if execute:
-        print("ABORT: --execute is available from P1; this release is a dry run only.")
-        return common.EXIT_ENV
+def execute_plan(plan: fold_model.FoldPlan, names: dict[str, str], stored_rows: dict[str, dict],
+                 stored_events: dict[str, dict]) -> dict[str, dict[str, list[str]]]:
+    """Write the plan: updates and creates first, then the event writes (`lineup_saved_at`), deletes last. Every
+    write is conditioned on the item as read (or `attribute_not_exists(id)` for a create), so it never overwrites
+    an app write; a failed condition is a `conflict` and nothing is written for that item."""
+    rows_table, events_table = names["Participation"], names["ClubEvent"]
+    first = [(u["id"], "update", common.update_kwargs(u["id"], u["set"], u["remove"], stored_rows.get(u["id"])))
+             for u in plan.updates]
+    first += [(c["id"], "put", {"Item": c, "ConditionExpression": "attribute_not_exists(#id)",
+                                "ExpressionAttributeNames": {"#id": "id"}}) for c in plan.creates]
+    results = {"rows": common.write_all(rows_table, first)}
+    results["events"] = common.write_all(events_table, [
+        (w["id"], "update", common.update_kwargs(w["id"], w["set"], w.get("remove", ()), stored_events.get(w["id"])))
+        for w in plan.event_writes])
+    results["deletes"] = common.write_all(rows_table, [
+        (d["id"], "delete", common.delete_kwargs(d["id"], stored_rows.get(d["id"]))) for d in plan.deletes])
+    return results
+
+
+def run(env: str, *, report: str | None = None, execute: bool = False, decisions_file: str | None = None,
+        function: str | None = None, expect_digest: str | None = None, owner_ok: bool = False,
+        read_lambda_env=common.lambda_environment, now: str | None = None) -> int:
     names = common.table_names(common.TABLES)
     code = common.check_environment(names, env)
     if code:
         return code
+    if execute and not owner_ok:
+        print("ABORT: --execute writes ClubEvent and Participation: it needs the owner's OK (--i-have-owner-ok).")
+        return common.EXIT_ENV
+    if execute and not expect_digest:
+        print("ABORT: --execute needs --expect-digest <the digest of the frozen dry run>.")
+        return common.EXIT_ENV
     code = common.check_pitr(names.values())
     if code:
         return code
+    if execute:
+        code = common.check_frozen(read_lambda_env(function) if function else None, names,
+                                   ("ClubEvent", "Participation"))
+        if code:
+            return code
+        if not decisions_file:
+            print("ABORT: --execute needs --decisions <decisions.json> (every conflict decided).")
+            return common.EXIT_DECISIONS
+    decisions: dict[str, Any] = {}
+    if decisions_file:
+        loaded = common.load_decisions(decisions_file)
+        if loaded is None:
+            return common.EXIT_DECISIONS
+        try:
+            decisions = fold_model.normalize_decisions(loaded)
+        except ValueError as exc:
+            print(f"ABORT: {exc}")
+            return common.EXIT_DECISIONS
     if report:
         code = _check_report_folder(report)
         if code:
@@ -208,7 +263,7 @@ def run(env: str, *, report: str | None = None, execute: bool = False, now: str 
     competitions = {c["id"]: c for c in common.scan_all(names["ClubTournament"])}
     print(f"Scanned: {len(events)} events, {len(rows)} participation rows, {len(roster)} roster entries, "
           f"{len(competitions)} competitions")
-    plan = fold_model.build(events, roster, rows, {}, now)
+    plan = fold_model.build(events, roster, rows, decisions, now)
     digest = fold_model.digest(plan)
     _print_plan(plan, digest)
     if report:
@@ -221,18 +276,49 @@ def run(env: str, *, report: str | None = None, execute: bool = False, now: str 
         common.write_private(os.path.join(folder, "plan.json"), _plan_json(plan, env=env, digest=digest,
                                                                            generated_at=now))
         print(f"Report written to {folder} (personal data: keep it outside the repo).")
-    print("[DRY RUN] Nothing written.")
+    if decisions_file and plan.missing_decisions:
+        common.show("conflict pairs without a decision", plan.missing_decisions, limit=200)
+    if not execute:
+        print("[DRY RUN] Nothing written.")
+        return common.EXIT_OK
+    if plan.missing_decisions:
+        print("ABORT: every conflict pair needs a decision in the decisions file.")
+        return common.EXIT_DECISIONS
+    if digest != expect_digest:
+        print(f"ABORT: the plan changed since the dry run (expected {expect_digest}, fresh {digest}). "
+              "Run the dry run again and check what changed.")
+        return common.EXIT_DRIFT
+    results = execute_plan(plan, names, {r["id"]: r for r in rows}, {e["id"]: e for e in events})
+    print(f"written: {len(results['rows']['ok'])} rows updated or created, {len(results['events']['ok'])} events "
+          f"(lineup_saved_at, or rollback marks removed), {len(results['deletes']['ok'])} rows deleted")
+    failed = False
+    for part, outcome in results.items():
+        for kind in ("conflict", "error"):
+            if outcome[kind]:
+                failed = True
+                common.show(f"{part} {kind}", outcome[kind])
+    if failed:
+        print("INCOMPLETE: some writes did not apply (listed above). Stay frozen, run the dry run again and "
+              "rerun with its digest: the rerun writes only what is left.")
+        return common.EXIT_DRIFT
+    print(f"done digest={digest}")
     return common.EXIT_OK
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fold participants, attendance and lineup into Participation "
-                                                 "(P0: dry run only)")
+                                                 "(dry run by default)")
     parser.add_argument("--env", choices=("dev", "prod"), required=True)
     parser.add_argument("--report", help="Folder (outside the repo) for conflicts.md, decisions.json, plan.json")
-    parser.add_argument("--execute", action="store_true", help="Refused in P0 (available from P1)")
+    parser.add_argument("--decisions", help="decisions.json (the owner's conflict decisions; required to execute)")
+    parser.add_argument("--execute", action="store_true", help="Write the plan (only while frozen)")
+    parser.add_argument("--function", help="API Lambda name (read-only check of EVENT_WRITES for --execute)")
+    parser.add_argument("--expect-digest", help="The digest printed by the frozen dry run (required to execute)")
+    parser.add_argument("--i-have-owner-ok", dest="owner_ok", action="store_true",
+                        help="The owner approved this cutover slot (required to execute)")
     args = parser.parse_args()
-    sys.exit(run(args.env, report=args.report, execute=args.execute))
+    sys.exit(run(args.env, report=args.report, execute=args.execute, decisions_file=args.decisions,
+                 function=args.function, expect_digest=args.expect_digest, owner_ok=args.owner_ok))
 
 
 if __name__ == "__main__":

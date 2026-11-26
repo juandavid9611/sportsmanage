@@ -1,9 +1,12 @@
 """The canonical club Event service (R2.3, docs/NAMING.md): every event read and write, on EventRepo.
 
 Replaces the services of the retired model (calendar, details, club matches) and its builder. Every
-write first checks EventWrites (the migration freeze), then writes ONE item; after it the Participation mirrors run
-with the stored item before and after the write (booker rows `{event_id}#{user_id}`, lineup rows
-`lineup#<club_match_id>#<roster entry>`). The mirrors and the notifier are best-effort: they never fail a request.
+write first checks EventWrites (the migration freeze), then writes ONE item. The per-person facts (sign-ups,
+attendance, call-up, stats) are Participation rows written by ParticipationService (plan participation-fold-in P1.3);
+event views carry them as `participations` and `participation_summary`. The methods with the old names
+(`participate`, `patch_booker`, `patch_lineup_entry_stat`) are the compatibility window of the old wire (its maps
+are rendered by api/events_compat.py from core/participation_compat.py), until P2. The notifier is best-effort: it
+never fails a request.
 
 Tenant isolation is the repo's (account_id on every read and write); workspace checks are the caller's (the routers
 answer 400 when an event is not in the requested workspace, as the old routes did).
@@ -17,11 +20,10 @@ from types import SimpleNamespace
 from typing import Any, Callable, Iterable
 from uuid import uuid4
 
-from core.events import (
-    has_details,
-    EventValidationError, apply_map_ops, apply_rsvp, booker_field, booker_has_recorded_data, lineup_entry_index,
-    new_event, parse_lineup_stat, public_view, to_utc_iso, update_fields, validate_lineup,
-)
+from core.events import EventValidationError, has_details, new_event, public_view, to_utc_iso, update_fields
+from core.participation import GUEST_PREFIX, ParticipationError, participation_id, person_id
+from core.participation import summary as participation_summary, view as participation_view
+from core.participation_compat import legacy_lineup_entry, legacy_lineup_patch, legacy_maps, legacy_patch
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +39,9 @@ class EventConflict(ValueError):
     """An event with that id already exists (HTTP 409)."""
 
 
-class LineupConflict(ValueError):
-    """The lineup changed while saving a stat (HTTP 400, like the old route)."""
+# The rows of an event attached to a returned item by a per-person write (read fresh after it), so the view does
+# not re-read them through the eventually consistent index. Never stored, never on the wire.
+ROWS_KEY = "_participation_rows"
 
 
 def _utc_now() -> str:
@@ -98,7 +101,7 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
 
 class EventService:
     def __init__(self, repo, *, writes, s3, notifier=None, user_svc=None, competitions=None, roster=None,
-                 participation_sync=None, lineup_sync=None, clock: Callable[[], str] = _utc_now,
+                 participations=None, clock: Callable[[], str] = _utc_now,
                  new_id: Callable[[], str] = _new_id) -> None:
         self.repo = repo                    # EventRepo
         self.writes = writes                # EventWrites
@@ -107,8 +110,7 @@ class EventService:
         self.user_svc = user_svc            # UserService (who to notify)
         self.competitions = competitions    # ClubTournamentRepo: get(id, account_id)
         self.roster = roster                # ClubRosterRepo: list_by_tournament(id, account_id)
-        self._participation_sync = participation_sync
-        self._lineup_sync = lineup_sync
+        self.participations = participations  # ParticipationService
         self._clock = clock
         self._new_id = new_id
 
@@ -118,22 +120,49 @@ class EventService:
         """The stored event an id names (event id, legacy calendar id or legacy match id), this account's only."""
         return self.repo.resolve(any_id, account_id)
 
-    def view(self, item: dict[str, Any]) -> dict[str, Any]:
-        """An event on the `/events` wire, with image keys as public URLs (URLs pass through unchanged)."""
+    def _people(self) -> Any:
+        if self.participations is None:
+            raise RuntimeError("Participation is not configured")
+        return self.participations
+
+    def rows_of(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        """The event's Participation rows: the ones a write attached (read fresh after it), else read."""
+        rows = item.get(ROWS_KEY)
+        if rows is None:
+            rows = self._people().for_event(item, item["account_id"])
+        return list(rows)
+
+    def view(self, item: dict[str, Any], rows: list[dict[str, Any]] | None = None, *,
+             participations: bool = True) -> dict[str, Any]:
+        """An event on the `/events` wire, with image keys as public URLs (URLs pass through unchanged) and, with
+        `participations`, the event's people: `participations` (one row view per person, by id) and
+        `participation_summary` (from `rows`, else `rows_of`)."""
         out = public_view(item)
         if "images" in out:
             out["images"] = [self.s3.get_s3_public_url(key=image) for image in out["images"]]
+        if participations:
+            rows = self.rows_of(item) if rows is None else rows
+            out["participations"] = [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))]
+            out["participation_summary"] = participation_summary(rows)
         return out
 
-    def list_events(self, account_id: str, workspace_id: str, *, since: str | None = None, until: str | None = None,
-             type: str | None = None, competition_id: str | None = None, limit: int = 100,
-             cursor: str | None = None) -> dict[str, Any]:
-        """A workspace's events, oldest start first, one page at a time. With `competition_id`, the matches of that
-        competition (newest first, one page). Events without a start are only in the competition list and list_all_of_workspace."""
+    def participations_of(self, item: dict[str, Any]) -> dict[str, Any]:
+        """`GET /events/{id}/participations`: the event's row views and their summary."""
+        rows = self.rows_of(item)
+        return {"event_id": item["id"],
+                "items": [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))],
+                "summary": participation_summary(rows)}
+
+    def list_page(self, account_id: str, workspace_id: str, *, since: str | None = None, until: str | None = None,
+                  type: str | None = None, competition_id: str | None = None, limit: int = 100,
+                  cursor: str | None = None) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]], str | None]:
+        """One page of a workspace's events (stored form), oldest start first, with the rows of each event and the
+        next cursor. With `competition_id`, the matches of that competition (newest first, one page). Events
+        without a start are only in the competition list and list_all_of_workspace."""
         if competition_id:
             items = [e for e in self.repo.list_by_competition(competition_id, account_id)
                      if e.get("workspace_id") == workspace_id and (not type or e.get("type") == type)]
-            return {"items": [self.view(i) for i in items], "next_cursor": None}
+            return items, self._people().for_events(items, account_id), None
         start, end = window(since, until)
         try:
             items, last_key = self.repo.list_by_workspace(workspace_id, account_id, start, end, limit=limit,
@@ -142,7 +171,12 @@ class EventService:
             raise
         except ValueError as exc:  # InvalidStartKey
             raise InvalidQuery("Invalid cursor.") from exc
-        return {"items": [self.view(i) for i in items], "next_cursor": encode_cursor(last_key)}
+        return items, self._people().for_events(items, account_id), encode_cursor(last_key)
+
+    def list_events(self, account_id: str, workspace_id: str, **query: Any) -> dict[str, Any]:
+        """`GET /events?include=participations`: one page of event views, each with its people."""
+        items, rows, cursor = self.list_page(account_id, workspace_id, **query)
+        return {"items": [self.view(i, rows.get(i["id"], [])) for i in items], "next_cursor": cursor}
 
     # ── writes ──
 
@@ -169,7 +203,6 @@ class EventService:
             item["club_match_id"] = item["id"]
         if not self.repo.create(item):
             raise EventConflict(f"Event {item['id']} already exists")
-        self._mirror(None, item)
         if notify:
             self.notify_created(item, account_id)
         return item
@@ -192,94 +225,91 @@ class EventService:
             fields["club_match_id"] = existing["id"]
         if not fields:
             return existing
-        after = self.repo.update(existing["id"], account_id, fields, now=self._clock())
-        if after is None:
-            return None
-        self._mirror(existing, after)
-        return after
+        return self.repo.update(existing["id"], account_id, fields, now=self._clock())
 
     def delete(self, event_id: str, account_id: str) -> bool:
-        """Delete an event; its booker and lineup Participation rows go with it."""
+        """Delete an event, then its Participation rows (an orphan row is invisible to readers; the other order
+        could lose rows of an event that survives)."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing or not self.repo.delete(existing["id"], account_id):
             return False
-        self._mirror(existing, None)
+        self._people().delete_event_rows(existing)
         return True
 
     def remove_from_competition(self, event_id: str, account_id: str) -> bool:
         """A match leaves its competition (the old "delete a club match"): an event on the calendar or with details
-        (bookers, score: the old details record survived a match delete) stays as a plain event (its competition,
-        club match id, opponent and lineup go, and so do its lineup rows); a match without either is deleted. False
-        when the event does not exist."""
+        (attendance, score: the old details record survived a match delete) stays as a plain event (its
+        competition, club match id, opponent, `lineup_saved_at` and every call-up go); a match without either is
+        deleted. False when the event does not exist."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return False
         if existing.get("calendar_event_id") or has_details(existing):
+            # The call-ups first, the event last: a failure in between leaves a match without call-ups (a rerun
+            # finishes it), never a plain event that still carries call-up fields.
+            self._people().clear_call_ups(existing)
             return self.update(existing["id"], account_id, {}, internal={
-                "competition_id": None, "club_match_id": None, "opponent": None, "lineup": None}) is not None
+                "competition_id": None, "club_match_id": None, "opponent": None, "lineup_saved_at": None}) is not None
         return self.delete(existing["id"], account_id)
 
     def strip_roster_entry(self, competition_id: str, roster_entry_id: str, account_id: str) -> list[str]:
-        """Remove a roster entry from every saved lineup of a competition's matches (so stats don't count a ghost);
-        returns the ids of the events changed. Each event is written (and mirrored) on its own."""
+        """Remove a roster entry from every call-up of a competition's matches (so stats don't count a ghost; its
+        guest rows go); returns the ids of the events changed."""
         self.writes.check()
-        changed = []
-        for event in self.repo.list_by_competition(competition_id, account_id):
-            lineup = event.get("lineup")
-            if lineup and any(e.get("roster_entry_id") == roster_entry_id for e in lineup.get("entries") or []):
-                lineup = {**lineup, "entries": [e for e in lineup["entries"]
-                                                if e.get("roster_entry_id") != roster_entry_id]}
-                if self.update(event["id"], account_id, {}, internal={"lineup": lineup}) is not None:
-                    changed.append(event["id"])
-        return changed
+        return self._people().strip_roster_entry(self.repo.list_by_competition(competition_id, account_id),
+                                                 roster_entry_id)
 
     def resync_lineups_of_entry(self, competition_id: str, roster_entry_id: str, account_id: str) -> None:
-        """Re-mirror the lineup rows of the competition's matches that contain this roster entry (a guest rename).
-        Best-effort, like every mirror."""
+        """A guest was renamed in the roster: the name on its rows follows. Best-effort (the roster write already
+        happened; the next call-up save or the fold re-derives the name): it never fails the rename."""
         try:
-            for event in self.repo.list_by_competition(competition_id, account_id):
-                entries = (event.get("lineup") or {}).get("entries") or []
-                if any(e.get("roster_entry_id") == roster_entry_id for e in entries):
-                    self._mirror(event, event)
-        except Exception:  # noqa: BLE001 - the mirror must never break the request
-            logger.warning("lineup mirror failed", exc_info=True)
+            entry = self.roster.get(roster_entry_id, account_id, consistent=True) if self.roster else None
+            if not entry or entry.get("user_id") or not entry.get("guest_name"):
+                return
+            self._people().rename_guest(self.repo.list_by_competition(competition_id, account_id), roster_entry_id,
+                                        entry["guest_name"])
+        except Exception:  # noqa: BLE001 - never fail the rename
+            logger.warning("guest rename did not reach the call-ups of competition %s", competition_id,
+                           exc_info=True)
 
-    def participate(self, event_id: str, account_id: str, user: dict[str, Any], value: bool) -> dict | None:
-        """RSVP yes/no (core.events.apply_rsvp rules), each map key written atomically."""
+    # ── per-person writes (Participation) ──
+
+    def rsvp(self, event_id: str, account_id: str, user: dict[str, Any], value: bool) -> dict | None:
+        """A sign-up answer (core.participation.rsvp_change rules). Returns the event with its rows attached, None
+        when it does not exist."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        ops = apply_rsvp(existing, user, value)
-        bookers = existing.get("bookers") if isinstance(existing.get("bookers"), dict) else {}
-        if value is False and user.get("sub") in bookers and booker_has_recorded_data(bookers[user["sub"]]):
-            logger.info("participate: a user withdrew from event %s but keeps his booker (recorded data)",
-                        existing["id"])
-        after = existing
-        for map_name, key, map_value in ops:
-            stored = self.repo.set_map_entry(existing["id"], account_id, map_name, key, map_value, now=self._clock())
-            if stored is None:
-                return None
-            after = stored
-        if ops:
-            self._mirror(existing, after, lineup=False)
-        return after
+        return {**existing, ROWS_KEY: self._people().rsvp(existing, user, value)}
+
+    def patch_participation(self, event_id: str, account_id: str, person: str, body: dict[str, Any], *,
+                            require_called_up: bool = False) -> dict | None:
+        """Set some attendance/stat fields of one person (core.participation.patch_change rules). Returns
+        `(event, row after)`, None when the event does not exist."""
+        self.writes.check()
+        existing = self.repo.resolve(event_id, account_id)
+        if not existing:
+            return None
+        return existing, self._people().patch(existing, person, body, require_called_up=require_called_up)
+
+    # Compat names of the old wire (plan participation-fold-in, section 4), until P2.
+    def participate(self, event_id: str, account_id: str, user: dict[str, Any], value: bool) -> dict | None:
+        return self.rsvp(event_id, account_id, user, value)
 
     def patch_booker(self, event_id: str, account_id: str, user_id: str, name: str, value: Any) -> dict | None:
-        """Set one field of one booker (core.events.booker_field rules). Returns the event's bookers."""
-        self.writes.check()
-        existing = self.repo.resolve(event_id, account_id)
-        if not existing:
+        """The old attendance patch `{name, value}` of a user. Returns the old attendance map of the event."""
+        if str(user_id).startswith(GUEST_PREFIX):
+            raise ParticipationError(f"No attendance record for {user_id} in event {event_id}")
+        body = legacy_patch(name, value)
+        result = self.patch_participation(event_id, account_id, user_id, body)
+        if result is None:
             return None
-        field, parsed = booker_field(existing, user_id, name, value)
-        booker = {**existing["bookers"][user_id], field: parsed}
-        after = self.repo.set_map_entry(existing["id"], account_id, "bookers", user_id, booker, now=self._clock())
-        if after is None:
-            return None
-        self._mirror(existing, after, lineup=False)
-        return after.get("bookers", {})
+        existing, _ = result
+        rows = self._people().rows_after(existing, account_id, [participation_id(existing["id"], user_id)])
+        return legacy_maps(existing, rows)["bookers"]
 
     def presign_images(self, event_id: str, account_id: str, files: Iterable[Any]) -> dict[str, str] | None:
         """Presigned PUT URLs under `{env}/accounts/{a}/events/{id}/` (D13), by file name."""
@@ -309,54 +339,37 @@ class EventService:
         return keys
 
     def save_lineup(self, event_id: str, account_id: str, entries: list[dict[str, Any]]) -> dict | None:
-        """Save a match event's lineup against its competition roster; stats of kept entries survive."""
+        """Save a match event's call-up against its competition roster (one transaction with `lineup_saved_at`);
+        stats are other fields and survive. Entries may carry the old `status` (titular/suplente) or
+        `lineup_status`. Returns the event after it with its rows attached."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        competition_id = existing.get("competition_id")
-        if not competition_id:
-            raise EventValidationError("This event is not a match of a competition")
-        roster_ids = {r["id"] for r in self.roster.list_by_tournament(competition_id, account_id)}
-        previous = (existing.get("lineup") or {}).get("entries", [])
-        now = self._clock()
-        lineup = {"entries": validate_lineup(entries, roster_ids, previous), "saved_at": now}
-        after = self.repo.update(existing["id"], account_id, {"lineup": lineup}, now=now)
+        rows = self._people().save_lineup(existing, [legacy_lineup_entry(e) for e in entries])
+        after = self.repo.get(existing["id"], account_id)
         if after is None:
             return None
-        self._mirror(existing, after)
-        return after
+        return {**after, ROWS_KEY: rows}
 
     def patch_lineup_entry_stat(self, event_id: str, account_id: str, roster_entry_id: str, name: str,
                                 value: Any) -> dict | None:
-        """Set one stat of a called-up player's lineup entry, atomically at its index."""
+        """The old stat patch of a called-up player by roster entry: stores the stat on the row of that entry's
+        person (a user or a guest; no attendance record needed, the person must be called up)."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        index = lineup_entry_index(existing, roster_entry_id)
-        field, parsed = parse_lineup_stat(name, value)
-        if not self.repo.set_lineup_entry_field(existing["id"], account_id, index, roster_entry_id, field, parsed,
-                                                now=self._clock()):
-            raise LineupConflict("The lineup changed while saving, please retry")
-        after = self.repo.get(existing["id"], account_id)
-        self._mirror(existing, after)
-        return after
+        entry = self.roster.get(roster_entry_id, account_id, consistent=True) if self.roster else None
+        if not entry or not existing.get("competition_id") or entry.get("tournament_id") != existing["competition_id"]:
+            raise ParticipationError("Player is not called up in this match")
+        body = legacy_lineup_patch(name, value)
+        person = person_id(entry.get("user_id"), roster_entry_id)
+        self._people().patch(existing, person, body, require_called_up=True)
+        rows = self._people().rows_after(existing, account_id, [participation_id(existing["id"], person)])
+        return {**existing, ROWS_KEY: rows}
 
     # ── best-effort side effects ──
-
-    def _mirror(self, before: dict[str, Any] | None, after: dict[str, Any] | None, *, lineup: bool = True) -> None:
-        """`lineup=False` for map-only writes (RSVP, booker patch): they cannot change a lineup."""
-        if self._participation_sync is not None:
-            try:
-                self._participation_sync.sync(before, after)
-            except Exception:  # noqa: BLE001 - the mirror must never break the request
-                logger.warning("participation mirror failed", exc_info=True)
-        if lineup and self._lineup_sync is not None:
-            try:
-                self._lineup_sync.sync(before, after)
-            except Exception:  # noqa: BLE001
-                logger.warning("lineup mirror failed", exc_info=True)
 
     def notify_created(self, item: dict[str, Any], account_id: str) -> None:
         if self.notifier is None or self.user_svc is None:
