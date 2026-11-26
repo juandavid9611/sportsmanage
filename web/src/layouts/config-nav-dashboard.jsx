@@ -100,8 +100,10 @@ export function getNavData(t, language) {
           title: t('shop'),
           path: paths.dashboard.shop.root,
           icon: ICONS.product,
-          roles: ['admin'],
+          roles: ['admin', 'user'],
           clubOnly: true,
+          // Visible para todos, pero solo los admins pueden entrar (ver filterNavByAccountType).
+          adminOnly: true,
         },
         {
           title: t('label_club_tournaments'),
