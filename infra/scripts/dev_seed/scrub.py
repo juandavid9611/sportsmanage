@@ -148,36 +148,26 @@ RULES: dict[str, list[tuple[str, str]]] = {
         ("candidates.*.id", "user_id"),
         ("votes", "map_ids"),
     ],
-    "calendar": [
-        ("description", "text"),
-        ("participants", "name_by_key"),
-        ("participants", "map_keys"),
-    ],
-    "tour": [
-        ("bookers.*", "person"),
-        ("bookers.*.id", "user_id"),
-        ("bookers", "map_keys"),
-        ("images", "drop"),
-        ("content", "text_placeholder"),
-        ("tour_guides.*", "id_or_name"),
-    ],
     "training_session": [],
     "club_tournament": [],
     "club_roster": [("guest_name", "name")],
-    "club_match": [],
-    # Canonical event (remove-tour-term): union of calendar + tour + club_match. The lineup holds roster ids only, no names.
+    # Canonical club event. The people of an event are Participation rows (below), not attributes of the event.
     "club_event": [
         ("description", "text"),
-        ("participants", "name_by_key"),
-        ("participants", "map_keys"),
-        ("bookers.*", "person"),
-        ("bookers.*.id", "user_id"),
-        ("bookers", "map_keys"),
         ("images", "drop"),
         ("content", "text_placeholder"),
         ("staff.*", "id_or_name"),
     ],
+    # One row per (event, person), id "{event_id}#{person_id}"; the person is a user id or "guest#<roster entry>".
+    # The name is faked from the person (the same fake name the user gets), then the ids are remapped.
+    "participation": [
+        ("", "person_by_user_id"),
+        ("user_id", "person_id"),
+        ("id", "participation_id"),
+    ],
 }
+
+GUEST_PREFIX = "guest#"  # api/core/participation.py
 
 # Esquema de claves primarias (para overwrite_by_pkeys y validacion).
 KEY_SCHEMA: dict[str, list[str]] = {
@@ -260,6 +250,12 @@ class Scrubber:
             return self.fake_user_id(value)
         return value
 
+    def map_person_id(self, value: Any) -> Any:
+        """Persona de una fila de Participation: un user id se remapea; un invitado (guest#<entrada>) no es PII."""
+        if isinstance(value, str) and value.startswith(GUEST_PREFIX):
+            return value
+        return self.map_user_id(value)
+
     # ---- activos S3 ------------------------------------------------------------------
     def rewrite_asset(self, value: Any) -> Any:
         """Reescribe una clave publica prod/... a dev/... y la registra para copiarla.
@@ -295,6 +291,13 @@ class Scrubber:
             return self.rewrite_asset(value)
         if kind == "user_id":
             return self.map_user_id(value)
+        if kind == "person_id":
+            return self.map_person_id(value)
+        if kind == "participation_id":  # "{event_id}#{person_id}": el evento no cambia, la persona se remapea
+            if isinstance(value, str) and "#" in value:
+                event_id, person = value.split("#", 1)
+                return f"{event_id}#{self.map_person_id(person)}"
+            return value
         if kind == "user_pk":
             if isinstance(value, str) and value.startswith("USER#"):
                 return "USER#" + self.fake_user_id(value[len("USER#"):])
@@ -338,8 +341,8 @@ class Scrubber:
         raise ValueError(f"Tipo de scrub desconocido: {kind}")
 
     # ---- tipos de contenedor -------------------------------------------------------------
-    def _scrub_person(self, node: dict) -> dict:
-        pid = node.get("id") or node.get("user_id")
+    def _scrub_person(self, node: dict, id_key: str | None = None) -> dict:
+        pid = node.get(id_key) if id_key else (node.get("id") or node.get("user_id"))
         for key, (kind, mode) in PERSON_FIELDS.items():
             if key not in node:
                 continue
@@ -365,6 +368,8 @@ class Scrubber:
             return node
         if kind == "person":
             return self._scrub_person(node)
+        if kind == "person_by_user_id":  # semilla = la persona (user_id), no el id de la fila
+            return self._scrub_person(node, "user_id")
         if kind == "map_keys":
             return self._map_keys(node)
         if kind == "name_by_key":
@@ -380,7 +385,7 @@ class Scrubber:
             }
         raise ValueError(f"Tipo de contenedor desconocido: {kind}")
 
-    _CONTAINER_KINDS = {"person", "map_keys", "name_by_key", "map_ids"}
+    _CONTAINER_KINDS = {"person", "person_by_user_id", "map_keys", "name_by_key", "map_ids"}
 
     # ---- motor de rutas ---------------------------------------------------------------------
     @staticmethod

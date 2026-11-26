@@ -126,7 +126,7 @@ vuelven a copiar `prod/` -> `dev/` (los objetos de S3 en dev **nunca** se borran
 | Tabla | Regla |
 |---|---|
 | Account | `id == account-id` (solo upsert) |
-| Workspace, PaymentRequest, Calendar, Tour, Product, Order, File, Tournament, Votation, TournamentInvitation, TrainingSession, ClubTournament, ClubRoster, ClubMatch | atributo `account_id == account-id` |
+| Workspace, PaymentRequest, Product, Order, File, Tournament, Votation, TournamentInvitation, TrainingSession, ClubTournament, ClubRoster, ClubEvent, Participation | atributo `account_id == account-id` |
 | Memberships | atributo `ACCOUNT_ID == account-id` |
 | User | solo usuarios referenciados por las membresias de la cuenta (`USER_ID`). **Nunca se borran** (se comparten entre cuentas) |
 | TournamentTeam, TournamentPlayer, TournamentMatch | no tienen `account_id`: se resuelven por `tournament_id` -> torneos de la cuenta |
@@ -176,7 +176,7 @@ ser una cuenta `account_type=tournament` en dev: con `--kind bracket` se rechaza
 | Kind | Que crea |
 |---|---|
 | shop | 8 productos (categorias, tallas y colores variados; 2 con precio de oferta valido `0 < priceSale < price`, uno con centavos; 1 agotado `available=0`; 1 con poco stock `available=2`; 1 `publish=draft`). 2 imagenes PNG validas por producto en `dev/accounts/<cuenta>/products/td-prod-NN/td-NN-i.png`; `cover_url`/`images` guardan la **clave** S3 (igual que `add_images`). 4 ordenes (pending, paid, completed con ambos checks, cancelled) con totales recalculados como el servicio (precio vivo, centavos, descuento, envio); stock/`total_sold` coherentes (la cancelada no cuenta). |
-| club | 2 torneos de club (`Copa Test A`, `Liga Test B`), 14 entradas de plantilla cada uno (12 usuarios reales de la cuenta elegidos de forma determinista por membresias, excluyendo personas, + 2 invitados sin `user_id`), 5 partidos cada uno (3 pasados con alineacion titular/suplente/minutos y no convocados; 2 futuros), `calendar_event_id=None`. |
+| club | 2 torneos de club (`Copa Test A`, `Liga Test B`), 14 entradas de plantilla cada uno (12 usuarios reales de la cuenta elegidos de forma determinista por membresias, excluyendo personas, + 2 invitados sin `user_id`), 5 partidos cada uno (eventos `ClubEvent` de tipo match; los 3 pasados con la convocatoria guardada: una fila `Participation` por entrada de plantilla, titular/suplente/minutos y no convocados, y `lineup_saved_at` en el evento; 2 futuros), sin `calendar_event_id`. |
 | bracket | 1 torneo de liga activo y publico, 4 equipos x 6 jugadores, 6 partidos (todos contra todos, 3 fechas): 4 finalizados con eventos (goles, asistencias, penal, autogol, amarillas, rojas) y 2 programados. Estadisticas materializadas calculadas igual que `recompute_tournament`. |
 
 Notas de forma (derivadas del codigo de `jmanage-api` rama `fix/shop`, sin importarlo): productos con `pk/sk/id/account_id/gsi1..5`;
@@ -203,11 +203,11 @@ Todos los valores son falsos y deterministas (mismo valor real -> mismo valor fa
 | TournamentInvitation | `email`, `token` (los tokens reales son secretos vivos: se reemplazan), `accepted_by_user_id` |
 | TournamentMatch | `notes` |
 | Votation | `candidates[]` (nombre, avatar, id), `votes` (ids), `created_by`, `winner_id` |
-| Calendar | `description`, `participants` (ids y nombres) |
-| Tour | `bookers` (nombre, avatar, ids), `images` (se vacian), `content`, `tour_guides` |
+| ClubEvent | `description`, `images` (se vacian), `content`, `staff` (ids o nombres) |
+| Participation | `name` (el mismo nombre falso que recibe el usuario; un invitado recibe uno derivado de su `guest#<entrada>`), `user_id` e `id` (`{evento}#{persona}`: la persona usuario se remapea con el mismo mapeo que `User`; `guest#<entrada>` se conserva) |
 | ClubRoster | `guest_name`, `user_id` |
 | Account / Workspace | `branding.logo_url` / `logo` (solo si es un activo publico; se reescribe a `dev/`) |
-| TrainingSession, ClubTournament, ClubMatch, TournamentMatchEvent | sin PII directa; pasan por el barrido generico |
+| TrainingSession, ClubTournament, TournamentMatchEvent | sin PII directa; pasan por el barrido generico |
 
 **Barrido generico** (red de seguridad, corre sobre todas las tablas): cualquier campo cuyo nombre parezca
 email, telefono, direccion, avatar/foto, documento/cedula, token/password/secret, IP o tarjeta se scrubbea aunque
@@ -221,9 +221,9 @@ cualquier string que empiece con `prod/` o sea una URL presignada de S3 se vacia
   scrubbeados de la tabla `User` aparecen en dev como "pendientes" y no pueden iniciar sesion. Para entrar
   usa los usuarios de `create_dev_users.py`.
 - **Objetos S3 privados**: fotos de perfil, comprobantes/facturas (`users/.../invoices`), avatares de jugadores,
-  documentos de equipo, archivos (`files/`) e imagenes de tours. Contienen PII o pueden contenerla; las
+  documentos de equipo, archivos (`files/`) e imagenes de eventos. Contienen PII o pueden contenerla; las
   referencias se vacian.
-- **URLs presignadas** guardadas en datos (ej. `avatarUrl` de bookers): estan vencidas y atan a prod; se vacian.
+- **URLs presignadas** guardadas en datos (ej. `avatarUrl`): estan vencidas y atan a prod; se vacian.
 - **Texto libre**: descripciones de pagos, comentarios, notas, mensajes se vacian o se reemplazan.
 - **Datos de salud**: `rh` y `eps` se vacian.
 - **Si se copian** (publicos, sin PII): logos de cuentas/torneos/equipos e imagenes de producto, server-side
@@ -251,8 +251,8 @@ El password debe tener 12+ caracteres con minuscula, mayuscula, numero y simbolo
 2. En `seed_dev_from_prod.py`, agrega la clave en `TABLE_OUTPUTS` (hay una asercion que exige que coincida con `RULES`).
 3. En `scrub.py`, agrega la entrada en `RULES` con lista de `(ruta, tipo)`. Rutas: `a.b`, `lista.*` (cada elemento),
    `""` (el item completo). Tipos de valor: `email name phone document address company ip card token reference text
-   text_placeholder filename drop user_id user_pk s3_public id_or_name`. Tipos de contenedor: `person map_keys
-   name_by_key map_ids`. Si la tabla tiene clave primaria distinta de `id`, agregala a `KEY_SCHEMA`.
+   text_placeholder filename drop user_id person_id participation_id user_pk s3_public id_or_name`. Tipos de
+   contenedor: `person person_by_user_id map_keys name_by_key map_ids`. Si la tabla tiene clave primaria distinta de `id`, agregala a `KEY_SCHEMA`.
 4. Agrega un fixture en `tests/test_scrub.py` con valores centinela y verifica que no aparezcan en la salida.
 5. Corre las pruebas y un dry-run; revisa la lista de campos heuristicos.
 
