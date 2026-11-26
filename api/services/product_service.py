@@ -7,7 +7,9 @@ from api.schemas.files import FileSpec
 from services.product_rules import (
     effective_price, matches_query, normalize_price_sale, to_decimal, validate_price_sale,
 )
-from services.combo_rules import check_combo_products, inherited_image_keys, normalize_combo, wire_combo
+from services.combo_rules import (
+    check_combo_products, combo_product_ids, inherited_image_keys, normalize_combo, wire_combo,
+)
 from services.search_token import decode_token, encode_token, fingerprint
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,13 @@ class ProductService:
         return self._map_product(raw, lookup=self._lookup(account_id))
 
     def delete_product(self, product_id: str, account_id: str) -> bool:
+        """Raises ValueError when a combo of the account still includes the product (it would stop being buyable)."""
+        used_by = [
+            it.get("name", it["id"]) for it in self.repo.list_all(account_id)
+            if it["id"] != product_id and product_id in combo_product_ids(it.get("combo"))
+        ]
+        if used_by:
+            raise ValueError(f"No se puede eliminar: lo incluyen los combos {', '.join(used_by)}")
         return self.repo.delete(product_id, account_id)
 
     def generate_put_presigned_urls(self, product_id: str, account_id: str, files: list[FileSpec]) -> dict[str, dict[str, str]]:

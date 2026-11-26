@@ -202,6 +202,9 @@ class CatalogRepo(FakeRepo):
         self.items["full"] = item
         return item
 
+    def delete(self, product_id, account_id):
+        return self.items.pop(product_id, None) is not None
+
 
 class TestProductService(unittest.TestCase):
     def setUp(self):
@@ -269,6 +272,19 @@ class TestProductService(unittest.TestCase):
         self.assertFalse(out.combo.allow_installments)
         self.svc.update_product("full", "acc", ProductUpdate.model_validate({"combo": None}))
         self.assertEqual(self.repo.updates[-1], {"combo": None})
+
+    def test_a_product_inside_a_combo_cannot_be_deleted(self):
+        self.create()
+        with self.assertRaises(ValueError) as cm:
+            self.svc.delete_product("saco", "acc")
+        self.assertIn("FULL", str(cm.exception))
+        self.assertIn("saco", self.repo.items)  # nothing was deleted
+
+    def test_a_product_outside_any_combo_and_the_combo_itself_can_be_deleted(self):
+        self.create()
+        self.assertTrue(self.svc.delete_product("full", "acc"))  # the combo goes first
+        self.assertTrue(self.svc.delete_product("saco", "acc"))  # now nothing points at it
+        self.assertFalse(self.svc.delete_product("saco", "acc"))
 
     def test_repo_maps_combo_and_personalization_for_updates(self):
         built = ProductRepo.build_update({}, {"combo": {"items": []}, "personalization": True})
