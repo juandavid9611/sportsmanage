@@ -36,7 +36,7 @@ DEFAULT_BRACKET_ACCOUNT = "sportsmanagedev"
 S3_ENV = "dev"
 KINDS = ("shop", "club", "bracket", "all")
 CENT = Decimal("0.01")
-TABLES = ("product", "order", "club_tournament", "club_roster", "club_event", "tournament",
+TABLES = ("product", "order", "club_tournament", "club_roster", "club_event", "participation", "tournament",
           "tournament_team", "tournament_player", "tournament_match", "tournament_match_event")
 READ_TABLES = ("account", "user", "memberships")
 KEY_ATTRS = {"product": ["pk", "sk"]}
@@ -273,7 +273,7 @@ RIVALS = ["Rival Test FC", "Atletico Prueba", "Deportivo Demo", "Union Ficticia"
 
 
 def build_club(account_id: str, workspace_id: str, user_ids: list[str], now: datetime, today: date) -> dict[str, Any]:
-    tournaments, roster, events = [], [], []
+    tournaments, roster, events, participations = [], [], [], []
     warnings: list[str] = []
     for ti, (tk, name, category) in enumerate(CLUB_TOURNAMENTS):
         tid = f"{PREFIX}ct-{tk}"
@@ -302,18 +302,6 @@ def build_club(account_id: str, workspace_id: str, user_ids: list[str], now: dat
             roster.append(row)
         for mi, off in enumerate(MATCH_OFFSETS):
             d = today + timedelta(days=off + ti)
-            lineup = None
-            if off < 0:
-                lineup_entries = []
-                for idx, e in enumerate(entries):
-                    if idx < 11:
-                        st, called, minutes = "titular", True, 90 if idx % 4 else 65
-                    elif idx < 13:
-                        st, called, minutes = "suplente", True, 25 if idx == 11 else 0
-                    else:
-                        st, called, minutes = "", False, 0
-                    lineup_entries.append({"roster_entry_id": e["id"], "called_up": called, "status": st, "minutes": minutes})
-                lineup = {"entries": lineup_entries, "saved_at": iso(datetime.combine(d, datetime.min.time(), timezone.utc) + timedelta(hours=22))}
             # A competition match is a club Event (type match): all day at midnight America/Bogota, its own club
             # match id, absent values omitted (they key sparse indexes).
             event_id, rival = f"{PREFIX}cm-{tk}-{mi + 1}", RIVALS[(mi + ti) % len(RIVALS)]
@@ -321,14 +309,32 @@ def build_club(account_id: str, workspace_id: str, user_ids: list[str], now: dat
                 "id": event_id, "account_id": account_id, "workspace_id": workspace_id, "type": "match",
                 "category": "match", "title": rival, "opponent": rival, "competition_id": tid,
                 "club_match_id": event_id, "start_at": iso(datetime.combine(d, datetime.min.time(), BOGOTA)),
-                "all_day": True, "participants": {}, "bookers": {}, "scores": {"home": 0, "away": 0},
+                "all_day": True, "scores": {"home": 0, "away": 0},
                 "has_details": False,  # a competition match off the calendar had no details record
                 "created_at": iso(now - timedelta(days=58)), "updated_at": iso(now - timedelta(days=58)),
             }
-            if lineup:
-                event["lineup"] = lineup
+            if off < 0:
+                # A saved call-up (PUT /events/{id}/lineup): one Participation row per roster entry, the event
+                # records when it was saved (core/participation.py lineup_changes).
+                saved_at = iso(datetime.combine(d, datetime.min.time(), timezone.utc) + timedelta(hours=22))
+                event["lineup_saved_at"] = saved_at
+                for idx, e in enumerate(entries):
+                    if idx < 11:
+                        st, called, minutes = "starter", True, 90 if idx % 4 else 65
+                    elif idx < 13:
+                        st, called, minutes = "sub", True, 25 if idx == 11 else 0
+                    else:
+                        st, called, minutes = "", False, 0
+                    person = e.get("user_id") or f"guest#{e['id']}"
+                    row = {"id": f"{event_id}#{person}", "account_id": account_id, "workspace_id": workspace_id,
+                           "event_id": event_id, "user_id": person, "roster_entry_id": e["id"], "called_up": called,
+                           "lineup_status": st, "minutes": minutes, "created_at": saved_at, "updated_at": saved_at}
+                    if "user_id" not in e:
+                        row.update({"guest": True, "name": e["guest_name"]})
+                    participations.append(row)
             events.append(event)
-    return {"club_tournament": tournaments, "club_roster": roster, "club_event": events, "warnings": warnings}
+    return {"club_tournament": tournaments, "club_roster": roster, "club_event": events,
+            "participation": participations, "warnings": warnings}
 
 
 # ---- BRACKET (torneo de liga) -----------------------------------------------------------------------------
@@ -532,7 +538,7 @@ def tables_for(kinds: set[str]) -> list[str]:
     if "shop" in kinds:
         out += ["product", "order"]
     if "club" in kinds:
-        out += ["club_tournament", "club_roster", "club_event"]
+        out += ["club_tournament", "club_roster", "club_event", "participation"]
     if "bracket" in kinds:
         out += ["tournament", "tournament_team", "tournament_player", "tournament_match", "tournament_match_event"]
     return out
@@ -598,7 +604,7 @@ def run(args: argparse.Namespace, session: Any, today: date | None = None, now: 
         user_ids = sorted({m["USER_ID"] for m in mem if m.get("USER_ID") and m["USER_ID"] not in personas
                            and m["USER_ID"] in {u["id"] for u in users}})
         club = build_club(args.account_id, workspace_id, user_ids, now, today)
-        data.update({k: club[k] for k in ("club_tournament", "club_roster", "club_event")})
+        data.update({k: club[k] for k in tables_for({"club"})})
         data["warnings"] += club["warnings"]
     if "bracket" in kinds:
         br = build_bracket(args.bracket_account_id, now, today)

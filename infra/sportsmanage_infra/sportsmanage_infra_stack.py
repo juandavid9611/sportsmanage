@@ -65,22 +65,8 @@ class SportsManageInfraStack(Stack):
             ),
         )
 
-        # Sparse: only rows that carry `tournament_id` (charges linked to a Finanzas > Torneos tournament) are indexed.
-        payment_request_table.add_global_secondary_index(
-            index_name="tournament_id_index",
-            partition_key=dynamodb.Attribute(
-                name="tournament_id",
-                type=dynamodb.AttributeType.STRING
-            ),
-            sort_key=dynamodb.Attribute(
-                name="id",
-                type=dynamodb.AttributeType.STRING
-            ),
-            projection_type=dynamodb.ProjectionType.ALL,
-        )
-
         # Sparse: the generic subject of a charge, "{subject_type}#{subject_id}" (finance_tournament, tournament,
-        # order; manual charges carry no key). Step 4 supersedes tournament_id_index with it (one GSI per update).
+        # order; manual charges carry no key). It superseded the old `tournament_id_index` (removed in R5).
         payment_request_table.add_global_secondary_index(
             index_name="subject_index",
             partition_key=dynamodb.Attribute(
@@ -101,50 +87,6 @@ class SportsManageInfraStack(Stack):
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             point_in_time_recovery=True,
-        )
-
-        calendar_table = dynamodb.Table(self, "Calendar",
-            partition_key=dynamodb.Attribute(
-                name="id",
-                type=dynamodb.AttributeType.STRING
-            ),
-            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
-            point_in_time_recovery=True,
-            removal_policy=RemovalPolicy.RETAIN,
-        )
-
-        calendar_table.add_global_secondary_index(
-            index_name="account_id_index",
-            partition_key=dynamodb.Attribute(
-                name="account_id",
-                type=dynamodb.AttributeType.STRING
-            ),
-            sort_key=dynamodb.Attribute(
-                name="id",
-                type=dynamodb.AttributeType.STRING
-            ),
-        )
-
-        tour_table = dynamodb.Table(self, "Tour",
-            partition_key=dynamodb.Attribute(
-                name="id",
-                type=dynamodb.AttributeType.STRING
-            ),
-            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
-            point_in_time_recovery=True,
-            removal_policy=RemovalPolicy.RETAIN,
-        )
-
-        tour_table.add_global_secondary_index(
-            index_name="account_id_index",
-            partition_key=dynamodb.Attribute(
-                name="account_id",
-                type=dynamodb.AttributeType.STRING
-            ),
-            sort_key=dynamodb.Attribute(
-                name="id",
-                type=dynamodb.AttributeType.STRING
-            ),
         )
 
         workspace_table = dynamodb.Table(self, "Workspace",
@@ -325,9 +267,6 @@ class SportsManageInfraStack(Stack):
             ("tournament_index", "tournament_id", "id"),
             ("user_id_index", "user_id", "id"),
         ])
-        club_match_table = club_table("ClubMatch", [
-            ("tournament_index", "tournament_id", "date"),
-        ])
 
         # ── Club Finance (bank accounts, expenses, budget, installment submissions) ──
         # Every table: key `id`, `account_id_index` (tenant) from club_table, plus the lookups below.
@@ -353,25 +292,15 @@ class SportsManageInfraStack(Stack):
         # Tournaments the club budgets in Finanzas (own entity, not "Torneos del Club"); charges and expenses
         # point at them with a plain `tournament_id` attribute (sparse `tournament_id_index` on both tables).
         finance_tournament_table = club_table("FinanceTournament")
-        # One record per (event, person): attendance and match stats. Step 1 mirrors Tour.bookers into it
-        # (event_id = tour id); id is "{event_id}#{user_id}", so writes are idempotent.
+        # The per-person facts of a club event (sign-up, attendance, call-up, stats): one row per (event, person),
+        # id "{event_id}#{person_id}", so writes are idempotent.
         participation_table = club_table("Participation", [
             ("event_index", "event_id", "user_id"),
             ("user_index", "user_id", "event_id"),
-            # Step 3: lineup rows (source "lineup") carry club_match_id; booker rows do not, so this index is sparse.
-            ("match_index", "club_match_id", "id"),
         ])
 
-        # Unified club event (training, match, other). Step 2 mirrors Calendar, Tour and ClubMatch into it; the id is the
-        # tour id when a tour backs the event, else "cal_<calendar id>" or "cm_<match id>" (api/core/events.py).
-        event_table = club_table("Event", [
-            ("account_start_index", "account_id", "start_at"),
-            ("workspace_start_index", "workspace_id", "start_at"),
-            ("competition_index", "competition_id", "start_at"),
-        ])
-
-        # Canonical club event (training, match, other): what Tour, Calendar and ClubMatch held. Ids frozen at migration
-        # (old tour id, "cal_<calendar id>", "cm_<match id>"); legacy ids resolve through calendar_index / match_index.
+        # Canonical club event (training, match, other). Ids frozen at migration; legacy calendar and match ids
+        # resolve through calendar_index / match_index.
         club_event_table = club_table("ClubEvent", [
             ("account_start_index", "account_id", "start_at"),
             ("workspace_start_index", "workspace_id", "start_at"),
@@ -619,8 +548,6 @@ class SportsManageInfraStack(Stack):
             environment={
                 "PAYMENT_REQUEST_TABLE_NAME": payment_request_table.table_name,
                 "USER_TABLE_NAME": user_table.table_name,
-                "CALENDAR_TABLE_NAME": calendar_table.table_name,
-                "TOUR_TABLE_NAME": tour_table.table_name,
                 "WORKSPACE_TABLE_NAME": workspace_table.table_name,
                 "MEMBERSHIPS_TABLE_NAME": memberships_table.table_name,
                 "PRODUCT_TABLE_NAME": product_table.table_name,
@@ -638,7 +565,6 @@ class SportsManageInfraStack(Stack):
                 "TRAINING_SESSION_TABLE_NAME": training_session_table.table_name,
                 "CLUB_TOURNAMENT_TABLE_NAME": club_tournament_table.table_name,
                 "CLUB_ROSTER_TABLE_NAME": club_roster_table.table_name,
-                "CLUB_MATCH_TABLE_NAME": club_match_table.table_name,
                 "MATCH_MATCHWEEK_GSI": "matchweek_index",
                 "MATCH_STATUS_GSI": "status_index",
                 "NOTIFICATION_TABLE_NAME": notification_table.table_name,
@@ -651,9 +577,7 @@ class SportsManageInfraStack(Stack):
                 "PAYMENT_SUBMISSION_TABLE_NAME": payment_submission_table.table_name,
                 "FINANCE_TOURNAMENT_TABLE_NAME": finance_tournament_table.table_name,
                 "PARTICIPATION_TABLE_NAME": participation_table.table_name,
-                "EVENT_TABLE_NAME": event_table.table_name,
                 "CLUB_EVENT_TABLE_NAME": club_event_table.table_name,
-                "LINEUP_MIRROR": "on",
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
@@ -719,14 +643,6 @@ class SportsManageInfraStack(Stack):
             value=user_table.table_name,
             description="Name of the User table")
         
-        CfnOutput(self, "CalendarTableName",
-            value=calendar_table.table_name,
-            description="Name of the Calendar table")
-        
-        CfnOutput(self, "TourTableName",
-            value=tour_table.table_name,
-            description="Name of the Tour table")
-        
         CfnOutput(self, "WorkspaceTableName",
             value=workspace_table.table_name,
             description="Name of the Workspace table")   
@@ -791,10 +707,6 @@ class SportsManageInfraStack(Stack):
             value=club_roster_table.table_name,
             description="Name of the ClubRosterEntry table")
 
-        CfnOutput(self, "ClubMatchTableName",
-            value=club_match_table.table_name,
-            description="Name of the ClubMatch table")
-
         CfnOutput(self, "ClubEventTableName",
             value=club_event_table.table_name,
             description="Name of the ClubEvent table")
@@ -825,8 +737,6 @@ class SportsManageInfraStack(Stack):
         
         payment_request_table.grant_read_write_data(api);
         user_table.grant_read_write_data(api);
-        calendar_table.grant_read_write_data(api);
-        tour_table.grant_read_write_data(api);
         workspace_table.grant_read_write_data(api);
         memberships_table.grant_read_write_data(api);
         product_table.grant_read_write_data(api);
@@ -843,7 +753,6 @@ class SportsManageInfraStack(Stack):
         training_session_table.grant_read_write_data(api);
         club_tournament_table.grant_read_write_data(api);
         club_roster_table.grant_read_write_data(api);
-        club_match_table.grant_read_write_data(api);
         notification_table.grant_read_write_data(api);
         bank_account_table.grant_read_write_data(api);
         bank_adjustment_table.grant_read_write_data(api);
@@ -854,7 +763,6 @@ class SportsManageInfraStack(Stack):
         payment_submission_table.grant_read_write_data(api);
         finance_tournament_table.grant_read_write_data(api);
         participation_table.grant_read_write_data(api)
-        event_table.grant_read_write_data(api)
         club_event_table.grant_read_write_data(api)
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")

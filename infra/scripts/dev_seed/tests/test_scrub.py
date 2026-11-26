@@ -197,18 +197,7 @@ class OtherTableTests(unittest.TestCase):
         self.assertEqual(player["number"], 9)
         self.assertEqual(player["avatar_url"], "")
 
-    def test_tour_calendar_votation(self):
-        tour = self.s.scrub_item("tour", {
-            "id": "tr", "bookers": {UID: {"id": UID, "name": "REALNAME", "avatarUrl": "https://b.s3.amazonaws.com/x?X-Amz-Signature=1", "goals": 2}},
-            "images": ["prod/accounts/a/tours/t/i.png"], "tour_guides": [UID2, "REALNAME"], "content": "REALNAME"})
-        assert_no_raw(self, tour)
-        self.assertEqual(list(tour["bookers"]), [self.s.fake_user_id(UID)])
-        self.assertEqual(tour["bookers"][self.s.fake_user_id(UID)]["goals"], 2)
-        cal = self.s.scrub_item("calendar", {"id": "c", "participants": {UID: "REALNAME"}, "description": "REALNAME", "title": "Entreno"})
-        assert_no_raw(self, cal)
-        self.assertEqual(cal["title"], "Entreno")
-        self.assertEqual(list(cal["participants"]), [self.s.fake_user_id(UID)])
-        self.assertEqual(list(cal["participants"].values()), [tour["bookers"][self.s.fake_user_id(UID)]["name"]])
+    def test_votation(self):
         vot = self.s.scrub_item("votation", {
             "id": "v", "candidates": [{"id": UID, "name": "REALNAME", "avatar_url": "x", "goals": 1}],
             "votes": {UID2: UID}, "winner_id": UID, "created_by": UID2})
@@ -216,19 +205,52 @@ class OtherTableTests(unittest.TestCase):
 
     def test_club_event(self):
         ev = self.s.scrub_item("club_event", {
-            "id": "e", "title": "Entreno", "description": "REALNAME", "participants": {UID: "REALNAME"},
-            "bookers": {UID: {"id": UID, "name": "REALNAME", "avatarUrl": "https://b.s3.amazonaws.com/x?X-Amz-Signature=1", "goals": 2}},
-            "images": ["prod/accounts/a/tours/t/i.png"], "staff": [UID2, "REALNAME"], "content": "REALNAME",
-            "opponent": "Rival FC", "lineup": {"entries": [{"roster_entry_id": "r1", "minutes": 90}]}})
+            "id": "e", "title": "Entreno", "description": "REALNAME", "images": ["prod/accounts/a/events/e/i.png"],
+            "staff": [UID2, "REALNAME"], "content": "REALNAME", "opponent": "Rival FC", "created_by": UID,
+            "lineup_saved_at": "2026-11-20T22:00:00+00:00"})
         assert_no_raw(self, ev)
         self.assertEqual(ev["title"], "Entreno")
         self.assertEqual(ev["opponent"], "Rival FC")
         self.assertEqual(ev["images"], [])
-        self.assertEqual(ev["lineup"]["entries"][0]["minutes"], 90)
-        self.assertEqual(list(ev["bookers"]), [self.s.fake_user_id(UID)])
-        self.assertEqual(list(ev["participants"]), [self.s.fake_user_id(UID)])
-        self.assertEqual(ev["bookers"][self.s.fake_user_id(UID)]["goals"], 2)
-        self.assertEqual(list(ev["participants"].values()), [ev["bookers"][self.s.fake_user_id(UID)]["name"]])
+        self.assertEqual(ev["staff"][0], self.s.fake_user_id(UID2))
+        self.assertEqual(ev["lineup_saved_at"], "2026-11-20T22:00:00+00:00")
+
+    def test_club_event_drops_the_retired_people_maps(self):
+        unknown = "33333333-aaaa-bbbb-cccc-000000000003"  # a user id the scrubber does not know
+        retired = ("participants", "bookers", "lineup")  # the stored names of the retired maps
+        item = {"id": "e", "title": "Entreno",
+                retired[0]: {UID: "REALNAME", unknown: "REALNAME"},
+                retired[1]: {UID: {"id": UID, "name": "REALNAME", "goals": 2},
+                             unknown: {"id": unknown, "name": "REALNAME", "avatarUrl": "https://b.s3.amazonaws.com/x"}},
+                retired[2]: {"saved_at": "2026-11-20T22:00:00+00:00",
+                             "entries": [{"roster_entry_id": "r1", "user_id": unknown, "name": "REALNAME"}]}}
+        ev = self.s.scrub_item("club_event", item)
+        assert_no_raw(self, ev)
+        self.assertNotIn(unknown, dumped(ev))
+        self.assertFalse(set(retired) & set(ev))
+        self.assertEqual(ev, {"id": "e", "title": "Entreno"})
+
+    def test_participation_user_row(self):
+        row = self.s.scrub_item("participation", {
+            "id": f"e1#{UID}", "event_id": "e1", "user_id": UID, "name": "REALNAME", "account_id": "a",
+            "rsvp": "yes", "attended": True, "goals": 2, "roster_entry_id": "r1", "called_up": True,
+            "lineup_status": "starter", "minutes": 90})
+        assert_no_raw(self, row)
+        fake = self.s.fake_user_id(UID)
+        self.assertEqual((row["id"], row["user_id"], row["event_id"]), (f"e1#{fake}", fake, "e1"))
+        user = self.s.scrub_item("user", {"id": UID, "name": "REALNAME"})
+        self.assertEqual(row["name"], user["name"])  # the same fake name the user gets
+        self.assertEqual((row["goals"], row["minutes"], row["lineup_status"], row["roster_entry_id"]),
+                         (2, 90, "starter", "r1"))
+
+    def test_participation_guest_row(self):
+        row = self.s.scrub_item("participation", {
+            "id": "e1#guest#r2", "event_id": "e1", "user_id": "guest#r2", "guest": True, "name": "REALNAME",
+            "roster_entry_id": "r2", "called_up": True, "goals": 1})
+        assert_no_raw(self, row)
+        self.assertEqual((row["id"], row["user_id"], row["guest"]), ("e1#guest#r2", "guest#r2", True))
+        self.assertTrue(row["name"])
+        self.assertEqual(row["name"], self.s.fake_name("guest#r2"))
 
     def test_file_roster(self):
         f = self.s.scrub_item("file", {"id": "f", "name": "REALNAME-cedula.pdf", "url": "prod/accounts/a/files/f/c.pdf", "tags": ["REALNAME"], "size": 3})

@@ -175,10 +175,11 @@ America/Bogota), `all_day`, `location`, `description`, `color`, `scores`, `image
 counts as "registrada"; set by every lineup save, removed when the event leaves its competition),
 `calendar_event_id`, `club_match_id`, `created_at`, `updated_at`; the copy sets `migrated_at` and
 `migration_digest`, every app write sets `app_written_at`. GSIs: `account_id_index`, `account_start_index`,
-`workspace_start_index`, `competition_index`, `calendar_index`, `match_index`. Stored items of events created
-before the participation fold still carry the retired maps `participants`, `bookers` and `lineup`
-(`core.events.RETIRED_ATTRIBUTES`): frozen since the fold, never read by the app and never on the wire; they are the
-rollback source and are stripped in release C of the fold-in plan.
+`workspace_start_index`, `competition_index`, `calendar_index`, `match_index`. Events created before the
+participation fold carried the retired maps `participants`, `bookers` and `lineup`. On 2026-11-26, in the cleanup
+(release C of the fold-in plan), a one-off script stripped them from the stored items; the script was deleted
+afterwards (it is kept on the unmerged branch `feat/strip-event-maps`). `core.events.RETIRED_ATTRIBUTES` still keeps
+any leftover off the wire and out of the bodies.
 
 **Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
 details record held (attendance, results, images): the copy sets it when the old group had one; events created on
@@ -221,7 +222,7 @@ console or by read-merge-write of the whole env map (a `cdk deploy` rewrites the
 
 **People writes.** Every per-person write goes through `ParticipationService` (`api/services/
 participation_service.py`), called by `EventService`; there are no mirrors. Deleting an event deletes the event
-first, then its rows (an orphan row is invisible and listed by `reconcile_fold.py`). Leaving a competition clears
+first, then its rows (an orphan row is invisible). Leaving a competition clears
 the call-ups of the event's rows (guest rows deleted) and removes `lineup_saved_at`. Deleting a competition takes
 its matches out of it (an event on the calendar stays; the others are deleted); removing a roster entry clears its
 call-ups, and a guest rename updates the guest's rows.
@@ -231,11 +232,10 @@ served from the same Events by adapters during R2-R3 and are gone: `/events` is 
 resolve through `/events/{id}` (D4). A stored legacy category (`money`, unknown) is normalized to `other` by the
 next write.
 
-**Migration package** (`api/migrations/event_migration/`, deleted in R5): `export_tables.py` (PITR check, backups,
-export), `migrate_events.py` (dry run, create-only `--execute`, `--refresh` preview, `--execute --refresh
---function <API Lambda name>` only while that Lambda has `EVENT_WRITES=frozen` and serves this `ClubEvent` table),
-`reconcile_event_migration.py`, `verify_event_migration.py`, `reverse_events.py` and `merge_events.py` (owner OK).
-The runbook (M-dev, M-prod, rollback) is section 8 of the plan in `docs/superpowers/plans/` dated 2026-11-25.
+**Migration history.** The one-off copy into `ClubEvent` (`api/migrations/event_migration/`) and the four old
+event tables (listed in `docs/NAMING.md`) were removed in R5: the stack orphaned the tables (RETAIN) and the owner
+deletes them by hand. The tooling stays in git history; the runbook is section 8 of the plan in
+`docs/superpowers/plans/` dated 2026-11-25.
 
 ### Participation
 
@@ -250,9 +250,9 @@ guest), `guest: true` for a guest, `name` (a display snapshot; the web re-derive
 users), `rsvp` (`"yes"`/`"no"`, absent = never answered) and `rsvp_at`, `attended` and `late` (the attendance
 record), `roster_entry_id`, `called_up`, `lineup_status` (`starter`, `sub` or `""`; the UI says Titular/Suplente)
 and `minutes` (the call-up), `goals`, `assists`, `yellow_card`, `red_card`, `mvp` (counters 0 to 99, flags),
-`created_at`, `updated_at`. Not written any more: `source`, `club_match_id`, `competition_id`; old rows may still
-hold `calendar_event_id` (removed in release C). Indexes: `event_index (event_id, user_id)`,
-`user_index (user_id, event_id)`, `account_id_index`, and `match_index`, empty since the fold (dropped in C).
+`created_at`, `updated_at`. Not written any more: `source`, `club_match_id`, `competition_id`, `calendar_event_id`
+(the same one-off script removed `calendar_event_id` from the old rows on 2026-11-26). Indexes: `event_index (event_id, user_id)`,
+`user_index (user_id, event_id)` and `account_id_index` (the old `match_index`, empty since the fold, was dropped in C).
 
 **RSVP and withdrawal (D2).** A sign-up sets `rsvp = "yes"`, `name`, `rsvp_at` and, only when the event
 `has_details`, `attended = true` if the row had no attendance record yet (an existing record is never reset). A
@@ -278,18 +278,12 @@ each write on the row as read (`updated_at`); a lost race is retried, then answe
 are never counted (guests never have an attendance record). The analytics (`user_service`), the votation preview
 and the public overview read the rows through `ParticipationService.attendance_by_event`, the insights through the
 repo with the same rule; there is no second source, so a read failure is a 5xx. The fold deleted every `lineup#`
-row of the old mirror and no code writes them (only `reverse_fold.py` would rebuild them in a rollback).
+row of the old mirror and no code writes them.
 `api/migrations/usage_report.py` counts the users with `rsvp` "yes" on calendar events.
 
-**Fold scripts** (`api/migrations/participation_fold/`, plan `docs/superpowers/plans/2026-11-25-participation-fold-in.md`;
-they print their table names first and exit 2 on a dev/prod mix; exports and reports hold personal data and go to
-`~/sportsmanage-exports/`, never the repo): `export_tables.py` (PITR check, on-demand backups, export),
-`fold_participation.py` (dry run and report; `--execute --decisions --function --expect-digest --i-have-owner-ok`
-only while the API Lambda is frozen), `reconcile_fold.py` (read-only; `--repair-orphans` with the owner's OK), `verify_fold.py` (HTTP
-snapshot, compare and dev write checks), `reverse_fold.py` (the rollback, owner OK) and `lambda_env.py` (the
-checked freeze and unfreeze of the API Lambda env map). The cutover runbook is
-`docs/runbooks/participation-fold-cutover.md`. `api/migrations/event_migration/merge_events.py` repoints every row
-of the absorbed event and refuses before the fold.
+**Fold history.** The fold and its cutover tooling (`api/migrations/participation_fold/`, plan
+`docs/superpowers/plans/2026-11-25-participation-fold-in.md`, runbook `docs/runbooks/participation-fold-cutover.md`)
+were deleted in the cleanup release (C4); git history keeps them.
 
 ### Pillar insights (v1)
 

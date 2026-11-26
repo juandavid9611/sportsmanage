@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import safety  # noqa: E402
-from seed_dev_from_prod import TABLE_OUTPUTS  # noqa: E402
+from seed_dev_from_prod import LOGICAL_IDS, TABLE_OUTPUTS  # noqa: E402
 
 
 class FakeClientError(Exception):
@@ -44,8 +44,12 @@ class FakeCF:
 
         class P:
             def paginate(self, StackName):
+                # Las tablas sin CfnOutput (LOGICAL_IDS) existen como recursos del stack, con el sufijo hash de CDK.
                 cf.calls.append("list_stack_resources")
-                return [{"StackResourceSummaries": []}]
+                return [{"StackResourceSummaries": [
+                    {"ResourceType": "AWS::DynamoDB::Table", "LogicalResourceId": f"{logical}0A1B2C3D",
+                     "PhysicalResourceId": _table_name(StackName, key)}
+                    for key, logical in LOGICAL_IDS.items()]}]
         return P()
 
 

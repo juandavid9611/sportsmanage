@@ -12,16 +12,10 @@ STOP = re.compile(r"[Tt]our_?[Pp]references|tour-preferences|tourPrefs|[Ss]een(I
                   r"|tourKey|tour_invoice_|tour-seen|[Tt]ourHelpers|handleTourCallback|test_no_tour_term\.py")
 # path prefix -> until when it may still say the term
 ALLOWED = {
-    "migrations/event_migration/": "R5 (reads the old tables and attribute names)",
-    "tests/migrations/": "R5",
-    "tests/fixtures/event_migration/": "R5 (stored rows of the old tables, for the migration tests)",
-    "migrations/archive/": "R5 (historical one-offs)",
     "docs/": "forever (historical docs, D10)",
     "tests/test_no_tour_term.py": "forever (this guard)",
-    "tests/test_no_old_tables.py": "R5 (names the old env vars)",
+    "tests/test_no_retired_switches.py": "forever (names the retired env vars it guards)",
 }
-# file -> lines that may stay (the moto fixture mirrors the infra stack until R5)
-ALLOWED_LINES = {"tests/finance/conftest.py": re.compile(r'"Tour": \("TOUR_TABLE_NAME"')}
 
 
 def leftovers() -> list[str]:
@@ -37,9 +31,6 @@ def leftovers() -> list[str]:
             hits.append(f"{name} (file name)")
         for number, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             if DETECT.search(line) and not STOP.search(line):
-                allowed_line = ALLOWED_LINES.get(name)
-                if allowed_line and allowed_line.search(line):
-                    continue
                 hits.append(f"{name}:{number}: {line.strip()[:120]}")
     return hits
 

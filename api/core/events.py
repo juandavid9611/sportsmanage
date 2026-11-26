@@ -24,10 +24,9 @@ EVENT_ATTRIBUTES = (
     "staff", "opponent", "competition_id", "lineup_saved_at", "calendar_event_id", "club_match_id", "has_details",
     "created_at", "updated_at", "migrated_at", "migration_digest", "app_written_at",
 )
-# The per-person maps the item carried before plan participation-fold-in. They stay on the stored items, frozen and
-# unread (the rollback source), until its release C strips them; nothing writes them and they never reach the wire.
-# The stored name of the attendance map is the retired term (D9): this line is its only spelling outside the fold
-# package and the migrations (tests/test_no_booker_term.py allows it until C).
+# The per-person maps the item carried before plan participation-fold-in (its release C strips them from the stored
+# items); nothing writes them and any leftover never reaches the wire. The stored name of the attendance map is the
+# retired term (D9): this line is its only spelling in the API (tests/test_no_booker_term.py allows this line only).
 RETIRED_ATTRIBUTES = ("participants", "bookers", "lineup")
 # Stored only: the tenant and the migration/app write markers never leave the API.
 INTERNAL_ATTRIBUTES = ("account_id", "migrated_at", "migration_digest", "app_written_at")
