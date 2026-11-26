@@ -202,10 +202,17 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
         if final:
             notes["maps_final"].append(event["id"])
             marked_at = _instant(event.get(REVERSED_AT))
+            desired_final = {item["id"]: item for item in _old_rows(event, maps, roster_by_id, now)}
             for rid, row in sorted(stored_rows.items()):
+                if rid in desired_final and _same(desired_final[rid], row):
+                    continue  # already its old-layout row (written by a run of this rollback, whatever its stamp)
                 stamp = _instant(row.get("updated_at")) if row.get("updated_at") else None
                 if marked_at is None or (stamp is not None and stamp > marked_at):
                     notes["app_written_after_partial"].append(rid)
+            # An attendance row of the final maps that is gone: the API deleted it between the runs (a withdrawal).
+            # Sign-up-only and guest rows cannot be checked: the first run deletes them itself.
+            notes["app_written_after_partial"] += [f"{rid} (gone)" for rid in sorted(desired_final)
+                                                   if not rid.startswith("lineup#") and rid not in stored_rows]
         if rows_only and not final:
             # The maps are not changed: a row that is neither its fold target nor its old-layout row is an app
             # write this mode would overwrite (listed; reverse_fold refuses unless told to discard them).

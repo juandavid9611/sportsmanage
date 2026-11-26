@@ -509,7 +509,8 @@ def reverse(since, **kwargs):
     from migrations.participation_fold import reverse_fold
     kwargs.setdefault("read_lambda_env", frozen)
     kwargs.setdefault("function", "jmanage-api-prod")
-    return reverse_fold.run("prod", since, now="2026-12-02T00:00:00+00:00", **kwargs)
+    kwargs.setdefault("now", "2026-12-02T00:00:00+00:00")
+    return reverse_fold.run("prod", since, **kwargs)
 
 
 def test_reverse_round_trip_restores_the_old_attributes(legacy_db, tmp_path, capsys):
@@ -774,3 +775,57 @@ def test_a_re_fold_after_a_rollback_clears_its_marks(legacy_db, tmp_path, capsys
     for item in legacy_db.Table("test-ClubEvent").scan()["Items"]:
         assert "participation_reversed_since" not in item and "participation_reversed_at" not in item
     assert reverse("2026-12-01T05:00:00+00:00", owner_ok=True, decisions_file=path) == common.EXIT_OK  # no mark left
+
+
+@pytest.mark.parametrize("rows_only", [False, True])
+def test_a_half_done_rollback_rerun_later_then_checked_later_still_passes(db, tmp_path, capsys, monkeypatch,
+                                                                          rows_only):
+    """Each run has a later clock (the fourth review's probe): the rerun's own row puts are not app writes, so the
+    runbook's closing dry run lists nothing and exits 0, in both modes."""
+    _match_with_two_call_ups(db)
+    path = decisions_file(tmp_path, {})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    real = common.thread_table
+
+    class Flaky:
+        def __init__(self, table):
+            self._table = table
+
+        def put_item(self, **kwargs):
+            if kwargs["Item"]["id"] == "lineup#m#r2":
+                raise RuntimeError("down")
+            return self._table.put_item(**kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._table, name)
+
+    since = "2026-12-01T04:00:00+00:00"
+    monkeypatch.setattr(common, "thread_table", lambda name: Flaky(real(name)))
+    assert reverse(since, owner_ok=True, execute=True, rows_only=rows_only, decisions_file=path,
+                   now="2026-12-02T00:00:00+00:00") == common.EXIT_DRIFT
+    monkeypatch.setattr(common, "thread_table", real)
+    assert reverse(since, owner_ok=True, execute=True, rows_only=rows_only, decisions_file=path,
+                   now="2026-12-02T00:05:00+00:00") == common.EXIT_OK
+    capsys.readouterr()
+    assert reverse(since, owner_ok=True, rows_only=rows_only, decisions_file=path,
+                   now="2026-12-02T00:10:00+00:00") == common.EXIT_OK
+    out = capsys.readouterr().out
+    for line in ("events to write: 0", "old-layout rows to put: 0", "rows to delete: 0",
+                 "app_written_after_partial: 0"):
+        assert line in out, line
+    participants, entries, _ = _maps(db)
+    assert participants == {"u1": "Ana Pérez"} and entries == ["r1", "r2"]
+    db.Table("test-Participation").update_item(  # a REAL app write after the rollback is still refused
+        Key={"id": "e#u1"}, UpdateExpression="SET goals = :g, updated_at = :t",
+        ExpressionAttributeValues={":g": 3, ":t": "2026-12-02T00:20:00+00:00"})
+    assert reverse(since, owner_ok=True, rows_only=rows_only, decisions_file=path,
+                   now="2026-12-02T00:30:00+00:00") == common.EXIT_DRIFT
+
+
+def test_a_withdrawal_between_the_runs_is_refused(db, tmp_path, capsys, monkeypatch):
+    path = _half_done_reverse(db, tmp_path, capsys, monkeypatch)
+    db.Table("test-Participation").delete_item(Key={"id": "e#u1"})  # the API deleted the attendance row
+    before = snapshot(db)
+    assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, execute=True, decisions_file=path,
+                   now="2026-12-02T00:05:00+00:00") == common.EXIT_DRIFT
+    assert "e#u1 (gone)" in capsys.readouterr().out and snapshot(db) == before
