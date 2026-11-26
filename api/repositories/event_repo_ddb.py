@@ -124,14 +124,15 @@ class EventRepo:
 
     def list_for_public_overview(self, account_id: str, max_items: int = 5000) -> list[dict[str, Any]]:
         """Match and training events of the account with only what the public club overview aggregates (id, type,
-        title, start_at, scores, bookers), page by page, stopping at `max_items`."""
+        title, start_at, scores and the `has_details` marker it filters on; the people are Participation rows), page
+        by page, stopping at `max_items`."""
         kwargs: dict[str, Any] = {
             "IndexName": "account_id_index",
             "KeyConditionExpression": Key("account_id").eq(account_id),
             "FilterExpression": Attr("type").is_in(["match", "training"]),
-            "ProjectionExpression": "#id, #ty, #ti, #st, #sc, #bk",
+            "ProjectionExpression": "#id, #ty, #ti, #st, #sc, #hd",
             "ExpressionAttributeNames": {"#id": "id", "#ty": "type", "#ti": "title", "#st": "start_at",
-                                         "#sc": "scores", "#bk": "bookers"},
+                                         "#sc": "scores", "#hd": "has_details"},
         }
         items: list[dict[str, Any]] = []
         while len(items) < max_items:

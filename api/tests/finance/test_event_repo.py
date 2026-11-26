@@ -182,13 +182,42 @@ def test_the_repo_has_no_writer_of_the_retired_per_person_maps(repo):
 
 def test_list_for_public_overview_projects_and_bounds(repo):
     for i in range(4):
-        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, bookers={"u1": {"approved": True}}))
+        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, bookers={"u1": {"approved": True}},
+                          has_details=True))
     repo.create(event("o1", type="other", category="money"))
     repo.create(event("x", account_id="acc2"))
     items = repo.list_for_public_overview("acc1", 3)
     assert len(items) == 3
-    assert set(items[0]) <= {"id", "type", "title", "start_at", "scores", "bookers"}
+    # The overview counts only events with details (core.events.has_details): the marker must be projected. The
+    # per-person facts are Participation rows, never read from the item.
+    assert set(items[0]) == {"id", "type", "title", "start_at", "scores", "has_details"}
     assert {i["type"] for i in repo.list_for_public_overview("acc1")} == {"match"}
+
+
+def test_the_public_overview_counts_the_stored_events_with_details(repo):
+    from core.participation import Op
+    from repositories.participation_repo_ddb import ParticipationRepo
+    from services.participation_service import ParticipationService
+    from services.public_club_service import PublicClubService
+    from tests.services.test_public_club_service import (
+        FakeAccountRepo, FakeMembershipRepo, FakeS3, FakeTournamentRepo, FakeWorkspaceRepo, account,
+    )
+    repo.create(event("m1", account_id="vittoriacd", start="2026-01-10T15:00:00+00:00",
+                      scores={"home": 2, "away": 1}, has_details=True))
+    repo.create(event("m2", account_id="vittoriacd", start="2026-01-11T15:00:00+00:00",
+                      scores={"home": 5, "away": 0}))  # a competition match without details: never counted
+    rows = ParticipationRepo()
+    for person, attended in (("u1", True), ("u2", False)):
+        rows.apply(f"m1#{person}", "vittoriacd", Op(set={"account_id": "vittoriacd", "event_id": "m1",
+                                                          "user_id": person, "attended": attended,
+                                                          "updated_at": NOW}))
+    svc = PublicClubService(
+        account_repo=FakeAccountRepo({"vittoriacd": account()}), membership_repo=FakeMembershipRepo([]),
+        workspace_repo=FakeWorkspaceRepo(1), event_repo=repo, tournament_repo=FakeTournamentRepo([]), s3=FakeS3(),
+        clock=lambda: 1_800_000_000.0, participations=ParticipationService(rows, roster=None, writes=None))
+    stats = svc.get_overview("vittoriacd")["stats"]
+    assert (stats["matchesPlayed"], stats["wins"], stats["goalsFor"]) == (1, 1, 2)
+    assert stats["averageAttendancePct"] == 50.0
 
 
 def test_list_by_account_window_is_bounded_and_tenant_scoped(repo):
