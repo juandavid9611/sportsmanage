@@ -11,11 +11,6 @@ DETECT = re.compile(r"(?i)booker")
 STOP = re.compile(r"test_no_booker_term\.py")
 # path prefix -> until when it may still say the term
 ALLOWED = {
-    "migrations/participation_fold/": "C + 30 days (the fold reads the frozen event maps and the old rows)",
-    "migrations/event_migration/": "R5 (reads the old tables and attribute names)",
-    "tests/migrations/": "R5",
-    "tests/fixtures/event_migration/": "R5 (stored rows of the old tables, for the migration tests)",
-    "migrations/archive/": "forever (historical one-offs)",
     "docs/": "forever (historical docs)",
     "tests/test_no_booker_term.py": "forever (this guard)",
 }
