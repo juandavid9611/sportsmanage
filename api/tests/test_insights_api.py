@@ -187,10 +187,20 @@ def test_financial_bad_period_is_422(period):
     assert fin.calls == []
 
 
-def test_financial_scope_error_is_403_and_value_error_is_422():
+def test_financial_scope_error_is_403():
     res = build(FakeInsights(), fin=FakeFinancial(error=ScopeError("x"))).get("/insights/financial")
     assert res.status_code == 403 and res.json()["detail"] == "You do not have access to that scope."
-    assert build(FakeInsights(), fin=FakeFinancial(error=ValueError("x"))).get("/insights/financial").status_code == 422
+
+
+@pytest.mark.parametrize("error", [ValueError("secret@mail.test bad"), RuntimeError("Secret Person"), KeyError("x")])
+def test_an_internal_error_is_a_500_not_a_period_422_and_is_logged_without_its_message(error, caplog):
+    import logging
+    with caplog.at_level(logging.ERROR, logger="api.insights"):
+        res = build(FakeInsights(), fin=FakeFinancial(error=error)).get("/insights/financial",
+                                                                         params={"period": "2026-11"})
+    assert res.status_code == 500 and "period" not in res.text
+    logged = " ".join(r.getMessage() + (r.exc_text or "") for r in caplog.records)
+    assert type(error).__name__ in logged and "secret" not in logged.lower()
 
 
 def test_financial_missing_service_is_503():
