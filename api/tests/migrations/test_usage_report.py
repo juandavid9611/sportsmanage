@@ -12,7 +12,7 @@ from tests.test_participation_compat import GOLDEN, folded
 def old_count(events):
     """The old rule, on the events' maps (what usage_report.py did before the fold-in)."""
     users, with_participants = {}, 0
-    for event in events:
+    for event in sorted(events, key=lambda e: e["id"]):  # the order the row count reads them
         participants = event.get("participants", {})
         if participants:
             with_participants += 1
@@ -31,7 +31,7 @@ def test_the_counts_from_the_rows_are_the_counts_from_the_old_maps():
     old_events, old_users = old_count(on_calendar)
     new_events, new_users = calendar_participation(calendar_events(events.values()),
                                                    [r for event_rows in rows.values() for r in event_rows])
-    assert (new_events, set(new_users)) == (old_events, set(old_users))
+    assert (new_events, new_users) == (old_events, old_users)  # the same users with the same names
     assert old_events == 3 and set(old_users) == {"u1", "u2", "u6"}
 
 
@@ -42,6 +42,7 @@ def test_only_sign_ups_of_users_on_calendar_events_count():
         {"event_id": "e1", "user_id": "u2", "name": "Beto", "rsvp": "no", "attended": True, "goals": 1},  # withdrew
         {"event_id": "e1", "user_id": "u3", "name": "Caro", "attended": True},                   # never answered
         {"event_id": "e1", "user_id": "guest#r1", "guest": True, "name": "Invitado", "called_up": True},
+        {"event_id": "e1", "user_id": "guest#r2", "name": "Invitado Dos", "rsvp": "yes"},        # guest by its id
         {"event_id": "e2", "user_id": "u4", "rsvp": "yes", "source": "lineup"},                  # old call-up row
         {"event_id": "e9", "user_id": "u5", "name": "Fuera", "rsvp": "yes"},                     # not on the calendar
         {"event_id": "e2", "user_id": "u1", "name": "Ana", "rsvp": "yes"},

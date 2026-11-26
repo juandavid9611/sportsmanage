@@ -29,6 +29,8 @@ from dotenv import load_dotenv
 load_dotenv()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from core.participation import is_guest  # noqa: E402
+
 import boto3
 
 
@@ -82,12 +84,13 @@ class _Tee:
 def calendar_participation(events, rows) -> tuple[int, dict]:
     """`(events with at least one sign-up, {user_id: name})` of the calendar events: the users whose Participation
     row of the event says `rsvp` "yes" (what the event's old `participants` map held). Guests never sign up; the old
-    call-up rows of the mirror (`source` "lineup") are not sign-ups."""
+    call-up rows of the mirror (`source` "lineup") are not sign-ups. A guest is detected with the core rule
+(`guest` true or a `guest#` person id)."""
     on_calendar = {e["id"] for e in events}
     signed_up: dict = {}
     for row in sorted(rows, key=lambda r: (str(r.get("event_id")), str(r.get("user_id")))):
         if (row.get("event_id") in on_calendar and row.get("rsvp") == "yes" and row.get("user_id")
-                and row.get("source") != "lineup" and row.get("guest") is not True):
+                and row.get("source") != "lineup" and not is_guest(row)):
             signed_up.setdefault(row["event_id"], {})[row["user_id"]] = row.get("name") or ""
     users: dict = {}
     for event_id in sorted(signed_up):
