@@ -14,6 +14,7 @@ from services.event_service import EventService
 from services.club_tournament_service import ClubTournamentService
 from services.event_writes import EventWrites, WritesFrozen
 from services.participation_service import ParticipationService
+from tests.finance.test_event_service import legacy_view
 
 ACC, WS, NOW = "acc1", "ws1", "2026-11-24T10:00:00+00:00"
 ENTRIES = [{"roster_entry_id": "r1", "called_up": True}, {"roster_entry_id": "r2", "called_up": True}]
@@ -77,7 +78,7 @@ def test_removing_a_roster_entry_strips_it_from_every_call_up(world):
     assert svc.remove_roster_entry("ct1", "r2", WS, ACC) is True
     assert call_ups() == {"on_cal#u1": "r1", "only_match#u1": "r1"}  # the guest rows (and their stats) are gone
     for event_id in ("on_cal", "only_match"):
-        assert [e["roster_entry_id"] for e in events.view(events.repo.get(event_id, ACC))["lineup"]["entries"]] == [
+        assert [e["roster_entry_id"] for e in legacy_view(events, events.repo.get(event_id, ACC))["lineup"]["entries"]] == [
             "r1"]
 
 

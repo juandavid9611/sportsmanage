@@ -3,9 +3,10 @@
 Replaces the services of the retired model (calendar, details, club matches) and its builder. Every
 write first checks EventWrites (the migration freeze), then writes ONE item. The per-person facts (sign-ups,
 attendance, call-up, stats) are Participation rows written by ParticipationService (plan participation-fold-in P1.3);
-the methods with the old names (`participate`, `patch_booker`, `patch_lineup_entry_stat`) and the old maps on the
-event view are the compatibility window of the old wire (core/participation_compat.py), until P2. The notifier is
-best-effort: it never fails a request.
+event views carry them as `participations` and `participation_summary`. The methods with the old names
+(`participate`, `patch_booker`, `patch_lineup_entry_stat`) are the compatibility window of the old wire (its maps
+are rendered by api/events_compat.py from core/participation_compat.py), until P2. The notifier is best-effort: it
+never fails a request.
 
 Tenant isolation is the repo's (account_id on every read and write); workspace checks are the caller's (the routers
 answer 400 when an event is not in the requested workspace, as the old routes did).
@@ -21,6 +22,7 @@ from uuid import uuid4
 
 from core.events import EventValidationError, has_details, new_event, public_view, to_utc_iso, update_fields
 from core.participation import GUEST_PREFIX, ParticipationError, participation_id, person_id
+from core.participation import summary as participation_summary, view as participation_view
 from core.participation_compat import legacy_lineup_entry, legacy_lineup_patch, legacy_maps, legacy_patch
 
 logger = logging.getLogger(__name__)
@@ -123,30 +125,44 @@ class EventService:
             raise RuntimeError("Participation is not configured")
         return self.participations
 
-    def view(self, item: dict[str, Any], rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        """An event on the `/events` wire, with image keys as public URLs (URLs pass through unchanged) and, for
-        the old web bundle, the old `participants`/`bookers`/`lineup` maps rendered from the event's rows (`rows`,
-        else the ones a write attached, else read)."""
+    def rows_of(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        """The event's Participation rows: the ones a write attached (read fresh after it), else read."""
+        rows = item.get(ROWS_KEY)
+        if rows is None:
+            rows = self._people().for_event(item, item["account_id"])
+        return list(rows)
+
+    def view(self, item: dict[str, Any], rows: list[dict[str, Any]] | None = None, *,
+             participations: bool = True) -> dict[str, Any]:
+        """An event on the `/events` wire, with image keys as public URLs (URLs pass through unchanged) and, with
+        `participations`, the event's people: `participations` (one row view per person, by id) and
+        `participation_summary` (from `rows`, else `rows_of`)."""
         out = public_view(item)
         if "images" in out:
             out["images"] = [self.s3.get_s3_public_url(key=image) for image in out["images"]]
-        if rows is None:
-            rows = item.get(ROWS_KEY)
-        if rows is None and self.participations is not None and item.get("account_id"):
-            rows = self.participations.for_event(item, item["account_id"])
-        if rows is not None:
-            out.update(legacy_maps(item, rows))
+        if participations:
+            rows = self.rows_of(item) if rows is None else rows
+            out["participations"] = [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))]
+            out["participation_summary"] = participation_summary(rows)
         return out
 
-    def list_events(self, account_id: str, workspace_id: str, *, since: str | None = None, until: str | None = None,
-             type: str | None = None, competition_id: str | None = None, limit: int = 100,
-             cursor: str | None = None) -> dict[str, Any]:
-        """A workspace's events, oldest start first, one page at a time. With `competition_id`, the matches of that
-        competition (newest first, one page). Events without a start are only in the competition list and list_all_of_workspace."""
+    def participations_of(self, item: dict[str, Any]) -> dict[str, Any]:
+        """`GET /events/{id}/participations`: the event's row views and their summary."""
+        rows = self.rows_of(item)
+        return {"event_id": item["id"],
+                "items": [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))],
+                "summary": participation_summary(rows)}
+
+    def list_page(self, account_id: str, workspace_id: str, *, since: str | None = None, until: str | None = None,
+                  type: str | None = None, competition_id: str | None = None, limit: int = 100,
+                  cursor: str | None = None) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]], str | None]:
+        """One page of a workspace's events (stored form), oldest start first, with the rows of each event and the
+        next cursor. With `competition_id`, the matches of that competition (newest first, one page). Events
+        without a start are only in the competition list and list_all_of_workspace."""
         if competition_id:
             items = [e for e in self.repo.list_by_competition(competition_id, account_id)
                      if e.get("workspace_id") == workspace_id and (not type or e.get("type") == type)]
-            return {"items": self._views(items, account_id), "next_cursor": None}
+            return items, self._people().for_events(items, account_id), None
         start, end = window(since, until)
         try:
             items, last_key = self.repo.list_by_workspace(workspace_id, account_id, start, end, limit=limit,
@@ -155,12 +171,12 @@ class EventService:
             raise
         except ValueError as exc:  # InvalidStartKey
             raise InvalidQuery("Invalid cursor.") from exc
-        return {"items": self._views(items, account_id), "next_cursor": encode_cursor(last_key)}
+        return items, self._people().for_events(items, account_id), encode_cursor(last_key)
 
-    def _views(self, items: list[dict[str, Any]], account_id: str) -> list[dict[str, Any]]:
-        rows = self.participations.for_events(items, account_id) if self.participations is not None else {}
-        return [self.view(i, rows.get(i["id"], [])) if self.participations is not None else self.view(i)
-                for i in items]
+    def list_events(self, account_id: str, workspace_id: str, **query: Any) -> dict[str, Any]:
+        """`GET /events?include=participations`: one page of event views, each with its people."""
+        items, rows, cursor = self.list_page(account_id, workspace_id, **query)
+        return {"items": [self.view(i, rows.get(i["id"], [])) for i in items], "next_cursor": cursor}
 
     # ── writes ──
 

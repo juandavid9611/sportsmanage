@@ -27,7 +27,7 @@ def world(finance_db, monkeypatch):
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
         import di
-        from api import events
+        from api import events, events_compat
     from repositories.event_repo_ddb import EventRepo
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
@@ -61,6 +61,7 @@ def world(finance_db, monkeypatch):
     def client(memberships, sub="u1", name="Uno"):
         app = FastAPI()
         app.include_router(events.router)
+        app.include_router(events_compat.router)
         claims = mock.Mock(claims={"sub": sub, "name": name})
         app.dependency_overrides[auth.auth] = lambda: claims
         app.dependency_overrides[auth.get_current_user] = lambda: {"sub": sub, "name": name}
@@ -80,6 +81,8 @@ ROUTES = {  # name: (method, path, params, json, roles allowed)
     "delete": ("DELETE", "/events/ev1", W, None, {"coach", "admin"}),
     "participate": ("POST", "/events/ev1/participate", W, {"value": True}, {"user", "coach", "admin"}),
     "booker": ("PATCH", "/events/ev1/bookers/u-player", W, {"name": "goals", "value": "2"}, {"coach", "admin"}),
+    "participations": ("GET", "/events/ev1/participations", W, None, {"user", "coach", "admin"}),
+    "participation": ("PATCH", "/events/ev1/participations/u-player", W, {"goals": 2}, {"coach", "admin"}),
     "presign": ("POST", "/events/ev1/images/presign", W, [{"file_name": "a.jpg", "content_type": "image/jpeg"}],
                 {"coach", "admin"}),
     "images": ("POST", "/events/ev1/images", W, ["a.jpg"], {"coach", "admin"}),
@@ -103,7 +106,7 @@ def call(client, name, **params):
 def test_permission_matrix(world, name, role):
     client, repo = world
     memberships = [member("coach", workspace="ws9")] if role == "outsider" else [member(role)]
-    if role == "outsider" and name == "get":
+    if role == "outsider" and name in ("get", "participations"):
         allowed = True  # like GET /events/{id}: an account member of any workspace can read an event by id
     else:
         allowed = role in ROUTES[name][4]
@@ -119,7 +122,8 @@ def test_permission_matrix(world, name, role):
 def test_another_accounts_event_is_not_found_by_any_route(world):
     client, repo = world
     c = client([member("admin")])
-    for name in ("get", "update", "delete", "participate", "booker", "lineup", "presign", "images", "lineup_stat", "leave_competition"):
+    for name in ("get", "update", "delete", "participate", "booker", "lineup", "presign", "images", "lineup_stat",
+                 "leave_competition", "participations", "participation"):
         method, path, params, body, _ = ROUTES[name]
         res = c.request(method, path.replace("ev1", "foreign"), params=params, json=body)
         assert res.status_code == 404, (name, res.text)
@@ -193,7 +197,8 @@ def test_a_write_conflict_is_409(world, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["create", "update", "delete", "participate", "booker", "presign", "images",
-                                  "lineup", "lineup_stat", "leave_competition", "create_competition_only"])
+                                  "lineup", "lineup_stat", "leave_competition", "create_competition_only",
+                                  "participation"])
 def test_every_write_answers_503_with_the_spanish_detail_while_frozen(world, monkeypatch, name):
     client, repo = world
     monkeypatch.setenv("EVENT_WRITES", "frozen")
@@ -208,6 +213,7 @@ def test_reads_keep_working_while_frozen(world, monkeypatch):
     monkeypatch.setenv("EVENT_WRITES", "frozen")
     c = client([member("user")])
     assert call(c, "list").status_code == 200 and call(c, "get").status_code == 200
+    assert call(c, "participations").status_code == 200
 
 
 def test_list_filters_and_cursor_tampering(world):
@@ -341,3 +347,188 @@ def test_leaving_the_competition_of_an_event_of_another_workspace_is_400(world):
     assert c.delete("/events/ev2/competition", params=W).status_code == 400
     assert repo.get("ev2", ACC)
     assert c.delete("/events/nope/competition", params=W).status_code == 404
+
+
+# ── the people of an event (plan participation-fold-in P1.4) ──
+
+def row(pid):
+    return participation_table().get_item(Key={"id": pid}, ConsistentRead=True).get("Item")
+
+
+def add_guest():
+    club_roster_table().put_item(Item={"id": "r2", "account_id": ACC, "workspace_id": "ws1", "tournament_id": "ct1",
+                                       "guest_name": "Invitado"})
+    participation_table().put_item(Item={
+        "id": "ev1#guest#r2", "account_id": ACC, "workspace_id": "ws1", "event_id": "ev1", "user_id": "guest#r2",
+        "guest": True, "name": "Invitado", "roster_entry_id": "r2", "called_up": True, "lineup_status": "sub",
+        "minutes": 10, "created_at": START, "updated_at": START})
+
+
+def test_the_participations_of_an_event(world):
+    client, _ = world
+    add_guest()
+    res = client([member("user")]).get("/events/ev1/participations", params=W)
+    assert res.status_code == 200
+    out = res.json()
+    assert out["event_id"] == "ev1" and [p["person_id"] for p in out["items"]] == ["guest#r2", "u-player"]
+    assert out["items"][0]["user_id"] is None and out["items"][0]["guest"] is True
+    assert out["items"][1] == {
+        "id": "ev1#u-player", "event_id": "ev1", "person_id": "u-player", "user_id": "u-player", "guest": False,
+        "roster_entry_id": "r1", "name": "Jugador", "rsvp": "no", "attended": False, "late": False,
+        "called_up": True, "lineup_status": "", "minutes": 0, "goals": 0, "assists": 0, "yellow_card": False,
+        "red_card": False, "mvp": False, "updated_at": START}
+    assert out["summary"] == {"going": 0, "attended": 1, "present": 0, "called_up": 2}
+    assert client([member("user")]).get("/events/ev1/participations").status_code in (400, 403, 422)
+
+
+def test_the_participation_patch_sets_only_the_fields_given_and_answers_the_row(world):
+    client, _ = world
+    c = client([member("coach")])
+    res = c.patch("/events/ev1/participations/u-player", params=W, json={"goals": 3, "mvp": True})
+    assert res.status_code == 200, res.text
+    assert res.json()["goals"] == 3 and res.json()["mvp"] is True and res.json()["person_id"] == "u-player"
+    stored = row("ev1#u-player")
+    assert stored["goals"] == 3 and stored["mvp"] is True and stored["attended"] is False and stored["rsvp"] == "no"
+    assert c.patch("/events/ev1/participations/u-player", params=W, json={"late": True}).json()["goals"] == 3
+
+
+@pytest.mark.parametrize("body", [{}, {"goals": -1}, {"goals": 100}, {"goals": "2"}, {"mvp": "yes"},
+                                  {"approved": True}, {"name": "x"}])
+def test_an_invalid_participation_patch_is_400_and_writes_nothing(world, body):
+    client, _ = world
+    before = row("ev1#u-player")
+    res = client([member("admin")]).patch("/events/ev1/participations/u-player", params=W, json=body)
+    assert res.status_code == 400, res.text
+    assert row("ev1#u-player") == before
+
+
+def test_a_person_without_a_record_or_a_call_up_cannot_be_patched(world):
+    client, _ = world
+    c = client([member("admin")])
+    assert c.patch("/events/ev1/participations/u-nobody", params=W, json={"goals": 1}).status_code == 400
+    assert row("ev1#u-nobody") is None
+    add_guest()
+    assert c.patch("/events/ev1/participations/guest%23r2", params=W, json={"attended": True}).status_code == 400
+
+
+def test_a_guest_is_patched_by_its_url_encoded_id(world):
+    client, _ = world
+    add_guest()
+    res = client([member("coach")]).patch("/events/ev1/participations/guest%23r2", params=W, json={"goals": 2})
+    assert res.status_code == 200, res.text
+    assert res.json()["person_id"] == "guest#r2" and res.json()["goals"] == 2
+    assert row("ev1#guest#r2")["goals"] == 2
+    # Not encoded, "#" starts the URL fragment: the path names the person "guest", who has no row.
+    assert client([member("coach")]).patch("/events/ev1/participations/guest#r2", params=W,
+                                           json={"goals": 3}).status_code != 200
+    assert row("ev1#guest#r2")["goals"] == 2
+
+
+def test_attendance_on_a_rostered_user_moves_the_call_up(world):
+    client, _ = world
+    res = client([member("coach")]).patch("/events/ev1/participations/u-player", params=W, json={"attended": True})
+    assert res.json()["attended"] is True and res.json()["called_up"] is True
+    res = client([member("coach")]).patch("/events/ev1/participations/u-player", params=W, json={"attended": False})
+    assert res.json()["called_up"] is False and res.json()["lineup_status"] == ""
+
+
+def test_a_participation_patch_conflict_is_409(world, monkeypatch):
+    client, _ = world
+    from repositories.participation_repo_ddb import ParticipationRepo
+    monkeypatch.setattr(ParticipationRepo, "apply", lambda *a, **k: False)
+    res = client([member("coach")]).patch("/events/ev1/participations/u-player", params=W, json={"goals": 1})
+    assert res.status_code == 409
+
+
+def test_the_participation_routes_of_another_workspace_are_400(world):
+    client, repo = world
+    repo.create({"id": "ev2", "account_id": ACC, "workspace_id": "ws2", "type": "other", "title": "x",
+                 "start_at": START})
+    c = client([member("admin"), member("admin", workspace="ws2")])
+    assert c.get("/events/ev2/participations", params=W).status_code == 400
+    assert c.patch("/events/ev2/participations/u1", params=W, json={"goals": 1}).status_code == 400
+
+
+# ── include=participations and the compat window ──
+
+LEGACY_KEYS = {"participants", "bookers", "lineup"}
+PEOPLE_KEYS = {"participations", "participation_summary"}
+
+
+def test_the_item_always_carries_the_people_and_the_old_maps_only_without_include(world):
+    client, _ = world
+    c = client([member("user")])
+    old = c.get("/events/ev1").json()
+    assert PEOPLE_KEYS | LEGACY_KEYS <= old.keys()
+    assert old["bookers"]["u-player"]["approved"] is False and old["lineup"]["entries"][0]["roster_entry_id"] == "r1"
+    new = c.get("/events/ev1", params={"include": "participations"}).json()
+    assert PEOPLE_KEYS <= new.keys() and not LEGACY_KEYS & new.keys()
+    assert new["lineup_saved_at"] == START and [p["person_id"] for p in new["participations"]] == ["u-player"]
+    assert c.get("/events/ev1", params={"include": "bookers"}).status_code == 422
+
+
+def test_the_list_carries_the_people_only_with_include(world):
+    client, _ = world
+    c = client([member("user")])
+    old = c.get("/events", params=W).json()["items"][0]
+    assert LEGACY_KEYS <= old.keys() and not PEOPLE_KEYS & old.keys()
+    new = c.get("/events", params={**W, "include": "participations"}).json()["items"][0]
+    assert PEOPLE_KEYS <= new.keys() and not LEGACY_KEYS & new.keys()
+    assert new["participation_summary"] == {"going": 0, "attended": 1, "present": 0, "called_up": 1}
+    by_competition = c.get("/events", params={**W, "competition_id": "ct1", "include": "participations"}).json()
+    assert [p["person_id"] for p in by_competition["items"][0]["participations"]] == ["u-player"]
+
+
+@pytest.mark.parametrize("name", ["participate", "lineup", "update"])
+def test_write_answers_follow_include(world, name):
+    client, _ = world
+    method, path, params, body, _ = ROUTES[name]
+    c = client([member("admin")], sub="u7", name="Siete")
+    old = c.request(method, path, params=params, json=body).json()
+    assert LEGACY_KEYS - {"lineup"} <= old.keys() and PEOPLE_KEYS <= old.keys()
+    new = c.request(method, path, params={**params, "include": "participations"}, json=body).json()
+    assert PEOPLE_KEYS <= new.keys() and not LEGACY_KEYS & new.keys()
+
+
+def test_the_lineup_body_takes_lineup_status_and_the_old_status(world):
+    client, _ = world
+    c = client([member("coach")])
+    res = c.put("/events/ev1/lineup", params={**W, "include": "participations"},
+                json={"entries": [{"roster_entry_id": "r1", "called_up": True, "lineup_status": "starter",
+                                   "minutes": 70}]})
+    assert res.status_code == 200, res.text
+    assert row("ev1#u-player")["lineup_status"] == "starter" and row("ev1#u-player")["minutes"] == 70
+    res = c.put("/events/ev1/lineup", params=W,
+                json={"entries": [{"rosterEntryId": "r1", "calledUp": True, "status": "suplente"}]})
+    assert res.json()["lineup"]["entries"][0]["status"] == "suplente" and row("ev1#u-player")["lineup_status"] == "sub"
+    bad = c.put("/events/ev1/lineup", params=W, json={"entries": [{"roster_entry_id": "r1", "called_up": True,
+                                                                   "lineup_status": "titular"}]})
+    assert bad.status_code == 400
+
+
+def test_every_compat_answer_logs_one_warning_with_the_route_and_the_account_only(world, caplog):
+    client, _ = world
+    c = client([member("admin")], sub="u7", name="Siete")
+    expected = {
+        "list": "/events", "get": "/events/{event_id}", "participate": "/events/{event_id}/participate",
+        "booker": "/events/{event_id}/bookers/{user_id}", "lineup": "/events/{event_id}/lineup",
+        "lineup_stat": "/events/{event_id}/lineup/{roster_entry_id}", "update": "/events/{event_id}",
+    }
+    for name, route in expected.items():
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="api.events_compat"):
+            assert call(c, name).status_code == 200, name
+        lines = [r.getMessage() for r in caplog.records if r.name == "api.events_compat"]
+        assert lines == [f"legacy event wire served route={route} account={ACC}"], (name, lines)
+        assert not any(term in lines[0] for term in ("Jugador", "Siete", "u-player", "u7"))
+    for name in ("list", "get", "participate", "lineup", "update"):
+        caplog.clear()
+        method, path, params, body, _ = ROUTES[name]
+        with caplog.at_level("WARNING", logger="api.events_compat"):
+            c.request(method, path, params={**params, "include": "participations"}, json=body)
+        assert not [r for r in caplog.records if r.name == "api.events_compat"], name
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="api.events_compat"):
+        call(c, "participations")
+        call(c, "participation")
+    assert not [r for r in caplog.records if r.name == "api.events_compat"]

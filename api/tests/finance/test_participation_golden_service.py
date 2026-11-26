@@ -14,6 +14,7 @@ import copy
 
 import pytest
 
+from core.participation_compat import legacy_maps
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.ddb_session import club_event_table, participation_table
@@ -73,12 +74,18 @@ def seed_folded() -> None:
             participation_table().put_item(Item={**row, "created_at": GOLDEN["now"], "updated_at": GOLDEN["now"]})
 
 
+def legacy_view(svc, item):
+    """The event view the old wire serves (api/events_compat.py): the view plus the old maps of its rows."""
+    rows = svc.rows_of(item)
+    return {**svc.view(item, rows), **legacy_maps(item, rows)}
+
+
 def view_maps(svc, event_id):
     """The old maps of the event's view (None when the event is gone; no `lineup` key before a call-up save)."""
     item = svc.repo.get(event_id, ACC)
     if not item:
         return None
-    return {k: v for k, v in maps_of(svc.view(item)).items() if v is not None}
+    return {k: v for k, v in maps_of(legacy_view(svc, item)).items() if v is not None}
 
 
 @pytest.mark.parametrize("event_id", sorted(GOLDEN["views"]))

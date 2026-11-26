@@ -16,12 +16,19 @@ from services.event_writes import EventWrites, WritesFrozen
 from services.participation_service import ParticipationService
 from core.events import EventValidationError
 from core.participation import ParticipationError
+from core.participation_compat import legacy_maps
 
 ACC, OTHER = "acc1", "acc2"
 NOW = "2026-11-24T10:00:00+00:00"
 START_MS, END_MS = 1764000000000, 1764007200000
 ANA = {"sub": "u1", "name": "Ana"}
 BETO = {"sub": "u2", "name": "Beto"}
+
+
+def legacy_view(svc, item):
+    """The event view the old wire serves (api/events_compat.py): the view plus the old maps of its rows."""
+    rows = svc.rows_of(item)
+    return {**svc.view(item, rows), **legacy_maps(item, rows)}
 
 
 class Notifier:
@@ -83,7 +90,7 @@ def rows(participations, event_id):
 
 def maps(svc, event_id):
     """The old wire maps of the event view (rendered from the rows)."""
-    view = svc.view(svc.repo.get(event_id, ACC))
+    view = legacy_view(svc, svc.repo.get(event_id, ACC))
     return {k: view.get(k) for k in ("participants", "bookers", "lineup")}
 
 
@@ -163,7 +170,7 @@ def test_sign_up_writes_one_row_with_the_answer_and_an_attendance_record(env):
     assert row["rsvp"] == "yes" and row["attended"] is True and row["name"] == "Ana" and row["rsvp_at"] == NOW
     assert row["event_id"] == "ev1" and row["user_id"] == "u1" and row["workspace_id"] == "ws1"
     assert row["created_at"] == row["updated_at"] == NOW and "source" not in row
-    view = svc.view(after)
+    view = legacy_view(svc, after)
     assert view["participants"] == {"u1": "Ana"} and view["bookers"]["u1"]["approved"] is True
     assert "participants" not in svc.repo.get("ev1", ACC)  # the event item is not written
 
@@ -172,7 +179,7 @@ def test_two_sign_ups_never_lose_each_other(env):
     svc, _, participations = env
     svc.create(body(), ACC)
     svc.rsvp("ev1", ACC, ANA, True)
-    after = svc.view(svc.rsvp("ev1", ACC, BETO, True))
+    after = legacy_view(svc, svc.rsvp("ev1", ACC, BETO, True))
     assert set(after["participants"]) == {"u1", "u2"} and set(after["bookers"]) == {"u1", "u2"}
     assert set(rows(participations, "ev1")) == {"ev1#u1", "ev1#u2"}
 
@@ -181,7 +188,7 @@ def test_withdrawal_deletes_an_untouched_row(env):
     svc, _, participations = env
     svc.create(body(), ACC)
     svc.rsvp("ev1", ACC, ANA, True)
-    after = svc.view(svc.rsvp("ev1", ACC, ANA, False))
+    after = legacy_view(svc, svc.rsvp("ev1", ACC, ANA, False))
     assert after["participants"] == {} and after["bookers"] == {}
     assert rows(participations, "ev1") == {}
 
@@ -191,7 +198,7 @@ def test_a_withdrawn_user_keeps_the_record_with_recorded_data(env):
     svc.create(body(), ACC)
     svc.rsvp("ev1", ACC, ANA, True)
     svc.patch_participation("ev1", ACC, "u1", {"goals": 2})
-    after = svc.view(svc.rsvp("ev1", ACC, ANA, False))
+    after = legacy_view(svc, svc.rsvp("ev1", ACC, ANA, False))
     assert after["participants"] == {} and after["bookers"]["u1"]["goals"] == 2
     row = rows(participations, "ev1")["ev1#u1"]
     assert row["rsvp"] == "no" and row["goals"] == 2 and row["attended"] is True
@@ -201,7 +208,7 @@ def test_a_calendar_only_event_records_the_answer_only(env):
     svc, _, participations = env
     svc.repo.create({"id": "cal_c1", "account_id": ACC, "workspace_id": "ws1", "type": "other",
                      "calendar_event_id": "c1"})
-    after = svc.view(svc.participate("c1", ACC, ANA, True))
+    after = legacy_view(svc, svc.participate("c1", ACC, ANA, True))
     assert after["participants"] == {"u1": "Ana"} and after["bookers"] == {}
     assert "attended" not in rows(participations, "cal_c1")["cal_c1#u1"]
 
@@ -299,7 +306,7 @@ def test_a_lineup_save_writes_the_rows_and_the_saved_mark_in_one_go_and_stats_su
     svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r2", "called_up": True, "lineup_status": "sub"}])
     svc.patch_lineup_entry_stat("ev1", ACC, "r2", "goals", "2")
     after = svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r2", "called_up": True, "minutes": 80}])
-    assert svc.view(after)["lineup"]["entries"] == [{
+    assert legacy_view(svc, after)["lineup"]["entries"] == [{
         "roster_entry_id": "r2", "called_up": True, "status": "", "minutes": 80, "goals": 2, "assists": 0,
         "mvp": False, "late": False, "yellow_card": False, "red_card": False}]
     assert set(rows(participations, "ev1")) == {"ev1#guest#r2"}  # u1 had nothing else: gone
@@ -408,8 +415,12 @@ def test_list_by_competition_and_the_wire_view(env):
     items = svc.list_events(ACC, "ws1", competition_id="ct1")["items"]
     assert [i["id"] for i in items] == ["ev1"]
     assert not {"account_id", "app_written_at", "migrated_at", "migration_digest"} & items[0].keys()
-    assert items[0]["participants"] == {"u1": "Ana"}  # the old wire, from the rows
-    assert svc.list_events(ACC, "ws1")["items"][1]["participants"] == {}
+    assert [p["person_id"] for p in items[0]["participations"]] == ["u1"]  # the people, from the rows
+    assert items[0]["participation_summary"] == {"going": 1, "attended": 1, "present": 1, "called_up": 1}  # D4
+    assert svc.list_events(ACC, "ws1")["items"][1]["participations"] == []
+    assert "participants" not in items[0] and "bookers" not in items[0]  # the old maps are the compat module's
+    _, rows, _ = svc.list_page(ACC, "ws1", competition_id="ct1")
+    assert [r["id"] for r in rows["ev1"]] == ["ev1#u1"]
 
 
 def test_per_person_and_lineup_writes_leave_a_training_title_alone_and_an_empty_edit_normalizes_it(env):

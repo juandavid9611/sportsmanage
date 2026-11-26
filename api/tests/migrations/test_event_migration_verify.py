@@ -68,7 +68,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
         import di
-        from api import club_tournaments, events
+        from api import club_tournaments, events, events_compat
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.event_repo_ddb import EventRepo
@@ -83,7 +83,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
     svc = EventService(EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
                        roster=ClubRosterRepo(), participations=people)
     app = FastAPI()
-    for router in (events.router, club_tournaments.router):
+    for router in (events.router, events_compat.router, club_tournaments.router):
         app.include_router(router)
 
     class Accounts:
