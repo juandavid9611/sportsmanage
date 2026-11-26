@@ -84,6 +84,17 @@ def legacy_patch(name: str, value: Any) -> dict[str, Any]:
     return {field: _parse_bool(value)}
 
 
+# The names the old lineup stat patch accepted (no attendance field).
+LEGACY_LINEUP_STATS = ("goals", "assists", "mvp", "late", "yellowCard", "redCard")
+
+
+def legacy_lineup_patch(name: str, value: Any) -> dict[str, Any]:
+    """The partial patch body of one old lineup stat patch `{name, value}`: the stats only, as the old route."""
+    if name not in LEGACY_LINEUP_STATS:
+        raise ParticipationError(f"Property {name} not found")
+    return legacy_patch(name, value)
+
+
 def legacy_lineup_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """A lineup body entry with the old `status` (titular | suplente | "") turned into `lineup_status`; an explicit
     `lineup_status` wins."""

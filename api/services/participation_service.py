@@ -109,7 +109,8 @@ class ParticipationService:
     def patch(self, event: dict[str, Any], person: str, body: dict[str, Any], *,
               require_called_up: bool = False) -> dict[str, Any]:
         """Set some attendance/stat fields of one person's row (core.participation.patch_change rules). Returns the
-        row after it. `require_called_up` is the old lineup stat patch rule (the person must be called up)."""
+        row after it. `require_called_up`: the old lineup stat patch (the person must be called up; a called-up user
+        needs no attendance record, the stat is stored on his row)."""
         self.writes.check()
         account_id = event["account_id"]
         pid = participation_id(event["id"], person)
@@ -119,10 +120,7 @@ class ParticipationService:
         now = self._clock()
 
         def decide(row):
-            op = patch_change(row, body, roster_entry, now=now)
-            if require_called_up and not row.get("called_up"):
-                raise ParticipationError("Player is not called up in this match")
-            return op
+            return patch_change(row, body, roster_entry, now=now, call_up_stat=require_called_up)
 
         return self._write_row(event, account_id, pid, decide)
 

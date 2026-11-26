@@ -256,3 +256,29 @@ def test_the_row_view_has_every_field_with_defaults():
 def test_the_summary_counts_answers_records_present_and_called_up():
     rows = [row(), row(attended=False), row(rsvp="no", attended=None), guest()]
     assert summary(rows) == {"going": 2, "attended": 2, "present": 1, "called_up": 1}
+
+
+# ── Part A fix wave ──
+
+def test_a_withdrawal_never_writes_an_answer_on_a_row_that_never_answered():
+    for stored in (row(rsvp=None, goals=2), row(rsvp=None, roster_entry_id="r1", called_up=True),
+                   row(rsvp=None, attended=None, roster_entry_id="r1", called_up=True, assists=1), row(rsvp=None)):
+        assert rsvp_change(stored, EVENT, USER, False, NOW) is None
+
+
+def test_a_withdrawal_already_answered_no_keeps_the_answer_and_still_drops_the_record_of_a_call_up():
+    op = rsvp_change(row(rsvp="no", roster_entry_id="r1", called_up=True), EVENT, USER, False, NOW)
+    assert op == Op(set={"updated_at": NOW}, remove=("attended",))
+
+
+def test_a_stat_on_a_call_up_needs_the_call_up_but_no_attendance_record():
+    called = row(rsvp=None, attended=None, roster_entry_id="r1", called_up=True)
+    assert patch_change(called, {"goals": 2}, now=NOW, call_up_stat=True) == Op(set={"goals": 2, "updated_at": NOW})
+    assert patch_change(guest(), {"mvp": True}, now=NOW, call_up_stat=True).set["mvp"] is True
+    for stored in (row(), row(called_up=False), guest(called_up=False)):
+        with pytest.raises(ParticipationError, match="not called up"):
+            patch_change(stored, {"goals": 1}, now=NOW, call_up_stat=True)
+    with pytest.raises(ParticipationError):
+        patch_change(called, {"attended": True}, now=NOW, call_up_stat=True)
+    with pytest.raises(ParticipationError):
+        patch_change(called, {"goals": 1}, now=NOW)  # the attendance patch still needs the record

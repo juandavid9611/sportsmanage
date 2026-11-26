@@ -125,7 +125,8 @@ def rsvp_change(row: dict[str, Any] | None, event: dict[str, Any], user: dict[st
     - no: with recorded stats or `late` -> `rsvp = "no"`, the record is kept (a withdrawal never erases match
       history); else with a call-up -> `rsvp = "no"` and the attendance record goes (the call-up stays); else the
       row is deleted;
-    - answering yes twice, or no without having signed up, changes nothing.
+    - answering yes twice, or no on a row that holds no answer (never signed up), changes nothing; a withdrawal
+      never writes `rsvp` on a row that did not have one.
     """
     user_id, user_name = (user or {}).get("sub"), (user or {}).get("name")
     if not user_id or not user_name:
@@ -145,19 +146,15 @@ def rsvp_change(row: dict[str, Any] | None, event: dict[str, Any], user: dict[st
             sets = {**_base(event, user_id), **sets}
         return Op(set={**sets, "updated_at": now})
     if value is False:
-        if row is None:
-            return None
+        if row is None or row.get("rsvp") is None:
+            return None  # never answered: nothing to withdraw (a withdrawal never writes an answer it did not get)
+        answer = {"rsvp": RSVP_NO, "rsvp_at": now} if row.get("rsvp") == RSVP_YES else {}
         if any(row.get(stat) for stat in RECORDED_STATS):
-            if row.get("rsvp") == RSVP_NO:
-                return None
-            return Op(set={"rsvp": RSVP_NO, "rsvp_at": now, "updated_at": now})
+            return Op(set={**answer, "updated_at": now}) if answer else None
         if row.get("roster_entry_id") or row.get("called_up"):
-            if row.get("rsvp") != RSVP_YES and not has_attendance(row):
+            if not answer and not has_attendance(row):
                 return None
-            return Op(set={"rsvp": RSVP_NO, "rsvp_at": now, "updated_at": now},
-                      remove=("attended",) if has_attendance(row) else ())
-        if row.get("rsvp") != RSVP_YES and not has_attendance(row):
-            return None
+            return Op(set={**answer, "updated_at": now}, remove=("attended",) if has_attendance(row) else ())
         return Op(delete=True)
     raise ParticipationError("value must be true or false.")
 
@@ -186,12 +183,21 @@ def parse_patch(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def patch_change(row: dict[str, Any] | None, body: dict[str, Any], roster_entry: dict[str, Any] | None = None, *,
-                 now: str) -> Op:
+                 now: str, call_up_stat: bool = False) -> Op:
     """Set some attendance/stat fields of one row. A user's row must hold an attendance record; a guest's row must
-    be called up (and a guest has no attendance record). Setting `attended` applies the D4 call-up rule."""
+    be called up (and a guest has no attendance record). Setting `attended` applies the D4 call-up rule.
+
+    `call_up_stat`: a stat recorded on a call-up (the old lineup stat patch): the person must be called up, user or
+    guest, and an attendance record is not needed (the stat is stored once, on the row); `attended` is refused."""
     fields = parse_patch(body)
     if row is None:
         raise ParticipationError("Participation not found in this event")
+    if call_up_stat:
+        if not row.get("called_up"):
+            raise ParticipationError("Player is not called up in this match")
+        if "attended" in fields:
+            raise ParticipationError("Property attended not found")
+        return Op(set={**fields, "updated_at": now})
     if is_guest(row):
         if not row.get("called_up"):
             raise ParticipationError("Player is not called up in this match")

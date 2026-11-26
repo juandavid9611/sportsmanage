@@ -14,7 +14,7 @@ import copy
 import pytest
 
 from core.participation import ParticipationError
-from core.participation_compat import legacy_lineup_entry, legacy_maps, legacy_patch
+from core.participation_compat import legacy_lineup_entry, legacy_lineup_patch, legacy_maps, legacy_patch
 from migrations.participation_fold import fold_model
 from tests.fixtures.participation_fold.capture_legacy_views import load_fixture
 
@@ -117,3 +117,11 @@ def test_the_old_lineup_status_translates_and_the_new_one_wins():
         "roster_entry_id": "r1", "lineup_status": "sub"}
     with pytest.raises(ParticipationError):
         legacy_lineup_entry({"roster_entry_id": "r1", "status": "capitan"})
+
+
+def test_the_old_lineup_stat_patch_takes_the_stats_only():
+    assert legacy_lineup_patch("yellowCard", "true") == {"yellow_card": True}
+    assert legacy_lineup_patch("goals", "2") == {"goals": 2}
+    for name in ("approved", "yellow_card", "minutes", ""):
+        with pytest.raises(ParticipationError):
+            legacy_lineup_patch(name, "1")

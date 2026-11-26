@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from core.events import EventValidationError, has_details, new_event, public_view, to_utc_iso, update_fields
 from core.participation import GUEST_PREFIX, ParticipationError, participation_id, person_id
-from core.participation_compat import legacy_lineup_entry, legacy_maps, legacy_patch
+from core.participation_compat import legacy_lineup_entry, legacy_lineup_patch, legacy_maps, legacy_patch
 
 logger = logging.getLogger(__name__)
 
@@ -339,7 +339,8 @@ class EventService:
 
     def patch_lineup_entry_stat(self, event_id: str, account_id: str, roster_entry_id: str, name: str,
                                 value: Any) -> dict | None:
-        """The old stat patch of a called-up player by roster entry: patches the row of that entry's person."""
+        """The old stat patch of a called-up player by roster entry: stores the stat on the row of that entry's
+        person (a user or a guest; no attendance record needed, the person must be called up)."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
@@ -347,7 +348,7 @@ class EventService:
         entry = self.roster.get(roster_entry_id, account_id, consistent=True) if self.roster else None
         if not entry or not existing.get("competition_id") or entry.get("tournament_id") != existing["competition_id"]:
             raise ParticipationError("Player is not called up in this match")
-        body = legacy_patch(name, value)
+        body = legacy_lineup_patch(name, value)
         person = person_id(entry.get("user_id"), roster_entry_id)
         self._people().patch(existing, person, body, require_called_up=True)
         rows = self._people().rows_after(existing, account_id, [participation_id(existing["id"], person)])

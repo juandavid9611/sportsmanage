@@ -137,8 +137,25 @@ OPERATIONS: dict[str, tuple[dict[str, Any], list[str]]] = {
                                  "value": "2"}, ["m2"]),
     "lineup_stat_patch_guest_flag": ({"op": "lineup_stat_patch", "event": "m1", "roster_entry_id": "r2",
                                       "name": "mvp", "value": "false"}, ["m1"]),
-    "lineup_stat_patch_not_called_up": ({"op": "lineup_stat_patch", "event": "m2", "roster_entry_id": "r1",
-                                         "name": "goals", "value": "1"}, ["m2"]),
+    # u3 holds an attendance record but is not called up: only the "called up" rule refuses it.
+    "lineup_stat_patch_not_called_up": ({"op": "lineup_stat_patch", "event": "m1", "roster_entry_id": "r3",
+                                         "name": "goals", "value": "1"}, ["m1"]),
+    "lineup_stat_patch_neither_called_up_nor_recorded": ({"op": "lineup_stat_patch", "event": "m2",
+                                                          "roster_entry_id": "r1", "name": "goals", "value": "1"},
+                                                         ["m2"]),
+    # u7 is called up without an attendance record: the stat is stored (on his row since the fold-in).
+    "lineup_stat_patch_called_up_user_without_record": ({"op": "lineup_stat_patch", "event": "m1",
+                                                         "roster_entry_id": "r7", "name": "goals", "value": "2"},
+                                                        ["m1"]),
+    "lineup_stat_patch_attendance_name": ({"op": "lineup_stat_patch", "event": "m1", "roster_entry_id": "r7",
+                                           "name": "approved", "value": "true"}, ["m1"]),
+    # D4 cases (the new server rule "Convocado follows attendance"; the old server did not do it).
+    "rsvp_yes_rostered_user": ({"op": "rsvp", "event": "m3", "user": "u1", "value": True}, ["m3"]),
+    "attendance_patch_rostered_user": ({"op": "attendance_patch", "event": "m1", "user": "u3", "name": "approved",
+                                        "value": "false"}, ["m1"]),
+    # One copy: u7's call-up stats start counting as his attendance stats when he signs up later.
+    "rsvp_yes_called_up_with_call_up_stats": ({"op": "rsvp", "event": "m1", "user": "u7", "value": True},
+                                              ["m1"]),
     "lineup_stat_patch_out_of_range": ({"op": "lineup_stat_patch", "event": "m2", "roster_entry_id": "r2",
                                         "name": "goals", "value": "100"}, ["m2"]),
     "delete_event": ({"op": "delete", "event": "m1"}, ["m1"]),
