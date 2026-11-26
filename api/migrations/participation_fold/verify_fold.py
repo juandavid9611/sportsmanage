@@ -26,6 +26,10 @@
                            calls him up (D4); a guest lineup save and a guest stat patch; a save without the guest
                            deletes the guest row; then deletes everything and checks nothing is left.
 
+Since P2 the API no longer renders the old-wire maps: --snapshot/--compare compare those maps, so they only make
+sense while a pre-P1 or P1 API is live (a rollback redeploys the pre-P1 code); --write-checks uses the new routes
+only and works on P1 and P2.
+
 The admin id token comes from env SM_ID_TOKEN (a leading "Bearer " is stripped); it is never printed or logged, and
 an expired token is refused. It prints which reads did not answer 200 and the status counts, never values.
 

@@ -271,14 +271,7 @@ def test_a_withdrawal_already_answered_no_keeps_the_answer_and_still_drops_the_r
     assert op == Op(set={"updated_at": NOW}, remove=("attended",))
 
 
-def test_a_stat_on_a_call_up_needs_the_call_up_but_no_attendance_record():
+def test_a_stat_of_a_called_up_user_without_an_attendance_record_is_refused():
     called = row(rsvp=None, attended=None, roster_entry_id="r1", called_up=True)
-    assert patch_change(called, {"goals": 2}, now=NOW, call_up_stat=True) == Op(set={"goals": 2, "updated_at": NOW})
-    assert patch_change(guest(), {"mvp": True}, now=NOW, call_up_stat=True).set["mvp"] is True
-    for stored in (row(), row(called_up=False), guest(called_up=False)):
-        with pytest.raises(ParticipationError, match="not called up"):
-            patch_change(stored, {"goals": 1}, now=NOW, call_up_stat=True)
     with pytest.raises(ParticipationError):
-        patch_change(called, {"attended": True}, now=NOW, call_up_stat=True)
-    with pytest.raises(ParticipationError):
-        patch_change(called, {"goals": 1}, now=NOW)  # the attendance patch still needs the record
+        patch_change(called, {"goals": 1}, now=NOW)  # the patch needs the attendance record

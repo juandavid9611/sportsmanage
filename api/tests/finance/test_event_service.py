@@ -1,5 +1,5 @@
 """EventService on moto: writes, the freeze, the per-person facts on the Participation rows (one row per event and
-person, plan participation-fold-in P1.3) and their old-wire rendering, tenant isolation, lists and cursors.
+person, plan participation-fold-in P1.3) on the event views, tenant isolation, lists and cursors.
 Behaviour tests ported from the old participation and event hook tests, the calendar participate tests and the club
 match tests: the same scenarios, asserting the rows instead of the event maps."""
 import pytest
@@ -14,9 +14,8 @@ from repositories.s3_adapter import S3Adapter
 from services.event_service import EventService, InvalidQuery
 from services.event_writes import EventWrites, WritesFrozen
 from services.participation_service import ParticipationService
-from core.events import EventValidationError
+from core.events import RETIRED_ATTRIBUTES, EventValidationError
 from core.participation import ParticipationError
-from core.participation_compat import legacy_maps
 
 ACC, OTHER = "acc1", "acc2"
 NOW = "2026-11-24T10:00:00+00:00"
@@ -25,10 +24,9 @@ ANA = {"sub": "u1", "name": "Ana"}
 BETO = {"sub": "u2", "name": "Beto"}
 
 
-def legacy_view(svc, item):
-    """The event view the old wire serves (api/events_compat.py): the view plus the old maps of its rows."""
-    rows = svc.rows_of(item)
-    return {**svc.view(item, rows), **legacy_maps(item, rows)}
+def people(svc, item):
+    """`{person id: participation}` of an event view."""
+    return {p["person_id"]: p for p in svc.view(item)["participations"]}
 
 
 class Notifier:
@@ -86,12 +84,6 @@ def rows(participations, event_id):
     from repositories.ddb_session import participation_table
     return {r["id"]: r for r in participation_table().scan(ConsistentRead=True)["Items"]
             if r.get("event_id") == event_id and r.get("account_id") == ACC}
-
-
-def maps(svc, event_id):
-    """The old wire maps of the event view (rendered from the rows)."""
-    view = legacy_view(svc, svc.repo.get(event_id, ACC))
-    return {k: view.get(k) for k in ("participants", "bookers", "lineup")}
 
 
 # ── create ──
@@ -170,8 +162,8 @@ def test_sign_up_writes_one_row_with_the_answer_and_an_attendance_record(env):
     assert row["rsvp"] == "yes" and row["attended"] is True and row["name"] == "Ana" and row["rsvp_at"] == NOW
     assert row["event_id"] == "ev1" and row["user_id"] == "u1" and row["workspace_id"] == "ws1"
     assert row["created_at"] == row["updated_at"] == NOW and "source" not in row
-    view = legacy_view(svc, after)
-    assert view["participants"] == {"u1": "Ana"} and view["bookers"]["u1"]["approved"] is True
+    view = people(svc, after)
+    assert view["u1"]["rsvp"] == "yes" and view["u1"]["name"] == "Ana" and view["u1"]["attended"] is True
     assert "participants" not in svc.repo.get("ev1", ACC)  # the event item is not written
 
 
@@ -179,8 +171,8 @@ def test_two_sign_ups_never_lose_each_other(env):
     svc, _, participations = env
     svc.create(body(), ACC)
     svc.rsvp("ev1", ACC, ANA, True)
-    after = legacy_view(svc, svc.rsvp("ev1", ACC, BETO, True))
-    assert set(after["participants"]) == {"u1", "u2"} and set(after["bookers"]) == {"u1", "u2"}
+    after = people(svc, svc.rsvp("ev1", ACC, BETO, True))
+    assert {u: p["rsvp"] for u, p in after.items()} == {"u1": "yes", "u2": "yes"}
     assert set(rows(participations, "ev1")) == {"ev1#u1", "ev1#u2"}
 
 
@@ -188,8 +180,7 @@ def test_withdrawal_deletes_an_untouched_row(env):
     svc, _, participations = env
     svc.create(body(), ACC)
     svc.rsvp("ev1", ACC, ANA, True)
-    after = legacy_view(svc, svc.rsvp("ev1", ACC, ANA, False))
-    assert after["participants"] == {} and after["bookers"] == {}
+    assert people(svc, svc.rsvp("ev1", ACC, ANA, False)) == {}
     assert rows(participations, "ev1") == {}
 
 
@@ -198,8 +189,8 @@ def test_a_withdrawn_user_keeps_the_record_with_recorded_data(env):
     svc.create(body(), ACC)
     svc.rsvp("ev1", ACC, ANA, True)
     svc.patch_participation("ev1", ACC, "u1", {"goals": 2})
-    after = legacy_view(svc, svc.rsvp("ev1", ACC, ANA, False))
-    assert after["participants"] == {} and after["bookers"]["u1"]["goals"] == 2
+    after = people(svc, svc.rsvp("ev1", ACC, ANA, False))
+    assert after["u1"]["rsvp"] == "no" and after["u1"]["goals"] == 2 and after["u1"]["attended"] is True
     row = rows(participations, "ev1")["ev1#u1"]
     assert row["rsvp"] == "no" and row["goals"] == 2 and row["attended"] is True
 
@@ -208,16 +199,16 @@ def test_a_calendar_only_event_records_the_answer_only(env):
     svc, _, participations = env
     svc.repo.create({"id": "cal_c1", "account_id": ACC, "workspace_id": "ws1", "type": "other",
                      "calendar_event_id": "c1"})
-    after = legacy_view(svc, svc.participate("c1", ACC, ANA, True))
-    assert after["participants"] == {"u1": "Ana"} and after["bookers"] == {}
+    after = people(svc, svc.rsvp("c1", ACC, ANA, True))
+    assert after["u1"]["rsvp"] == "yes" and after["u1"]["attended"] is None
     assert "attended" not in rows(participations, "cal_c1")["cal_c1#u1"]
 
 
-def test_participate_of_a_missing_or_foreign_event_is_none(env):
+def test_a_sign_up_to_a_missing_or_foreign_event_is_none(env):
     svc, _, participations = env
     svc.create(body(), ACC)
-    assert svc.participate("nope", ACC, ANA, True) is None
-    assert svc.participate("ev1", OTHER, ANA, True) is None
+    assert svc.rsvp("nope", ACC, ANA, True) is None
+    assert svc.rsvp("ev1", OTHER, ANA, True) is None
     assert rows(participations, "ev1") == {}
 
 
@@ -265,19 +256,6 @@ def test_patch_sets_only_the_given_fields(env):
     assert svc.patch_participation("ev1", OTHER, "u1", {"goals": 1}) is None
 
 
-def test_the_old_attendance_patch_answers_the_old_map(env):
-    svc, _, participations = env
-    svc.create(body(), ACC)
-    svc.rsvp("ev1", ACC, ANA, True)
-    out = svc.patch_booker("ev1", ACC, "u1", "yellowCard", "true")
-    assert out["u1"]["yellowCard"] is True and out["u1"]["goals"] == 0
-    assert rows(participations, "ev1")["ev1#u1"]["yellow_card"] is True
-    for user_id in ("u9", "guest#r2"):
-        with pytest.raises(ParticipationError):
-            svc.patch_booker("ev1", ACC, user_id, "goals", "1")
-    assert svc.patch_booker("ev1", OTHER, "u1", "goals", "1") is None
-
-
 # ── images (D13) ──
 
 def test_images_use_the_events_prefix_and_replace_the_list(env):
@@ -296,7 +274,7 @@ def test_images_use_the_events_prefix_and_replace_the_list(env):
 def test_a_lineup_save_writes_the_rows_and_the_saved_mark_in_one_go_and_stats_survive(env):
     svc, _, participations = env
     svc.create(body(competition_id="ct1"), ACC)
-    after = svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r1", "called_up": True, "status": "titular",
+    after = svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r1", "called_up": True, "lineup_status": "starter",
                                           "minutes": 90},
                                          {"roster_entry_id": "r2", "called_up": False}])
     assert after["lineup_saved_at"] == NOW and svc.repo.get("ev1", ACC)["lineup_saved_at"] == NOW
@@ -304,11 +282,11 @@ def test_a_lineup_save_writes_the_rows_and_the_saved_mark_in_one_go_and_stats_su
     assert stored["ev1#u1"]["lineup_status"] == "starter" and "rsvp" not in stored["ev1#u1"]
     assert stored["ev1#guest#r2"]["guest"] is True and stored["ev1#guest#r2"]["name"] == "Invitado"
     svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r2", "called_up": True, "lineup_status": "sub"}])
-    svc.patch_lineup_entry_stat("ev1", ACC, "r2", "goals", "2")
+    svc.patch_participation("ev1", ACC, "guest#r2", {"goals": 2})
     after = svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r2", "called_up": True, "minutes": 80}])
-    assert legacy_view(svc, after)["lineup"]["entries"] == [{
-        "roster_entry_id": "r2", "called_up": True, "status": "", "minutes": 80, "goals": 2, "assists": 0,
-        "mvp": False, "late": False, "yellow_card": False, "red_card": False}]
+    guest = people(svc, after)["guest#r2"]
+    assert (guest["roster_entry_id"], guest["called_up"], guest["lineup_status"], guest["minutes"], guest["goals"]) == (
+        "r2", True, "", 80, 2)
     assert set(rows(participations, "ev1")) == {"ev1#guest#r2"}  # u1 had nothing else: gone
 
 
@@ -322,9 +300,9 @@ def test_lineup_rules(env):
         svc.save_lineup("ev2", ACC, [])  # not a competition match
     svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r2", "called_up": False}])
     with pytest.raises(ParticipationError):
-        svc.patch_lineup_entry_stat("ev1", ACC, "r2", "goals", "1")  # not called up
+        svc.patch_participation("ev1", ACC, "guest#r2", {"goals": 1})  # not called up
     with pytest.raises(ParticipationError):
-        svc.patch_lineup_entry_stat("ev1", ACC, "r-nobody", "goals", "1")
+        svc.patch_participation("ev1", ACC, "guest#r-nobody", {"goals": 1})
     assert svc.save_lineup("ev1", OTHER, []) is None
 
 
@@ -361,10 +339,8 @@ def test_every_write_is_refused_while_frozen_and_nothing_is_written(env, monkeyp
     before = svc.repo.get("ev1", ACC)
     monkeypatch.setenv("EVENT_WRITES", "frozen")
     writes = [lambda: svc.create(body(), ACC), lambda: svc.update("ev1", ACC, {"title": "x"}),
-              lambda: svc.delete("ev1", ACC), lambda: svc.participate("ev1", ACC, ANA, True),
-              lambda: svc.patch_booker("ev1", ACC, "u1", "goals", "1"), lambda: svc.presign_images("ev1", ACC, []),
+              lambda: svc.delete("ev1", ACC), lambda: svc.presign_images("ev1", ACC, []),
               lambda: svc.add_images("ev1", ACC, ["x"]), lambda: svc.save_lineup("ev1", ACC, []),
-              lambda: svc.patch_lineup_entry_stat("ev1", ACC, "r1", "goals", "1"),
               lambda: svc.rsvp("ev1", ACC, ANA, True), lambda: svc.patch_participation("ev1", ACC, "u1", {"goals": 1}),
               lambda: svc.remove_from_competition("ev1", ACC), lambda: svc.strip_roster_entry("ct1", "r1", ACC),
               lambda: svc.participations.rsvp(before, ANA, True),
@@ -418,7 +394,7 @@ def test_list_by_competition_and_the_wire_view(env):
     assert [p["person_id"] for p in items[0]["participations"]] == ["u1"]  # the people, from the rows
     assert items[0]["participation_summary"] == {"going": 1, "attended": 1, "present": 1, "called_up": 1}  # D4
     assert svc.list_events(ACC, "ws1")["items"][1]["participations"] == []
-    assert "participants" not in items[0] and "bookers" not in items[0]  # the old maps are the compat module's
+    assert not set(RETIRED_ATTRIBUTES) & items[0].keys()  # the old maps are never on the wire
     _, rows, _ = svc.list_page(ACC, "ws1", competition_id="ct1")
     assert [r["id"] for r in rows["ev1"]] == ["ev1#u1"]
 
@@ -428,8 +404,8 @@ def test_per_person_and_lineup_writes_leave_a_training_title_alone_and_an_empty_
     svc.repo.create({"id": "tr1", "account_id": ACC, "workspace_id": "ws1", "type": "training",
                      "category": "training", "title": "Entreno", "start_at": "2025-11-26T16:00:00+00:00",
                      "has_details": True})
-    svc.participate("tr1", ACC, ANA, True)
-    svc.patch_booker("tr1", ACC, "u1", "goals", "1")
+    svc.rsvp("tr1", ACC, ANA, True)
+    svc.patch_participation("tr1", ACC, "u1", {"goals": 1})
     assert svc.repo.get("tr1", ACC)["title"] == "Entreno"
     assert svc.update("tr1", ACC, {})["title"] == "Entrenamiento Miércoles 26 de Noviembre de 2025 - 11:00 AM"
     svc.create(body(competition_id="ct1"), ACC)

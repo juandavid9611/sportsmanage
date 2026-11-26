@@ -3,9 +3,7 @@
 Replaces the services of the retired model (calendar, details, club matches) and its builder. Every
 write first checks EventWrites (the migration freeze), then writes ONE item. The per-person facts (sign-ups,
 attendance, call-up, stats) are Participation rows written by ParticipationService (plan participation-fold-in P1.3);
-event views carry them as `participations` and `participation_summary`. The methods with the old names
-(`participate`, `patch_booker`, `patch_lineup_entry_stat`) are the compatibility window of the old wire (its maps
-are rendered by api/events_compat.py from core/participation_compat.py), until P2. The notifier is best-effort: it
+every event view carries them as `participations` and `participation_summary`. The notifier is best-effort: it
 never fails a request.
 
 Tenant isolation is the repo's (account_id on every read and write); workspace checks are the caller's (the routers
@@ -21,9 +19,7 @@ from typing import Any, Callable, Iterable
 from uuid import uuid4
 
 from core.events import EventValidationError, has_details, new_event, public_view, to_utc_iso, update_fields
-from core.participation import GUEST_PREFIX, ParticipationError, participation_id, person_id
 from core.participation import summary as participation_summary, view as participation_view
-from core.participation_compat import legacy_lineup_entry, legacy_lineup_patch, legacy_maps, legacy_patch
 
 logger = logging.getLogger(__name__)
 
@@ -132,18 +128,16 @@ class EventService:
             rows = self._people().for_event(item, item["account_id"])
         return list(rows)
 
-    def view(self, item: dict[str, Any], rows: list[dict[str, Any]] | None = None, *,
-             participations: bool = True) -> dict[str, Any]:
-        """An event on the `/events` wire, with image keys as public URLs (URLs pass through unchanged) and, with
-        `participations`, the event's people: `participations` (one row view per person, by id) and
-        `participation_summary` (from `rows`, else `rows_of`)."""
+    def view(self, item: dict[str, Any], rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """An event on the `/events` wire, with image keys as public URLs (URLs pass through unchanged) and the
+        event's people: `participations` (one row view per person, by id) and `participation_summary` (from `rows`,
+        else `rows_of`)."""
         out = public_view(item)
         if "images" in out:
             out["images"] = [self.s3.get_s3_public_url(key=image) for image in out["images"]]
-        if participations:
-            rows = self.rows_of(item) if rows is None else rows
-            out["participations"] = [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))]
-            out["participation_summary"] = participation_summary(rows)
+        rows = self.rows_of(item) if rows is None else rows
+        out["participations"] = [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))]
+        out["participation_summary"] = participation_summary(rows)
         return out
 
     def participations_of(self, item: dict[str, Any]) -> dict[str, Any]:
@@ -174,7 +168,7 @@ class EventService:
         return items, self._people().for_events(items, account_id), encode_cursor(last_key)
 
     def list_events(self, account_id: str, workspace_id: str, **query: Any) -> dict[str, Any]:
-        """`GET /events?include=participations`: one page of event views, each with its people."""
+        """`GET /events`: one page of event views, each with its people."""
         items, rows, cursor = self.list_page(account_id, workspace_id, **query)
         return {"items": [self.view(i, rows.get(i["id"], [])) for i in items], "next_cursor": cursor}
 
@@ -285,31 +279,14 @@ class EventService:
             return None
         return {**existing, ROWS_KEY: self._people().rsvp(existing, user, value)}
 
-    def patch_participation(self, event_id: str, account_id: str, person: str, body: dict[str, Any], *,
-                            require_called_up: bool = False) -> dict | None:
+    def patch_participation(self, event_id: str, account_id: str, person: str, body: dict[str, Any]) -> dict | None:
         """Set some attendance/stat fields of one person (core.participation.patch_change rules). Returns
         `(event, row after)`, None when the event does not exist."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        return existing, self._people().patch(existing, person, body, require_called_up=require_called_up)
-
-    # Compat names of the old wire (plan participation-fold-in, section 4), until P2.
-    def participate(self, event_id: str, account_id: str, user: dict[str, Any], value: bool) -> dict | None:
-        return self.rsvp(event_id, account_id, user, value)
-
-    def patch_booker(self, event_id: str, account_id: str, user_id: str, name: str, value: Any) -> dict | None:
-        """The old attendance patch `{name, value}` of a user. Returns the old attendance map of the event."""
-        if str(user_id).startswith(GUEST_PREFIX):
-            raise ParticipationError(f"No attendance record for {user_id} in event {event_id}")
-        body = legacy_patch(name, value)
-        result = self.patch_participation(event_id, account_id, user_id, body)
-        if result is None:
-            return None
-        existing, _ = result
-        rows = self._people().rows_after(existing, account_id, [participation_id(existing["id"], user_id)])
-        return legacy_maps(existing, rows)["bookers"]
+        return existing, self._people().patch(existing, person, body)
 
     def presign_images(self, event_id: str, account_id: str, files: Iterable[Any]) -> dict[str, str] | None:
         """Presigned PUT URLs under `{env}/accounts/{a}/events/{id}/` (D13), by file name."""
@@ -340,34 +317,17 @@ class EventService:
 
     def save_lineup(self, event_id: str, account_id: str, entries: list[dict[str, Any]]) -> dict | None:
         """Save a match event's call-up against its competition roster (one transaction with `lineup_saved_at`);
-        stats are other fields and survive. Entries may carry the old `status` (titular/suplente) or
-        `lineup_status`. Returns the event after it with its rows attached."""
+        stats are other fields and survive. Entries carry `lineup_status` (starter | sub | ""). Returns the event
+        after it with its rows attached."""
         self.writes.check()
         existing = self.repo.resolve(event_id, account_id)
         if not existing:
             return None
-        rows = self._people().save_lineup(existing, [legacy_lineup_entry(e) for e in entries])
+        rows = self._people().save_lineup(existing, entries)
         after = self.repo.get(existing["id"], account_id)
         if after is None:
             return None
         return {**after, ROWS_KEY: rows}
-
-    def patch_lineup_entry_stat(self, event_id: str, account_id: str, roster_entry_id: str, name: str,
-                                value: Any) -> dict | None:
-        """The old stat patch of a called-up player by roster entry: stores the stat on the row of that entry's
-        person (a user or a guest; no attendance record needed, the person must be called up)."""
-        self.writes.check()
-        existing = self.repo.resolve(event_id, account_id)
-        if not existing:
-            return None
-        entry = self.roster.get(roster_entry_id, account_id, consistent=True) if self.roster else None
-        if not entry or not existing.get("competition_id") or entry.get("tournament_id") != existing["competition_id"]:
-            raise ParticipationError("Player is not called up in this match")
-        body = legacy_lineup_patch(name, value)
-        person = person_id(entry.get("user_id"), roster_entry_id)
-        self._people().patch(existing, person, body, require_called_up=True)
-        rows = self._people().rows_after(existing, account_id, [participation_id(existing["id"], person)])
-        return {**existing, ROWS_KEY: rows}
 
     # ── best-effort side effects ──
 

@@ -170,7 +170,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
         import di
-        from api import club_tournaments, events, events_compat
+        from api import club_tournaments, events
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.event_repo_ddb import EventRepo
@@ -184,7 +184,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
     svc = EventService(EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
                        roster=ClubRosterRepo(), participations=people)
     app = FastAPI()
-    for router in (events.router, events_compat.router, club_tournaments.router):
+    for router in (events.router, club_tournaments.router):
         app.include_router(router)
 
     class Accounts:
@@ -230,7 +230,8 @@ def test_snapshot_reads_both_months_and_the_participations(api):
                 f"event:{event['id']}", f"participations:{event['id']}"):
         assert key in taken, key
     assert taken["events:ws1"]["status"] == 200 and taken[f"participations:{event['id']}"]["status"] == 200
-    assert "participations" not in taken["events:ws1"]["body"][0]  # no include: the old wire
+    assert "participations" in taken["events:ws1"]["body"][0]  # since P2 every view carries the people
+    assert "bookers" not in taken["events:ws1"]["body"][0]  # and the old-wire maps are gone
 
 
 def test_an_attendance_id_the_dry_run_listed_is_not_compared():

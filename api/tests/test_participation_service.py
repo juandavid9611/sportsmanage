@@ -173,14 +173,6 @@ def test_a_patch_answers_the_row_after_and_applies_d4_only_when_attendance_chang
     assert row["called_up"] is False and row["roster_entry_id"] == "r1" and row["minutes"] == 0
 
 
-def test_the_old_lineup_stat_patch_needs_a_call_up():
-    svc, _ = service([stored_user()])
-    with pytest.raises(ParticipationError, match="not called up"):
-        svc.patch(EVENT, "u1", {"goals": 1}, require_called_up=True)
-    svc, _ = service([stored_user(called_up=True)])
-    assert svc.patch(EVENT, "u1", {"goals": 1}, require_called_up=True)["goals"] == 1
-
-
 def test_another_accounts_row_is_not_found():
     svc, _ = service([stored_user(account_id="acc2")])
     with pytest.raises(ParticipationError):

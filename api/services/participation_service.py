@@ -121,11 +121,9 @@ class ParticipationService:
         self._write_row(event, account_id, pid, decide)
         return self.rows_after(event, account_id, [pid])
 
-    def patch(self, event: dict[str, Any], person: str, body: dict[str, Any], *,
-              require_called_up: bool = False) -> dict[str, Any]:
+    def patch(self, event: dict[str, Any], person: str, body: dict[str, Any]) -> dict[str, Any]:
         """Set some attendance/stat fields of one person's row (core.participation.patch_change rules). Returns the
-        row after it. `require_called_up`: the old lineup stat patch (the person must be called up; a called-up user
-        needs no attendance record, the stat is stored on his row)."""
+        row after it."""
         self.writes.check()
         account_id = event["account_id"]
         pid = participation_id(event["id"], person)
@@ -135,7 +133,7 @@ class ParticipationService:
         now = self._clock()
 
         def decide(row):
-            return patch_change(row, body, roster_entry, now=now, call_up_stat=require_called_up)
+            return patch_change(row, body, roster_entry, now=now)
 
         return self._write_row(event, account_id, pid, decide)
 

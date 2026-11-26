@@ -1,10 +1,9 @@
 """/events: the club's events (the canonical Event, table ClubEvent): list, item CRUD, sign-up, the people of an event
 (Participation rows: attendance, call-up, stats), images, call-up save.
 
-Event views carry the event's people as `participations` and `participation_summary`: an item always, a list only
-with `include=participations`. Without `include`, views also carry the old per-person maps of the compatibility
-window (api/events_compat.py, with the two old patch routes), until P2. The retired model's routes (calendar,
-details, club-tournament matches) were removed in R4."""
+Every event view (list and item) carries the event's people as `participations` and `participation_summary`.
+`include=participations` is still accepted (the web sends it) and changes nothing. The retired model's routes
+(calendar, details, club-tournament matches) were removed in R4."""
 from contextlib import contextmanager
 from typing import Any
 
@@ -52,17 +51,9 @@ def _service(svc):
     return svc
 
 
-INCLUDE = Query(None, pattern="^participations$", description="participations: the event's people on every view")
-
-
-def _event_view(svc, item: dict[str, Any], include: str | None, route: str, account_id: str) -> dict[str, Any]:
-    """An event view with its people; without `include`, also the old maps (compat window, until P2)."""
-    rows = svc.rows_of(item)
-    out = svc.view(item, rows)
-    if include is None:
-        from api.events_compat import with_legacy_maps
-        out = with_legacy_maps(out, item, rows, route=route, account_id=account_id)
-    return out
+# Accepted and redundant: every view carries the event's people (an old web sent it; the web still does).
+INCLUDE = Query(None, pattern="^participations$",
+                description="participations: accepted for compatibility; every view carries the event's people")
 
 
 def _in_workspace(svc, event_id: str, account_id: str, workspace_id: str) -> dict[str, Any]:
@@ -91,11 +82,7 @@ async def list_events(
     query = {"since": since, "until": until, "type": type, "competition_id": competition_id, "limit": limit,
              "cursor": cursor}
     with event_errors():
-        if include is not None:
-            return svc.list_events(account_id, workspace_id, **query)
-        from api.events_compat import legacy_list
-        items, rows, next_cursor = svc.list_page(account_id, workspace_id, **query)
-        return legacy_list(svc, items, rows, next_cursor, account_id=account_id)
+        return svc.list_events(account_id, workspace_id, **query)
 
 
 @router.get("/{event_id}", dependencies=[Depends(ACCOUNT_MEMBERS)])
@@ -104,7 +91,7 @@ async def get_event(event_id: str, include: str | None = INCLUDE, account_id: st
     item = _service(svc).get(event_id, account_id)
     if not item:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
-    return _event_view(svc, item, include, "/events/{event_id}", account_id)
+    return svc.view(item)
 
 
 @router.post("", dependencies=[Depends(EDITORS)])
@@ -125,7 +112,7 @@ async def create_event(body: dict[str, Any] = Body(...), workspace_id: str = Que
                               on_calendar=False, notify=False, has_details=False)
         else:
             item = svc.create({**body, "workspace_id": workspace_id}, account_id, notify=notify)
-        return _event_view(svc, item, include, "/events", account_id)
+        return svc.view(item)
 
 
 @router.put("/{event_id}", dependencies=[Depends(EDITORS)])
@@ -138,7 +125,7 @@ async def update_event(event_id: str, body: dict[str, Any] = Body(...), workspac
         item = svc.update(event_id, account_id, body)
     if item is None:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
-    return _event_view(svc, item, include, "/events/{event_id}", account_id)
+    return svc.view(item)
 
 
 @router.delete("/{event_id}", dependencies=[Depends(EDITORS)])
@@ -178,7 +165,7 @@ async def participate_event(event_id: str, body: RsvpIn, workspace_id: str = Que
         item = svc.rsvp(event_id, account_id, user, body.value)
     if item is None:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
-    return _event_view(svc, item, include, "/events/{event_id}/participate", account_id)
+    return svc.view(item)
 
 
 @router.get("/{event_id}/participations", dependencies=[Depends(ACCOUNT_MEMBERS)])
@@ -227,11 +214,11 @@ async def add_event_images(event_id: str, file_names: list[str] = Body(...), wor
 async def save_event_lineup(event_id: str, body: LineupIn, workspace_id: str = Query(...),
                             include: str | None = INCLUDE,
                             account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
-    """Save the call-up of a competition match (`lineup_status` starter | sub | "", or the old `status`)."""
+    """Save the call-up of a competition match (`lineup_status` starter | sub | "")."""
     svc = _service(svc)
     _in_workspace(svc, event_id, account_id, workspace_id)
     with event_errors():
         item = svc.save_lineup(event_id, account_id, [e.model_dump() for e in body.entries])
     if item is None:
         raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
-    return _event_view(svc, item, include, "/events/{event_id}/lineup", account_id)
+    return svc.view(item)

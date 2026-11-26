@@ -241,6 +241,11 @@ def compare(before: dict, after: dict, divergent_titles: set | frozenset = froze
 
 # ── write checks ──
 
+def _person(view: dict | None, person_id: str) -> dict | None:
+    """The participation of one person in an event view (None when absent)."""
+    return next((p for p in (view or {}).get("participations") or [] if p.get("person_id") == person_id), None)
+
+
 def write_checks(api: Api, workspace: str, user_id: str, *, insights: bool = True) -> list[str]:
     """Exercise every write path on a test workspace; returns the failed checks (empty = all passed)."""
     failures: list[str] = []
@@ -263,18 +268,19 @@ def write_checks(api: Api, workspace: str, user_id: str, *, insights: bool = Tru
         event_id = event["id"]
         created_events.append(event_id)
         status, after = api.call("POST", f"/events/{event_id}/participate", w, {"value": True})
-        check("rsvp yes", status == 200 and user_id in (after.get("participants") or {}))
+        check("rsvp yes", status == 200 and (_person(after, user_id) or {}).get("rsvp") == "yes")
         _, listed = api.call("GET", "/events", {**w, "since": start})
         check("/events lists it", any(i.get("id") == event_id for i in (listed or {}).get("items") or []))
-        status, _ = api.call("PATCH", f"/events/{event_id}/bookers/{user_id}", w, {"name": "goals", "value": "1"})
+        status, _ = api.call("PATCH", f"/events/{event_id}/participations/{user_id}", w, {"goals": 1})
         _, read_back = api.call("GET", f"/events/{event_id}")
-        check("booker stat", status == 200 and read_back["bookers"][user_id]["goals"] == 1)
+        check("participation stat", status == 200 and (_person(read_back, user_id) or {}).get("goals") == 1)
         status, _ = api.call("PUT", f"/events/{event_id}", w, {"scores": {"home": 2, "away": 1}})
         _, read_back = api.call("GET", f"/events/{event_id}")
         check("score", status == 200 and (read_back or {}).get("scores") == {"home": 2, "away": 1})
         status, after = api.call("POST", f"/events/{event_id}/participate", w, {"value": False})
-        check("rsvp no keeps the booker with a stat", status == 200 and user_id in (after.get("bookers") or {})
-              and user_id not in (after.get("participants") or {}))
+        kept = _person(after, user_id) or {}
+        check("rsvp no keeps the attendance record with a stat",
+              status == 200 and kept.get("rsvp") == "no" and kept.get("attended") is not None)
         if insights:
             status, _ = api.call("GET", "/insights/training", w)
             check("insights answer", status == 200)
@@ -292,10 +298,14 @@ def write_checks(api: Api, workspace: str, user_id: str, *, insights: bool = Tru
                 created_events.append(match["id"])
                 status, saved = api.call("PUT", f"/events/{match['id']}/lineup", w,
                                          {"entries": [{"rosterEntryId": entry["id"], "calledUp": True}]})
-                check("lineup", status == 200 and len(saved["lineup"]["entries"]) == 1)
+                check("lineup", status == 200 and bool((saved or {}).get("lineup_saved_at"))
+                      and [p.get("roster_entry_id") for p in saved.get("participations") or [] if p.get("called_up")]
+                      == [entry["id"]])
                 _, matches = api.call("GET", "/events", {**w, "competition_id": competition["id"]})
                 check("the competition's matches show the lineup",
-                      any(m.get("id") == match["id"] and m.get("lineup") for m in (matches or {}).get("items") or []))
+                      any(m.get("id") == match["id"] and m.get("lineup_saved_at")
+                          and any(p.get("called_up") for p in m.get("participations") or [])
+                          for m in (matches or {}).get("items") or []))
     finally:
         for event_id in created_events:
             status, _ = api.call("DELETE", f"/events/{event_id}", w)
