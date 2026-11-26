@@ -46,7 +46,10 @@ export function ClubEventDetailsView({ clubEvent }) {
 
       <ClubEventDetailsContent clubEvent={clubEvent} />
 
-      <ClubEventAttendanceCard clubEventId={clubEvent?.id} attendance={clubEvent?.attendance || []} />
+      <ClubEventAttendanceCard
+        clubEventId={clubEvent?.id}
+        attendance={clubEvent?.attendance || []}
+      />
 
       <ClubEventGuestCallUps clubEvent={clubEvent} />
     </DashboardContent>

@@ -467,7 +467,12 @@ test('optimistic RSVP answers for the current user only, by event id', () => {
   assert.deepEqual(withRsvp([EVENT], 'other', { id: 'u9' }, true), [EVENT]);
   assert.equal(withRsvp(undefined, 'e1', { id: 'u9' }, true), undefined);
   // A guest row never answers for a user.
-  const [guestOnly] = withRsvp([{ id: 'e1', participations: [GUEST] }], 'e1', { id: 'guest#r2' }, true);
+  const [guestOnly] = withRsvp(
+    [{ id: 'e1', participations: [GUEST] }],
+    'e1',
+    { id: 'guest#r2' },
+    true
+  );
   assert.equal(guestOnly.participations.length, 2);
   assert.equal(GUEST.rsvp, null); // inputs are not mutated
   assert.deepEqual(goingNames(EVENT), ['Ana', 'Eva']);
@@ -485,7 +490,10 @@ test('attendance grid status: no record is Ausente, attended Asistió, else Dio 
 test('one attendance field changes on one person only, inputs not mutated', () => {
   const view = toClubEventView(EVENT);
   const next = withAttendanceField(view, 'u2', 'attended', true);
-  assert.equal(attendanceStatus(attendanceByPerson(next.attendance), 'u2'), ATTENDANCE_STATUS.ASISTIO);
+  assert.equal(
+    attendanceStatus(attendanceByPerson(next.attendance), 'u2'),
+    ATTENDANCE_STATUS.ASISTIO
+  );
   assert.equal(next.attendance[0], view.attendance[0]);
   assert.equal(view.attendance[1].attended, false);
   assert.equal(withAttendanceField(undefined, 'u2', 'attended', true), undefined);

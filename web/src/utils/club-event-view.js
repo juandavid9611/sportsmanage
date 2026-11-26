@@ -97,7 +97,7 @@ export function itemKey(base, id) {
 const rowsOf = (event) => (Array.isArray(event?.participations) ? event.participations : []);
 
 // A row's user id (null for a guest; older row views may lack `user_id`).
-const userIdOf = (row) => (row.guest ? null : (row.user_id ?? row.person_id ?? null));
+const userIdOf = (row) => (row.guest ? null : row.user_id ?? row.person_id ?? null);
 
 // The people who signed up ("Confirmados": RSVP yes), in row order: [{ personId, userId, name }].
 export function toGoing(participations) {
