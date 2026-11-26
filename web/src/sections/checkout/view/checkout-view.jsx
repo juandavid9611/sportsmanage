@@ -52,8 +52,14 @@ export function CheckoutView() {
             orderNumber={checkout.lastOrderNumber}
             onReset={checkout.onReset}
             onGoToPayments={() => {
+              const chargeId = checkout.lastPaymentRequestId;
               checkout.onReset();
-              router.push(paths.dashboard.user.invoice.invoiceList);
+              // Straight to the charge of this order to upload the receipt (else the list of payments).
+              router.push(
+                chargeId
+                  ? paths.dashboard.admin.invoice.edit(chargeId)
+                  : paths.dashboard.user.invoice.invoiceList
+              );
             }}
           />
         )}

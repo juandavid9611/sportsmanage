@@ -2455,5 +2455,5 @@
   "label_order_code": "Order code",
   "label_order_payment_reminder_before": "Remember to pay to the club's key",
   "label_order_payment_reminder_after": "and upload the receipt in the order's charge (in Payments).",
-  "label_order_go_to_payments": "Go to my payments"
+  "label_order_go_to_payments": "Pay and upload the receipt"
 }
