@@ -122,7 +122,9 @@ export function CheckoutPayment() {
           payment: data.payment,
         },
       };
-      await createOrder(orderData);
+      const order = await createOrder(orderData);
+      // The final screen shows the order code (001, 002...); cleared with the cart when it closes.
+      checkout.onUpdateField('lastOrderNumber', order?.orderNumber || '');
       checkout.onNextStep();
       checkout.onReset();
     } catch (error) {

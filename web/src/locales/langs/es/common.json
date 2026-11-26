@@ -705,7 +705,7 @@
   "label_continue_shopping": "Continuar comprando",
   "label_check_out": "Pagar",
   "label_thank_you_for_purchase": "¡Gracias por tu compra!",
-  "label_thanks_for_placing_order": "Gracias por realizar el pedido",
+  "label_thanks_for_placing_order": "¡Gracias por tu pedido!",
   "label_order_ship_notification": "Te enviaremos una notificación dentro de 5 días cuando se envíe.",
   "label_order_complete_contact_us": "Si tienes alguna pregunta o duda, no dudes en contactarnos.",
   "label_all_the_best": "Saludos,",
@@ -2450,5 +2450,10 @@
   "label_combo_item_split": "Separar en un ítem por producto",
   "label_checkout_you_save": "Ahorras {{amount}}",
   "label_checkout_line_total": "Total",
-  "label_generate_order": "Generar orden"
+  "label_generate_order": "Generar orden",
+  "label_order_generated": "Orden generada",
+  "label_order_code": "Código de orden",
+  "label_order_payment_reminder_before": "Recuerda hacer el pago a la llave del club",
+  "label_order_payment_reminder_after": "y subir el comprobante en el cobro de la orden (en Pagos).",
+  "label_order_go_to_payments": "Ir a mis pagos"
 }

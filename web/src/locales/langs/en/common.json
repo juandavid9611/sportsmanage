@@ -705,7 +705,7 @@
   "label_continue_shopping": "Continue shopping",
   "label_check_out": "Check out",
   "label_thank_you_for_purchase": "Thank you for your purchase!",
-  "label_thanks_for_placing_order": "Thanks for placing order",
+  "label_thanks_for_placing_order": "Thanks for your order!",
   "label_order_ship_notification": "We will send you a notification within 5 days when it ships.",
   "label_order_complete_contact_us": "If you have any questions or queries, feel free to get in contact with us.",
   "label_all_the_best": "All the best,",
@@ -2450,5 +2450,10 @@
   "label_combo_item_split": "Split into one item per product",
   "label_checkout_you_save": "You save {{amount}}",
   "label_checkout_line_total": "Total",
-  "label_generate_order": "Generate order"
+  "label_generate_order": "Generate order",
+  "label_order_generated": "Order generated",
+  "label_order_code": "Order code",
+  "label_order_payment_reminder_before": "Remember to pay to the club's key",
+  "label_order_payment_reminder_after": "and upload the receipt in the order's charge (in Payments).",
+  "label_order_go_to_payments": "Go to my payments"
 }
