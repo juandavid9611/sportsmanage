@@ -87,7 +87,7 @@ naming one).
 |---|---|
 | C (maps stripped) | the stored attribute name `bookers`: the one `RETIRED_ATTRIBUTES` line of `api/core/events.py` (it keeps the frozen maps off the wire and out of the bodies; the guard allows that line only) and the dev seed (`infra/scripts/dev_seed/`) |
 | C + 30 days | `api/migrations/participation_fold/**` (it reads the old maps and rebuilds them for the rollback) and its tests |
-| R5 of remove-tour-term | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/**` |
+| R5 of remove-tour-term | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` |
 | forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `api/migrations/archive/**`, the guard itself |
 
 P2 removed the compatibility window (`api/api/events_compat.py`, `api/core/participation_compat.py`, their tests and
