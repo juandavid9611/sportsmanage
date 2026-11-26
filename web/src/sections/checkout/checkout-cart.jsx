@@ -83,7 +83,7 @@ export function CheckoutCart() {
           disabled={empty}
           onClick={checkout.onNextStep}
         >
-          {t('label_check_out')}
+          {t('label_generate_order')}
         </Button>
       </Grid>
     </Grid>

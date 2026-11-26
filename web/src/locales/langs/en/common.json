@@ -2449,5 +2449,6 @@
   "label_combo_item_choice_toggle": "The buyer picks between several products (e.g. jacket or coat)",
   "label_combo_item_split": "Split into one item per product",
   "label_checkout_you_save": "You save {{amount}}",
-  "label_checkout_line_total": "Total"
+  "label_checkout_line_total": "Total",
+  "label_generate_order": "Generate order"
 }
