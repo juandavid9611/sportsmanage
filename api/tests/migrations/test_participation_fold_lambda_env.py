@@ -122,3 +122,27 @@ def test_nothing_to_change_still_checks_the_last_update(capsys):
     fake = Failing({**BASE, "EVENT_WRITES": "frozen"}, status="Failed")
     assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_UNKNOWN_AFTER_WRITE
     assert "Failed" in capsys.readouterr().out and fake.updates == []
+
+
+@pytest.mark.parametrize("error", [
+    "ReadTimeout", "PreconditionFailedException", "ResourceConflictException", "TooManyRequestsException"])
+def test_an_update_that_may_have_landed_is_unknown_not_nothing_written(error, capsys):
+    from botocore.exceptions import ReadTimeoutError
+    failure = (ReadTimeoutError(endpoint_url="https://lambda") if error == "ReadTimeout"
+               else _client_error(error, SECRET))
+    fake = Failing(BASE, fail_update=failure)
+    assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_UNKNOWN_AFTER_WRITE
+    out = capsys.readouterr().out
+    assert "state unknown: do not rerun" in out and SECRET not in out
+
+
+def test_no_region_is_nothing_written(monkeypatch, capsys):
+    import boto3
+    from botocore.exceptions import NoRegionError
+
+    def no_region(*args, **kwargs):
+        raise NoRegionError()
+
+    monkeypatch.setattr(boto3, "client", no_region)
+    assert lambda_env.safe_run("fn", freeze=True) == lambda_env.EXIT_NOTHING_WRITTEN
+    assert "create the AWS client failed (NoRegionError); nothing written" in capsys.readouterr().out

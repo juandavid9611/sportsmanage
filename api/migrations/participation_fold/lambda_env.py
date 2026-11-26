@@ -13,10 +13,13 @@ can echo the request, and the map holds secrets). Nothing is written to disk.
 
 Exit codes (the runbook's stop rules depend on them):
   0  done (or nothing to change and the function is in a good state)
-  2  NOTHING WRITTEN: refused or failed before the update was accepted; fix the cause and run it again
+  2  NOTHING WRITTEN: refused before the update, a failure before anything was sent (reading the configuration,
+     no region), or AWS rejected the update itself (InvalidParameterValue, AccessDenied, Validation, NotFound);
+     fix the cause and run it again
   1  WRITTEN, but the map read back differs from the one written: do not rerun, stop and tell the owner
-  6  the update was accepted but waiting or reading it back failed, or the last update is Failed: the state is
-     unknown; do not rerun, stop and tell the owner
+  6  the update may have been applied: it failed with a timeout or connection error, a PreconditionFailed or
+     ResourceConflict (a retry after the first attempt landed), throttling or another error; or waiting or reading
+     it back failed, or the last update is Failed. The state is unknown: do not rerun, stop and tell the owner
   7  an unexpected failure (possibly written): do not rerun, stop and tell the owner
 
 Usage:
@@ -43,13 +46,26 @@ class StepFailed(Exception):
         self.step, self.code, self.exit_code = step, code, exit_code
 
 
-def _call(step: str, exit_code: int, fn, **kwargs):
-    """One AWS call; a failure becomes StepFailed with the error CODE only (never the message or the request)."""
+# The update step: AWS rejected the request itself, so it was not applied. Any other failure of the update (a
+# BotoCoreError such as a read timeout, a PreconditionFailed or ResourceConflict that a retry gets because the
+# first attempt landed, throttling after a lost response) may have been applied.
+REJECTED_UPDATE = frozenset({"InvalidParameterValueException", "AccessDeniedException", "ValidationException",
+                             "ResourceNotFoundException"})
+
+
+def _call(step: str, exit_code: int, fn, *, rejected_ok: frozenset | None = None, **kwargs):
+    """One AWS call; a failure becomes StepFailed with the error CODE only (never the message or the request).
+    With `rejected_ok` (the update), only those codes keep EXIT_NOTHING_WRITTEN; any other failure is unknown."""
     try:
         return fn(**kwargs)
     except ClientError as exc:
-        raise StepFailed(step, str(exc.response.get("Error", {}).get("Code") or "ClientError"), exit_code) from None
+        code = str(exc.response.get("Error", {}).get("Code") or "ClientError")
+        if rejected_ok is not None:
+            exit_code = EXIT_NOTHING_WRITTEN if code in rejected_ok else EXIT_UNKNOWN_AFTER_WRITE
+        raise StepFailed(step, code, exit_code) from None
     except BotoCoreError as exc:
+        if rejected_ok is not None:
+            exit_code = EXIT_UNKNOWN_AFTER_WRITE  # the request may have been sent and applied
         raise StepFailed(step, type(exc).__name__, exit_code) from None
 
 
@@ -76,7 +92,7 @@ def _settled(client, function: str) -> int:
 def run(function: str, *, freeze: bool, client=None) -> int:
     if client is None:
         import boto3
-        client = boto3.client("lambda")
+        client = _call("create the AWS client", EXIT_NOTHING_WRITTEN, boto3.client, service_name="lambda")
     config = _call("read the configuration", EXIT_NOTHING_WRITTEN, client.get_function_configuration,
                    FunctionName=function)
     variables = _variables(config)
@@ -99,9 +115,9 @@ def run(function: str, *, freeze: bool, client=None) -> int:
         if code == EXIT_OK:
             print(f"Nothing to change: {FLAG}={merged.get(FLAG)!r}, last update Successful.")
         return code
-    # A rejected update (validation, a changed RevisionId) is not applied: nothing written.
     _call("update the configuration", EXIT_NOTHING_WRITTEN, client.update_function_configuration,
-          FunctionName=function, Environment={"Variables": merged}, RevisionId=config["RevisionId"])
+          rejected_ok=REJECTED_UPDATE, FunctionName=function, Environment={"Variables": merged},
+          RevisionId=config["RevisionId"])
     _call("wait for the update", EXIT_UNKNOWN_AFTER_WRITE, client.get_waiter("function_updated").wait,
           FunctionName=function)
     after_config = _call("read the configuration back", EXIT_UNKNOWN_AFTER_WRITE, client.get_function_configuration,
