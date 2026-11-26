@@ -321,13 +321,20 @@ insights will differ from the event screens until the reconcile is run.
 (`services/financial_insights_service.py`, pure rules in `core/financial_insights.py`).
 It does not read Participation: the router dispatches it before the Participation
 503 check, and it answers 503 only when `get_financial_insights_service` cannot be
-built. Same gate (`admin|coach|user`) and the CLUB_ONLY soft guard.
+built. Same gate (`admin|coach|user`) and the CLUB_ONLY soft guard; on top of it the
+service reads the account and refuses (403) a missing account, a tournament account or
+an unknown product even when `PRODUCT_ENFORCEMENT=warn` lets the guard pass, as the hard
+`ClubFinanceAdminChecker` of the finance routes does (no stored product counts as club).
+Any other error inside the service is a 500 whose log carries the exception type and
+frames, never its message.
 
 **Parameters:** `period` (`YYYY-MM`, default the current month in America/Bogota;
-anything else is 422), `workspace_id` (optional, narrows), `days` accepted and ignored.
+anything else is 422 from the route pattern), `workspace_id` (optional, narrows), `days`
+accepted and ignored for this pillar but still validated (7 to 365, else 422).
 
 **Scope (`resolve_financial_scope`, memberships from DynamoDB only):** `finance:manage`
-(`core/capabilities.capabilities_for`: any ACTIVE workspace admin of the club) ->
+(`core/capabilities.capabilities_for` on the account's real product: any ACTIVE
+workspace admin of a club) ->
 `account`, the whole club; any other active member (coach included) -> `self`, only
 their own charges; no active membership -> 403. For an admin, `workspace_id` narrows
 the per-category cards (charges by `user_group`, expenses by `workspace_id`) and the
@@ -352,7 +359,10 @@ workspaces (else 403) and keeps only that workspace's charges.
 
 **Rules (reused, not re-implemented):** debt and open states from `core/finance_debt`
 (`outstanding`, `debt_by_user`); paid = `finance_debt.paid_amount` (legacy paid rows
-count in full); a charge's month = due date, else creation date (same as
+count in full); `billed` and debt use the stored `user_price`, which the overdue job
+raises to the `overdue_price` once a charge goes overdue (`original_amount` keeps the
+first price), so an overdue surcharge is included; a charge's month = due date, else
+creation date (same as
 `GET /payment_requests/club?month=`); `collection` skips `canceled`; an expense's month
 is its `expense_date` (as `GET /expenses?month=`), `rechazado` never counts, and an
 expense is in budget when it links a budget item with a positive quantity that month
@@ -363,18 +373,26 @@ is all time (`pendiente`, and `aprobado` with `paid_amount < total_amount`, by t
 remainder). Parity tests copy the fixtures of the web's `income-budget.test.js` and
 `budget-logic.test.js`.
 
-**Sources:** self: memberships, the account (currency) and
-`PaymentRequestsRepo.list_by_user` (`user_index`, account filter re-checked in Python;
-falls back to the account rows filtered by user when the index is missing). Account:
-memberships, the account, `list_all` (every charge), `ExpenseRepo.list_filtered` once,
-and when not narrowed `BudgetItemRepo.list_by_account`,
-`BudgetQuantityRepo.list_for_month` and `BankAccountService.list_accounts` (two reads
-per bank account). No Cognito call. Every row is re-checked against the account.
+**Sources:** both scopes read the account once (`AccountService.get`: product and
+currency) and the caller's memberships (`get_user_account_memberships`, keyed by user
+and account). Self: `PaymentRequestsRepo.list_by_user`, keyed by `user_id` on
+`user_index` (not by account): the account is a server-side filter AND re-checked on
+every row, with the user id. When `user_index` is missing it reads the account's rows
+from `account_id_index` (paginated, never a table scan) and filters by user in Python;
+the WARNING is logged once per process. Account: `list_all` (`account_id_index`, keyed by
+account), `ExpenseRepo.list_filtered(account, workspace)` once (`account_id_index`), and
+when not narrowed `BudgetItemRepo.list_by_account` (`account_id_index`),
+`BudgetQuantityRepo.list_for_month` (`account_month_index`) and
+`BankAccountService.list_accounts(active_only=True)` (`account_id_index`, then two reads
+per ACTIVE bank account, by bank account id and filtered by account). Charges and
+expenses are also re-checked per row against the account (and the narrowed workspace)
+in the service; budget items, quantities and bank accounts are trusted to the
+account-keyed index queries. No Cognito call.
 
 **Cost and limits:** one INFO line `financial insights scope=<kind> rows=<n> ms=<t>`
 (no PII). Target p95 under 1.5 s for an admin and 300 ms for a player. Out of v1:
-finance tournaments, monthly trends, the per-concept breakdown, `overdue_price`
-surcharges, the tournament product, a coach's view of their team's debts. `user_index`
+finance tournaments, monthly trends, the per-concept breakdown, the tournament
+product, a coach's view of their team's debts. `user_index`
 is sparse on `created_time`: a charge stored without it would not appear in a
 player's card (every current write path sets it).
 
