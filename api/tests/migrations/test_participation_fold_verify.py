@@ -170,7 +170,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
         import di
-        from api import club_tournaments, events, events_compat
+        from api import club_tournaments, events
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.event_repo_ddb import EventRepo
@@ -184,7 +184,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
     svc = EventService(EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
                        roster=ClubRosterRepo(), participations=people)
     app = FastAPI()
-    for router in (events.router, events_compat.router, club_tournaments.router):
+    for router in (events.router, club_tournaments.router):
         app.include_router(router)
 
     class Accounts:
@@ -230,7 +230,8 @@ def test_snapshot_reads_both_months_and_the_participations(api):
                 f"event:{event['id']}", f"participations:{event['id']}"):
         assert key in taken, key
     assert taken["events:ws1"]["status"] == 200 and taken[f"participations:{event['id']}"]["status"] == 200
-    assert "participations" not in taken["events:ws1"]["body"][0]  # no include: the old wire
+    assert "participations" in taken["events:ws1"]["body"][0]  # since P2 every view carries the people
+    assert "bookers" not in taken["events:ws1"]["body"][0]  # and the old-wire maps are gone
 
 
 def test_an_attendance_id_the_dry_run_listed_is_not_compared():
@@ -254,3 +255,41 @@ def test_compare_refuses_a_snapshot_of_another_month(monkeypatch, capsys, tmp_pa
     assert exit_info.value.code == 2 and "same --month" in capsys.readouterr().out
     assert verify.compare({**reads(BEFORE_MATCH), "_meta": {"month": "2026-11"}}, reads(AFTER_MATCH),
                           verify.DryRun(PLAN)) == []  # the meta key is not a read
+
+
+P2_MATCH = {"id": "e1", "title": "Vs Rojos", "updated_at": "t0", "lineup_saved_at": "s",
+            "participations": [{"person_id": "u1", "rsvp": "yes"}], "participation_summary": {"going": 1}}
+
+
+def test_new_wire_reads_finds_the_p2_views_only():
+    assert verify.new_wire_reads(reads(P2_MATCH)) == ["event:e1", "events:ws1"]
+    assert verify.new_wire_reads(reads(AFTER_MATCH)) == []  # P1: the maps are there
+    assert verify.new_wire_reads(reads({**AFTER_MATCH, "participations": []})) == []  # P1 item: both
+    assert verify.new_wire_reads(reads(BEFORE_MATCH)) == []  # pre-P1
+
+
+def _compare_argv(monkeypatch, saved):
+    monkeypatch.setattr("sys.argv", ["verify", "--base-url", "http://x", "--account", "a", "--compare", str(saved),
+                                     "--month", "2026-11"])
+    monkeypatch.setenv("SM_ID_TOKEN", _jwt({"exp": 9999999999, "sub": "u"}))
+
+
+def test_compare_refuses_a_snapshot_of_a_p2_api(monkeypatch, capsys, tmp_path):
+    saved = tmp_path / "before.json"
+    saved.write_text(json.dumps({**reads(P2_MATCH), "_meta": {"month": "2026-11"}}))
+    _compare_argv(monkeypatch, saved)
+    monkeypatch.setattr(verify, "snapshot", lambda *a, **k: pytest.fail("must refuse before reading"))
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main()
+    assert exit_info.value.code == 2 and "P2 API" in capsys.readouterr().out
+
+
+def test_compare_refuses_a_live_p2_api(monkeypatch, capsys, tmp_path):
+    saved = tmp_path / "before.json"
+    saved.write_text(json.dumps({**reads(BEFORE_MATCH), "_meta": {"month": "2026-11"}}))
+    _compare_argv(monkeypatch, saved)
+    monkeypatch.setattr(verify, "snapshot", lambda *a, **k: reads(P2_MATCH))
+    monkeypatch.setattr(verify, "compare", lambda *a, **k: pytest.fail("must refuse before comparing"))
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main()
+    assert exit_info.value.code == 2 and "P2 wire" in capsys.readouterr().out

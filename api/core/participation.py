@@ -183,21 +183,12 @@ def parse_patch(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def patch_change(row: dict[str, Any] | None, body: dict[str, Any], roster_entry: dict[str, Any] | None = None, *,
-                 now: str, call_up_stat: bool = False) -> Op:
+                 now: str) -> Op:
     """Set some attendance/stat fields of one row. A user's row must hold an attendance record; a guest's row must
-    be called up (and a guest has no attendance record). Setting `attended` applies the D4 call-up rule.
-
-    `call_up_stat`: a stat recorded on a call-up (the old lineup stat patch): the person must be called up, user or
-    guest, and an attendance record is not needed (the stat is stored once, on the row); `attended` is refused."""
+    be called up (and a guest has no attendance record). Setting `attended` applies the D4 call-up rule."""
     fields = parse_patch(body)
     if row is None:
         raise ParticipationError("Participation not found in this event")
-    if call_up_stat:
-        if not row.get("called_up"):
-            raise ParticipationError("Player is not called up in this match")
-        if "attended" in fields:
-            raise ParticipationError("Property attended not found")
-        return Op(set={**fields, "updated_at": now})
     if is_guest(row):
         if not row.get("called_up"):
             raise ParticipationError("Player is not called up in this match")

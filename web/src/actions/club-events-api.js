@@ -20,8 +20,8 @@ const itemUrl = (path, workspaceId, query = {}) => {
   return `${EVENTS_URL}${path}?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 };
 
-// A write that answers the event view: with its people as `participations` (without `include` the API still
-// renders the retired per-person maps of its compatibility window).
+// A write that answers the event view, with its people as `participations` (since the API's P2 every view carries
+// them; `include` is still sent and accepted).
 const viewUrl = (path, workspaceId, query = {}) =>
   itemUrl(path, workspaceId, { ...query, include: INCLUDE_PARTICIPATIONS });
 

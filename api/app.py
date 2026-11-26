@@ -8,7 +8,6 @@ from api.users import router as users_router
 from fastapi.middleware.cors import CORSMiddleware
 from api.payments import router as payments_router
 from api.events import router as events_router
-from api.events_compat import router as events_compat_router
 from api.scheduled import router as scheduled_router
 from api.workspaces import router as workspaces_router
 from api.friendly_scripts import router as friendly_scripts_router
@@ -73,7 +72,6 @@ def create_app() -> FastAPI:
     
     app.include_router(payments_router)
     app.include_router(events_router, dependencies=CLUB_ONLY)
-    app.include_router(events_compat_router, dependencies=CLUB_ONLY)  # the old wire's patch routes, until P2
     app.include_router(users_router)
     app.include_router(workspaces_router)
     app.include_router(friendly_scripts_router)

@@ -15,6 +15,7 @@ from core.events import (
 NOW = "2026-11-24T10:00:00+00:00"
 START_MS, END_MS = 1764000000000, 1764007200000
 START, END = "2025-11-24T16:00:00+00:00", "2025-11-24T18:00:00+00:00"
+ATTENDANCE_MAP = RETIRED_ATTRIBUTES[1]  # the stored name of the old attendance map (core.events spells it)
 
 
 # ── attributes and wire ──
@@ -26,14 +27,14 @@ def test_the_wire_is_d7_and_never_carries_internal_attributes():
         "publish", "staff", "opponent", "competition_id", "lineup_saved_at", "calendar_event_id", "club_match_id",
         "has_details", "created_at", "updated_at")
     assert set(EVENT_ATTRIBUTES) == set(WIRE_FIELDS) | set(INTERNAL_ATTRIBUTES)
-    assert RETIRED_ATTRIBUTES == ("participants", "bookers", "lineup") and not set(RETIRED_ATTRIBUTES) & set(
+    assert RETIRED_ATTRIBUTES == ("participants", ATTENDANCE_MAP, "lineup") and not set(RETIRED_ATTRIBUTES) & set(
         EVENT_ATTRIBUTES)
 
 
 def test_public_view_drops_tenant_markers_the_retired_maps_and_foreign_attributes_and_turns_decimals_into_numbers():
     item = {"id": "e1", "account_id": "acc1", "migrated_at": NOW, "migration_digest": "x", "app_written_at": NOW,
             "archived": True, "title": "vs Rojos", "scores": {"home": Decimal("2"), "away": Decimal("1.5")},
-            "bookers": {"u1": {"goals": Decimal("3")}}, "participants": {"u1": "Ana"}, "lineup": {"entries": []},
+            ATTENDANCE_MAP: {"u1": {"goals": Decimal("3")}}, "participants": {"u1": "Ana"}, "lineup": {"entries": []},
             "lineup_saved_at": NOW, "images": ["k"], "location": None}
     assert public_view(item) == {"id": "e1", "title": "vs Rojos", "scores": {"home": 2, "away": 1.5},
                                  "lineup_saved_at": NOW, "images": ["k"]}
@@ -224,14 +225,15 @@ def test_field_types_are_checked():
             new_event(body(**bad), event_id="e", account_id="a", now=NOW)
 
 
-def test_bookers_are_not_a_body_field():
-    with pytest.raises(EventValidationError, match="Unknown"):
-        new_event(body(bookers={}), event_id="e", account_id="a", now=NOW)
-    with pytest.raises(EventValidationError, match="Unknown"):
-        update_fields({"bookers": {}}, EXISTING_FOR_BOOKERS)
+def test_the_retired_maps_are_not_body_fields():
+    for name in RETIRED_ATTRIBUTES:
+        with pytest.raises(EventValidationError, match="Unknown"):
+            new_event(body(**{name: {}}), event_id="e", account_id="a", now=NOW)
+        with pytest.raises(EventValidationError, match="Unknown"):
+            update_fields({name: {}}, EXISTING_EVENT)
 
 
-EXISTING_FOR_BOOKERS = {"id": "e1", "workspace_id": "ws1", "start_at": "2025-11-24T16:00:00+00:00"}
+EXISTING_EVENT = {"id": "e1", "workspace_id": "ws1", "start_at": "2025-11-24T16:00:00+00:00"}
 
 
 def test_blank_index_keys_and_none_values_are_never_stored():

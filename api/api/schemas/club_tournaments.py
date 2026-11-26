@@ -37,18 +37,15 @@ class RosterBulkIn(CamelModel):
 
 
 class LineupEntryIn(CamelModel):
+    # Unknown fields are refused (422) before anything is written: an old web bundle sends the retired `status` and
+    # builds its entries from the old `lineup` map the API no longer serves (a save would wipe the call-up).
+    model_config = {**CamelModel.model_config, "extra": "forbid"}
+
     roster_entry_id: str
     called_up: bool
     lineup_status: str = ""           # 'starter' | 'sub' | '' (validated by core.participation)
-    status: str = ""                  # the old name: 'titular' | 'suplente' | ''; until P2 (lineup_status wins)
     minutes: int = Field(default=0, ge=0, le=300)
 
 
 class LineupIn(CamelModel):
     entries: list[LineupEntryIn] = Field(max_length=99)  # one transaction: the entries' rows + the event
-
-
-class LineupEntryStatPatch(BaseModel):
-    """Single-field stat patch, same shape as the event booker patch."""
-    name: str    # goals | assists | mvp | late | yellowCard | redCard
-    value: str   # "3" for counters, "true"/"false" for flags

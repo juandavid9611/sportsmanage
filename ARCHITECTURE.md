@@ -207,19 +207,12 @@ working. Every read checks `account_id` (also per GSI row) and every write is co
 | `PUT /events/{id}/lineup?workspace_id=` | workspace `admin`/`coach`; `{entries: [{roster_entry_id, called_up, lineup_status: starter, sub or "", minutes}]}`, at most 99 entries (one transaction) |
 | `POST /events/{id}/images/presign`, `POST /events/{id}/images` | workspace `admin`/`coach`; keys `{env}/accounts/{a}/events/{id}/{file}` (older images keep their stored keys) |
 
-**People on the wire.** `GET /events/{id}` and every write answer carry `participations` (the row views) and
-`participation_summary` (`going`, `attended`, `present`, `called_up`); the list carries them only with
-`include=participations` (`include` is accepted on the list, the item and every write answer).
-
-**Compatibility window (P1 to P2 of the fold-in plan).** An old web bundle still reads the old maps and writes
-through the old patch routes, so until P2: a view requested WITHOUT `include=participations` also carries
-`participants`, `bookers` and `lineup` rendered from the rows in their exact old shapes
-(`api/core/participation_compat.py`, served by `api/api/events_compat.py`); `PATCH /events/{id}/bookers/{user_id}`
-and `PATCH /events/{id}/lineup/{roster_entry_id}` (`{name, value}`) stay as aliases of the participation patch; the
-lineup body still accepts the old `status: titular|suplente`. Every old-wire answer logs at WARNING `legacy event
-wire served route=<template> account=<id>` (ids only; at most once per route and account per minute). The window
-ends with P2: once the web sends `include=participations` on every `/events` call (W1) and that log has been silent
-for 24 hours, the compat modules, the alias routes, the `status` alias and the `lineup#` read filter are deleted.
+**People on the wire.** Every event view (the list, `GET /events/{id}` and every write answer) carries
+`participations` (the row views) and `participation_summary` (`going`, `attended`, `present`, `called_up`).
+`include=participations` is still accepted on the list, the item and every write answer and changes nothing (the
+web sends it). The old per-person wire (the `participants`/attendance/`lineup` maps on the views, the two
+`{name, value}` patch routes, the lineup `status` alias) was removed in P2 of the fold-in plan: an old bundle gets
+the new wire and 404 on the old patch routes.
 
 **Write freeze.** Every write first calls `EventWrites.check()` (`api/services/event_writes.py`): with
 `EVENT_WRITES=frozen` on the Lambda every event write answers 503 `{"detail": "Mantenimiento: los eventos no se
@@ -284,8 +277,9 @@ each write on the row as read (`updated_at`); a lost race is retried, then answe
 (`core.participation.is_attendance_record`), on events that `has_details`. Sign-up-only, call-up-only and guest rows
 are never counted (guests never have an attendance record). The analytics (`user_service`), the votation preview
 and the public overview read the rows through `ParticipationService.attendance_by_event`, the insights through the
-repo with the same rule; there is no second source, so a read failure is a 5xx. Until P2 every repo read drops leftover `lineup#` rows of the old mirror (a one-line
-filter in the repo). `api/migrations/usage_report.py` counts the users with `rsvp` "yes" on calendar events.
+repo with the same rule; there is no second source, so a read failure is a 5xx. The fold deleted every `lineup#`
+row of the old mirror and no code writes them (only `reverse_fold.py` would rebuild them in a rollback).
+`api/migrations/usage_report.py` counts the users with `rsvp` "yes" on calendar events.
 
 **Fold scripts** (`api/migrations/participation_fold/`, plan `docs/superpowers/plans/2026-11-25-participation-fold-in.md`;
 they print their table names first and exit 2 on a dev/prod mix; exports and reports hold personal data and go to

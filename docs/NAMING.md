@@ -85,11 +85,13 @@ naming one).
 
 | Until | Paths |
 |---|---|
-| P2 (old wire removed) | the compatibility window: `api/api/events_compat.py`, `api/core/participation_compat.py` and their tests and golden fixtures (`api/tests/fixtures/participation_fold/**`), the old patch body schema `BookerFieldPatch` and the `LineupEntryStatPatch` docstring in `api/api/schemas/`, the `participate`/`patch_booker`/`patch_lineup_entry_stat` wrappers of `EventService`; in the web every file until W1 renames them (`club-event-details-bookers.jsx`, `club-event-details-manual-bookers.jsx`, `patchBooker`, the `label_manual_bookers_*` keys) |
-| C (maps stripped) | the stored attribute name `bookers` in `core/events.py` `RETIRED_ATTRIBUTES` (it keeps the frozen maps off the wire) and in the dev seed (`infra/scripts/dev_seed/`) |
+| C (maps stripped) | the stored attribute name `bookers`: the one `RETIRED_ATTRIBUTES` line of `api/core/events.py` (it keeps the frozen maps off the wire and out of the bodies; the guard allows that line only) and the dev seed (`infra/scripts/dev_seed/`) |
 | C + 30 days | `api/migrations/participation_fold/**` (it reads the old maps and rebuilds them for the rollback) and its tests |
 | R5 of remove-tour-term | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` |
-| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `api/migrations/archive/**`, the future guard itself |
+| forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `api/migrations/archive/**`, the guard itself |
 
-From P2 on, `api/tests/test_no_booker_term.py` (a copy of `test_no_tour_term.py` with `(?i)booker`) and a web grep
+P2 removed the compatibility window (`api/api/events_compat.py`, `api/core/participation_compat.py`, their tests and
+golden fixtures, the old patch body schemas, the old-name wrappers of `EventService`) and renamed every other API
+leftover; W1 had already renamed the web files and keys. Since P2, `api/tests/test_no_booker_term.py` (a copy of
+`test_no_tour_term.py` with `(?i)booker`; references to the guard by its file name are skipped) and the web grep
 fail on any hit outside this allowlist. Shrink it at each release.

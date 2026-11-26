@@ -1,5 +1,5 @@
 """ParticipationRepo on moto (plan participation-fold-in P1.2): one conditional write per row, the optimistic check,
-the call-up transaction, tenant refusal, the filter of the old call-up rows on every read."""
+the call-up transaction, tenant refusal on every read and write."""
 import pytest
 
 import repositories.participation_repo_ddb as repo_module
@@ -117,21 +117,6 @@ def test_a_transaction_holds_at_most_100_actions(repo):
 
 # ── reads ──
 
-def lineup_row(pid="lineup#m1#r2", event_id="e1", **over):
-    return {"id": pid, "source": "lineup", "account_id": "acc1", "event_id": event_id, "user_id": "guest#r2",
-            "club_match_id": "m1", **over}
-
-
-def test_reads_never_return_the_old_call_up_rows(repo):
-    create(repo)
-    participation_table().put_item(Item=lineup_row())
-    assert repo.get("lineup#m1#r2", "acc1") is None and repo.get_consistent("lineup#m1#r2", "acc1") is None
-    assert [r["id"] for r in repo.list_by_event("e1", "acc1")] == ["e1#u1"]
-    assert [r["id"] for r in repo.list_by_account("acc1")] == ["e1#u1"]
-    assert repo.list_by_user("guest#r2", "acc1") == []
-    assert [r["id"] for r in repo.rows_for_events(["e1"], "acc1")["e1"]] == ["e1#u1"]
-
-
 def test_lists_by_event_user_and_account_are_tenant_scoped(repo):
     create(repo)
     create(repo, "e1#u2", user_id="u2")
@@ -158,7 +143,7 @@ def test_rows_for_events_by_event_or_by_account_give_the_same_answer(repo, monke
 def test_delete_all_of_event_deletes_every_row_of_that_event_in_that_account(repo):
     create(repo)
     create(repo, "e2#u1", event_id="e2")
-    participation_table().put_item(Item=lineup_row())
+    create(repo, "e1#guest#r2", user_id="guest#r2", guest=True, roster_entry_id="r2")
     assert repo.delete_all_of_event("e1", "acc2") == 0
     assert repo.delete_all_of_event("e1", "acc1") == 2
     assert sorted(i["id"] for i in participation_table().scan()["Items"]) == ["e2#u1"]
@@ -190,12 +175,11 @@ def test_a_transaction_create_of_a_row_that_appeared_meanwhile_writes_nothing(re
     assert stored("e1#u1")["called_up"] is True and stored("e1#u1")["rsvp"] == "yes"
 
 
-def test_get_many_consistent_is_tenant_scoped_hides_old_rows_and_batches(repo):
+def test_get_many_consistent_is_tenant_scoped_and_batches(repo):
     for i in range(105):
         create(repo, f"e1#u{i}", user_id=f"u{i}")
     participation_table().put_item(Item={"id": "e1#x", **IDENTITY, "account_id": "acc2"})
-    participation_table().put_item(Item=lineup_row())
-    got = repo.get_many_consistent([f"e1#u{i}" for i in range(105)] + ["e1#x", "lineup#m1#r2", "e1#none"], "acc1")
+    got = repo.get_many_consistent([f"e1#u{i}" for i in range(105)] + ["e1#x", "e1#none"], "acc1")
     assert sorted(got) == sorted(f"e1#u{i}" for i in range(105))
     assert repo.get_many_consistent([], "acc1") == {}
 
@@ -212,13 +196,12 @@ def test_rows_for_many_events_query_each_event_in_parallel_never_the_whole_accou
     assert "participation rows read events=31 queries=31 rows=30" in caplog.text
 
 
-def test_rows_for_many_events_hide_old_rows_and_other_accounts(repo):
+def test_rows_for_many_events_hide_other_accounts(repo):
     events = [f"e{i}" for i in range(30)]
-    participation_table().put_item(Item=lineup_row(event_id="e3"))
     participation_table().put_item(Item={"id": "e4#u1", **IDENTITY, "event_id": "e4", "account_id": "acc2"})
     create(repo, "e5#u1", event_id="e5")
     out = repo.rows_for_events(events, "acc1")
-    assert out["e3"] == [] and out["e4"] == [] and [r["id"] for r in out["e5"]] == ["e5#u1"]
+    assert out["e4"] == [] and [r["id"] for r in out["e5"]] == ["e5#u1"]
 
 
 def test_rows_for_too_many_events_are_refused(repo, monkeypatch):

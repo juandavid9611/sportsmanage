@@ -33,12 +33,6 @@ class _Unchecked:
 UNCHECKED = _Unchecked()  # `seen` default: no optimistic check
 
 
-def _visible(row: dict[str, Any]) -> bool:
-    """The rows the app reads. TODO(P2, plan participation-fold-in): the call-up rows of the old mirror
-    (`source = "lineup"`, ids `lineup#...`) are folded into the person rows by M-P; drop this filter in P2."""
-    return row.get("source") != "lineup"
-
-
 def _conditional_failed(exc: ClientError) -> bool:
     return exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
 
@@ -96,11 +90,11 @@ class ParticipationRepo:
     def __init__(self):
         self._table = participation_table()
 
-    # ── reads (tenant-checked; the old call-up rows are never returned) ──
+    # ── reads (tenant-checked) ──
 
     @staticmethod
     def _owned(item: dict[str, Any] | None, account_id: str) -> dict[str, Any] | None:
-        return item if item and item.get("account_id") == account_id and _visible(item) else None
+        return item if item and item.get("account_id") == account_id else None
 
     def get(self, pid: str, account_id: str) -> dict[str, Any] | None:
         return self._owned(self._table.get_item(Key={"id": pid}).get("Item"), account_id)
@@ -108,24 +102,20 @@ class ParticipationRepo:
     def get_consistent(self, pid: str, account_id: str) -> dict[str, Any] | None:
         return self._owned(self._table.get_item(Key={"id": pid}, ConsistentRead=True).get("Item"), account_id)
 
-    def _event_rows(self, event_id: str, account_id: str) -> list[dict[str, Any]]:
-        """Every row of an event of this account, the old call-up rows included."""
+    def list_by_event(self, event_id: str, account_id: str) -> list[dict[str, Any]]:
         rows = query_all(self._table, IndexName="event_index", KeyConditionExpression=Key("event_id").eq(event_id),
                          FilterExpression=Attr("account_id").eq(account_id))
         return [r for r in rows if r.get("account_id") == account_id]
 
-    def list_by_event(self, event_id: str, account_id: str) -> list[dict[str, Any]]:
-        return [r for r in self._event_rows(event_id, account_id) if _visible(r)]
-
     def list_by_user(self, user_id: str, account_id: str) -> list[dict[str, Any]]:
         rows = query_all(self._table, IndexName="user_index", KeyConditionExpression=Key("user_id").eq(user_id),
                          FilterExpression=Attr("account_id").eq(account_id))
-        return [r for r in rows if r.get("account_id") == account_id and _visible(r)]
+        return [r for r in rows if r.get("account_id") == account_id]
 
     def list_by_account(self, account_id: str) -> list[dict[str, Any]]:
         rows = query_all(self._table, IndexName="account_id_index",
                          KeyConditionExpression=Key("account_id").eq(account_id))
-        return [r for r in rows if r.get("account_id") == account_id and _visible(r)]
+        return [r for r in rows if r.get("account_id") == account_id]
 
     def rows_for_events(self, event_ids: Iterable[str], account_id: str) -> dict[str, list[dict[str, Any]]]:
         """`{event_id: rows}` for every given event (an event without rows gets []): one `event_index` query per
@@ -199,8 +189,8 @@ class ParticipationRepo:
             transact_write(items)
 
     def delete_all_of_event(self, event_id: str, account_id: str) -> int:
-        """Delete every row of an event of this account (the old call-up rows too); returns how many."""
-        rows = self._event_rows(event_id, account_id)
+        """Delete every row of an event of this account; returns how many."""
+        rows = self.list_by_event(event_id, account_id)
         for row in rows:
             self.apply(row["id"], account_id, Op(delete=True))
         return len(rows)
@@ -234,7 +224,7 @@ def _event_action(update: dict[str, Any]) -> dict[str, Any]:
 
 
 def _event_query(client, table_name: str, event_id: str, account_id: str) -> list[dict[str, Any]]:
-    """One event's visible rows of this account, through the resource's (thread-safe) client, which takes and
+    """One event's rows of this account, through the resource's (thread-safe) client, which takes and
     returns native Python values like the resource."""
     kwargs: dict[str, Any] = {
         "TableName": table_name, "IndexName": "event_index", "KeyConditionExpression": "#e = :e",
@@ -245,7 +235,7 @@ def _event_query(client, table_name: str, event_id: str, account_id: str) -> lis
     while True:
         resp = client.query(**kwargs)
         for row in resp.get("Items", []):
-            if row.get("account_id") == account_id and _visible(row):
+            if row.get("account_id") == account_id:
                 rows.append(row)
         if not resp.get("LastEvaluatedKey"):
             return rows

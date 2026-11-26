@@ -5,9 +5,3 @@ from pydantic import BaseModel
 
 class RsvpIn(BaseModel):
     value: bool
-
-
-class BookerFieldPatch(BaseModel):
-    """One booker field: goals | assists (integers) or approved | late | yellowCard | redCard | mvp (flags)."""
-    name: str
-    value: str

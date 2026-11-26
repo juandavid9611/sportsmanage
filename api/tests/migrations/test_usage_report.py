@@ -1,12 +1,54 @@
 """The monthly usage report counts the users who signed up for calendar events from the Participation rows (plan
-participation-fold-in P1.6): the SAME counts the old count over the events' `participants` maps gave, checked on the
-golden record folded into rows by the P0 fold."""
+participation-fold-in P1.6): the SAME counts the old count over the events' `participants` maps gave, checked on
+stored events folded into rows by the P0 fold."""
+import copy
 from unittest import mock
 
 with mock.patch("dotenv.load_dotenv"):  # never load a developer's real env file
     from migrations.usage_report import calendar_participation
 
-from tests.test_participation_compat import GOLDEN, folded
+from migrations.participation_fold import fold_model
+
+NOW = "2026-11-25T10:00:00+00:00"
+
+
+def _entry(uid, name, **fields):
+    """An old attendance entry of the event maps (the shape the fold reads)."""
+    return {"id": uid, "name": name, "approved": True, "late": False, "yellowCard": False, "redCard": False,
+            "mvp": False, "goals": 0, "assists": 0, "avatarUrl": None, "guests": 1, **fields}
+
+
+def _event(event_id, *, calendar=True, **maps):
+    out = {"id": event_id, "account_id": "acc1", "workspace_id": "ws1", "type": "training", "category": "training",
+           "has_details": True, "start_at": "2026-10-02T23:00:00+00:00", "updated_at": NOW, **maps}
+    if calendar:
+        out["calendar_event_id"] = event_id
+    return out
+
+
+# Stored events as before the fold: sign-ups, a user who withdrew and keeps recorded data (u3: an attendance entry,
+# no sign-up), an event without details (sign-ups only), an event off the calendar and one with nobody.
+STORED = [
+    _event("e1", participants={"u1": "Ana", "u2": "Beto", "u6": "Fede"},
+           bookers={"u1": _entry("u1", "Ana", goals=2), "u2": _entry("u2", "Beto"),
+                    "u3": _entry("u3", "Caro", goals=1, late=True), "u6": _entry("u6", "Fede")}),
+    _event("e2", participants={"u1": "Ana"}, bookers={"u1": _entry("u1", "Ana")}),
+    {**_event("e3", participants={"u2": "Beto"}), "has_details": False, "type": "other", "category": "other"},
+    _event("e4", calendar=False, participants={"u4": "Dani"}, bookers={"u4": _entry("u4", "Dani")}),
+    _event("e5", participants={}, bookers={}),
+]
+
+
+def folded(events):
+    """The events and rows after the P0 fold (default decisions)."""
+    plan = fold_model.build(copy.deepcopy(events), {}, [], {}, NOW)
+    by_id = {e["id"]: dict(e) for e in events}
+    for write in plan.event_writes:
+        by_id[write["id"]].update(write["set"])
+    rows = {event_id: [] for event_id in by_id}
+    for target in plan.targets.values():
+        rows[target["event_id"]].append(target)
+    return by_id, rows
 
 
 def old_count(events):
@@ -26,8 +68,8 @@ def calendar_events(events):
 
 
 def test_the_counts_from_the_rows_are_the_counts_from_the_old_maps():
-    events, rows = folded(GOLDEN["events"], GOLDEN["roster"])
-    on_calendar = calendar_events(GOLDEN["events"])
+    events, rows = folded(STORED)
+    on_calendar = calendar_events(STORED)
     old_events, old_users = old_count(on_calendar)
     new_events, new_users = calendar_participation(calendar_events(events.values()),
                                                    [r for event_rows in rows.values() for r in event_rows])

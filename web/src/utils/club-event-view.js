@@ -70,8 +70,8 @@ export function bogotaDate(iso) {
 
 // ── list key ──
 
-// Every `/events` request that answers event views asks for the people as `participations` (without it the API
-// still renders the retired per-person maps of its compatibility window).
+// Every `/events` request that answers event views asks for the people as `participations` (since the API's P2
+// every view carries them; the parameter is still accepted and changes nothing).
 export const INCLUDE_PARTICIPATIONS = 'participations';
 
 // The SWR key of one `/events` list. Filters with no value are left out; the people are always included.
