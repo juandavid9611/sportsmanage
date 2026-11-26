@@ -15,6 +15,7 @@ import { showsStock } from 'src/utils/product-stock';
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
+import { lineSavings } from './checkout-savings';
 import { ComboSelectionsSummary } from '../product/product-combo-form';
 import { IncrementerButton } from '../product/components/incrementer-button';
 
@@ -64,7 +65,22 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
         </Stack>
       </TableCell>
 
-      <TableCell>{fCurrency(row.price)}</TableCell>
+      <TableCell>
+        {lineSavings(row) > 0 && (
+          <Box
+            component="span"
+            sx={{ display: 'block', color: 'text.disabled', textDecoration: 'line-through' }}
+          >
+            {fCurrency(row.originalPrice)}
+          </Box>
+        )}
+        {fCurrency(row.price)}
+        {lineSavings(row) > 0 && (
+          <Label color="success" sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }}>
+            {t('label_checkout_you_save', { amount: fCurrency(lineSavings(row)) })}
+          </Label>
+        )}
+      </TableCell>
 
       <TableCell>
         <Box sx={{ width: 88, textAlign: 'right' }}>

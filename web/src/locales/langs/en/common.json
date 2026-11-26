@@ -2447,5 +2447,7 @@
   "label_combo_add_products_help": "Choose one or several: each product is added as its own item.",
   "label_combo_item_choice_products": "Products to choose from",
   "label_combo_item_choice_toggle": "The buyer picks between several products (e.g. jacket or coat)",
-  "label_combo_item_split": "Split into one item per product"
+  "label_combo_item_split": "Split into one item per product",
+  "label_checkout_you_save": "You save {{amount}}",
+  "label_checkout_line_total": "Total"
 }

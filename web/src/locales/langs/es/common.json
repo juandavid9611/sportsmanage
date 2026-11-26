@@ -2447,5 +2447,7 @@
   "label_combo_add_products_help": "Elige uno o varios: cada producto se agrega como un ítem aparte.",
   "label_combo_item_choice_products": "Productos para elegir",
   "label_combo_item_choice_toggle": "Quien compra elige entre varios productos (p. ej. chaqueta o saco)",
-  "label_combo_item_split": "Separar en un ítem por producto"
+  "label_combo_item_split": "Separar en un ítem por producto",
+  "label_checkout_you_save": "Ahorras {{amount}}",
+  "label_checkout_line_total": "Total"
 }

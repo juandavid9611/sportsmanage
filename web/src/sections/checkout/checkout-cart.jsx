@@ -69,6 +69,7 @@ export function CheckoutCart() {
 
       <Grid xs={12} md={4}>
         <CheckoutSummary
+          items={checkout.items}
           total={checkout.total}
           discount={checkout.discount}
           subtotal={checkout.subtotal}

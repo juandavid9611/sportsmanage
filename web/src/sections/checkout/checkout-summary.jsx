@@ -12,10 +12,17 @@ import { fCurrency } from 'src/utils/format-number';
 
 import { Iconify } from 'src/components/iconify';
 
+import { summaryWithSavings } from './checkout-savings';
+
 // ----------------------------------------------------------------------
 
-export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping }) {
+export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping, items }) {
   const { t } = useTranslation();
+  // With the cart lines, the sale prices of products/combos show as a discount (display only: the total is the
+  // same the API charges).
+  const shown = items
+    ? summaryWithSavings({ items, subtotal, discount, shipping: shipping || 0 })
+    : { subtotal, discount, total };
   const displayShipping = shipping !== null ? t('word_free') : '-';
 
   return (
@@ -41,7 +48,7 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping })
             {t('label_subtotal')}
           </Typography>
           <Typography component="span" variant="subtitle2">
-            {fCurrency(subtotal)}
+            {fCurrency(shown.subtotal)}
           </Typography>
         </Box>
 
@@ -54,7 +61,13 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping })
             {t('label_discount')}
           </Typography>
           <Typography component="span" variant="subtitle2">
-            {discount ? fCurrency(-discount) : '-'}
+            {shown.discount ? (
+              <Box component="span" sx={{ color: 'success.main' }}>
+                {fCurrency(-shown.discount)}
+              </Box>
+            ) : (
+              '-'
+            )}
           </Typography>
         </Box>
 
@@ -84,7 +97,7 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping })
               variant="subtitle1"
               sx={{ display: 'block', color: 'error.main' }}
             >
-              {fCurrency(total)}
+              {fCurrency(shown.total)}
             </Typography>
             <Typography variant="caption" sx={{ fontStyle: 'italic' }}>
               {t('label_vat_included_if_applicable')}

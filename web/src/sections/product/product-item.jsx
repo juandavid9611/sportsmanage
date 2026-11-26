@@ -53,6 +53,7 @@ export function ProductItem({ product }) {
       coverUrl,
       available,
       price: livePrice, // live (discounted) price, display only: the server recomputes totals
+      originalPrice: onSale ? price : undefined, // shows the discount in the cart / order summary
       colors: colors.length ? [colors[0]] : [],
       size: sizes[0] ?? '',
       quantity: 1,

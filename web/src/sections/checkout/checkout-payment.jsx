@@ -190,6 +190,7 @@ export function CheckoutPayment() {
           <CheckoutBillingInfo billing={checkout.billing} onBackStep={checkout.onBackStep} />
 
           <CheckoutSummary
+            items={checkout.items}
             total={checkout.subtotal - checkout.discount}
             subtotal={checkout.subtotal}
             discount={checkout.discount}
