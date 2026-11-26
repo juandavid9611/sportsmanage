@@ -215,6 +215,21 @@ class OtherTableTests(unittest.TestCase):
         self.assertEqual(ev["staff"][0], self.s.fake_user_id(UID2))
         self.assertEqual(ev["lineup_saved_at"], "2026-11-20T22:00:00+00:00")
 
+    def test_club_event_drops_the_retired_people_maps(self):
+        unknown = "33333333-aaaa-bbbb-cccc-000000000003"  # a user id the scrubber does not know
+        retired = ("participants", "bookers", "lineup")  # the stored names of the retired maps
+        item = {"id": "e", "title": "Entreno",
+                retired[0]: {UID: "REALNAME", unknown: "REALNAME"},
+                retired[1]: {UID: {"id": UID, "name": "REALNAME", "goals": 2},
+                             unknown: {"id": unknown, "name": "REALNAME", "avatarUrl": "https://b.s3.amazonaws.com/x"}},
+                retired[2]: {"saved_at": "2026-11-20T22:00:00+00:00",
+                             "entries": [{"roster_entry_id": "r1", "user_id": unknown, "name": "REALNAME"}]}}
+        ev = self.s.scrub_item("club_event", item)
+        assert_no_raw(self, ev)
+        self.assertNotIn(unknown, dumped(ev))
+        self.assertFalse(set(retired) & set(ev))
+        self.assertEqual(ev, {"id": "e", "title": "Entreno"})
+
     def test_participation_user_row(self):
         row = self.s.scrub_item("participation", {
             "id": f"e1#{UID}", "event_id": "e1", "user_id": UID, "name": "REALNAME", "account_id": "a",

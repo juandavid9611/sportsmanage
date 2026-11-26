@@ -203,7 +203,7 @@ Todos los valores son falsos y deterministas (mismo valor real -> mismo valor fa
 | TournamentInvitation | `email`, `token` (los tokens reales son secretos vivos: se reemplazan), `accepted_by_user_id` |
 | TournamentMatch | `notes` |
 | Votation | `candidates[]` (nombre, avatar, id), `votes` (ids), `created_by`, `winner_id` |
-| ClubEvent | `description`, `images` (se vacian), `content`, `staff` (ids o nombres) |
+| ClubEvent | `description`, `images` (se vacian), `content`, `staff` (ids o nombres); los mapas retirados de personas (`participants`, `bookers`, `lineup`) se eliminan si un item de prod aun los tiene |
 | Participation | `name` (el mismo nombre falso que recibe el usuario; un invitado recibe uno derivado de su `guest#<entrada>`), `user_id` e `id` (`{evento}#{persona}`: la persona usuario se remapea con el mismo mapeo que `User`; `guest#<entrada>` se conserva) |
 | ClubRoster | `guest_name`, `user_id` |
 | Account / Workspace | `branding.logo_url` / `logo` (solo si es un activo publico; se reescribe a `dev/`) |
@@ -251,7 +251,8 @@ El password debe tener 12+ caracteres con minuscula, mayuscula, numero y simbolo
 2. En `seed_dev_from_prod.py`, agrega la clave en `TABLE_OUTPUTS` (hay una asercion que exige que coincida con `RULES`).
 3. En `scrub.py`, agrega la entrada en `RULES` con lista de `(ruta, tipo)`. Rutas: `a.b`, `lista.*` (cada elemento),
    `""` (el item completo). Tipos de valor: `email name phone document address company ip card token reference text
-   text_placeholder filename drop user_id person_id participation_id user_pk s3_public id_or_name`. Tipos de
+   text_placeholder filename drop remove user_id person_id participation_id user_pk s3_public id_or_name` (`drop`
+   vacia el valor, `remove` elimina el atributo). Tipos de
    contenedor: `person person_by_user_id map_keys name_by_key map_ids`. Si la tabla tiene clave primaria distinta de `id`, agregala a `KEY_SCHEMA`.
 4. Agrega un fixture en `tests/test_scrub.py` con valores centinela y verifica que no aparezcan en la salida.
 5. Corre las pruebas y un dry-run; revisa la lista de campos heuristicos.

@@ -151,8 +151,13 @@ RULES: dict[str, list[tuple[str, str]]] = {
     "training_session": [],
     "club_tournament": [],
     "club_roster": [("guest_name", "name")],
-    # Canonical club event. The people of an event are Participation rows (below), not attributes of the event.
+    # Canonical club event. The people of an event are Participation rows (below), not attributes of the event. The
+    # retired people maps (stored names, api/core/events.py RETIRED_ATTRIBUTES) hold real names and ids and the app
+    # never reads them: any leftover on a prod item is removed, never copied.
     "club_event": [
+        ("participants", "remove"),
+        ("bookers", "remove"),
+        ("lineup", "remove"),
         ("description", "text"),
         ("images", "drop"),
         ("content", "text_placeholder"),
@@ -411,6 +416,12 @@ class Scrubber:
         holder: dict[str, Any] = {"root": item}
         slots = self._slots(holder, ["root"] + ([p for p in path.split(".")] if path else []))
         lists_to_compact: list[list] = []
+        if kind == "remove":  # el atributo no se copia (ni clave ni valor)
+            for container, key in slots:
+                if isinstance(container, dict):
+                    del container[key]
+                    self.stats[(self._table, kind)] += 1
+            return holder["root"]
         for container, key in slots:
             new = (self._container_kind(kind, container[key])
                    if kind in self._CONTAINER_KINDS
