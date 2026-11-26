@@ -2494,5 +2494,9 @@
   "label_already_delivered": "Las órdenes seleccionadas ya están entregadas",
   "label_bulk_check_partial": "No se pudieron marcar {{failed}} de {{total}} órdenes. Inténtalo de nuevo.",
   "label_provider_check_note": "Excel enviado al proveedor el {{date}}",
-  "label_export_scope_file_selected": "seleccion"
+  "label_export_scope_file_selected": "seleccion",
+  "label_mark_provider": "Marcar como enviada al proveedor",
+  "label_unmark_provider": "Enviada al proveedor. Clic para quitar",
+  "label_mark_delivered": "Marcar como entregada",
+  "label_unmark_delivered": "Entregada. Clic para quitar"
 }

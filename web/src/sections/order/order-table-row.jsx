@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
@@ -6,6 +7,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Avatar from '@mui/material/Avatar';
+import Tooltip from '@mui/material/Tooltip';
 import MenuList from '@mui/material/MenuList';
 import Collapse from '@mui/material/Collapse';
 import MenuItem from '@mui/material/MenuItem';
@@ -14,13 +16,17 @@ import Checkbox from '@mui/material/Checkbox';
 import TableCell from '@mui/material/TableCell';
 import IconButton from '@mui/material/IconButton';
 import ListItemText from '@mui/material/ListItemText';
+import CircularProgress from '@mui/material/CircularProgress';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
 import { fCurrency } from 'src/utils/format-number';
 import { fDate, fTime } from 'src/utils/format-time';
 
+import { setOrderDeliveryCheck, setOrderProviderCheck } from 'src/actions/order';
+
 import { Label } from 'src/components/label';
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { usePopover, CustomPopover } from 'src/components/custom-popover';
@@ -109,24 +115,20 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
       </TableCell>
 
       <TableCell align="center">
-        <Iconify
-          icon={
-            row.providerCheck?.checked
-              ? 'eva:checkmark-circle-2-fill'
-              : 'eva:radio-button-off-outline'
-          }
-          sx={{ color: row.providerCheck?.checked ? 'success.main' : 'text.disabled' }}
+        <CheckToggle
+          check={row.providerCheck}
+          onToggle={(checked) => setOrderProviderCheck(row.id, checked)}
+          labelOn={t('label_unmark_provider')}
+          labelOff={t('label_mark_provider')}
         />
       </TableCell>
 
       <TableCell align="center">
-        <Iconify
-          icon={
-            row.deliveryCheck?.checked
-              ? 'eva:checkmark-circle-2-fill'
-              : 'eva:radio-button-off-outline'
-          }
-          sx={{ color: row.deliveryCheck?.checked ? 'success.main' : 'text.disabled' }}
+        <CheckToggle
+          check={row.deliveryCheck}
+          onToggle={(checked) => setOrderDeliveryCheck(row.id, checked)}
+          labelOn={t('label_unmark_delivered')}
+          labelOff={t('label_mark_delivered')}
         />
       </TableCell>
 
@@ -250,5 +252,47 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
         }
       />
     </>
+  );
+}
+
+// ----------------------------------------------------------------------
+
+// Clickable status circle: marks / unmarks the check without selecting the row.
+// The list refreshes from the server response (syncOrderCache in actions/order).
+function CheckToggle({ check, onToggle, labelOn, labelOff }) {
+  const { t } = useTranslation();
+  const [saving, setSaving] = useState(false);
+  const checked = !!check?.checked;
+
+  const handleClick = async (event) => {
+    event.stopPropagation();
+    setSaving(true);
+    try {
+      await onToggle(!checked);
+    } catch (error) {
+      console.error(error);
+      toast.error(error?.detail || t('label_save_change_failed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const title = checked && check?.checkedAt ? `${labelOn} (${fDate(check.checkedAt)})` : labelOff;
+
+  return (
+    <Tooltip title={checked ? title : labelOff}>
+      <span>
+        <IconButton size="small" onClick={handleClick} disabled={saving} aria-label={title}>
+          {saving ? (
+            <CircularProgress size={20} />
+          ) : (
+            <Iconify
+              icon={checked ? 'eva:checkmark-circle-2-fill' : 'eva:radio-button-off-outline'}
+              sx={{ color: checked ? 'success.main' : 'text.disabled' }}
+            />
+          )}
+        </IconButton>
+      </span>
+    </Tooltip>
   );
 }

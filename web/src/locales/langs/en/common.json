@@ -2494,5 +2494,9 @@
   "label_already_delivered": "The selected orders are already delivered",
   "label_bulk_check_partial": "Could not mark {{failed}} of {{total}} orders. Try again.",
   "label_provider_check_note": "Excel sent to the supplier on {{date}}",
-  "label_export_scope_file_selected": "selection"
+  "label_export_scope_file_selected": "selection",
+  "label_mark_provider": "Mark as sent to the supplier",
+  "label_unmark_provider": "Sent to the supplier. Click to remove",
+  "label_mark_delivered": "Mark as delivered",
+  "label_unmark_delivered": "Delivered. Click to remove"
 }

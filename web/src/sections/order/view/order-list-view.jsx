@@ -397,7 +397,7 @@ export function OrderListView() {
                     <span>
                       <LoadingButton
                         size="small"
-                        variant="soft"
+                        variant="contained"
                         color="success"
                         loading={bulkBusy === 'delivery'}
                         disabled={!!bulkBusy}
