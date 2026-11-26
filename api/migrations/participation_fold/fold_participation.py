@@ -11,7 +11,8 @@ P0.4 and P1.7). A DRY RUN by default: it never writes a table without --execute.
 With --decisions <decisions.json> the plan (and its digest) uses the owner's decisions; the pairs without one are
 listed. The digest to give to --execute is the one of the frozen dry run WITH the same decisions file.
 
---execute --decisions <file> --function <API Lambda> --expect-digest <sha> writes the plan, and refuses unless:
+--execute --decisions <file> --function <API Lambda> --expect-digest <sha> --i-have-owner-ok writes the plan, and
+refuses unless: the owner's OK is given (exit 2),
 the Lambda has EVENT_WRITES=frozen (exit 4) and serves these ClubEvent and Participation tables (exit 2), every
 conflict pair has a decision (exit 5), and the fresh plan's digest equals --expect-digest (exit 1). It writes with
 8 threads (one boto3 session each): row updates and creates first, then the event writes (lineup_saved_at), the
@@ -24,7 +25,7 @@ enabled, 4 not frozen, 5 decisions missing or invalid.
 Usage (table names exported in the shell):
     python -m migrations.participation_fold.fold_participation --env prod --report ~/sportsmanage-exports/prod-<ts>
     python -m migrations.participation_fold.fold_participation --env prod --decisions decisions.json \
-        --execute --function jmanage-api-prod --expect-digest <sha>
+        --execute --function jmanage-api-prod --expect-digest <sha> --i-have-owner-ok
 """
 import argparse
 import json
@@ -218,12 +219,15 @@ def execute_plan(plan: fold_model.FoldPlan, names: dict[str, str], stored_rows: 
 
 
 def run(env: str, *, report: str | None = None, execute: bool = False, decisions_file: str | None = None,
-        function: str | None = None, expect_digest: str | None = None,
+        function: str | None = None, expect_digest: str | None = None, owner_ok: bool = False,
         read_lambda_env=common.lambda_environment, now: str | None = None) -> int:
     names = common.table_names(common.TABLES)
     code = common.check_environment(names, env)
     if code:
         return code
+    if execute and not owner_ok:
+        print("ABORT: --execute writes ClubEvent and Participation: it needs the owner's OK (--i-have-owner-ok).")
+        return common.EXIT_ENV
     if execute and not expect_digest:
         print("ABORT: --execute needs --expect-digest <the digest of the frozen dry run>.")
         return common.EXIT_ENV
@@ -310,9 +314,11 @@ def main() -> None:
     parser.add_argument("--execute", action="store_true", help="Write the plan (only while frozen)")
     parser.add_argument("--function", help="API Lambda name (read-only check of EVENT_WRITES for --execute)")
     parser.add_argument("--expect-digest", help="The digest printed by the frozen dry run (required to execute)")
+    parser.add_argument("--i-have-owner-ok", dest="owner_ok", action="store_true",
+                        help="The owner approved this cutover slot (required to execute)")
     args = parser.parse_args()
     sys.exit(run(args.env, report=args.report, execute=args.execute, decisions_file=args.decisions,
-                 function=args.function, expect_digest=args.expect_digest))
+                 function=args.function, expect_digest=args.expect_digest, owner_ok=args.owner_ok))
 
 
 if __name__ == "__main__":

@@ -143,7 +143,7 @@ def no_pii(out):
 def test_execute_needs_the_expected_digest(fold_db, capsys):
     from migrations.participation_fold import fold_participation
     before = snapshot(fold_db)
-    assert fold_participation.run("prod", execute=True) == common.EXIT_ENV
+    assert fold_participation.run("prod", execute=True, owner_ok=True) == common.EXIT_ENV
     assert "--expect-digest" in capsys.readouterr().out
     assert snapshot(fold_db) == before
 
@@ -238,10 +238,11 @@ def dry_digest(capsys, decisions_path=None):
     return out.split("digest=")[1].split()[0]
 
 
-def execute(decisions_path, digest, read_lambda_env=frozen, function="jmanage-api-prod"):
+def execute(decisions_path, digest, read_lambda_env=frozen, function="jmanage-api-prod", owner_ok=True):
     from migrations.participation_fold import fold_participation
     return fold_participation.run("prod", execute=True, decisions_file=decisions_path, function=function,
-                                  expect_digest=digest, read_lambda_env=read_lambda_env, now=FOLD_AT)
+                                  expect_digest=digest, owner_ok=owner_ok, read_lambda_env=read_lambda_env,
+                                  now=FOLD_AT)
 
 
 def test_execute_refuses_unless_frozen_and_serving_these_tables(fold_db, tmp_path, capsys):
@@ -254,6 +255,8 @@ def test_execute_refuses_unless_frozen_and_serving_these_tables(fold_db, tmp_pat
     other = {**FROZEN, "PARTICIPATION_TABLE_NAME": "JmanageInfraStack-ParticipationXYZ"}
     assert execute(path, digest, read_lambda_env=lambda f: other) == common.EXIT_ENV
     assert execute(path, digest, function=None) == common.EXIT_ENV
+    assert execute(path, digest, owner_ok=False) == common.EXIT_ENV
+    assert "owner" in capsys.readouterr().out
     assert snapshot(fold_db) == before
 
 
@@ -331,6 +334,51 @@ def test_execute_never_overwrites_a_row_written_after_the_scan(fold_db, tmp_path
     assert {"e_both#u1", "e_train#u3"} <= set(results["rows"]["conflict"])
     after = rows_by_id(fold_db)
     assert after["e_both#u1"]["goals"] == 7 and after["e_train#u3"]["rsvp"] == "no"
+
+
+def test_an_incomplete_run_exits_1_and_a_rerun_with_a_fresh_digest_finishes(fold_db, tmp_path, capsys,
+                                                                            monkeypatch):
+    """One update loses its condition (the row changed after the scan) and one create fails with a non-AWS error:
+    the run still writes the rest, lists both and exits 1; the deletes still run; a fresh dry run and rerun
+    complete the fold."""
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    digest = dry_digest(capsys, path)
+    real_scan, real_table = common.scan_all, common.thread_table
+
+    def stale_scan(name):
+        items = real_scan(name)
+        return [{**i, "updated_at": "stale"} if i.get("id") == "e_both#u1" else i for i in items]
+
+    class Flaky:
+        def __init__(self, table):
+            self._table = table
+
+        def put_item(self, **kwargs):
+            if kwargs["Item"]["id"] == "e_train#u3":
+                raise RuntimeError("network down")
+            return self._table.put_item(**kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._table, name)
+
+    monkeypatch.setattr(common, "scan_all", stale_scan)
+    monkeypatch.setattr(common, "thread_table", lambda name: Flaky(real_table(name)))
+    assert execute(path, digest) == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    assert "rows conflict: 1" in out and "e_both#u1" in out and "rows error: 1" in out
+    assert "e_train#u3 RuntimeError" in out and "INCOMPLETE" in out and "done digest" not in out
+    no_pii(out)
+    rows = rows_by_id(fold_db)
+    assert "e_train#u3" not in rows and "rsvp" not in rows["e_both#u1"]  # nothing written for those two
+    assert "lineup#m1#r1" not in rows and rows["e_match#u2"]["rsvp"] == "yes"  # the rest is written
+    monkeypatch.setattr(common, "scan_all", real_scan)
+    monkeypatch.setattr(common, "thread_table", real_table)
+    fresh = dry_digest(capsys, path)
+    assert fresh != digest
+    assert execute(path, fresh) == common.EXIT_OK
+    assert "written: 2 rows updated or created, 0 events (lineup_saved_at), 0 rows deleted" in \
+        capsys.readouterr().out
+    assert reconcile(decisions_file=path) == common.EXIT_OK
 
 
 # ── reconcile (P1.7) ──
@@ -509,6 +557,43 @@ def test_reverse_writes_the_app_changes_since_the_unfreeze_back_into_the_maps(le
     rows = rows_by_id(legacy_db)
     assert "e_train#u5" in rows and "e_train#u3" not in rows and rows["lineup#m1#r2"]["goals"] == 4
     assert not any(r.get("rsvp") for r in rows.values())
+
+
+def test_reverse_round_trip_on_a_dirty_state_documents_what_it_cannot_restore(fold_db, tmp_path, capsys):
+    """The P0 fixture as stored: an orphan row (gone#u1), a non-dict attendance entry, an orphan lineup entry,
+    minimal old lineup# rows, plus a sign-up name that differs from the attendance name, a drifted attendance row
+    and a stale row. The frozen rollback (--rows-only) gives the maps back exactly. The rows come back in the old
+    layout rebuilt FROM THE MAPS: the fold's deletes of the orphan and stale rows are not restored (only the step 1
+    export holds them), a drifted row reads as its map (the maps win), and the lineup# rows are rebuilt in the old
+    mirror's full shape for every entry with a roster entry (also an orphan one, as the old mirror did)."""
+    t = fold_db.Table
+    t("test-ClubEvent").update_item(Key={"id": "e_both"}, UpdateExpression="SET participants.#u = :n",
+                                    ExpressionAttributeNames={"#u": "u1"}, ExpressionAttributeValues={":n": "Ana P."})
+    t("test-Participation").update_item(Key={"id": "e_withdrawn#u2"}, UpdateExpression="SET goals = :g",
+                                        ExpressionAttributeValues={":g": 5})
+    t("test-Participation").put_item(Item={"id": "e_both#u9", "account_id": "acc1", "event_id": "e_both",
+                                           "user_id": "u9", "attended": True})
+    original_events, original_rows = old_state(fold_db)
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    digest = dry_digest(capsys, path)
+    assert execute(path, digest) == common.EXIT_OK
+    assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=True,
+                   decisions_file=path) == common.EXIT_OK
+    no_pii(capsys.readouterr().out)
+    events, rows = old_state(fold_db)
+    assert {k: {m: v for m, v in e.items() if m != "lineup_saved_at"} for k, e in events.items()} == \
+        {k: {m: v for m, v in e.items() if m != "lineup_saved_at"} for k, e in original_events.items()}
+    assert all(e["lineup_saved_at"] is None for e in events.values())
+    assert events["e_both"]["participants"]["u1"] == "Ana P." and events["e_bad"]["bookers"]["u4"] == "garbage"
+    not_restored = {"gone#u1", "e_both#u9"}
+    assert not_restored <= set(original_rows) and not not_restored & set(rows)
+    assert original_rows["e_withdrawn#u2"]["goals"] == 5 and rows["e_withdrawn#u2"]["goals"] == 2
+    lineup_rows = {rid for rid in rows if rid.startswith("lineup#")}
+    assert lineup_rows == {"lineup#m1#r1", "lineup#m1#r2", "lineup#m1#r3", "lineup#m1#r4", "lineup#m1#rx"}
+    assert rows["lineup#m1#r2"]["source"] == "lineup" and rows["lineup#m1#r2"]["mvp"] is True
+    same = set(original_rows) - not_restored - lineup_rows - {"e_withdrawn#u2"}
+    assert {rid: rows[rid] for rid in same} == {rid: original_rows[rid] for rid in same}
+    assert set(rows) - lineup_rows == set(original_rows) - not_restored - lineup_rows
 
 
 def test_reverse_guards(legacy_db, capsys):
