@@ -5,7 +5,6 @@ import { useState, useEffect, useCallback } from 'react';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
-import Rating from '@mui/material/Rating';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import MenuItem from '@mui/material/MenuItem';
@@ -15,8 +14,8 @@ import { formHelperTextClasses } from '@mui/material/FormHelperText';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
-import { fCurrency, fShortenNumber } from 'src/utils/format-number';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
 
 import { Label } from 'src/components/label';
@@ -200,34 +199,6 @@ export function ProductDetailsSummary({
     </Box>
   );
 
-  const renderShare = (
-    <Stack direction="row" spacing={3} justifyContent="center">
-      <Link
-        variant="subtitle2"
-        sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center' }}
-      >
-        <Iconify icon="mingcute:add-line" width={16} sx={{ mr: 1 }} />
-        {t('label_compare')}
-      </Link>
-
-      <Link
-        variant="subtitle2"
-        sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center' }}
-      >
-        <Iconify icon="solar:heart-bold" width={16} sx={{ mr: 1 }} />
-        {t('label_favorite')}
-      </Link>
-
-      <Link
-        variant="subtitle2"
-        sx={{ color: 'text.secondary', display: 'inline-flex', alignItems: 'center' }}
-      >
-        <Iconify icon="solar:share-bold" width={16} sx={{ mr: 1 }} />
-        {t('label_share')}
-      </Link>
-    </Stack>
-  );
-
   const renderColorOptions = !!colors.length && (
     <Stack direction="row">
       <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
@@ -324,13 +295,6 @@ export function ProductDetailsSummary({
     </Typography>
   );
 
-  const renderRating = (
-    <Stack direction="row" alignItems="center" sx={{ color: 'text.disabled', typography: 'body2' }}>
-      <Rating size="small" value={totalRatings ?? 0} precision={0.1} readOnly sx={{ mr: 1 }} />
-      {`(${fShortenNumber(totalReviews ?? 0)} ${t('label_reviews_lowercase')})`}
-    </Stack>
-  );
-
   const renderLabels = (newLabel?.enabled || saleLabel?.enabled) && (
     <Stack direction="row" alignItems="center" spacing={1}>
       {newLabel?.enabled && <Label color="info">{newLabel.content}</Label>}
@@ -363,8 +327,6 @@ export function ProductDetailsSummary({
 
           <Typography variant="h5">{name}</Typography>
 
-          {renderRating}
-
           {renderPrice}
 
           {renderSubDescription}
@@ -393,8 +355,6 @@ export function ProductDetailsSummary({
         <Divider sx={{ borderStyle: 'dashed' }} />
 
         {renderActions}
-
-        {renderShare}
       </Stack>
     </Form>
   );
