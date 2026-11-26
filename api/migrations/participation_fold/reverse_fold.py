@@ -9,12 +9,16 @@ Puts the data back in the shape the PRE-P1 code reads (reverse_model):
   - --rows-only (before the unfreeze; --since = the start of the fold): the maps are not changed (nobody could write);
 then, in both modes, the old row layout is restored from the maps: attendance rows `{event_id}#{user_id}`, the
 `lineup#<club_match_id>#<roster entry>` rows, every other row of the event deleted, `lineup_saved_at` removed.
+The event writes (maps, and in the default mode the mark `participation_reversed_since`) go first; if any fails the
+run stops before writing a row. A rerun with the same --since finishes the rows of the marked events from their
+maps and plans the others again, so a half-done run never loses a person. --rows-only refuses (exit 1) when a row
+is neither its fold target nor its old-layout row (an app write it would overwrite), unless --discard-app-writes.
 Give --decisions (the file the fold ran with) so the people whose stats the decisions changed read as untouched.
 
 --execute writes only while the API Lambda given with --function has EVENT_WRITES=frozen (exit 4) and serves these
 tables (exit 2); PITR must be ENABLED on ClubEvent and Participation (exit 3, checked before reading). Every write is
 conditioned on the item as read. The dry run prints ids and attribute names only, never values.
-Exit codes: 0 ok, 1 writes not applied (listed), 2 environment or arguments, 3 PITR, 4 not frozen, 5 decisions.
+Exit codes: 0 ok, 1 writes not applied or app writes found by --rows-only (listed), 2 environment or arguments, 3 PITR, 4 not frozen, 5 decisions.
 
 Usage:
     python -m migrations.participation_fold.reverse_fold --env prod --since <T_unfreeze> --decisions decisions.json \
@@ -37,6 +41,7 @@ WRITTEN = ("ClubEvent", "Participation")
 
 
 def run(env: str, since: str, *, owner_ok: bool, execute: bool = False, rows_only: bool = False,
+        discard_app_writes: bool = False,
         decisions_file: str | None = None, function: str | None = None,
         read_lambda_env=common.lambda_environment, now: str | None = None) -> int:
     if not owner_ok:
@@ -81,6 +86,11 @@ def run(env: str, since: str, *, owner_ok: bool, execute: bool = False, rows_onl
                                     for w in plan.event_writes])
     common.show("old-layout rows to put", [p["id"] for p in plan.row_puts])
     common.show("rows to delete", plan.row_deletes)
+    if rows_only and plan.notes["app_written_rows"] and not discard_app_writes:
+        print("ABORT: --rows-only would overwrite these app writes from the frozen maps (listed above as "
+              "app_written_rows). Before the unfreeze this means something wrote during the freeze: stop and tell the "
+              "owner. After the unfreeze use the default mode. --discard-app-writes overwrites them (owner OK).")
+        return common.EXIT_DRIFT
     if not execute:
         print("[DRY RUN] Nothing written. Run with --execute --function <API Lambda> (while frozen) to apply.")
         return common.EXIT_OK
@@ -89,6 +99,13 @@ def run(env: str, since: str, *, owner_ok: bool, execute: bool = False, rows_onl
     results = {"events": common.write_all(names["ClubEvent"], [
         (w["id"], "update", common.update_kwargs(w["id"], w["set"], w["remove"], stored_events[w["id"]]))
         for w in plan.event_writes])}
+    if results["events"]["conflict"] or results["events"]["error"]:
+        # The maps of those events are not final: their rows must not be rebuilt from them. Nothing else is written.
+        common.show("events conflict", results["events"]["conflict"])
+        common.show("events error", results["events"]["error"])
+        print(f"STOPPED before the rows: {len(results['events']['ok'])} events written, no row written. Rerun with "
+              "the same --since: the events already written are finished from their maps, the others planned again.")
+        return common.EXIT_DRIFT
     puts = []
     for item in plan.row_puts:
         stored = stored_rows.get(item["id"])
@@ -114,7 +131,8 @@ def run(env: str, since: str, *, owner_ok: bool, execute: bool = False, rows_onl
                 failed = True
                 common.show(f"{part} {kind}", outcome[kind])
     if failed:
-        print("INCOMPLETE: rerun (still frozen); a rerun writes only what is left.")
+        print("INCOMPLETE: some rows were not written (listed above). Stay frozen and rerun with the same --since: "
+              "every event is marked final with its maps, so the rerun only finishes the rows from them.")
         return common.EXIT_DRIFT
     print("done")
     return common.EXIT_OK
@@ -125,12 +143,15 @@ def main() -> None:
     parser.add_argument("--env", choices=("dev", "prod"), required=True)
     parser.add_argument("--since", required=True)
     parser.add_argument("--rows-only", action="store_true", help="before the unfreeze: never change the maps")
+    parser.add_argument("--discard-app-writes", action="store_true",
+                        help="with --rows-only: overwrite rows the app changed (owner OK)")
     parser.add_argument("--decisions", help="the decisions.json the fold ran with")
     parser.add_argument("--i-have-owner-ok", dest="owner_ok", action="store_true")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--function", help="API Lambda name (read-only check of EVENT_WRITES for --execute)")
     args = parser.parse_args()
     sys.exit(run(args.env, args.since, owner_ok=args.owner_ok, execute=args.execute, rows_only=args.rows_only,
+                 discard_app_writes=args.discard_app_writes,
                  decisions_file=args.decisions, function=args.function))
 
 

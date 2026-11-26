@@ -6,11 +6,15 @@ Two parts:
      untouched: the maps keep that person exactly as stored. In the default mode the people the app changed after
      the unfreeze are written back into the maps from their rows: a row that differs from its target, a row the
      maps do not hold (a new sign-up, a new call-up), and a target whose row is gone (a withdrawal deleted it).
-     A differing row whose `updated_at` is before --since is written back too (nothing else writes between the
+     The maps and a mark (`participation_reversed_since` = --since) go in ONE event write, before any row: on a
+     rerun an event with the mark is final and only its rows are finished from the maps (`maps_final`), so a
+     half-done run never reads its own old-layout rows as app changes. A differing row whose `updated_at` is
+     before --since is written back too (nothing else writes between the
      fold and the unfreeze, so it is an app write) and listed as `changed_before_since` for the operator. `lineup.saved_at` follows `lineup_saved_at` (the lineup map of an event that
      left its competition, no `competition_id` any more, is removed). An event already in the old layout (a rerun)
      is left as it is. With `rows_only` (a rollback while still frozen,
-     when the users could not write) the maps are never changed.
+     when the users could not write) the maps are never changed, and a row that is neither its fold target nor its
+     old-layout row is listed as `app_written_rows` (an app write this mode would overwrite).
   2. The old row layout is rebuilt from the (final) maps with the frozen legacy rules: one attendance row
      `{event_id}#{user_id}` per dict entry of `bookers` (`legacy_rows.from_booker`), one `lineup#<club_match_id>#
      <roster entry>` row per lineup entry (`legacy_rows.plan_lineup_rows`); every other row of the event (sign-up
@@ -27,6 +31,9 @@ from migrations.participation_fold.common import to_plain
 from migrations.participation_fold.legacy_rows import STAT_FIELDS, from_booker, plan_lineup_rows
 
 _STAMPS = ("created_at", "updated_at")
+# Set on the event, in the same write as its maps, by a default-mode reverse: the event's maps are final for that
+# rollback (--since), so a rerun only finishes its rows from them (never reads its old-layout rows as app changes).
+REVERSED_MARK = "participation_reversed_since"
 # (old attendance entry key, row field)
 _ENTRY_FIELDS = (("approved", "attended"), ("late", "late"), ("yellowCard", "yellow_card"), ("redCard", "red_card"),
                  ("mvp", "mvp"), ("goals", "goals"), ("assists", "assists"))
@@ -40,6 +47,7 @@ class ReversePlan:
     row_deletes: list[str]               # ids
     notes: dict[str, list[str]] = field(default_factory=dict)
     changed_people: list[str] = field(default_factory=list)  # row ids rewritten into the maps
+    rows_by_event: dict[str, list[str]] = field(default_factory=dict)  # event id -> ids of its row puts/deletes
 
 
 def _int(value: Any) -> int:
@@ -143,10 +151,11 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
     for row in rows:
         by_event.setdefault(row.get("event_id"), []).append(row)
     notes: dict[str, list[str]] = {"call_up_not_restored": [], "lineup_without_match_id": [], "orphan_row": [],
-                                   "changed_before_since": []}
+                                   "changed_before_since": [], "app_written_rows": [], "maps_final": []}
     event_ids = {e["id"] for e in events}
     notes["orphan_row"] = sorted(str(r.get("id")) for r in rows if r.get("event_id") not in event_ids)
     event_writes, puts, deletes, changed = [], [], [], []
+    rows_of: dict[str, list[str]] = {}
     for event in sorted(events, key=lambda e: e["id"]):
         stored_maps = {"participants": event.get("participants") if isinstance(event.get("participants"), dict)
                        else {},
@@ -159,7 +168,21 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
         event_rows = {r["id"]: r for r in by_event.get(event["id"], []) if not str(r["id"]).startswith("lineup#")}
         targets = {rid: t for rid, t in fold.targets.items() if t["event_id"] == event["id"]}
         stored_rows = {r["id"]: r for r in by_event.get(event["id"], [])}
-        if not rows_only and not _reversed(event, maps, stored_rows, roster_by_id, now):
+        final = event.get(REVERSED_MARK) == cut
+        if final:
+            notes["maps_final"].append(event["id"])
+        if rows_only:
+            # The maps are not changed: a row that is neither its fold target nor its old-layout row is an app
+            # write this mode would overwrite (listed; reverse_fold refuses unless told to discard them).
+            desired_now = {item["id"]: item for item in _old_rows(event, maps, roster_by_id, now)}
+            for rid, row in sorted(event_rows.items()):
+                target = targets.get(rid)
+                if target is not None and not any(fold_model._diff(target, row)):
+                    continue
+                if rid in desired_now and _same(desired_now[rid], row):
+                    continue
+                notes["app_written_rows"].append(rid)
+        elif not final and not _reversed(event, maps, stored_rows, roster_by_id, now):
             saved_at = event.get("lineup_saved_at")
             if saved_at:
                 maps.setdefault("lineup", {"entries": []})["saved_at"] = saved_at
@@ -178,8 +201,11 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
                 person = (row or target)["user_id"]
                 _rewrite_person(maps, person, row, target, True, notes, rid)
                 changed.append(rid)
-        if maps != to_plain(stored_maps) or "lineup_saved_at" in event:
+        mark = not rows_only and not final
+        if maps != to_plain(stored_maps) or "lineup_saved_at" in event or mark:
             write = {"id": event["id"], "account_id": event["account_id"], "set": {}, "remove": []}
+            if mark:
+                write["set"][REVERSED_MARK] = cut
             for name in ("participants", "bookers", "lineup"):
                 if name in maps and maps[name] != to_plain(stored_maps.get(name)):
                     write["set"][name] = maps[name]
@@ -198,6 +224,10 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
             if stored is not None and stored.get("created_at"):
                 item = {**item, "created_at": stored["created_at"]}
             puts.append(item)
-        deletes += sorted(rid for rid in stored_rows if rid not in desired)
+            rows_of.setdefault(event["id"], []).append(item["id"])
+        gone = sorted(rid for rid in stored_rows if rid not in desired)
+        deletes += gone
+        rows_of.setdefault(event["id"], []).extend(gone)
     return ReversePlan(event_writes=event_writes, row_puts=puts, row_deletes=deletes,
-                       notes={k: sorted(v) for k, v in notes.items()}, changed_people=sorted(changed))
+                       notes={k: sorted(v) for k, v in notes.items()}, changed_people=sorted(changed),
+                       rows_by_event=rows_of)

@@ -606,3 +606,87 @@ def test_reverse_guards(legacy_db, capsys):
         TableName="test-ClubEvent", PointInTimeRecoverySpecification={"PointInTimeRecoveryEnabled": False})
     assert reverse("2026-12-01T00:00:00+00:00", owner_ok=True) == common.EXIT_PITR
     assert snapshot(legacy_db) == before
+
+
+# ── a half-done rollback, then its rerun: no person or call-up is lost from the maps ──
+
+def _match_with_two_call_ups(db):
+    """The reviewer's repro: u1 signed up with attendance and call-up r1, u2 called up only (r2)."""
+    t = db.Table
+    db.Table("test-ClubEvent").delete_item(Key={"id": "e1"})
+    db.Table("test-Participation").delete_item(Key={"id": "gone#u1"})
+    t("test-ClubRosterEntry").put_item(Item={"id": "r2", "account_id": "acc1", "tournament_id": "ct1",
+                                             "user_id": "u2"})
+    t("test-ClubEvent").put_item(Item={
+        "id": "e", "account_id": "acc1", "workspace_id": "ws1", "has_details": True, "competition_id": "ct1",
+        "club_match_id": "m", "participants": {"u1": "Ana Pérez"}, "bookers": {"u1": attendance("Ana Pérez")},
+        "lineup": {"saved_at": "S", "entries": [
+            {"roster_entry_id": "r1", "called_up": True, "status": "titular"},
+            {"roster_entry_id": "r2", "called_up": True, "status": "suplente"}]}})
+    return db
+
+
+def _maps(db):
+    item = db.Table("test-ClubEvent").get_item(Key={"id": "e"})["Item"]
+    return item["participants"], sorted(e["roster_entry_id"] for e in item["lineup"]["entries"]), item
+
+
+@pytest.mark.parametrize("fail_at", ["row put", "event write"])
+def test_a_half_done_default_reverse_and_its_rerun_lose_nobody(db, tmp_path, capsys, monkeypatch, fail_at):
+    _match_with_two_call_ups(db)
+    path = decisions_file(tmp_path, {})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    real_table = common.thread_table
+
+    class Flaky:
+        def __init__(self, table):
+            self._table = table
+
+        def put_item(self, **kwargs):
+            if fail_at == "row put" and kwargs["Item"]["id"] == "lineup#m#r2":
+                raise RuntimeError("network down")
+            return self._table.put_item(**kwargs)
+
+        def update_item(self, **kwargs):
+            if fail_at == "event write" and kwargs["Key"]["id"] == "e":
+                raise RuntimeError("network down")
+            return self._table.update_item(**kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._table, name)
+
+    monkeypatch.setattr(common, "thread_table", lambda name: Flaky(real_table(name)))
+    since = "2026-12-01T04:00:00+00:00"
+    assert reverse(since, owner_ok=True, execute=True, decisions_file=path) == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    if fail_at == "event write":
+        assert "STOPPED before the rows" in out
+        assert any(r.get("rsvp") for r in rows_by_id(db).values())  # no row was touched
+    else:
+        assert "INCOMPLETE" in out and "rows error: 1" in out
+    monkeypatch.setattr(common, "thread_table", real_table)
+    assert reverse(since, owner_ok=True, execute=True, decisions_file=path) == common.EXIT_OK
+    participants, entries, item = _maps(db)
+    assert participants == {"u1": "Ana Pérez"} and entries == ["r1", "r2"] and "u1" in item["bookers"]
+    assert "lineup_saved_at" not in item
+    assert {rid for rid in rows_by_id(db)} == {"e#u1", "lineup#m#r1", "lineup#m#r2"}
+    before = snapshot(db)
+    assert reverse(since, owner_ok=True, execute=True, decisions_file=path) == common.EXIT_OK
+    assert snapshot(db) == before
+
+
+def test_rows_only_refuses_to_overwrite_an_app_write(legacy_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    legacy_db.Table("test-Participation").update_item(
+        Key={"id": "e_match#u2"}, UpdateExpression="SET goals = :g, updated_at = :t",
+        ExpressionAttributeValues={":g": 4, ":t": "2026-12-01T05:00:00+00:00"})
+    before = snapshot(legacy_db)
+    assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=True,
+                   decisions_file=path) == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    assert "app_written_rows: 1" in out and "e_match#u2" in out and "ABORT" in out
+    assert snapshot(legacy_db) == before
+    assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=True,
+                   discard_app_writes=True, decisions_file=path) == common.EXIT_OK
+    assert rows_by_id(legacy_db)["e_match#u2"]["goals"] == 0
