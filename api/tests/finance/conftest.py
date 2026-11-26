@@ -21,7 +21,6 @@ TABLES = {
         ("user_index", "user_id", "created_time", N),
         ("status_index", "payment_status", "created_time", N),
         ("account_id_index", "account_id", "id", S),
-        ("tournament_id_index", "tournament_id", "id", S),
         ("subject_index", "subject_key", "id", S),
     ]),
     "BankAccount": ("BANK_ACCOUNT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
@@ -54,7 +53,6 @@ TABLES = {
         ("account_id_index", "account_id", "id", S),
         ("event_index", "event_id", "user_id", S),
         ("user_index", "user_id", "event_id", S),
-        ("match_index", "club_match_id", "id", S),
     ]),
     # Competition (stored as ClubTournament) and RosterEntry (stored as ClubRosterEntry), step 3.
     "ClubTournament": ("CLUB_TOURNAMENT_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
@@ -62,19 +60,6 @@ TABLES = {
         ("account_id_index", "account_id", "id", S),
         ("tournament_index", "tournament_id", "id", S),
         ("user_id_index", "user_id", "id", S),
-    ]),
-    # The three event sources (step 2 reads them fresh to derive Event) and the Event read model itself.
-    "Calendar": ("CALENDAR_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
-    "Tour": ("TOUR_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
-    "ClubMatch": ("CLUB_MATCH_TABLE_NAME", [
-        ("account_id_index", "account_id", "id", S),
-        ("tournament_index", "tournament_id", "date", S),
-    ]),
-    "Event": ("EVENT_TABLE_NAME", [
-        ("account_id_index", "account_id", "id", S),
-        ("account_start_index", "account_id", "start_at", S),
-        ("workspace_start_index", "workspace_id", "start_at", S),
-        ("competition_index", "competition_id", "start_at", S),
     ]),
     # Canonical club event (R1, docs/NAMING.md): one record per club event; legacy ids resolve via the sparse indexes.
     "ClubEvent": ("CLUB_EVENT_TABLE_NAME", [

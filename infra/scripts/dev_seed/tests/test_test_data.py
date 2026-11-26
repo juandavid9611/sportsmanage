@@ -196,18 +196,32 @@ class ClubShapeTests(unittest.TestCase):
             self.assertNotIn(None, m.values())
             day = datetime.fromisoformat(m["start_at"]).astimezone(ZoneInfo("America/Bogota")).date()
             past = day < TODAY
-            self.assertEqual("lineup" in m, past)
+            self.assertEqual("lineup_saved_at" in m, past)
+            self.assertTrue(set(m) <= {"id", "account_id", "workspace_id", "type", "category", "title", "opponent",
+                                       "competition_id", "club_match_id", "start_at", "all_day", "scores",
+                                       "has_details", "created_at", "updated_at", "lineup_saved_at"},
+                            set(m))  # no people maps: the people are Participation rows
+            rows = [p for p in self.club["participation"] if p["event_id"] == m["id"]]
+            self.assertEqual(bool(rows), past)
             if past:
-                roster = {r["id"] for r in self.club["club_roster"] if r["tournament_id"] == m["competition_id"]}
-                ids = [e["roster_entry_id"] for e in m["lineup"]["entries"]]
-                self.assertTrue(set(ids) <= roster and len(ids) == len(set(ids)))
-                self.assertIn("saved_at", m["lineup"])
-                st = {e["status"] for e in m["lineup"]["entries"]}
-                self.assertTrue({"titular", "suplente", ""} <= st)
-                self.assertTrue(any(not e["called_up"] for e in m["lineup"]["entries"]))
-                for e in m["lineup"]["entries"]:
-                    self.assertIn(e["status"], ("titular", "suplente", ""))
-                    self.assertIsInstance(e["minutes"], int)
+                roster = {r["id"]: r for r in self.club["club_roster"] if r["tournament_id"] == m["competition_id"]}
+                ids = [p["roster_entry_id"] for p in rows]
+                self.assertTrue(set(ids) <= set(roster) and len(ids) == len(set(ids)) == len(roster))
+                self.assertTrue({"starter", "sub", ""} <= {p["lineup_status"] for p in rows})
+                self.assertTrue(any(not p["called_up"] for p in rows))
+                for p in rows:
+                    entry = roster[p["roster_entry_id"]]
+                    person = entry.get("user_id") or f"guest#{entry['id']}"
+                    self.assertEqual((p["id"], p["user_id"]), (f"{m['id']}#{person}", person))
+                    self.assertEqual((p["account_id"], p["workspace_id"]), (m["account_id"], m["workspace_id"]))
+                    self.assertIn(p["lineup_status"], ("starter", "sub", ""))
+                    self.assertIsInstance(p["minutes"], int)
+                    self.assertTrue(p["id"].startswith("td-"))
+                    if "user_id" in entry:
+                        self.assertFalse({"guest", "name"} & set(p))
+                    else:
+                        self.assertEqual((p["guest"], p["name"]), (True, entry["guest_name"]))
+                    self.assertNotIn(None, p.values())
 
     def test_few_users_warns(self):
         club = td.build_club(ACC, "ws1", ["u1", "u2"], NOW, TODAY)
@@ -309,7 +323,8 @@ class RunnerTests(unittest.TestCase):
     def test_kind_filter(self):
         sess, ddb = session()
         summary = execute(sess, kind="club", confirm=True)
-        self.assertEqual(set(summary["tables"]), {"club_tournament", "club_roster", "club_event"})
+        self.assertEqual(set(summary["tables"]), {"club_tournament", "club_roster", "club_event", "participation"})
+        self.assertEqual(summary["tables"]["participation"]["written"], 2 * 3 * 14)  # 2 competitions, 3 past matches
         self.assertFalse(any(t.endswith("-product") for t, _ in ddb.puts))
 
     def test_missing_owner_warns_and_skips_orders(self):
@@ -378,9 +393,9 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(summary["tables"]["product"]["deleted"], 8)
 
     def test_reset_kind_limits_scope(self):
-        before = len(self.ddb.data[d("club_event")])
+        before = len(self.ddb.data[d("club_event")]), len(self.ddb.data[d("participation")])
         self.reset(kind="shop")
-        self.assertEqual(len(self.ddb.data[d("club_event")]), before)
+        self.assertEqual((len(self.ddb.data[d("club_event")]), len(self.ddb.data[d("participation")])), before)
         self.assertEqual(self.ddb.data[d("product")], [])
 
     def test_reset_does_not_touch_users_or_accounts(self):

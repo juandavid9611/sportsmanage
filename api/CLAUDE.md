@@ -58,14 +58,12 @@ reads and writes in `services/event_service.py` (`EventService`), routes in `api
   the lineup `status` alias) was removed in P2 of `docs/superpowers/plans/2026-11-25-participation-fold-in.md`.
 - The old calendar, details and club-match routes were removed in R4: `/events` is the only event API (old ids
   still resolve through `EventRepo.resolve`).
-- `migrations/event_migration/` is the one-off copy into `ClubEvent` and its tooling (deleted in R5).
-- `migrations/participation_fold/` folds the frozen event maps into the rows and holds the cutover tooling:
-  `export_tables.py`, `fold_participation.py` (dry run; `--execute` only while `EVENT_WRITES=frozen`),
-  `reconcile_fold.py`, `verify_fold.py`, `reverse_fold.py`, `lambda_env.py` (checked freeze/unfreeze). Runbook: `docs/runbooks/participation-fold-cutover.md`.
-  Never touch prod tables outside the owner's freeze; exports and reports go to `~/sportsmanage-exports/`.
-- Guards: `tests/test_no_old_tables.py` (no code reads the retired tables or their switches),
-  `tests/test_no_tour_term.py` and `tests/test_no_booker_term.py` (the retired terms stay out of the code;
-  allowlists and history in `docs/NAMING.md`).
+- The one-off migration tooling (`migrations/event_migration/`, `migrations/participation_fold/`, `migrations/archive/`)
+  was deleted in the cleanup release (git history keeps it); exports and reports of personal data go to
+  `~/sportsmanage-exports/`, never the repo.
+- Guards: `tests/test_no_tour_term.py` and `tests/test_no_booker_term.py` (the retired terms stay out of the code;
+  allowlists and history in `docs/NAMING.md`) and `tests/test_no_retired_switches.py` (no code or stack env reads the
+  retired event switches or the old table env vars).
 
 ### API response format
 

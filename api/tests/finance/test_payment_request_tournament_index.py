@@ -1,13 +1,10 @@
 """PaymentRequestsRepo.list_by_tournament (the finance-tournament charge list) reads the sparse `subject_index` only,
 keeps the tenant check on every row and falls back to the account GSI while the index is missing. The rows and their
-order are the ones the superseded `tournament_id_index` returned (moto, both indexes populated as the app writes
-them)."""
+order are the ones the account GSI read returns (moto, rows written as the app writes them)."""
 import pytest
-from boto3.dynamodb.conditions import Attr, Key
 
 from core.charge_subject import subject_attrs
 from repositories.ddb_session import payment_request_table
-from repositories.ddb_transactions import query_all
 from repositories.payment_requests_repo_ddb import PaymentRequestsRepo
 from tests.finance.installments_support import ACC, put_pr
 
@@ -39,20 +36,11 @@ def _ids(items):
     return [i["id"] for i in items]
 
 
-def _old_tournament_index_read(account_id, tournament_id):
-    """What the removed read path returned: the sparse `tournament_id_index`, tenant filtered."""
-    items = query_all(payment_request_table(), IndexName="tournament_id_index",
-                      KeyConditionExpression=Key("tournament_id").eq(tournament_id),
-                      FilterExpression=Attr("account_id").eq(account_id))
-    return [i for i in items if i.get("account_id") == account_id]
-
-
-def test_same_rows_in_the_same_order_as_the_old_tournament_index_and_the_account_gsi(rows):
+def test_same_rows_in_the_same_order_as_the_account_gsi(rows):
     assert _ids(rows.list_by_tournament(ACC, "ftn_a")) == ["a1", "a2", "a3", "a5", "a9"]
     for account_id in (ACC, "acc2", "acc3"):
         for tournament_id in TOURNAMENTS:
             got = rows.list_by_tournament(account_id, tournament_id)
-            assert got == _old_tournament_index_read(account_id, tournament_id), (account_id, tournament_id)
             assert got == rows._list_by_tournament_via_account(account_id, tournament_id), (account_id, tournament_id)
 
 

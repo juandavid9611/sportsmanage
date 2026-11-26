@@ -34,8 +34,6 @@ TABLE_OUTPUTS: dict[str, str] = {
     "workspace": "WorkspaceTableName",
     "memberships": "MembershipsTableName",
     "payment_request": "PaymentRequestTableName",
-    "calendar": "CalendarTableName",
-    "tour": "TourTableName",
     "product": "ProductTableName",
     "order": "OrderTableName",
     "file": "FileTableName",
@@ -49,11 +47,12 @@ TABLE_OUTPUTS: dict[str, str] = {
     "training_session": "TrainingSessionTableName",
     "club_tournament": "ClubTournamentTableName",
     "club_roster": "ClubRosterEntryTableName",
-    "club_match": "ClubMatchTableName",
     "club_event": "ClubEventTableName",
+    "participation": "",  # sin CfnOutput: se resuelve por su ID logico
     "notification": "NotificationTableName",
 }
-LOGICAL_IDS: dict[str, str] = {}  # clave de tabla -> ID logico, solo para tablas sin CfnOutput
+# clave de tabla -> ID logico (sin el sufijo hash), solo para tablas sin CfnOutput
+LOGICAL_IDS: dict[str, str] = {"participation": "Participation"}
 
 assert set(TABLE_OUTPUTS) == set(RULES), "RULES y TABLE_OUTPUTS deben cubrir las mismas tablas"
 
@@ -166,9 +165,9 @@ def copy_assets(s3: Any, bucket: str, assets: set[tuple[str, str]], confirm: boo
 DIRECT_ATTR: dict[str, str] = {
     "account": "id", "memberships": "ACCOUNT_ID",
     **{k: "account_id" for k in (
-        "workspace", "payment_request", "calendar", "tour", "product", "order", "file",
+        "workspace", "payment_request", "product", "order", "file",
         "tournament", "votation", "tournament_invitation", "training_session",
-        "club_tournament", "club_roster", "club_match", "club_event")},
+        "club_tournament", "club_roster", "club_event", "participation")},
 }
 BY_TOURNAMENT = {"tournament_team", "tournament_player", "tournament_match"}  # via tournament_id
 BY_MATCH = {"tournament_match_event"}                                         # via match_id
