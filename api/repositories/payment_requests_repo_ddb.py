@@ -8,6 +8,7 @@ from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
 
 logger = logging.getLogger(__name__)
+_user_index_warned = False  # the missing-user_index WARNING is logged once per process, not per request
 
 
 def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
@@ -84,8 +85,14 @@ class PaymentRequestsRepo:
         except ClientError as exc:
             if not is_missing_index(exc):
                 raise
-            logger.warning("%s not available, falling back to %s", self._user_gsi, self._account_gsi)
-            items = self.list_all(account_id)
+            global _user_index_warned
+            if not _user_index_warned:
+                _user_index_warned = True
+                logger.warning("%s not available, falling back to %s", self._user_gsi, self._account_gsi)
+            # Only this account's rows, from the account index (paginated). Never `list_all`: its broad except falls
+            # back to a scan of every club's charges.
+            items = query_all(self._table, IndexName=self._account_gsi,
+                              KeyConditionExpression=Key("account_id").eq(account_id))
         return [i for i in items if i.get("account_id") == account_id and i.get("user_id") == user_id]
 
     def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:

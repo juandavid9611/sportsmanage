@@ -169,7 +169,7 @@ def test_a_finance_admin_gets_the_seven_account_cards():
     assert card(res, "expenses_pending")["stats"] == {"pendingApprovalCount": 1, "pendingApprovalAmount": 15,
                                                       "approvedUnpaidCount": 0, "approvedUnpaidAmount": 0}
     assert deps["budget_quantity_repo"].calls == [("list_for_month", (ACC, None, "2026-11"), {})]
-    assert deps["bank_account_svc"].calls == [("list_accounts", (None, ACC), {})]
+    assert deps["bank_account_svc"].calls == [("list_accounts", (None, ACC), {"active_only": True})]
     assert "mail.test" not in json.dumps(res)
 
 

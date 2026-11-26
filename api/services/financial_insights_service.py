@@ -89,7 +89,7 @@ class FinancialInsightsService:
         if not scope.club_wide_omitted:
             budget = fi.budget(self._budget_items.list_by_account(account_id),
                                self._budget_quantities.list_for_month(account_id, None, period), expenses, period)
-            cash = fi.cash(self._banks.list_accounts(None, account_id))
+            cash = fi.cash(self._banks.list_accounts(None, account_id, active_only=True))
             cards += [
                 _stats("budget", budget),
                 _stats("month_balance", fi.month_balance(collection, budget)),
