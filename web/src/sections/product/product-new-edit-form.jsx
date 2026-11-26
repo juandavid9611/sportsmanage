@@ -48,6 +48,12 @@ const JERSEY_LOCATION_OPTIONS = [
   { value: 'Visitante', label: 'Visitante' },
 ];
 
+// Sleeve length for jerseys. Optional: leave empty for products without sleeves.
+const SLEEVE_OPTIONS = [
+  { value: 'Corta', label: 'Corta' },
+  { value: 'Larga', label: 'Larga' },
+];
+
 export function getNewProductSchema(t) {
   return zod
     .object({
@@ -73,6 +79,8 @@ export function getNewProductSchema(t) {
         .string()
         .array()
         .nonempty({ message: t('label_choose_at_least_one_option') }),
+      sleeves: zod.string().array(),
+      personalizable: zod.boolean(),
       gender: zod
         .string()
         .array()
@@ -119,6 +127,8 @@ function buildProductPayload(data, currentProduct) {
     tags: currentProduct?.tags || [],
     colors: data.colors,
     sizes: data.sizes,
+    sleeves: data.sleeves,
+    personalizable: data.personalizable,
     newLabel: currentProduct?.newLabel || { enabled: false, content: '' },
     images: data.images,
   };
@@ -161,6 +171,8 @@ export function ProductNewEditForm({ currentProduct }) {
       category: currentProduct?.category || PRODUCT_CATEGORY_OPTIONS_ES[0],
       colors: currentProduct?.colors || [],
       sizes: currentProduct?.sizes || [],
+      sleeves: currentProduct?.sleeves || [],
+      personalizable: !!currentProduct?.personalizable,
     }),
     [currentProduct]
   );
@@ -361,7 +373,21 @@ export function ProductNewEditForm({ currentProduct }) {
             label={t('label_sizes')}
             options={PRODUCT_SIZE_OPTIONS}
           />
+
+          <Field.MultiSelect
+            checkbox
+            name="sleeves"
+            label={t('label_sleeve_options')}
+            options={SLEEVE_OPTIONS}
+          />
         </Box>
+
+        <Stack spacing={0.5}>
+          <Field.Switch name="personalizable" label={t('label_personalizable')} />
+          <Typography variant="caption" sx={{ color: 'text.secondary', pl: 1 }}>
+            {t('label_personalizable_help')}
+          </Typography>
+        </Stack>
 
         <Stack spacing={1}>
           <Typography variant="subtitle2">{t('label_gender')}</Typography>

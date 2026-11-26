@@ -193,6 +193,12 @@ class OrderService:
                 raise ShopError("invalid", f"Color invalido para {p['name']}")
             if p.get("sizes") and size not in p["sizes"]:
                 raise ShopError("invalid", f"Talla invalida para {p['name']}")
+            sleeve = line.get("sleeve")
+            if p.get("sleeves") and sleeve not in p["sleeves"]:
+                raise ShopError("invalid", f"Manga invalida para {p['name']}")
+            personalizable = bool(p.get("personalizable"))
+            if personalizable and not (line.get("jersey_name") or line.get("jersey_number")):
+                raise ShopError("invalid", f"Indica el nombre o numero de la camiseta para {p['name']}")
             unit = effective_price(p["price"], p.get("price_sale"))
             cover = p.get("cover_url") or ((p.get("images") or [None])[0])
             order_items.append({
@@ -205,6 +211,10 @@ class OrderService:
                 "available": int(p.get("available", 0)),
                 "colors": [color] if color else [],
                 "size": size or "",
+                "jersey_name": line.get("jersey_name") if personalizable else None,
+                "jersey_number": line.get("jersey_number") if personalizable else None,
+                "sleeve": sleeve if p.get("sleeves") else None,
+                "notes": line.get("notes"),
             })
             priced.append((unit, line["quantity"]))
         return order_items, priced

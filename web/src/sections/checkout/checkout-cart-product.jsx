@@ -10,6 +10,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
+import { describePersonalization } from 'src/utils/order-personalization';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -56,6 +57,12 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
                 </>
               )}
             </Stack>
+
+            {!!describePersonalization(row, t) && (
+              <Typography variant="caption" sx={{ color: 'text.secondary', maxWidth: 280 }}>
+                {describePersonalization(row, t)}
+              </Typography>
+            )}
           </Stack>
         </Stack>
       </TableCell>

@@ -246,6 +246,33 @@ class TestCreateOrder(unittest.TestCase):
         with self.assertRaises(ShopError):
             svc.create_order(body(items=[{"productId": "p1", "quantity": 1, "color": "red"}]), "acc", "s")
 
+    def test_personalised_jersey_is_stored_for_the_supplier(self):
+        svc, *_ = make({"p1": product(personalizable=True, sleeves=["Corta", "Larga"])})
+        line = {"productId": "p1", "quantity": 1, "color": "red", "size": "M",
+                "jerseyName": "  Cami CH ", "jerseyNumber": "05", "sleeve": "Larga", "notes": "tallaje mujer"}
+        item = svc.create_order(body(items=[line]), "acc", "s").items[0]
+        self.assertEqual(
+            (item.jersey_name, item.jersey_number, item.sleeve, item.notes),
+            ("Cami CH", "05", "Larga", "tallaje mujer"),
+        )
+
+    def test_personalised_jersey_requires_name_or_number_and_valid_sleeve(self):
+        svc, *_ = make({"p1": product(personalizable=True, sleeves=["Corta"])})
+        base = {"productId": "p1", "quantity": 1, "color": "red", "size": "M", "sleeve": "Corta"}
+        with self.assertRaises(ShopError):
+            svc.create_order(body(items=[base]), "acc", "s")
+        with self.assertRaises(ShopError):
+            svc.create_order(body(items=[{**base, "jerseyNumber": "7", "sleeve": "Larga"}]), "acc", "s")
+        with self.assertRaises(ValueError):
+            body(items=[{**base, "jerseyNumber": "7a"}])
+
+    def test_plain_product_ignores_personalisation(self):
+        svc, *_ = make()
+        line = {"productId": "p1", "quantity": 1, "color": "red", "size": "M", "jerseyName": "X", "sleeve": "Larga"}
+        item = svc.create_order(body(items=[line]), "acc", "s").items[0]
+        self.assertIsNone(item.jersey_name)
+        self.assertIsNone(item.sleeve)
+
     def test_payment_request_failure_cancels_and_restocks(self):
         svc, repo, *_ = make(pr_fail=True)
         with self.assertRaises(ShopError) as cm:

@@ -19,6 +19,8 @@ RESTOCK_STATUSES = frozenset({"cancelled", "refunded"})
 
 CENT = Decimal("0.01")
 MAX_ORDER_LINES = 50
+MAX_JERSEY_NAME = 20
+MAX_LINE_NOTES = 200
 
 
 class ShopError(Exception):

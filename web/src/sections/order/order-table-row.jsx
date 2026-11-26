@@ -19,6 +19,7 @@ import { useBoolean } from 'src/hooks/use-boolean';
 
 import { fCurrency } from 'src/utils/format-number';
 import { fDate, fTime } from 'src/utils/format-time';
+import { describeOrderLine } from 'src/utils/order-personalization';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -173,7 +174,7 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
 
                 <ListItemText
                   primary={item.name}
-                  secondary={item.sku}
+                  secondary={describeOrderLine(item, t) || item.sku}
                   primaryTypographyProps={{ typography: 'body2' }}
                   secondaryTypographyProps={{
                     component: 'span',

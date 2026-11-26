@@ -19,6 +19,7 @@ import { fCurrency, fShortenNumber } from 'src/utils/format-number';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
 
 import { Label } from 'src/components/label';
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
@@ -60,6 +61,8 @@ export function ProductDetailsSummary({
 
   const colors = product.colors ?? [];
   const sizes = product.sizes ?? [];
+  const sleeves = product.sleeves ?? [];
+  const personalizable = !!product.personalizable;
 
   const onSale = hasSalePrice(product);
   const livePrice = getLivePrice(product);
@@ -79,6 +82,10 @@ export function ProductDetailsSummary({
     price: livePrice, // live (discounted) price, display only: the server recomputes totals
     colors: colors[0] ?? '',
     size: sizes[0] ?? '',
+    sleeve: sleeves[0] ?? '',
+    jerseyName: '',
+    jerseyNumber: '',
+    notes: '',
     quantity: available < 1 ? 0 : 1,
   };
 
@@ -95,7 +102,17 @@ export function ProductDetailsSummary({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
 
+  // The supplier needs a name or number to print on personalised garments.
+  const missingPersonalization = (data) => {
+    if (personalizable && !data.jerseyName?.trim() && !data.jerseyNumber?.trim()) {
+      toast.error(t('label_personalization_required'));
+      return true;
+    }
+    return false;
+  };
+
   const onSubmit = handleSubmit(async (data) => {
+    if (missingPersonalization(data)) return;
     try {
       if (!existProduct) {
         onAddCart?.({
@@ -112,6 +129,7 @@ export function ProductDetailsSummary({
   });
 
   const handleAddCart = useCallback(() => {
+    if (missingPersonalization(values)) return;
     try {
       onAddCart?.({
         ...values,
@@ -121,7 +139,8 @@ export function ProductDetailsSummary({
     } catch (error) {
       console.error(error);
     }
-  }, [onAddCart, values]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onAddCart, values, personalizable]);
 
   const renderPrice = (
     <Box sx={{ typography: 'h5' }}>
@@ -208,6 +227,57 @@ export function ProductDetailsSummary({
         ))}
       </Field.Select>
     </Stack>
+  );
+
+  const renderSleeveOptions = !!sleeves.length && (
+    <Stack direction="row">
+      <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
+        {t('label_sleeve')}
+      </Typography>
+
+      <Field.Select name="sleeve" size="small" sx={{ maxWidth: 140 }}>
+        {sleeves.map((sleeve) => (
+          <MenuItem key={sleeve} value={sleeve}>
+            {sleeve}
+          </MenuItem>
+        ))}
+      </Field.Select>
+    </Stack>
+  );
+
+  const renderPersonalization = personalizable && (
+    <Stack spacing={2}>
+      <Typography variant="subtitle2">{t('label_personalization')}</Typography>
+
+      <Field.Text
+        name="jerseyName"
+        size="small"
+        label={t('label_jersey_name')}
+        inputProps={{ maxLength: 20 }}
+      />
+
+      <Field.Text
+        name="jerseyNumber"
+        size="small"
+        label={t('label_jersey_number')}
+        inputProps={{ maxLength: 3, inputMode: 'numeric', pattern: '[0-9]*' }}
+        onChange={(event) =>
+          setValue('jerseyNumber', event.target.value.replace(/\D/g, '').slice(0, 3))
+        }
+      />
+    </Stack>
+  );
+
+  const renderNotes = (
+    <Field.Text
+      name="notes"
+      size="small"
+      multiline
+      minRows={2}
+      label={t('label_order_item_notes')}
+      placeholder={t('label_order_item_notes_placeholder')}
+      inputProps={{ maxLength: 200 }}
+    />
   );
 
   const renderQuantity = (
@@ -311,6 +381,12 @@ export function ProductDetailsSummary({
         {renderColorOptions}
 
         {renderSizeOptions}
+
+        {renderSleeveOptions}
+
+        {renderPersonalization}
+
+        {renderNotes}
 
         {renderQuantity}
 

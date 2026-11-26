@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
@@ -10,6 +10,7 @@ import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import TableBody from '@mui/material/TableBody';
 import IconButton from '@mui/material/IconButton';
+import LoadingButton from '@mui/lab/LoadingButton';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
@@ -22,6 +23,7 @@ import { fIsAfter, fIsBetween } from 'src/utils/format-time';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { deleteOrder, useGetOrders } from 'src/actions/order';
+import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -44,6 +46,7 @@ import {
 import { OrderTableRow } from '../order-table-row';
 import { ORDER_STATUS_OPTIONS } from '../order-status';
 import { OrderTableToolbar } from '../order-table-toolbar';
+import { downloadSupplierExcel } from '../order-supplier-export';
 import { OrderTableFiltersResult } from '../order-table-filters-result';
 
 // ----------------------------------------------------------------------
@@ -87,6 +90,18 @@ export function OrderListView() {
   const confirm = useBoolean();
 
   const { orders, ordersLoading } = useGetOrders();
+
+  const { workspaces, allWorkspaces } = useWorkspace();
+
+  const workspaceNames = useMemo(() => {
+    const names = {};
+    [...(allWorkspaces || []), ...(workspaces || [])].forEach((w) => {
+      if (w?.id) names[w.id] = w.name;
+    });
+    return names;
+  }, [allWorkspaces, workspaces]);
+
+  const [exporting, setExporting] = useState(false);
 
   const [tableData, setTableData] = useState([]);
 
@@ -153,6 +168,28 @@ export function OrderListView() {
     }
   }, [dataFiltered.length, dataInPage.length, table, tableData, t]);
 
+  const handleExportSupplier = useCallback(async () => {
+    setExporting(true);
+    try {
+      const count = await downloadSupplierExcel({
+        orders: dataFiltered,
+        workspaceNames,
+        t,
+        fileName: `${t('label_export_file_name')}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      });
+      if (count) {
+        toast.success(t('label_export_supplier_done', { count }));
+      } else {
+        toast.warning(t('label_export_supplier_empty'));
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(t('label_export_supplier_failed'));
+    } finally {
+      setExporting(false);
+    }
+  }, [dataFiltered, workspaceNames, t]);
+
   const handleViewRow = useCallback(
     (id) => {
       router.push(paths.dashboard.order.details(id));
@@ -178,6 +215,21 @@ export function OrderListView() {
             { name: t('order'), href: paths.dashboard.order.root },
             { name: t('list') },
           ]}
+          action={
+            <Tooltip title={t('label_export_supplier_help')}>
+              <span>
+                <LoadingButton
+                  variant="contained"
+                  loading={exporting}
+                  disabled={ordersLoading || !dataFiltered.length}
+                  onClick={handleExportSupplier}
+                  startIcon={<Iconify icon="vscode-icons:file-type-excel" />}
+                >
+                  {t('label_export_supplier')}
+                </LoadingButton>
+              </span>
+            </Tooltip>
+          }
           sx={{ mb: { xs: 3, md: 5 } }}
         />
 

@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional
 from datetime import datetime
 from core.casing import camel_alias
-from services.order_rules import MAX_ORDER_LINES, ORDER_STATUSES
+from services.order_rules import MAX_JERSEY_NAME, MAX_LINE_NOTES, MAX_ORDER_LINES, ORDER_STATUSES
 
 
 class CamelModel(BaseModel):
@@ -35,6 +35,11 @@ class OrderItem(CamelModel):
     available: int
     colors: List[str]
     size: str
+    # Personalisation for the supplier (empty on older orders).
+    jersey_name: Optional[str] = None
+    jersey_number: Optional[str] = None
+    sleeve: Optional[str] = None
+    notes: Optional[str] = None
 
 
 class OrderEvent(CamelModel):
@@ -99,6 +104,18 @@ class OrderLineIn(CamelModel):
     quantity: int = Field(ge=1, le=1000)
     color: Optional[str] = None
     size: Optional[str] = None
+    jersey_name: Optional[str] = Field(default=None, max_length=MAX_JERSEY_NAME)
+    jersey_number: Optional[str] = Field(default=None, pattern=r"^\d{1,3}$")
+    sleeve: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=MAX_LINE_NOTES)
+
+    @field_validator("jersey_name", "jersey_number", "notes", "sleeve", mode="before")
+    @classmethod
+    def _blank_to_none(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
 
 
 class CustomerIn(CamelModel):

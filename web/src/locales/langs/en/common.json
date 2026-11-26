@@ -1994,7 +1994,6 @@
   "label_jersey_location": "Home or away",
   "label_jersey_location_colon": "Home or away:",
   "label_jersey_location_lowercase": "home or away",
-
   "label_finanzas": "Finances",
   "label_finanzas_tournaments": "Tournaments",
   "label_finance_tournament_status_planned": "Planned",
@@ -2198,7 +2197,6 @@
   "label_no_adjustments": "No adjustments registered yet",
   "label_deactivate_account": "Deactivate account",
   "label_account_deactivated": "Account deactivated",
-
   "label_expense": "Expense",
   "label_expenses": "Expenses",
   "label_new_expense": "New expense",
@@ -2222,13 +2220,11 @@
   "label_select_account": "Select account",
   "label_proof_images": "Proof of payment",
   "label_no_expenses": "No expenses registered yet",
-
   "label_status_pendiente": "Pending",
   "label_status_aprobado": "Approved",
   "label_status_rechazado": "Rejected",
   "label_status_pagado": "Paid",
   "label_status_all": "All",
-
   "label_reject": "Reject",
   "label_mark_paid": "Mark paid",
   "label_rejection_reason": "Rejection reason",
@@ -2394,5 +2390,26 @@
   "label_upload_error_type": "The file type is not recognized. Upload a JPG, PNG, WEBP or GIF image.",
   "label_upload_error_heic": "HEIC/HEIF photos cannot be used as a receipt. Pick the photo from the gallery so it is converted to JPG, or upload a screenshot.",
   "label_upload_failed_files": "Could not upload: {{names}}.",
-  "unnamed_user": "Unnamed"
+  "unnamed_user": "Unnamed",
+  "label_sleeve": "Sleeve",
+  "label_sleeve_options": "Sleeve options",
+  "label_personalizable": "Personalizable (name and number)",
+  "label_personalizable_help": "The buyer types the name and number to print; they appear in the supplier Excel.",
+  "label_personalization": "Personalization",
+  "label_personalization_required": "Enter the jersey name or number",
+  "label_jersey_name": "Name on jersey",
+  "label_order_item_notes": "Notes for the supplier",
+  "label_order_item_notes_placeholder": "E.g. women's fit, shorts size M",
+  "label_export_supplier": "Export for supplier",
+  "label_export_supplier_help": "Downloads an Excel with the filtered orders (excluding cancelled and refunded): one row per garment plus totals per size.",
+  "label_export_supplier_done": "Excel downloaded with {{count}} items",
+  "label_export_supplier_empty": "No items to export with these filters",
+  "label_export_supplier_failed": "Could not generate the Excel",
+  "label_export_file_name": "supplier-order",
+  "label_export_sheet_players": "By player",
+  "label_export_sheet_totals": "Totals by size",
+  "label_export_player": "Player",
+  "label_export_product": "Product",
+  "label_export_email": "Email",
+  "label_export_phone": "Phone"
 }

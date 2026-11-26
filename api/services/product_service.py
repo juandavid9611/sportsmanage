@@ -232,6 +232,8 @@ class ProductService:
             sale_label=Label(**sale_label),
             sizes=item.get("sizes", []),
             sub_description=item.get("sub_description"),
+            personalizable=bool(item.get("personalizable", False)),
+            sleeves=item.get("sleeves", []),
         )
 
 

@@ -9,6 +9,7 @@ import IconButton from '@mui/material/IconButton';
 import ListItemText from '@mui/material/ListItemText';
 
 import { fCurrency } from 'src/utils/format-number';
+import { describeOrderLine } from 'src/utils/order-personalization';
 
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
@@ -84,7 +85,7 @@ export function OrderDetailsItems({
 
             <ListItemText
               primary={item.name}
-              secondary={item.sku}
+              secondary={describeOrderLine(item, t) || item.sku}
               primaryTypographyProps={{ typography: 'body2' }}
               secondaryTypographyProps={{
                 component: 'span',

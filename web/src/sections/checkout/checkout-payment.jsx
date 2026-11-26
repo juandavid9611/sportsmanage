@@ -128,6 +128,10 @@ export function CheckoutPayment() {
           quantity: item.quantity,
           ...(item.colors?.[0] && { color: item.colors[0] }),
           ...(item.size && { size: item.size }),
+          ...(item.sleeve && { sleeve: item.sleeve }),
+          ...(item.jerseyName?.trim() && { jerseyName: item.jerseyName.trim() }),
+          ...(item.jerseyNumber?.trim() && { jerseyNumber: item.jerseyNumber.trim() }),
+          ...(item.notes?.trim() && { notes: item.notes.trim() }),
         })),
         shipping: deliveryOption?.value ?? 0,
         discount: 0, // no client-controlled discounts: price reductions come from product.priceSale

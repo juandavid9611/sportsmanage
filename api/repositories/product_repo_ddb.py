@@ -91,6 +91,8 @@ class ProductRepo:
             "images": payload.get("images") or [],
             "colors": payload.get("colors", []),
             "sizes": payload.get("sizes", []),
+            "personalizable": bool(payload.get("personalizable", False)),
+            "sleeves": payload.get("sleeves", []),
             "ratings_buckets": [],
             "reviews": [],
             "total_ratings": Decimal("0"),
@@ -161,6 +163,7 @@ class ProductRepo:
         "sku": "sku", "description": "description_html", "sub_description": "sub_description",
         "cover_url": "cover_url", "gender": "genders", "tags": "tags", "images": "images",
         "colors": "colors", "sizes": "sizes",
+        "personalizable": "personalizable", "sleeves": "sleeves",
     }
     NUMERIC_ATTRS = {"price", "price_sale", "taxes", "available", "quantity"}
     GSI_TRIGGERS = {"category", "price", "price_sale", "genders", "tags"}

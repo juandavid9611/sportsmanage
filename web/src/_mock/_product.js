@@ -16,10 +16,12 @@ export const PRODUCT_RATING_OPTIONS = ['up4Star', 'up3Star', 'up2Star', 'up1Star
 export const PRODUCT_COLOR_OPTIONS = ['Local', 'Visitante'];
 
 export const PRODUCT_SIZE_OPTIONS = [
+  { value: 'XS', label: 'XS' },
   { value: 'S', label: 'S' },
   { value: 'M', label: 'M' },
   { value: 'L', label: 'L' },
   { value: 'XL', label: 'XL' },
+  { value: 'XXL', label: 'XXL' },
   { value: 'XXXL', label: 'XXXL' },
 ];
 

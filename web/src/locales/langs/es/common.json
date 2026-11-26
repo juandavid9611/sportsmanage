@@ -1994,7 +1994,6 @@
   "label_jersey_location": "Local o visitante",
   "label_jersey_location_colon": "Local o visitante:",
   "label_jersey_location_lowercase": "local o visitante",
-
   "label_finanzas": "Finanzas",
   "label_finanzas_tournaments": "Torneos",
   "label_finance_tournament_status_planned": "Planeado",
@@ -2198,7 +2197,6 @@
   "label_no_adjustments": "Todavía no hay ajustes registrados",
   "label_deactivate_account": "Desactivar cuenta",
   "label_account_deactivated": "Cuenta desactivada",
-
   "label_expense": "Egreso",
   "label_expenses": "Egresos",
   "label_new_expense": "Nuevo egreso",
@@ -2222,13 +2220,11 @@
   "label_select_account": "Seleccionar cuenta",
   "label_proof_images": "Comprobantes de pago",
   "label_no_expenses": "Todavía no hay egresos registrados",
-
   "label_status_pendiente": "Pendiente",
   "label_status_aprobado": "Aprobado",
   "label_status_rechazado": "Rechazado",
   "label_status_pagado": "Pagado",
   "label_status_all": "Todos",
-
   "label_reject": "Rechazar",
   "label_mark_paid": "Marcar pagado",
   "label_rejection_reason": "Motivo del rechazo",
@@ -2394,5 +2390,26 @@
   "label_upload_error_type": "No se reconoce el tipo del archivo. Sube una imagen JPG, PNG, WEBP o GIF.",
   "label_upload_error_heic": "Las fotos HEIC/HEIF no se pueden usar como comprobante. Elige la foto desde la galería para que se convierta a JPG, o sube una captura de pantalla.",
   "label_upload_failed_files": "No se pudo subir: {{names}}.",
-  "unnamed_user": "Sin nombre"
+  "unnamed_user": "Sin nombre",
+  "label_sleeve": "Manga",
+  "label_sleeve_options": "Opciones de manga",
+  "label_personalizable": "Personalizable (nombre y número)",
+  "label_personalizable_help": "El comprador escribe el nombre y número a estampar; salen en el Excel para el proveedor.",
+  "label_personalization": "Personalización",
+  "label_personalization_required": "Escribe el nombre o el número de la camiseta",
+  "label_jersey_name": "Nombre en camiseta",
+  "label_order_item_notes": "Notas para el proveedor",
+  "label_order_item_notes_placeholder": "Ej: tallaje de mujer, pantaloneta talla M",
+  "label_export_supplier": "Exportar para proveedor",
+  "label_export_supplier_help": "Descarga un Excel con las órdenes filtradas (sin canceladas ni reembolsadas): una fila por prenda y totales por talla.",
+  "label_export_supplier_done": "Excel descargado con {{count}} prendas",
+  "label_export_supplier_empty": "No hay prendas para exportar con estos filtros",
+  "label_export_supplier_failed": "No se pudo generar el Excel",
+  "label_export_file_name": "pedido-proveedor",
+  "label_export_sheet_players": "Por jugador",
+  "label_export_sheet_totals": "Totales por talla",
+  "label_export_player": "Jugador",
+  "label_export_product": "Producto",
+  "label_export_email": "Correo",
+  "label_export_phone": "Teléfono"
 }
