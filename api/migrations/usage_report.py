@@ -8,7 +8,7 @@ For a given month, generates:
 
 Sections:
   1. Users created in the month
-  2. Users who participated in at least one calendar event
+  2. Users who signed up for at least one calendar event (Participation rows with rsvp "yes")
   3. Users who have at least one payment request in the month
   4. Union of users with event participation and payment requests
 
@@ -79,6 +79,23 @@ class _Tee:
             stream.flush()
 
 
+def calendar_participation(events, rows) -> tuple[int, dict]:
+    """`(events with at least one sign-up, {user_id: name})` of the calendar events: the users whose Participation
+    row of the event says `rsvp` "yes" (what the event's old `participants` map held). Guests never sign up; the old
+    call-up rows of the mirror (`source` "lineup") are not sign-ups."""
+    on_calendar = {e["id"] for e in events}
+    signed_up: dict = {}
+    for row in sorted(rows, key=lambda r: (str(r.get("event_id")), str(r.get("user_id")))):
+        if (row.get("event_id") in on_calendar and row.get("rsvp") == "yes" and row.get("user_id")
+                and row.get("source") != "lineup" and row.get("guest") is not True):
+            signed_up.setdefault(row["event_id"], {})[row["user_id"]] = row.get("name") or ""
+    users: dict = {}
+    for event_id in sorted(signed_up):
+        for uid, name in signed_up[event_id].items():
+            users.setdefault(uid, name)
+    return len(signed_up), users
+
+
 class UsageReport:
     def __init__(self):
         dynamodb = boto3.resource("dynamodb")
@@ -86,13 +103,16 @@ class UsageReport:
         user_tn = os.getenv("USER_TABLE_NAME")
         calendar_tn = os.getenv("CLUB_EVENT_TABLE_NAME")  # the club events (their RSVP lists)
         payment_tn = os.getenv("PAYMENT_REQUEST_TABLE_NAME")
+        participation_tn = os.getenv("PARTICIPATION_TABLE_NAME")  # the sign-ups (one row per event and person)
 
-        if not all([user_tn, calendar_tn, payment_tn]):
-            raise ValueError("USER_TABLE_NAME, CLUB_EVENT_TABLE_NAME, and PAYMENT_REQUEST_TABLE_NAME must be set")
+        if not all([user_tn, calendar_tn, payment_tn, participation_tn]):
+            raise ValueError("USER_TABLE_NAME, CLUB_EVENT_TABLE_NAME, PAYMENT_REQUEST_TABLE_NAME and "
+                             "PARTICIPATION_TABLE_NAME must be set")
 
         self.user_table = dynamodb.Table(user_tn)
         self.calendar_table = dynamodb.Table(calendar_tn)
         self.payment_table = dynamodb.Table(payment_tn)
+        self.participation_table = dynamodb.Table(participation_tn)
 
     def get_all_users(self):
         return _scan_all(self.user_table)
@@ -100,6 +120,9 @@ class UsageReport:
     def get_all_calendar_events(self):
         # The events on the calendar (what the Calendar table held): same counts as before the canonical Event.
         return [e for e in _scan_all(self.calendar_table) if e.get("calendar_event_id")]
+
+    def get_all_participations(self):
+        return _scan_all(self.participation_table)
 
     def get_all_payment_requests(self):
         return _scan_all(self.payment_table)
@@ -151,15 +174,8 @@ class UsageReport:
         events = self.get_all_calendar_events()
         total_events = len(events)
 
-        participating_users = {}
-        events_with_participants = 0
-        for event in events:
-            participants = event.get("participants", {})
-            if participants:
-                events_with_participants += 1
-                for uid, uname in participants.items():
-                    if uid not in participating_users:
-                        participating_users[uid] = uname
+        events_with_participants, participating_users = calendar_participation(events,
+                                                                               self.get_all_participations())
 
         print(f"   Total calendar events:         {total_events}")
         print(f"   Events with participants:      {events_with_participants}")

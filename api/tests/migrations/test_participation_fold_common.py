@@ -103,17 +103,3 @@ def test_plan_lineup_rows_and_stat_conflicts_golden():
     assert legacy_rows.STATUS == {"titular": "starter", "suplente": "sub"}
     booker_row = legacy_rows.from_booker(EVENT, "u1", {**BOOKER, "goals": 0}, "T")
     assert legacy_rows.stat_conflicts(rows, [booker_row]) == [("e1", "u1", ["goals", "red_card"])]
-
-
-def test_the_copies_match_the_originals_while_they_exist():
-    original = pytest.importorskip("core.participation_legacy")  # moved there by P1.1 until P1.5/P1.6
-    lineups = pytest.importorskip("core.lineups")
-    if not hasattr(original, "from_booker"):
-        pytest.skip("the originals were deleted (P1)")
-    assert legacy_rows.from_booker(EVENT, "u1", BOOKER, "T") == original.from_booker(EVENT, "u1", BOOKER, "T")
-    assert legacy_rows.booker_core(BOOKER) == original.booker_core(BOOKER)
-    assert legacy_rows.plan_lineup_rows(MATCH, ROSTER, "e1", "T") == lineups.plan_lineup_rows(MATCH, ROSTER, "e1", "T")
-    rows = lineups.plan_lineup_rows(MATCH, ROSTER, "e1", "T")
-    booker_rows = [original.from_booker(EVENT, "u1", BOOKER, "T")]
-    assert legacy_rows.stat_conflicts(rows, booker_rows) == lineups.stat_conflicts(rows, booker_rows)
-    assert legacy_rows.STATUS == lineups.STATUS

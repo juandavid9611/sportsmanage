@@ -12,7 +12,6 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 from core.participation import Op
-from core.participation_legacy import is_booker_row
 from . import ddb_session
 from .ddb_session import club_event_table, participation_table
 from .ddb_transactions import query_all, transact_write, tx_update
@@ -209,53 +208,6 @@ class ParticipationRepo:
     def delete(self, pid: str, account_id: str) -> None:
         """Delete one row; a missing row or another account's row is a no-op."""
         self.apply(pid, account_id, Op(delete=True))
-
-    # ── INTERIM writers of the old mirrors (plan participation-fold-in P1.2): services/event_lineup_sync.py, the
-    # step-1/step-3 scripts and migrations/event_migration/merge_events.py still call them; they go with those
-    # callers in P1.6. ──
-
-    def upsert(self, item: dict[str, Any]) -> None:
-        """Set every field of `item` (created_at only when the row is new). Refuses to touch another account's row."""
-        fields = {k: v for k, v in item.items() if k not in ("id", "created_at")}
-        names = {f"#f{i}": key for i, key in enumerate(fields)}
-        values = {f":v{i}": value for i, value in enumerate(fields.values())}
-        sets = [f"#f{i} = :v{i}" for i in range(len(fields))]
-        names["#ca"] = "created_at"
-        values[":ca"] = item["created_at"]
-        sets.append("#ca = if_not_exists(#ca, :ca)")
-        names["#acc"] = "account_id"
-        values[":acc"] = item["account_id"]
-        self._table.update_item(
-            Key={"id": item["id"]},
-            UpdateExpression="SET " + ", ".join(sets),
-            ConditionExpression="attribute_not_exists(#acc) OR #acc = :acc",
-            ExpressionAttributeNames=names,
-            ExpressionAttributeValues=values,
-        )
-
-    def create_if_absent(self, item: dict[str, Any]) -> bool:
-        """Create-only write (the backfill): True when created, False when the row already existed."""
-        try:
-            self._table.put_item(Item=item, ConditionExpression="attribute_not_exists(id)")
-            return True
-        except ClientError as exc:
-            if _conditional_failed(exc):
-                return False
-            raise
-
-    def list_by_match(self, match_id: str, account_id: str) -> list[dict[str, Any]]:
-        """The old mirror's call-up rows of a club match (sparse `match_index`)."""
-        return query_all(
-            self._table, IndexName="match_index",
-            KeyConditionExpression=Key("club_match_id").eq(match_id), FilterExpression=Attr("account_id").eq(account_id),
-        )
-
-    def delete_by_event(self, event_id: str, account_id: str) -> int:
-        """The old mirror's event delete: only the rows it owned (no `source`)."""
-        rows = [r for r in self._event_rows(event_id, account_id) if is_booker_row(r)]
-        for row in rows:
-            self.delete(row["id"], account_id)
-        return len(rows)
 
 
 def _event_action(update: dict[str, Any]) -> dict[str, Any]:

@@ -355,7 +355,7 @@ def test_merge_of_a_tour_only_and_a_calendar_only_pair_keeps_every_useful_field(
     assert merge_events.run("prod", "t5", "cal_c5", owner_ok=True, now=LATER) == 0
     out = capsys.readouterr().out
     assert "ClubEvent put t5" in out and "calendar_event_id" in out and "ClubEvent delete cal_c5" in out
-    assert "Participation create t5#u2" in out and "Participation delete cal_c5#u2" in out
+    assert "Participation repoint cal_c5#u2 -> t5#u2" in out
     assert merge_events.run("prod", "t5", "cal_c5", owner_ok=True, execute=True, now=LATER) == 0
     merged = club_events(db)["t5"]
     # D12: the calendar's scheduling; a training's title is generated from that start (owner decision 1)
@@ -448,22 +448,62 @@ def test_merge_is_resumable_when_b_changes_before_its_delete(db, monkeypatch):
     db.Table("test-Participation").put_item(Item={"id": "t2#u2", "account_id": "acc1", "event_id": "t2",
                                                   "user_id": "u2"})
     from repositories.participation_repo_ddb import ParticipationRepo
-    real_delete = ParticipationRepo.delete
+    real_transact = ParticipationRepo.transact
     touched = []
 
-    def app_writes_b_meanwhile(self, pid, account_id):
+    def app_writes_b_meanwhile(self, ops, event_update=None):
         if not touched:
-            touched.append(pid)
+            touched.append(ops)
             db.Table("test-ClubEvent").update_item(Key={"id": "t2"}, UpdateExpression="SET updated_at = :u",
                                                    ExpressionAttributeValues={":u": "2026-12-01T03:45:00+00:00"})
-        return real_delete(self, pid, account_id)
+        return real_transact(self, ops, event_update)
 
-    monkeypatch.setattr(ParticipationRepo, "delete", app_writes_b_meanwhile)
+    monkeypatch.setattr(ParticipationRepo, "transact", app_writes_b_meanwhile)
     assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 1
     assert "t2" in club_events(db)  # B changed: not deleted; rerun
     assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 0
     assert "t2" not in club_events(db)
     assert {i["id"] for i in db.Table("test-Participation").scan()["Items"]} >= {"t1#u2"}
+
+
+def test_merge_repoints_every_kind_of_row_to_the_kept_event(db):
+    """Plan participation-fold-in D11: sign-up, attendance, call-up and guest rows of B become A's rows."""
+    migrate_events.run("prod", execute=True, now=NOW)
+    parts = db.Table("test-Participation")
+    b_rows = [
+        {"id": "t2#u2", "account_id": "acc1", "workspace_id": "ws1", "event_id": "t2", "user_id": "u2", "name": "Beto",
+         "rsvp": "yes", "rsvp_at": NOW, "attended": True, "goals": 2, "calendar_event_id": "c2", "created_at": NOW,
+         "updated_at": NOW},
+        {"id": "t2#u3", "account_id": "acc1", "event_id": "t2", "user_id": "u3", "rsvp": "yes", "updated_at": NOW},
+        {"id": "t2#guest#r2", "account_id": "acc1", "event_id": "t2", "user_id": "guest#r2", "guest": True,
+         "name": "Invitado", "roster_entry_id": "r2", "called_up": True, "lineup_status": "sub", "minutes": 10,
+         "updated_at": NOW},
+    ]
+    old_call_up = {"id": "lineup#m9#r1", "source": "lineup", "account_id": "acc1", "event_id": "t2", "user_id": "u1"}
+    for item in b_rows + [old_call_up]:
+        parts.put_item(Item=item)
+    assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 0
+    stored = {i["id"]: i for i in parts.scan()["Items"]}
+    assert set(stored) == {"t1#u2", "t1#u3", "t1#guest#r2", "lineup#m9#r1"}  # the old call-up row is never read
+    assert stored["t1#u2"]["rsvp"] == "yes" and stored["t1#u2"]["attended"] is True and stored["t1#u2"]["goals"] == 2
+    assert stored["t1#u2"]["event_id"] == "t1" and stored["t1#u2"]["updated_at"] == LATER
+    assert stored["t1#u2"]["workspace_id"] == club_events(db)["t1"]["workspace_id"]
+    assert "calendar_event_id" not in stored["t1#u2"]
+    guest = stored["t1#guest#r2"]
+    assert guest["guest"] is True and guest["roster_entry_id"] == "r2" and guest["lineup_status"] == "sub"
+
+
+def test_merge_refuses_and_lists_a_person_with_a_row_on_both_events(db, capsys):
+    migrate_events.run("prod", execute=True, now=NOW)
+    parts = db.Table("test-Participation")
+    parts.put_item(Item={"id": "t2#u2", "account_id": "acc1", "event_id": "t2", "user_id": "u2", "rsvp": "yes",
+                         "updated_at": NOW})
+    parts.put_item(Item={"id": "t1#u2", "account_id": "acc1", "event_id": "t1", "user_id": "u2", "attended": True,
+                         "updated_at": NOW})
+    before = club_events(db)
+    assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 2
+    assert "t1#u2" in capsys.readouterr().out
+    assert club_events(db) == before and {i["id"] for i in parts.scan()["Items"]} == {"t1#u2", "t2#u2"}
 
 
 def test_merge_refuses_to_move_a_competition_match_to_another_workspace(db):

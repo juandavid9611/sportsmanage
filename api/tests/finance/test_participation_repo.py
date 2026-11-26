@@ -4,7 +4,6 @@ import pytest
 
 import repositories.participation_repo_ddb as repo_module
 from core.participation import Op
-from core.participation_legacy import from_booker
 from repositories.ddb_session import club_event_table, participation_table
 from repositories.ddb_transactions import TransactionConflict
 from repositories.participation_repo_ddb import ParticipationRepo
@@ -163,38 +162,6 @@ def test_delete_all_of_event_deletes_every_row_of_that_event_in_that_account(rep
     assert repo.delete_all_of_event("e1", "acc2") == 0
     assert repo.delete_all_of_event("e1", "acc1") == 2
     assert sorted(i["id"] for i in participation_table().scan()["Items"]) == ["e2#u1"]
-
-
-# ── the interim writers of the old mirrors (deleted with their callers in P1.5/P1.6) ──
-
-def item(event_id="event_1", user_id="u1", account_id="acc1", **attendance):
-    return from_booker({"id": event_id, "account_id": account_id}, user_id, {"approved": True, "name": "Ana",
-                                                                           **attendance}, NOW)
-
-
-def test_upsert_creates_and_updates_keeping_created_at_and_refuses_another_account(repo):
-    repo.upsert(item(goals=0))
-    repo.upsert({**item(goals=3), "created_at": LATER, "updated_at": LATER})
-    row = stored("event_1#u1")
-    assert row["goals"] == 3 and row["created_at"] == NOW and row["updated_at"] == LATER
-    from botocore.exceptions import ClientError
-    with pytest.raises(ClientError):
-        repo.upsert(item(account_id="other", goals=9))
-
-
-def test_create_if_absent_never_overwrites(repo):
-    assert repo.create_if_absent(item(goals=5)) is True
-    assert repo.create_if_absent(item(goals=0)) is False
-    assert stored("event_1#u1")["goals"] == 5
-
-
-def test_list_by_match_and_delete_by_event_keep_their_old_meaning(repo):
-    repo.upsert(item("event_1", "u1"))
-    participation_table().put_item(Item=lineup_row(event_id="event_1"))
-    participation_table().put_item(Item=lineup_row("lineup#m1#r9", account_id="other"))
-    assert [i["id"] for i in repo.list_by_match("m1", "acc1")] == ["lineup#m1#r2"]
-    assert repo.delete_by_event("event_1", "acc1") == 1
-    assert sorted(i["id"] for i in participation_table().scan()["Items"]) == ["lineup#m1#r2", "lineup#m1#r9"]
 
 
 # ── Part A fix wave: every transaction action is conditioned on the row as read ──
