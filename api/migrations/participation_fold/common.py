@@ -189,15 +189,18 @@ def write_all(table_name: str, writes: list[tuple[str, str, dict[str, Any]]],
     (another failure; the code only, never values)."""
     def one(write):
         item_id, kind, kwargs = write
-        table = thread_table(table_name)
         try:
-            {"put": table.put_item, "update": table.update_item, "delete": table.delete_item}[kind](**kwargs)
+            table = thread_table(table_name)
+            getattr(table, {"put": "put_item", "update": "update_item", "delete": "delete_item"}[kind])(
+                **to_dynamo(kwargs))
             return "ok", item_id
         except ClientError as exc:
             code = exc.response.get("Error", {}).get("Code")
             if code == "ConditionalCheckFailedException":
                 return "conflict", item_id
             return "error", f"{item_id} {code}"
+        except Exception as exc:  # noqa: BLE001 - one bad write never hides the outcome of the others
+            return "error", f"{item_id} {type(exc).__name__}"
 
     out: dict[str, list[str]] = {"ok": [], "conflict": [], "error": []}
     if not writes:
@@ -247,6 +250,19 @@ def write_private(path: str, text: str) -> None:
     """A NEW file readable by the owner only (0600); an existing file is never overwritten."""
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
         fh.write(text)
+
+
+def to_dynamo(value: Any) -> Any:
+    """Plain values back into what boto3 writes: a float becomes a Decimal (boto3 refuses floats)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {k: to_dynamo(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [to_dynamo(v) for v in value]
+    return value
 
 
 def to_plain(value: Any) -> Any:

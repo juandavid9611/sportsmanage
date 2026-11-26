@@ -103,3 +103,24 @@ def test_plan_lineup_rows_and_stat_conflicts_golden():
     assert legacy_rows.STATUS == {"titular": "starter", "suplente": "sub"}
     booker_row = legacy_rows.from_booker(EVENT, "u1", {**BOOKER, "goals": 0}, "T")
     assert legacy_rows.stat_conflicts(rows, [booker_row]) == [("e1", "u1", ["goals", "red_card"])]
+
+
+def test_write_all_turns_floats_into_decimals_and_reports_every_failure(finance_db, monkeypatch):  # noqa: F811
+    table = "test-Participation"
+    finance_db.Table(table).put_item(Item={"id": "r1", "account_id": "acc1"})
+    out = common.write_all(table, [
+        ("r1", "update", common.update_kwargs("r1", {"minutes": 1.5, "nested": {"x": [2.25]}}, (),
+                                              {"id": "r1", "account_id": "acc1"})),
+        ("r2", "update", common.update_kwargs("r2", {"goals": 1}, (), {"id": "r2", "account_id": "acc1"})),
+    ])
+    assert out == {"ok": ["r1"], "conflict": ["r2"], "error": []}
+    stored = finance_db.Table(table).get_item(Key={"id": "r1"})["Item"]
+    assert stored["minutes"] == Decimal("1.5") and stored["nested"] == {"x": [Decimal("2.25")]}
+
+    class Broken:
+        def put_item(self, **kwargs):
+            raise RuntimeError("boom with a value Ana")
+
+    monkeypatch.setattr(common, "thread_table", lambda name: Broken())
+    out = common.write_all(table, [("r3", "put", {"Item": {"id": "r3"}}), ("r4", "put", {"Item": {"id": "r4"}})])
+    assert out == {"ok": [], "conflict": [], "error": ["r3 RuntimeError", "r4 RuntimeError"]}
