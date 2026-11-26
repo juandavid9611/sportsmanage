@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 // Node ESM needs the explicit extension (this file runs with `node --test`, not through Vite).
 /* eslint-disable import/extensions */
 import { paths } from '../routes/paths.js';
+import { filterNavByAccountType } from './nav-filter.js';
+import { buildLegacyNav, LEGACY_NAV_ICON_KEYS } from './nav-legacy.js';
 import {
   filterClubNav,
   buildClubAreaNav,
@@ -22,30 +24,22 @@ const flatten = (items) =>
 const allItems = (groups) => groups.flatMap((group) => flatten(group.items));
 const allPaths = (groups) => new Set(allItems(groups).map((item) => item.path));
 
-// Every path of today's club nav (plan section 1.1), minus "Partidos" and "Torneos del Club" (moved to the hub).
-const OLD_CLUB_PATHS = [
-  '/dashboard',
-  '/dashboard/calendar',
-  '/dashboard/invoice/user-list',
-  '/dashboard/file-manager',
-  '/dashboard/analytics',
-  '/dashboard/analytics/top',
-  '/dashboard/analytics/late-arrives',
-  '/dashboard/shop',
-  '/dashboard/guide',
-  '/dashboard/attendance',
-  '/dashboard/training-sessions',
-  '/dashboard/votaciones',
-  '/dashboard/user',
-  '/dashboard/invoice',
-  '/dashboard/product',
-  '/dashboard/order',
-  '/dashboard/finanzas',
-  '/dashboard/finanzas/accounts',
-  '/dashboard/finanzas/budget',
-  '/dashboard/finanzas/torneos',
-  '/dashboard/finanzas/summary',
-];
+// Every path of today's club nav (flag off, finance admin: every item visible), from the REAL legacy
+// builder, minus the two items that moved to the Competencia hub.
+const legacyClubPaths = () =>
+  allPaths(
+    filterNavByAccountType(
+      buildLegacyNav({
+        t,
+        paths,
+        icons: Object.fromEntries(LEGACY_NAV_ICON_KEYS.map((key) => [key, key])),
+      }),
+      'club',
+      true
+    )
+  );
+const HUB_PATHS = Object.values(COMPETENCIA_LINKS);
+const OLD_CLUB_PATHS = [...legacyClubPaths()].filter((path) => !HUB_PATHS.includes(path));
 
 const NEW_PATHS = [
   '/dashboard/deportiva',
@@ -68,6 +62,8 @@ const FINANCE_ADMIN_PATHS = [
 ];
 
 test('the area tree holds every path of the old club nav plus the four new ones', () => {
+  assert.ok(OLD_CLUB_PATHS.length >= 20, `only ${OLD_CLUB_PATHS.length} legacy paths`);
+  HUB_PATHS.forEach((path) => assert.ok(legacyClubPaths().has(path), `hub link ${path} not in legacy nav`));
   const found = allPaths(build());
   [...OLD_CLUB_PATHS, ...NEW_PATHS].forEach((path) => {
     assert.ok(found.has(path), `missing ${path}`);

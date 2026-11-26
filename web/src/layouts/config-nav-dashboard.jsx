@@ -5,6 +5,7 @@ import { CONFIG } from 'src/config-global';
 import { Iconify } from 'src/components/iconify';
 import { SvgColor } from 'src/components/svg-color';
 
+import { buildLegacyNav } from './nav-legacy';
 import { buildClubAreaNav } from './nav-areas';
 
 // ----------------------------------------------------------------------
@@ -43,161 +44,27 @@ const ICONS = {
 
 // ----------------------------------------------------------------------
 
+// Today's nav (flag off, and always for tournament accounts). The tree lives in nav-legacy.js (pure,
+// pinned by nav-filter.test.js); this only supplies the icons.
+const LEGACY_ICONS = {
+  dashboard: ICONS.dashboard,
+  calendar: ICONS.calendar,
+  invoice: ICONS.invoice,
+  folder: ICONS.folder,
+  event: ICONS.event,
+  analytics: ICONS.analytics,
+  product: ICONS.product,
+  blank: ICONS.blank,
+  trainings: <Iconify icon="solar:running-round-bold" />,
+  trainingSessions: <Iconify icon="solar:football-bold-duotone" />,
+  votaciones: ICONS.votaciones,
+  user: ICONS.user,
+  order: ICONS.order,
+  finanzas: <Iconify icon="solar:wallet-money-bold-duotone" />,
+};
+
 export function getNavData(t, language) {
-  return [
-    /**
-     * Overview
-     */
-    {
-      subheader: 'SportsManage 9.0.1',
-      items: [
-        {
-          title: t('nav_home'),
-          path: paths.dashboard.root,
-          icon: ICONS.dashboard,
-          roles: ['admin', 'user'],
-        },
-        {
-          title: t('calendar'),
-          path: paths.dashboard.calendar,
-          icon: ICONS.calendar,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('payments'),
-          path: paths.dashboard.user.invoice.invoiceList,
-          icon: ICONS.invoice,
-          roles: ['admin', 'user'],
-        },
-        {
-          title: t('nav_documents'),
-          path: paths.dashboard.fileManager,
-          icon: ICONS.folder,
-          roles: ['admin', 'user'],
-        },
-        {
-          title: t('nav_matches'),
-          path: paths.dashboard.events.root,
-          icon: ICONS.event,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('analytics'),
-          path: paths.dashboard.analytics.overview,
-          icon: ICONS.analytics,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-          children: [
-            { title: t('nav_performance'), path: paths.dashboard.analytics.overview },
-            { title: t('nav_scorers_and_assists'), path: paths.dashboard.analytics.top },
-            {
-              title: t('metric_late_arrivals'),
-              path: paths.dashboard.analytics.lateArrives,
-            },
-          ],
-        },
-        {
-          title: t('shop'),
-          path: paths.dashboard.shop.root,
-          icon: ICONS.product,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('label_club_tournaments'),
-          path: paths.dashboard.clubTournaments,
-          icon: ICONS.event,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('tournaments'),
-          path: paths.dashboard.tournament.root,
-          icon: ICONS.event,
-          roles: ['admin', 'user'],
-          tournamentOnly: true,
-        },
-        {
-          title: t('nav_getting_started_guide'),
-          path: paths.dashboard.guide,
-          icon: ICONS.blank,
-          roles: ['admin', 'user'],
-        },
-        {
-          title: t('nav_trainings'),
-          path: paths.dashboard.attendance.root,
-          icon: <Iconify icon="solar:running-round-bold" />,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('label_training_sessions'),
-          path: paths.dashboard.trainingSessions.root,
-          icon: <Iconify icon="solar:football-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('nav_votes'),
-          path: paths.dashboard.votaciones.root,
-          icon: ICONS.votaciones,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-      ],
-    },
-    /**
-     * Management
-     */
-    {
-      subheader: t('nav_administration'),
-      items: [
-        {
-          title: t('users'),
-          path: paths.dashboard.admin.user.list,
-          icon: ICONS.user,
-          roles: ['admin'],
-        },
-        {
-          title: t('nav_total_payments'),
-          path: paths.dashboard.admin.invoice.root,
-          icon: ICONS.invoice,
-          roles: ['admin'],
-        },
-        {
-          title: t('nav_products'),
-          path: paths.dashboard.product.root,
-          icon: ICONS.product,
-          roles: ['admin'],
-          clubOnly: true,
-        },
-        {
-          title: t('nav_orders'),
-          path: paths.dashboard.order.root,
-          icon: ICONS.order,
-          roles: ['admin'],
-          clubOnly: true,
-        },
-        {
-          title: t('label_finanzas'),
-          path: paths.dashboard.finanzas.root,
-          icon: <Iconify icon="solar:wallet-money-bold-duotone" />,
-          // Sin `roles`: lo decide `financeAdmin` (admin de alguna categoría del club), ver layout.jsx.
-          financeAdmin: true,
-          clubOnly: true,
-          children: [
-            { title: t('label_expenses'), path: paths.dashboard.finanzas.root },
-            { title: t('label_bank_accounts'), path: paths.dashboard.finanzas.accounts },
-            { title: t('label_budget'), path: paths.dashboard.finanzas.budget },
-            { title: t('label_finanzas_tournaments'), path: paths.dashboard.finanzas.tournaments },
-            { title: t('label_finanzas_summary'), path: paths.dashboard.finanzas.summary },
-          ],
-        },
-      ],
-    },
-  ];
+  return buildLegacyNav({ t, paths, icons: LEGACY_ICONS });
 }
 
 // ----------------------------------------------------------------------

@@ -247,41 +247,6 @@ export function buildClubAreaNav({ t, paths, icons }) {
   ];
 }
 
-// Every translation key the tree uses (locale-keys.test.js checks them in es and en).
-export const AREA_NAV_LOCALE_KEYS = [
-  'nav_home',
-  'calendar',
-  'nav_area_sports',
-  'nav_sports_panel',
-  'nav_training',
-  'nav_attendance',
-  'label_training_sessions',
-  'nav_competition',
-  'nav_votes',
-  'nav_area_admin',
-  'nav_admin_panel',
-  'nav_products',
-  'nav_orders',
-  'users',
-  'nav_area_finance',
-  'nav_finance_panel',
-  'payments',
-  'nav_total_payments',
-  'label_expenses',
-  'label_bank_accounts',
-  'label_budget',
-  'label_finanzas_tournaments',
-  'label_finanzas_summary',
-  'nav_more',
-  'nav_documents',
-  'shop',
-  'analytics',
-  'nav_performance',
-  'nav_scorers_and_assists',
-  'metric_late_arrivals',
-  'nav_getting_started_guide',
-];
-
 // D7: `role` is the Cognito role the nav shows (`previewRole ? 'user' : user.role`). An item with `roles`
 // needs that role; an item with `financeAdmin` needs a finance admin. Parents left without children and
 // groups left without items are dropped (an empty group would render a bare subheader).
