@@ -21,32 +21,47 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
 import { hasSalePrice } from 'src/utils/product-price';
+import { UNLIMITED_STOCK } from 'src/utils/product-stock';
 
-import {
-  PRODUCT_SIZE_OPTIONS,
-  PRODUCT_GENDER_OPTIONS,
-  PRODUCT_CATEGORY_OPTIONS_ES,
-} from 'src/_mock';
 import {
   createProduct,
   updateProduct,
   deleteProduct,
+  useGetProducts,
   uploadProductImages,
 } from 'src/actions/product';
+import {
+  PRODUCT_SIZE_OPTIONS,
+  PRODUCT_GENDER_OPTIONS,
+  PRODUCT_SLEEVE_OPTIONS,
+  PRODUCT_CATEGORY_OPTIONS_ES,
+} from 'src/_mock';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { ProductComboEditor } from './product-combo-editor';
+import {
+  isCombo,
+  comboToEditor,
+  editorToCombo,
+  comboEditorError,
+} from './combo-logic';
+
 // ----------------------------------------------------------------------
 
 // "colors" is kept as the field/payload key for API compatibility, but for this club store
-// it means jersey version (Local/Visitante), not an actual color — see PR notes for the
-// follow-up needed on the shop-facing swatch displays (product card, filters, detail page)
-// that still render this field as a color dot and would need a text-based variant instead.
-const JERSEY_LOCATION_OPTIONS = [
-  { value: 'Local', label: 'Local' },
-  { value: 'Visitante', label: 'Visitante' },
-];
+// it means the sleeve (Manga corta / Manga larga); it replaced Local/Visitante on 2026-11-25.
+const SLEEVE_OPTIONS = PRODUCT_SLEEVE_OPTIONS.map((value) => ({ value, label: value }));
+
+// Categories offered: the usual ones plus every category already used by a product of the club.
+function categoryOptions(products) {
+  const all = [...PRODUCT_CATEGORY_OPTIONS_ES, ...(products || []).map((p) => p.category)];
+  return all
+    .map((c) => (c || '').trim())
+    .filter((c, i, list) => c && list.indexOf(c) === i)
+    .sort((a, b) => a.localeCompare(b, 'es'));
+}
 
 export function getNewProductSchema(t) {
   return zod
@@ -55,7 +70,9 @@ export function getNewProductSchema(t) {
       description: schemaHelper.editor({
         message: { required_error: t('description_required') },
       }),
-      images: schemaHelper.files({ message: { required_error: t('label_images_required') } }),
+      // One image is enough (the shared helper asks for 2 by default).
+      // Optional (a combo without its own images shows those of its products).
+      images: zod.array(zod.custom()),
       code: zod.string().min(1, { message: t('label_product_code_required') }),
       quantity: zod
         .number({ invalid_type_error: t('label_quantity_required') })
@@ -65,21 +82,22 @@ export function getNewProductSchema(t) {
         .number()
         .int()
         .min(0, { message: t('label_quantity_not_negative') }),
-      colors: zod
-        .string()
-        .array()
-        .nonempty({ message: t('label_choose_at_least_one_option') }),
-      sizes: zod
-        .string()
-        .array()
-        .nonempty({ message: t('label_choose_at_least_one_option') }),
+      // Optional: a product such as the registration has no sizes nor jersey location; a combo takes
+      // the sizes of each of its products.
+      isCombo: zod.boolean(),
+      personalization: zod.boolean(),
+      colors: zod.string().array(),
+      sizes: zod.string().array(),
       gender: zod
         .string()
         .array()
         .nonempty({ message: t('label_choose_at_least_one_option') }),
       price: zod.number().min(1, { message: t('label_price_not_zero') }),
       // Not required. priceSale 0 / empty means "no discount" and is never sent to the API.
-      category: zod.string(),
+      category: zod
+        .string({ invalid_type_error: t('label_product_category_required') })
+        .trim()
+        .min(1, { message: t('label_product_category_required') }),
       priceSale: zod.number().min(0),
       subDescription: zod.string(),
       taxes: zod.number().min(0, { message: t('label_taxes_not_negative') }),
@@ -100,13 +118,13 @@ export function getNewProductSchema(t) {
 // create); `priceSale` is sent only when it is a real discount, and cleared with an explicit
 // null on edit when the product had one and the field was emptied. The sale label is derived
 // by the API from priceSale, so it is not sent.
-function buildProductPayload(data, currentProduct) {
+function buildProductPayload(data, currentProduct, comboEditor) {
   const payload = {
     name: data.name.trim(),
     category: data.category,
     price: data.price,
-    quantity: data.quantity,
-    available: currentProduct ? data.available : data.quantity,
+    // No quantity in the form: new products get the "unlimited" stock; an edit keeps the stored one.
+    ...(currentProduct ? {} : { quantity: UNLIMITED_STOCK, available: UNLIMITED_STOCK }),
     taxes: data.taxes,
     publish: data.isPublished ? 'published' : 'draft',
     code: data.code,
@@ -114,6 +132,7 @@ function buildProductPayload(data, currentProduct) {
     // payload with safe defaults in case the API still expects the keys.
     sku: currentProduct?.sku || data.code,
     description: data.description,
+    // No longer in the form: an existing product keeps the one it had.
     subDescription: data.subDescription,
     gender: data.gender,
     tags: currentProduct?.tags || [],
@@ -123,6 +142,17 @@ function buildProductPayload(data, currentProduct) {
     images: data.images,
   };
 
+  // Inside a combo, a personalized product (the uniform) asks for the name and number to print.
+  payload.personalization = !data.isCombo && !!data.personalization;
+
+  if (data.isCombo) {
+    payload.combo = editorToCombo(comboEditor);
+    payload.colors = [];
+    payload.sizes = [];
+  } else if (currentProduct?.combo) {
+    payload.combo = null; // no longer a combo
+  }
+
   if (data.priceSale > 0) {
     payload.priceSale = data.priceSale;
   } else if (currentProduct?.priceSale != null) {
@@ -130,6 +160,12 @@ function buildProductPayload(data, currentProduct) {
   }
 
   return payload;
+}
+
+// A new combo starts with what every pretemporada combo has: registration + uniform.
+// A new combo starts empty: "Agregar productos al combo" adds one item per product.
+function initialComboEditor(product) {
+  return isCombo(product) ? comboToEditor(product.combo) : comboToEditor(null);
 }
 
 // ----------------------------------------------------------------------
@@ -142,6 +178,8 @@ export function ProductNewEditForm({ currentProduct }) {
   // Set when the product was created but its images failed to upload (create is not atomic).
   const [orphan, setOrphan] = useState(null);
   const [orphanBusy, setOrphanBusy] = useState(false);
+  const [comboEditor, setComboEditor] = useState(() => initialComboEditor(currentProduct));
+  const { products: catalog, productsLoading: catalogLoading } = useGetProducts();
 
   const defaultValues = useMemo(
     () => ({
@@ -152,8 +190,8 @@ export function ProductNewEditForm({ currentProduct }) {
       //
       code: currentProduct?.code || '',
       price: currentProduct?.price || 0,
-      quantity: currentProduct?.quantity || 0,
-      available: currentProduct?.available ?? 0,
+      quantity: currentProduct?.quantity ?? UNLIMITED_STOCK,
+      available: currentProduct?.available ?? UNLIMITED_STOCK,
       priceSale: currentProduct && hasSalePrice(currentProduct) ? currentProduct.priceSale : 0,
       isPublished: currentProduct ? currentProduct.publish !== 'draft' : true,
       taxes: currentProduct?.taxes || 0,
@@ -161,6 +199,8 @@ export function ProductNewEditForm({ currentProduct }) {
       category: currentProduct?.category || PRODUCT_CATEGORY_OPTIONS_ES[0],
       colors: currentProduct?.colors || [],
       sizes: currentProduct?.sizes || [],
+      isCombo: isCombo(currentProduct),
+      personalization: !!currentProduct?.personalization,
     }),
     [currentProduct]
   );
@@ -185,6 +225,7 @@ export function ProductNewEditForm({ currentProduct }) {
   useEffect(() => {
     if (currentProduct) {
       reset(defaultValues);
+      setComboEditor(initialComboEditor(currentProduct));
     }
   }, [currentProduct, defaultValues, reset]);
 
@@ -197,7 +238,14 @@ export function ProductNewEditForm({ currentProduct }) {
   }, [currentProduct?.taxes, includeTaxes, setValue]);
 
   const onSubmit = handleSubmit(async (data) => {
-    const payload = buildProductPayload(data, currentProduct);
+    if (data.isCombo) {
+      const problem = comboEditorError(comboEditor);
+      if (problem) {
+        toast.error(t(problem.key, problem.values));
+        return;
+      }
+    }
+    const payload = buildProductPayload(data, currentProduct, comboEditor);
 
     try {
       if (currentProduct) {
@@ -275,8 +323,6 @@ export function ProductNewEditForm({ currentProduct }) {
       <Stack spacing={3} sx={{ p: 3 }}>
         <Field.Text name="name" label={t('label_product_name')} />
 
-        <Field.Text name="subDescription" label={t('label_sub_description')} multiline rows={4} />
-
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('label_content')}</Typography>
           <Field.Editor name="description" sx={{ maxHeight: 480 }} />
@@ -284,6 +330,11 @@ export function ProductNewEditForm({ currentProduct }) {
 
         <Stack spacing={1.5}>
           <Typography variant="subtitle2">{t('images')}</Typography>
+          {values.isCombo && (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              {t('label_combo_images_help')}
+            </Typography>
+          )}
           <Field.Upload
             multiple
             thumbnail
@@ -317,57 +368,76 @@ export function ProductNewEditForm({ currentProduct }) {
         >
           <Field.Text name="code" label={t('label_product_code')} />
 
-          <Field.Text
-            name="quantity"
-            label={t('word_quantity')}
-            placeholder="0"
-            type="number"
-            InputLabelProps={{ shrink: true }}
+          {/* Pick an existing category or type a new one. */}
+          <Field.Autocomplete
+            freeSolo
+            name="category"
+            label={t('category')}
+            helperText={t('label_product_category_help')}
+            options={categoryOptions(catalog)}
+            onInputChange={(event, value) => {
+              if (event) setValue('category', value, { shouldValidate: true });
+            }}
           />
 
-          {currentProduct && (
-            <Field.Text
-              name="available"
-              label={t('label_available')}
-              placeholder="0"
-              type="number"
-              InputLabelProps={{ shrink: true }}
+          {!values.isCombo && (
+            <Field.MultiSelect
+              checkbox
+              name="colors"
+              label={t('label_jersey_location')}
+              options={SLEEVE_OPTIONS}
             />
           )}
 
-          <Field.Select
-            native
-            name="category"
-            label={t('category')}
-            InputLabelProps={{ shrink: true }}
-          >
-            {PRODUCT_CATEGORY_OPTIONS_ES.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </Field.Select>
-
-          <Field.MultiSelect
-            checkbox
-            name="colors"
-            label={t('label_jersey_location')}
-            options={JERSEY_LOCATION_OPTIONS}
-          />
-
-          <Field.MultiSelect
-            checkbox
-            name="sizes"
-            label={t('label_sizes')}
-            options={PRODUCT_SIZE_OPTIONS}
-          />
+          {!values.isCombo && (
+            <Field.MultiSelect
+              checkbox
+              name="sizes"
+              label={t('label_sizes')}
+              options={PRODUCT_SIZE_OPTIONS}
+            />
+          )}
         </Box>
 
         <Stack spacing={1}>
           <Typography variant="subtitle2">{t('label_gender')}</Typography>
           <Field.MultiCheckbox row name="gender" options={PRODUCT_GENDER_OPTIONS} sx={{ gap: 2 }} />
         </Stack>
+
+        {!values.isCombo && (
+          <Field.Switch
+            name="personalization"
+            label={t('label_product_personalization')}
+            helperText={t('label_product_personalization_help')}
+          />
+        )}
       </Stack>
+    </Card>
+  );
+
+  const renderCombo = (
+    <Card>
+      <CardHeader
+        title={t('label_combo')}
+        subheader={t('label_combo_subheader')}
+        action={<Field.Switch name="isCombo" label={t('label_combo_is_combo')} />}
+        sx={{ mb: 3 }}
+      />
+
+      {values.isCombo && (
+        <>
+          <Divider />
+          <Box sx={{ p: 3 }}>
+            <ProductComboEditor
+              value={comboEditor}
+              onChange={setComboEditor}
+              products={catalog}
+              productsLoading={catalogLoading}
+              selfId={currentProduct?.id}
+            />
+          </Box>
+        </>
+      )}
     </Card>
   );
 
@@ -501,6 +571,8 @@ export function ProductNewEditForm({ currentProduct }) {
         {renderDetails}
 
         {renderProperties}
+
+        {renderCombo}
 
         {renderPricing}
 

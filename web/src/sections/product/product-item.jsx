@@ -9,22 +9,26 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 
 import { paths } from 'src/routes/paths';
+import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
 
 import { Label } from 'src/components/label';
-import { Image } from 'src/components/image';
 import { Iconify } from 'src/components/iconify';
 
+import { isCombo } from './combo-logic';
+import { ComboIncludes } from './product-combo-form';
 import { useCheckoutContext } from '../checkout/context';
+import { ProductItemImages } from './product-item-images';
 
 // ----------------------------------------------------------------------
 
 export function ProductItem({ product }) {
   const { t } = useTranslation();
   const checkout = useCheckoutContext();
+  const router = useRouter();
 
   const { id, name, coverUrl, price, available, newLabel, saleLabel } = product;
 
@@ -35,14 +39,21 @@ export function ProductItem({ product }) {
   const livePrice = getLivePrice(product);
 
   const linkTo = paths.dashboard.shop.details(id);
+  const combo = isCombo(product) ? product.combo : null;
 
   const handleAddCart = async () => {
+    // A combo needs its sizes, name and number: it is chosen in the product page.
+    if (combo) {
+      router.push(linkTo);
+      return;
+    }
     const newProduct = {
       id,
       name,
       coverUrl,
       available,
       price: livePrice, // live (discounted) price, display only: the server recomputes totals
+      originalPrice: onSale ? price : undefined, // shows the discount in the cart / order summary
       colors: colors.length ? [colors[0]] : [],
       size: sizes[0] ?? '',
       quantity: 1,
@@ -54,7 +65,7 @@ export function ProductItem({ product }) {
     }
   };
 
-  const renderLabels = (newLabel?.enabled || saleLabel?.enabled) && (
+  const renderLabels = (combo || newLabel?.enabled || saleLabel?.enabled) && (
     <Stack
       direction="row"
       alignItems="center"
@@ -66,6 +77,11 @@ export function ProductItem({ product }) {
         right: 16,
       }}
     >
+      {combo && (
+        <Label variant="filled" color="primary">
+          {t('label_combo')}
+        </Label>
+      )}
       {newLabel?.enabled && (
         <Label variant="filled" color="info">
           {newLabel.content}
@@ -105,12 +121,13 @@ export function ProductItem({ product }) {
       )}
 
       <Tooltip title={!available && t('label_out_of_stock')} placement="bottom-end">
-        <Image
-          alt={name}
-          src={coverUrl}
-          ratio="1/1"
-          sx={{ borderRadius: 1.5, ...(!available && { opacity: 0.48, filter: 'grayscale(1)' }) }}
-        />
+        {/* Several photos rotate on their own (preview); one photo stays fixed. */}
+        <Box>
+          <ProductItemImages
+            product={product}
+            sx={!available ? { opacity: 0.48, filter: 'grayscale(1)' } : undefined}
+          />
+        </Box>
       </Tooltip>
     </Box>
   );
@@ -120,6 +137,8 @@ export function ProductItem({ product }) {
       <Link component={RouterLink} href={linkTo} color="inherit" variant="subtitle2" noWrap>
         {name}
       </Link>
+
+      {combo && <ComboIncludes combo={combo} />}
 
       <Stack direction="row" alignItems="center" justifyContent="space-between">
         <Stack direction="row" spacing={0.5}>

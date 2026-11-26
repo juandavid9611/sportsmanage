@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import Stack from '@mui/material/Stack';
 import MenuList from '@mui/material/MenuList';
 import MenuItem from '@mui/material/MenuItem';
+import Checkbox from '@mui/material/Checkbox';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -13,9 +14,11 @@ import { formHelperTextClasses } from '@mui/material/FormHelperText';
 import { Iconify } from 'src/components/iconify';
 import { usePopover, CustomPopover } from 'src/components/custom-popover';
 
+import { paymentTypeLabelKey } from './invoice-list-params';
+
 // ----------------------------------------------------------------------
 
-export function InvoiceTableToolbar({ filters, dateError, onResetPage }) {
+export function InvoiceTableToolbar({ filters, dateError, onResetPage, typeOptions = [] }) {
   const { t } = useTranslation();
 
   const popover = usePopover();
@@ -27,6 +30,17 @@ export function InvoiceTableToolbar({ filters, dateError, onResetPage }) {
     },
     [filters, onResetPage]
   );
+
+  const handleFilterType = useCallback(
+    (event) => {
+      onResetPage();
+      const { value } = event.target;
+      filters.setState({ category: typeof value === 'string' ? value.split(',') : value });
+    },
+    [filters, onResetPage]
+  );
+
+  const typeLabel = (value) => (paymentTypeLabelKey(value) ? t(paymentTypeLabelKey(value)) : value);
 
   const handleFilterStartDate = useCallback(
     (newValue) => {
@@ -52,6 +66,31 @@ export function InvoiceTableToolbar({ filters, dateError, onResetPage }) {
         direction={{ xs: 'column', md: 'row' }}
         sx={{ p: 2.5, pr: { xs: 2.5, md: 1 } }}
       >
+        {/* Tipo de cobro: tienda, entrenos, torneos... (los que existen en los cobros cargados). */}
+        <TextField
+          select
+          fullWidth
+          label={t('label_payment_type')}
+          value={filters.state.category || []}
+          onChange={handleFilterType}
+          SelectProps={{
+            multiple: true,
+            renderValue: (selected) => selected.map(typeLabel).join(', '),
+          }}
+          sx={{ maxWidth: { md: 220 } }}
+        >
+          {typeOptions.map((option) => (
+            <MenuItem key={option.value} value={option.value}>
+              <Checkbox
+                size="small"
+                disableRipple
+                checked={(filters.state.category || []).includes(option.value)}
+              />
+              {typeLabel(option.value)} ({option.count})
+            </MenuItem>
+          ))}
+        </TextField>
+
         <DatePicker
           label={t('start_date')}
           value={filters.state.startDate}

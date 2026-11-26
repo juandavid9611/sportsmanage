@@ -20,6 +20,7 @@ export const LIST_DEFAULTS = {
   name: '',
   status: 'all',
   service: [],
+  category: [], // tipo de cobro (category del cobro): tienda, entrenos, torneos...
   startDate: null, // 'YYYY-MM-DD'
   endDate: null, // 'YYYY-MM-DD'
   page: 0, // base 0; en la URL va base 1
@@ -34,6 +35,7 @@ export const LIST_PARAM_KEYS = [
   'name',
   'status',
   'service',
+  'tipo',
   'start',
   'end',
   'page',
@@ -64,7 +66,7 @@ function parsePositiveInt(text) {
 // completo, con los valores por defecto donde la URL no trae nada válido.
 export function parseListParams(searchParams) {
   const get = (key) => (searchParams && searchParams.get ? searchParams.get(key) : null);
-  const result = { ...LIST_DEFAULTS, service: [] };
+  const result = { ...LIST_DEFAULTS, service: [], category: [] };
 
   const name = get('name');
   if (name && name.trim()) result.name = name.slice(0, MAX_TEXT);
@@ -77,6 +79,18 @@ export function parseListParams(searchParams) {
     result.service = [
       ...new Set(
         service
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean)
+      ),
+    ].slice(0, MAX_SERVICES);
+  }
+
+  const tipo = get('tipo');
+  if (tipo) {
+    result.category = [
+      ...new Set(
+        tipo
           .split(',')
           .map((item) => item.trim())
           .filter(Boolean)
@@ -118,6 +132,7 @@ export function serializeListParams(state) {
   if (state.status && state.status !== LIST_DEFAULTS.status && STATUS_VALUES.includes(state.status))
     params.status = state.status;
   if (state.service?.length) params.service = state.service.join(',');
+  if (state.category?.length) params.tipo = state.category.join(',');
   if (isValidIsoDate(state.startDate)) params.start = state.startDate;
   if (isValidIsoDate(state.endDate)) params.end = state.endDate;
   if (state.page > 0) params.page = String(state.page + 1);
@@ -196,4 +211,43 @@ export function getUrlWriteDelay(searchParams, state) {
   if (mergeListParams(searchParams, state).toString() === current) return 0;
   const withUrlName = { ...state, name: parseListParams(searchParams).name };
   return mergeListParams(searchParams, withUrlName).toString() === current ? NAME_DEBOUNCE_MS : 0;
+}
+
+// ----------------------------------------------------------------------
+// Tipo de cobro: la `category` de cada cobro (las órdenes de la tienda llegan como 'order').
+
+// Llave i18n del nombre de cada tipo conocido; un tipo desconocido se muestra tal cual.
+const PAYMENT_TYPE_LABELS = {
+  order: 'label_payment_type_shop',
+  Entrenos: 'category_trainings',
+  monthly: 'label_payment_type_monthly',
+  Indumentarias: 'category_gear',
+  Torneos: 'tournaments',
+  Sansiones: 'category_sanctions',
+  tournament_fine: 'category_tournament_fine',
+};
+
+export function paymentTypeLabelKey(type) {
+  return PAYMENT_TYPE_LABELS[type] || null;
+}
+
+// Tipos presentes en los cobros cargados, con cuántos hay de cada uno; la tienda primero, luego por cantidad.
+export function paymentTypeOptions(invoices) {
+  const counts = new Map();
+  (invoices || []).forEach((invoice) => {
+    const type = (invoice?.category || '').trim();
+    if (type) counts.set(type, (counts.get(type) || 0) + 1);
+  });
+  return [...counts.entries()]
+    .map(([value, count]) => ({ value, count }))
+    .sort(
+      (a, b) =>
+        (b.value === 'order') - (a.value === 'order') ||
+        b.count - a.count ||
+        a.value.localeCompare(b.value)
+    );
+}
+
+export function matchesPaymentType(invoice, types) {
+  return !types?.length || types.includes((invoice?.category || '').trim());
 }

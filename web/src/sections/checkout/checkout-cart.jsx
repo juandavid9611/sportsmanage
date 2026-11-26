@@ -69,6 +69,7 @@ export function CheckoutCart() {
 
       <Grid xs={12} md={4}>
         <CheckoutSummary
+          items={checkout.items}
           total={checkout.total}
           discount={checkout.discount}
           subtotal={checkout.subtotal}
@@ -82,7 +83,7 @@ export function CheckoutCart() {
           disabled={empty}
           onClick={checkout.onNextStep}
         >
-          {t('label_check_out')}
+          {t('label_generate_order')}
         </Button>
       </Grid>
     </Grid>

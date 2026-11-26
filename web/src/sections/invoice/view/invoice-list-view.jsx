@@ -61,6 +61,8 @@ import {
   parseListParams,
   getUrlWriteDelay,
   countPendingReview,
+  paymentTypeOptions,
+  matchesPaymentType,
   listParamsSignature,
   getExternalListState,
   getNextPendingReviewId,
@@ -83,6 +85,7 @@ function get_table_head(t) {
 const DEFAULT_FILTERS = {
   name: '',
   service: [],
+  category: [],
   status: 'all',
   startDate: null,
   endDate: null,
@@ -129,6 +132,7 @@ export function InvoiceListView() {
     {
       name: initial.name,
       service: initial.service,
+      category: initial.category,
       status: initial.status,
       startDate: toDate(initial.startDate),
       endDate: toDate(initial.endDate),
@@ -154,26 +158,32 @@ export function InvoiceListView() {
   const canReset =
     !!filters.state.name ||
     filters.state.service.length > 0 ||
+    filters.state.category.length > 0 ||
     filters.state.status !== 'all' ||
     (!!filters.state.startDate && !!filters.state.endDate);
 
   const notFound = (!dataFiltered.length && canReset) || !dataFiltered.length;
 
-  const getInvoiceLength = (status) => tableData.filter((item) => item.status === status).length;
+  // Totals and tab counts follow the "Tipo de cobro" filter (e.g. only the shop orders).
+  const typeData = tableData.filter((invoice) =>
+    matchesPaymentType(invoice, filters.state.category)
+  );
+
+  const getInvoiceLength = (status) => typeData.filter((item) => item.status === status).length;
 
   const getTotalAmount = (status) =>
     sumBy(
-      tableData.filter((item) => item.status === status),
+      typeData.filter((item) => item.status === status),
       (invoice) => invoice.totalAmount
     );
 
-  const getPercentByStatus = (status) => (getInvoiceLength(status) / tableData.length) * 100;
+  const getPercentByStatus = (status) => (getInvoiceLength(status) / (typeData.length || 1)) * 100;
 
   const TABS = [
     {
       value: 'all',
       color: 'default',
-      count: tableData.length,
+      count: typeData.length,
     },
     {
       value: 'approval_pending',
@@ -280,6 +290,7 @@ export function InvoiceListView() {
     name: filters.state.name,
     status: filters.state.status,
     service: filters.state.service,
+    category: filters.state.category,
     startDate: toIsoDate(filters.state.startDate),
     endDate: toIsoDate(filters.state.endDate),
     page: table.page,
@@ -299,6 +310,7 @@ export function InvoiceListView() {
       setFilters({
         name: next.name,
         service: next.service,
+        category: next.category,
         status: next.status,
         startDate: toDate(next.startDate),
         endDate: toDate(next.endDate),
@@ -313,10 +325,15 @@ export function InvoiceListView() {
 
     if (nextQuery === currentQuery) return undefined;
 
-    const timer = setTimeout(() => {
-      lastSignature.current = listParamsSignature(parseListParams(new URLSearchParams(nextQuery)));
-      setSearchParams(new URLSearchParams(nextQuery), { replace: true });
-    }, getUrlWriteDelay(searchParams, listState));
+    const timer = setTimeout(
+      () => {
+        lastSignature.current = listParamsSignature(
+          parseListParams(new URLSearchParams(nextQuery))
+        );
+        setSearchParams(new URLSearchParams(nextQuery), { replace: true });
+      },
+      getUrlWriteDelay(searchParams, listState)
+    );
     return () => clearTimeout(timer);
     // Solo reacciona a la URL y al estado de la lista (nextQuery lo resume): `listState` se recalcula en
     // cada render y las funciones de estado son estables.
@@ -359,9 +376,9 @@ export function InvoiceListView() {
             >
               <InvoiceAnalytic
                 title={t('total')}
-                total={tableData.length}
+                total={typeData.length}
                 percent={100}
-                price={sumBy(tableData, (invoice) => invoice.totalAmount)}
+                price={sumBy(typeData, (invoice) => invoice.totalAmount)}
                 icon="solar:bill-list-bold-duotone"
                 color={theme.vars.palette.info.main}
               />
@@ -389,7 +406,7 @@ export function InvoiceListView() {
                 total={getInvoiceLength('partial')}
                 percent={getPercentByStatus('partial')}
                 price={sumBy(
-                  tableData.filter((item) => item.status === 'partial'),
+                  typeData.filter((item) => item.status === 'partial'),
                   getRemainingAmount
                 )}
                 icon="solar:wallet-money-bold-duotone"
@@ -452,6 +469,7 @@ export function InvoiceListView() {
 
           <InvoiceTableToolbar
             filters={filters}
+            typeOptions={paymentTypeOptions(tableData)}
             dateError={dateError}
             onResetPage={table.onResetPage}
           />
@@ -599,7 +617,7 @@ export function InvoiceListView() {
 }
 
 function applyFilter({ inputData, comparator, filters, dateError }) {
-  const { name, status, service, startDate, endDate } = filters;
+  const { name, status, service, category, startDate, endDate } = filters;
 
   const stabilizedThis = inputData.map((el, index) => [el, index]);
 
@@ -623,6 +641,10 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
 
   if (status !== 'all') {
     inputData = inputData.filter((invoice) => invoice.status === status);
+  }
+
+  if (category?.length) {
+    inputData = inputData.filter((invoice) => matchesPaymentType(invoice, category));
   }
 
   if (service.length) {

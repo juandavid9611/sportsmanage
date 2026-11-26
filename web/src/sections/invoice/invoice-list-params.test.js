@@ -29,12 +29,13 @@ test('an empty URL gives the defaults', () => {
 
 test('parse reads every filter', () => {
   const state = parse(
-    'name=ana&status=partial&service=Entrenos,Torneo&start=2026-01-05&end=2026-02-10&page=3&rows=10&sort=dueDate:desc&revisar=abc-123'
+    'name=ana&status=partial&service=Entrenos,Torneo&tipo=order&start=2026-01-05&end=2026-02-10&page=3&rows=10&sort=dueDate:desc&revisar=abc-123'
   );
   assert.deepEqual(state, {
     name: 'ana',
     status: 'partial',
     service: ['Entrenos', 'Torneo'],
+    category: ['order'],
     startDate: '2026-01-05',
     endDate: '2026-02-10',
     page: 2,
@@ -101,6 +102,7 @@ test('serialize then parse returns the same state', () => {
     name: 'ana lópez',
     status: 'approval_pending',
     service: ['Entrenos'],
+    category: ['order', 'Torneos'],
     startDate: '2026-03-01',
     endDate: '2026-03-31',
     page: 4,
@@ -138,7 +140,11 @@ test('pending review rows are the approval_pending ones', () => {
   assert.equal(isPendingReview({ status: 'partial' }), false);
   assert.equal(isPendingReview(undefined), false);
   assert.equal(
-    countPendingReview([{ status: 'approval_pending' }, { status: 'paid' }, { status: 'approval_pending' }]),
+    countPendingReview([
+      { status: 'approval_pending' },
+      { status: 'paid' },
+      { status: 'approval_pending' },
+    ]),
     2
   );
   assert.equal(countPendingReview(undefined), 0);
@@ -172,7 +178,13 @@ test('getNextPendingReviewId returns null when nothing is left to review', () =>
   assert.equal(getNextPendingReviewId([], 'a'), null);
   assert.equal(getNextPendingReviewId(undefined, 'a'), null);
   assert.equal(
-    getNextPendingReviewId([{ id: 'a', status: 'paid' }, { id: 'b', status: 'partial' }], 'a'),
+    getNextPendingReviewId(
+      [
+        { id: 'a', status: 'paid' },
+        { id: 'b', status: 'partial' },
+      ],
+      'a'
+    ),
     null
   );
 });
@@ -220,7 +232,10 @@ test('back/forward to another filter set is external and parsed', () => {
   assert.equal(external.state.status, 'overdue');
   assert.equal(external.state.page, 2);
   assert.equal(external.state.reviewId, 'x1');
-  assert.equal(getExternalListState(params('status=overdue&page=3&revisar=x1'), external.signature), null);
+  assert.equal(
+    getExternalListState(params('status=overdue&page=3&revisar=x1'), external.signature),
+    null
+  );
 });
 
 test('write delay: only the search box waits', () => {
@@ -240,4 +255,38 @@ test('write delay: only the search box waits', () => {
     0
   );
   assert.equal(getUrlWriteDelay(params('status=paid'), { ...state, page: 1 }), 0);
+});
+
+test('payment type filter: URL param, options from the loaded charges and matching', async () => {
+  // eslint-disable-next-line import/extensions
+  const mod = await import('./invoice-list-params.js');
+  const parsed = mod.parseListParams(new URLSearchParams('tipo=order,Entrenos,order'));
+  assert.deepEqual(parsed.category, ['order', 'Entrenos']);
+  assert.equal(
+    mod.serializeListParams({ ...mod.LIST_DEFAULTS, category: ['order'] }).tipo,
+    'order'
+  );
+  assert.equal(mod.serializeListParams(mod.LIST_DEFAULTS).tipo, undefined);
+
+  const invoices = [
+    { category: 'Entrenos' },
+    { category: 'Entrenos' },
+    { category: 'order' },
+    { category: 'Torneos' },
+    { category: '' },
+    {},
+  ];
+  assert.deepEqual(
+    mod.paymentTypeOptions(invoices).map((o) => [o.value, o.count]),
+    [
+      ['order', 1],
+      ['Entrenos', 2],
+      ['Torneos', 1],
+    ]
+  );
+  assert.equal(mod.paymentTypeLabelKey('order'), 'label_payment_type_shop');
+  assert.equal(mod.paymentTypeLabelKey('Otra cosa'), null);
+  assert.equal(mod.matchesPaymentType({ category: 'order' }, ['order']), true);
+  assert.equal(mod.matchesPaymentType({ category: 'Entrenos' }, ['order']), false);
+  assert.equal(mod.matchesPaymentType({ category: 'Entrenos' }, []), true);
 });
