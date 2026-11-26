@@ -203,6 +203,17 @@ export function scopeLayout(scope) {
   return scope?.kind === 'workspace' || scope?.kind === 'account' ? 'team' : 'self';
 }
 
+// Financial pillar (A1): `scope.kind` is 'self' | 'account' and `scope.clubWideOmitted` lives INSIDE
+// `scope` (true when an admin narrowed to a category: budget, month_balance and cash are left out).
+export function financeScope(response) {
+  const scope = response?.scope;
+  return {
+    kind: scope?.kind === 'account' ? 'account' : 'self',
+    showCategory: scope?.kind === 'account',
+    clubWideOmitted: scope?.kind === 'account' && scope?.clubWideOmitted === true,
+  };
+}
+
 export const ERROR_LOCALE_KEYS = {
   forbidden: 'insight_error_forbidden',
   unavailable: 'insight_error_unavailable',

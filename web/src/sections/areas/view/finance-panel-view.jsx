@@ -18,7 +18,7 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { useScopeKind } from '../use-scope-kind';
 import { useInsightCards } from '../use-insight-cards';
-import { currentPeriod, categoryOptions } from '../insight-cards';
+import { financeScope, currentPeriod, categoryOptions } from '../insight-cards';
 import { AreaLinks, AreaFilters, PreviewBanner, InsightCardGrid } from '../components';
 
 // ----------------------------------------------------------------------
@@ -43,6 +43,7 @@ export function FinancePanelView() {
   );
   const cards = useInsightCards(insights);
 
+  // Real A1 scope: 'self' | 'account' (remembered while a narrowed request loads or fails).
   const scopeKind = useScopeKind(insights);
   const categories = scopeKind === 'account' ? categoryOptions({ kind: 'account' }, { workspaces, allWorkspaces }) : [];
 
@@ -96,7 +97,7 @@ export function FinancePanelView() {
 
       <AreaLinks links={links} />
 
-      {insights?.scope?.clubWideOmitted && (
+      {financeScope(insights).clubWideOmitted && (
         <Alert severity="info" sx={{ mb: 3 }}>
           {t('insight_club_wide_omitted')}
         </Alert>
