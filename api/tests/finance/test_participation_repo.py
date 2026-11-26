@@ -195,3 +195,66 @@ def test_list_by_match_and_delete_by_event_keep_their_old_meaning(repo):
     assert [i["id"] for i in repo.list_by_match("m1", "acc1")] == ["lineup#m1#r2"]
     assert repo.delete_by_event("event_1", "acc1") == 1
     assert sorted(i["id"] for i in participation_table().scan()["Items"]) == ["lineup#m1#r2", "lineup#m1#r9"]
+
+
+# ── Part A fix wave: every transaction action is conditioned on the row as read ──
+
+def test_a_transaction_action_on_a_row_changed_since_it_was_read_writes_nothing(repo):
+    club_event_table().put_item(Item={"id": "e1", "account_id": "acc1"})
+    create(repo, "e1#guest#r9", guest=True, roster_entry_id="r9")
+    seen = repo.get_consistent("e1#guest#r9", "acc1")
+    assert repo.apply("e1#guest#r9", "acc1", Op(set={"name": "Nuevo", "updated_at": LATER}))  # a concurrent write
+    with pytest.raises(TransactionConflict):
+        repo.transact([("e1#guest#r9", "acc1", Op(delete=True), seen)],
+                      {"id": "e1", "account_id": "acc1", "set": {"lineup_saved_at": NOW}})
+    assert stored("e1#guest#r9")["name"] == "Nuevo"
+    assert "lineup_saved_at" not in club_event_table().get_item(Key={"id": "e1"})["Item"]
+
+
+def test_a_transaction_create_of_a_row_that_appeared_meanwhile_writes_nothing(repo):
+    club_event_table().put_item(Item={"id": "e1", "account_id": "acc1"})
+    create(repo, rsvp="yes")  # a sign-up the index read did not see yet
+    with pytest.raises(TransactionConflict):
+        repo.transact([("e1#u1", "acc1", Op(set={**IDENTITY, "called_up": True, "updated_at": LATER}), None)],
+                      {"id": "e1", "account_id": "acc1", "set": {"lineup_saved_at": NOW}})
+    assert "called_up" not in stored("e1#u1")
+    repo.transact([("e1#u1", "acc1", Op(set={"called_up": True, "updated_at": LATER}),
+                    repo.get_consistent("e1#u1", "acc1"))])
+    assert stored("e1#u1")["called_up"] is True and stored("e1#u1")["rsvp"] == "yes"
+
+
+def test_get_many_consistent_is_tenant_scoped_hides_old_rows_and_batches(repo):
+    for i in range(105):
+        create(repo, f"e1#u{i}", user_id=f"u{i}")
+    participation_table().put_item(Item={"id": "e1#x", **IDENTITY, "account_id": "acc2"})
+    participation_table().put_item(Item=lineup_row())
+    got = repo.get_many_consistent([f"e1#u{i}" for i in range(105)] + ["e1#x", "lineup#m1#r2", "e1#none"], "acc1")
+    assert sorted(got) == sorted(f"e1#u{i}" for i in range(105))
+    assert repo.get_many_consistent([], "acc1") == {}
+
+
+def test_rows_for_many_events_query_each_event_in_parallel_never_the_whole_account(repo, monkeypatch, caplog):
+    import logging
+    for i in range(30):
+        create(repo, f"e{i}#u1", event_id=f"e{i}")
+    create(repo, "other#u1", event_id="other")
+    monkeypatch.setattr(ParticipationRepo, "list_by_account", lambda *a: pytest.fail("whole account read"))
+    with caplog.at_level(logging.INFO, logger="repositories.participation_repo_ddb"):
+        out = repo.rows_for_events([f"e{i}" for i in range(30)] + ["missing"], "acc1")
+    assert len(out) == 31 and out["missing"] == [] and all(out[f"e{i}"][0]["id"] == f"e{i}#u1" for i in range(30))
+    assert "participation rows read events=31 queries=31 rows=30" in caplog.text
+
+
+def test_rows_for_many_events_hide_old_rows_and_other_accounts(repo):
+    events = [f"e{i}" for i in range(30)]
+    participation_table().put_item(Item=lineup_row(event_id="e3"))
+    participation_table().put_item(Item={"id": "e4#u1", **IDENTITY, "event_id": "e4", "account_id": "acc2"})
+    create(repo, "e5#u1", event_id="e5")
+    out = repo.rows_for_events(events, "acc1")
+    assert out["e3"] == [] and out["e4"] == [] and [r["id"] for r in out["e5"]] == ["e5#u1"]
+
+
+def test_rows_for_too_many_events_are_refused(repo, monkeypatch):
+    monkeypatch.setattr(repo_module, "MAX_EVENTS_PER_READ", 3)
+    with pytest.raises(ValueError):
+        repo.rows_for_events(["a", "b", "c", "d"], "acc1")

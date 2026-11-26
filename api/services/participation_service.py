@@ -14,13 +14,14 @@ from typing import Any, Callable, Iterable
 
 from core.participation import (
     ParticipationError, call_up_clear_changes, lineup_changes, participation_id, patch_change,
-    rename_guest_changes, rsvp_change, strip_entry_changes,
+    person_id, rename_guest_changes, rsvp_change, strip_entry_changes,
 )
 from repositories.ddb_transactions import TransactionConflict
 
 logger = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 3          # a sign-up or a patch: the read and the write of one row
+CASCADE_ATTEMPTS = 2      # a call-up save or a cascade: the first try, then once more with a fresh read
 
 
 class ParticipationConflict(Exception):
@@ -70,17 +71,17 @@ class ParticipationService:
     # ── writes ──
 
     def _write_row(self, event: dict[str, Any], account_id: str, pid: str,
-                   decide: Callable[[dict[str, Any] | None], Any]) -> dict[str, Any] | None:
+                   decide: Callable[[dict[str, Any] | None], Any], attempts: int = MAX_ATTEMPTS) -> dict[str, Any] | None:
         """Read the row strongly consistent, let `decide` return the op (None = nothing to do) and write it only if
         the row is still the version read. Returns the row as stored after."""
-        for _ in range(MAX_ATTEMPTS):
+        for _ in range(attempts):
             row = self.repo.get_consistent(pid, account_id)
             op = decide(row)
             if op is None:
                 return row
             if self.repo.apply(pid, account_id, op, seen=row):
                 return None if op.delete else self.repo.get_consistent(pid, account_id)
-        logger.warning("participation write conflict: event %s, %s attempts", event["id"], MAX_ATTEMPTS)
+        logger.warning("participation write conflict: event %s, %s attempts", event["id"], attempts)
         raise ParticipationConflict("La asistencia cambió mientras se guardaba, intenta de nuevo.")
 
     def rsvp(self, event: dict[str, Any], user: dict[str, Any], value: bool) -> list[dict[str, Any]]:
@@ -136,51 +137,69 @@ class ParticipationService:
         roster_by_id = {r["id"]: r for r in self.roster.list_by_tournament(competition_id, account_id)
                         if r.get("account_id") == account_id}
         now = self._clock()
-        ops = lineup_changes(event, self.for_event(event, account_id), entries, roster_by_id, now)
-        if len(ops) + 1 > 100:
-            raise ParticipationError("This lineup changes too many players at once")
-        try:
-            self.repo.transact([(pid, account_id, op) for pid, op in ops],
-                               {"id": event["id"], "account_id": account_id,
-                                "set": {"lineup_saved_at": now, "updated_at": now, "app_written_at": now}})
-        except TransactionConflict as exc:
-            logger.warning("lineup save conflict: event %s", event["id"])
-            raise ParticipationConflict("La convocatoria cambió mientras se guardaba, intenta de nuevo.") from exc
-        return self.rows_after(event, account_id, [pid for pid, _ in ops])
+        sent = [participation_id(event["id"], person_id(roster_by_id[e["roster_entry_id"]].get("user_id"),
+                                                        e["roster_entry_id"]))
+                for e in entries if e.get("roster_entry_id") in roster_by_id]
+        for attempt in range(CASCADE_ATTEMPTS):
+            # Decide from strongly consistent reads of every row involved (the index only says which rows exist)
+            # and condition every action on the version read: a row that changed meanwhile is never lost.
+            rows = self._fresh_rows(event, account_id, sent)
+            ops = lineup_changes(event, rows.values(), entries, roster_by_id, now)
+            if len(ops) + 1 > 100:
+                raise ParticipationError("This lineup changes too many players at once")
+            try:
+                self.repo.transact([(pid, account_id, op, rows.get(pid)) for pid, op in ops],
+                                   {"id": event["id"], "account_id": account_id,
+                                    "set": {"lineup_saved_at": now, "updated_at": now, "app_written_at": now}})
+                return self.rows_after(event, account_id, [pid for pid, _ in ops])
+            except TransactionConflict as exc:
+                if attempt + 1 == CASCADE_ATTEMPTS:
+                    logger.warning("lineup save conflict: event %s", event["id"])
+                    raise ParticipationConflict(
+                        "La convocatoria cambió mientras se guardaba, intenta de nuevo.") from exc
+        raise AssertionError("unreachable")
 
-    def _apply_all(self, event: dict[str, Any], ops: list[tuple[str, Any]]) -> bool:
+    def _fresh_rows(self, event: dict[str, Any], account_id: str, extra: Iterable[str] = ()) -> dict[str, Any]:
+        """`{row id: row}` of the event's rows (the index read plus `extra` ids), each read strongly consistent."""
+        pids = [r["id"] for r in self.for_event(event, account_id)] + list(extra)
+        return self.repo.get_many_consistent(pids, account_id)
+
+    def _cascade(self, event: dict[str, Any], change: Callable[[list[dict[str, Any]]], list]) -> bool:
+        """Apply `change` (rows -> [(row id, op)]) to the event's rows, one conditional write per row: each row is
+        re-read strongly consistent, decided and written only while it is still that version (once more on a lost
+        race, then ParticipationConflict). True when a row was written."""
         account_id = event["account_id"]
-        for pid, op in ops:
-            self.repo.apply(pid, account_id, op)
-        return bool(ops)
+        decided: list[Any] = []
+
+        def decide(row):
+            ops = change([row]) if row is not None else []
+            decided.append(ops[0][1] if ops else None)
+            return decided[-1]
+
+        for pid in [pid for pid, _ in change(self.for_event(event, account_id))]:
+            self._write_row(event, account_id, pid, decide, attempts=CASCADE_ATTEMPTS)
+        return any(op is not None for op in decided)
 
     def strip_roster_entry(self, events: Iterable[dict[str, Any]], roster_entry_id: str) -> list[str]:
         """A roster entry leaves its competition: its call-ups go from these events (its guest rows are deleted).
         Returns the ids of the events changed."""
         self.writes.check()
         now = self._clock()
-        changed = []
-        for event in events:
-            ops = strip_entry_changes(self.for_event(event, event["account_id"]), roster_entry_id, now)
-            if self._apply_all(event, ops):
-                changed.append(event["id"])
-        return changed
+        return [event["id"] for event in events
+                if self._cascade(event, lambda rows: strip_entry_changes(rows, roster_entry_id, now))]
 
     def rename_guest(self, events: Iterable[dict[str, Any]], roster_entry_id: str, name: str) -> list[str]:
         """A guest was renamed in the roster: the name on its rows follows. Returns the ids of the events changed."""
         self.writes.check()
         now = self._clock()
-        changed = []
-        for event in events:
-            ops = rename_guest_changes(self.for_event(event, event["account_id"]), roster_entry_id, name, now)
-            if self._apply_all(event, ops):
-                changed.append(event["id"])
-        return changed
+        return [event["id"] for event in events
+                if self._cascade(event, lambda rows: rename_guest_changes(rows, roster_entry_id, name, now))]
 
     def clear_call_ups(self, event: dict[str, Any]) -> None:
         """A match left its competition: every call-up of the event goes (guest rows are deleted)."""
         self.writes.check()
-        self._apply_all(event, call_up_clear_changes(self.for_event(event, event["account_id"]), self._clock()))
+        now = self._clock()
+        self._cascade(event, lambda rows: call_up_clear_changes(rows, now))
 
     def delete_event_rows(self, event: dict[str, Any]) -> int:
         """Every row of a deleted event (call after deleting the event: an orphan row is invisible to readers)."""

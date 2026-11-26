@@ -23,6 +23,18 @@ class FakeRepo:
     def __init__(self, rows=()):
         self.rows = {r["id"]: dict(r) for r in rows}
         self.applied, self.transactions, self.fail_applies, self.fail_transact = [], [], 0, False
+        self.concurrent = None  # a write by someone else, made once between the service's read and its write
+
+    def _race(self):
+        if self.concurrent is not None:
+            change, self.concurrent = self.concurrent, None
+            change(self.rows)
+
+    def _still(self, pid, account_id, seen):
+        return seen == "unchecked" or (self.get_consistent(pid, account_id) or None) == (seen or None)
+
+    def get_many_consistent(self, pids, account_id):
+        return {pid: row for pid in pids if (row := self.get_consistent(pid, account_id))}
 
     def get_consistent(self, pid, account_id):
         row = self.rows.get(pid)
@@ -45,19 +57,22 @@ class FakeRepo:
 
     def apply(self, pid, account_id, op, *, seen="unchecked"):
         self.applied.append((pid, op))
+        self._race()
         if self.fail_applies:
             self.fail_applies -= 1
             return False
-        if seen != "unchecked" and (self.get_consistent(pid, account_id) or None) != (seen or None):
+        if not self._still(pid, account_id, seen):
             return False
         self._write(pid, op)
         return True
 
     def transact(self, ops, event_update=None):
         self.transactions.append((ops, event_update))
-        if self.fail_transact:
+        self._race()
+        if self.fail_transact or not all(self._still(pid, account, rest[0] if rest else "unchecked")
+                                         for pid, account, _, *rest in ops):
             raise TransactionConflict(["ConditionalCheckFailed"])
-        for pid, _, op in ops:
+        for pid, _, op, *_ in ops:
             self._write(pid, op)
 
     def delete_all_of_event(self, event_id, account_id):
@@ -178,8 +193,10 @@ def test_a_call_up_save_is_one_transaction_with_the_saved_mark():
     svc, repo = service([stored_user(roster_entry_id="r1", called_up=True)])
     rows = svc.save_lineup(EVENT, [{"roster_entry_id": "r2", "called_up": True, "lineup_status": "sub"}])
     (ops, event_update), = repo.transactions
-    assert sorted(pid for pid, _, _ in ops) == ["e1#guest#r2", "e1#u1"]
-    assert all(account == "acc1" for _, account, _ in ops)
+    assert sorted(pid for pid, _, _, _ in ops) == ["e1#guest#r2", "e1#u1"]
+    assert all(account == "acc1" for _, account, _, _ in ops)
+    seen = {pid: seen for pid, _, _, seen in ops}
+    assert seen["e1#guest#r2"] is None and seen["e1#u1"]["updated_at"] == "t0"  # every action is conditioned
     assert event_update == {"id": "e1", "account_id": "acc1",
                             "set": {"lineup_saved_at": NOW, "updated_at": NOW, "app_written_at": NOW}}
     assert {r["id"]: r.get("called_up") for r in rows} == {"e1#guest#r2": True, "e1#u1": None}
@@ -240,3 +257,47 @@ def test_ops_written_are_plain_ops():
     svc, repo = service()
     svc.rsvp(EVENT, ANA, True)
     assert all(isinstance(op, Op) for _, op in repo.applied)
+
+
+# ── Part A fix wave: a row changed between the read and the write is never deleted or overwritten ──
+
+def signs_up(rows):
+    rows["e1#u1"].update({"rsvp": "yes", "attended": True, "updated_at": "t1"})
+
+
+def test_a_call_up_save_never_deletes_a_row_that_signed_up_meanwhile():
+    svc, repo = service([stored_user(rsvp=None, attended=None, roster_entry_id="r1", called_up=True)])
+    repo.concurrent = signs_up
+    svc.save_lineup(EVENT, [])  # the save read u1 as call-up only (to delete); u1 signed up before the write
+    assert len(repo.transactions) == 2  # the conflict was retried with a fresh read
+    assert repo.rows["e1#u1"]["rsvp"] == "yes" and "called_up" not in repo.rows["e1#u1"]
+
+
+def test_a_call_up_save_that_keeps_losing_is_a_conflict():
+    svc, repo = service([stored_user(rsvp=None, attended=None, roster_entry_id="r1", called_up=True)])
+    repo.fail_transact = True
+    with pytest.raises(ParticipationConflict):
+        svc.save_lineup(EVENT, [])
+    assert len(repo.transactions) == 2 and "e1#u1" in repo.rows
+
+
+def test_a_roster_strip_never_deletes_a_row_that_signed_up_meanwhile():
+    svc, repo = service([stored_user(rsvp=None, attended=None, roster_entry_id="r1", called_up=True)])
+    repo.concurrent = signs_up
+    assert svc.strip_roster_entry([EVENT], "r1") == ["e1"]
+    assert repo.rows["e1#u1"]["rsvp"] == "yes" and "roster_entry_id" not in repo.rows["e1#u1"]
+
+
+def test_leaving_the_competition_never_deletes_a_row_that_signed_up_meanwhile():
+    svc, repo = service([stored_user(rsvp=None, attended=None, roster_entry_id="r1", called_up=True)])
+    repo.concurrent = signs_up
+    svc.clear_call_ups(EVENT)
+    assert repo.rows["e1#u1"]["rsvp"] == "yes" and "called_up" not in repo.rows["e1#u1"]
+
+
+def test_a_cascade_that_keeps_losing_is_a_conflict():
+    svc, repo = service([guest_row()])
+    repo.fail_applies = 2
+    with pytest.raises(ParticipationConflict):
+        svc.strip_roster_entry([EVENT], "r2")
+    assert "e1#guest#r2" in repo.rows

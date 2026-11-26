@@ -4,6 +4,8 @@ Tenant isolation: every read checks `account_id`, every write is conditioned on 
 behaves like a missing one). A write is one conditional UpdateItem/DeleteItem of one row (`apply`), or one
 transaction for a call-up save (`transact`).
 """
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable
 
 from boto3.dynamodb.conditions import Attr, Key
@@ -11,11 +13,17 @@ from botocore.exceptions import ClientError
 
 from core.participation import Op
 from core.participation_legacy import is_booker_row
+from . import ddb_session
 from .ddb_session import club_event_table, participation_table
 from .ddb_transactions import query_all, transact_write, tx_update
 
+logger = logging.getLogger(__name__)
+
 MAX_TRANSACTION_ACTIONS = 100
-EVENT_QUERY_LIMIT = 25  # up to this many events: one event_index query each; more: one account read
+EVENT_QUERY_LIMIT = 25    # up to this many events: one event_index query each, in turn; more: in parallel
+QUERY_THREADS = 8         # parallel event_index queries (the low-level client is thread-safe, resources are not)
+MAX_EVENTS_PER_READ = 500  # a read of more events is refused (a page lists at most 200)
+BATCH_GET_KEYS = 100
 
 
 class _Unchecked:
@@ -122,16 +130,37 @@ class ParticipationRepo:
 
     def rows_for_events(self, event_ids: Iterable[str], account_id: str) -> dict[str, list[dict[str, Any]]]:
         """`{event_id: rows}` for every given event (an event without rows gets []): one `event_index` query per
-        event up to 25 events, else one read of the account's rows. Index reads are eventually consistent."""
+        event, in parallel (8 threads) above 25 events; never a read of the whole account. Index reads are
+        eventually consistent. Logs the read count (ids only)."""
         wanted = list(dict.fromkeys(e for e in event_ids if e))
-        out: dict[str, list[dict[str, Any]]] = {event_id: [] for event_id in wanted}
+        if len(wanted) > MAX_EVENTS_PER_READ:
+            raise ValueError(f"at most {MAX_EVENTS_PER_READ} events per read")
         if len(wanted) <= EVENT_QUERY_LIMIT:
-            for event_id in wanted:
-                out[event_id] = self.list_by_event(event_id, account_id)
-            return out
-        for row in self.list_by_account(account_id):
-            if row.get("event_id") in out:
-                out[row["event_id"]].append(row)
+            out = {event_id: self.list_by_event(event_id, account_id) for event_id in wanted}
+        else:
+            client, table_name = ddb_session.dynamodb.meta.client, self._table.name
+            with ThreadPoolExecutor(max_workers=QUERY_THREADS) as pool:
+                found = pool.map(lambda event_id: _event_query(client, table_name, event_id, account_id), wanted)
+                out = dict(zip(wanted, found))
+        logger.info("participation rows read events=%d queries=%d rows=%d", len(wanted), len(wanted),
+                    sum(len(rows) for rows in out.values()))
+        return out
+
+    def get_many_consistent(self, pids: Iterable[str], account_id: str) -> dict[str, dict[str, Any]]:
+        """`{row id: row}` of the rows that exist (this account's, strongly consistent), by batches of 100."""
+        wanted = list(dict.fromkeys(p for p in pids if p))
+        out: dict[str, dict[str, Any]] = {}
+        resource = ddb_session.dynamodb
+        for start in range(0, len(wanted), BATCH_GET_KEYS):
+            request = {self._table.name: {"Keys": [{"id": pid} for pid in wanted[start:start + BATCH_GET_KEYS]],
+                                          "ConsistentRead": True}}
+            while request:
+                resp = resource.batch_get_item(RequestItems=request)
+                for item in resp.get("Responses", {}).get(self._table.name, []):
+                    owned = self._owned(item, account_id)
+                    if owned:
+                        out[owned["id"]] = owned
+                request = resp.get("UnprocessedKeys") or None
         return out
 
     # ── writes ──
@@ -153,13 +182,15 @@ class ParticipationRepo:
             raise
         return True
 
-    def transact(self, ops: list[tuple[str, str, Op]], event_update: dict[str, Any] | None = None) -> None:
-        """All-or-nothing: the `(row id, account id, op)` writes plus an optional update of the event item
-        (`{"id", "account_id", "set": {...}, "remove": [...]}`, only an existing event of that account). At most 100
-        actions. Raises ddb_transactions.TransactionConflict when a condition fails."""
+    def transact(self, ops: list[tuple], event_update: dict[str, Any] | None = None) -> None:
+        """All-or-nothing: the `(row id, account id, op[, seen])` writes plus an optional update of the event item
+        (`{"id", "account_id", "set": {...}, "remove": [...]}`, only an existing event of that account). With `seen`
+        (the row as read; None = there was none) an action happens only while the row is still that version. At
+        most 100 actions. Raises ddb_transactions.TransactionConflict when a condition fails."""
         items: list[dict[str, Any]] = []
-        for pid, account_id, op in ops:
-            action = {"TableName": self._table.name, "Key": {"id": pid}, **_expression(op, account_id, UNCHECKED)}
+        for pid, account_id, op, *rest in ops:
+            seen = rest[0] if rest else UNCHECKED
+            action = {"TableName": self._table.name, "Key": {"id": pid}, **_expression(op, account_id, seen)}
             items.append({"Delete": action} if op.delete else {"Update": action})
         if event_update is not None:
             items.append(_event_action(event_update))
@@ -248,3 +279,22 @@ def _event_action(update: dict[str, Any]) -> dict[str, Any]:
         expression += (" " if expression else "") + "REMOVE " + ", ".join(f"#x{i}" for i in range(len(removes)))
     return tx_update(club_event_table(), {"id": update["id"]}, expression,
                      condition="attribute_exists(id) AND #acc = :acc", names=names, values=values)
+
+
+def _event_query(client, table_name: str, event_id: str, account_id: str) -> list[dict[str, Any]]:
+    """One event's visible rows of this account, through the resource's (thread-safe) client, which takes and
+    returns native Python values like the resource."""
+    kwargs: dict[str, Any] = {
+        "TableName": table_name, "IndexName": "event_index", "KeyConditionExpression": "#e = :e",
+        "FilterExpression": "#a = :a", "ExpressionAttributeNames": {"#e": "event_id", "#a": "account_id"},
+        "ExpressionAttributeValues": {":e": event_id, ":a": account_id},
+    }
+    rows: list[dict[str, Any]] = []
+    while True:
+        resp = client.query(**kwargs)
+        for row in resp.get("Items", []):
+            if row.get("account_id") == account_id and _visible(row):
+                rows.append(row)
+        if not resp.get("LastEvaluatedKey"):
+            return rows
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]

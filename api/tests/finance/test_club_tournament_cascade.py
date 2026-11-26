@@ -94,3 +94,16 @@ def test_renaming_a_guest_renames_its_rows(world):
     svc.update_roster_entry("ct1", "r2", WS, ACC, RosterEntryUpdate(guest_name="Nuevo"))
     names = {r["id"]: r.get("name") for r in participation_table().scan(ConsistentRead=True)["Items"]}
     assert names["on_cal#guest#r2"] == "Nuevo" and names["only_match#guest#r2"] == "Nuevo"
+
+
+def test_a_cascade_that_loses_the_race_twice_is_409():
+    from fastapi import HTTPException
+    from api.club_tournaments import _run
+    from services.participation_service import ParticipationConflict
+
+    def lost():
+        raise ParticipationConflict("x")
+
+    with pytest.raises(HTTPException) as exc:
+        _run(lost)
+    assert exc.value.status_code == 409
