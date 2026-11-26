@@ -185,6 +185,10 @@ class OrderService:
             "order_created",
         )
         refreshed = self.repo.get_by_id(order_id, account_id) or item
+        # The read right after the writes is eventually consistent and may not show the charge yet: the response
+        # must carry it (the web opens that charge so the buyer uploads the receipt).
+        if payment_request_id and not refreshed.get("payment_request_id"):
+            refreshed = {**refreshed, "payment_request_id": payment_request_id}
         return Order.model_validate(refreshed)
 
     def _build_items(self, lines: list, products: dict, account_id: Optional[str] = None):

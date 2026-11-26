@@ -197,6 +197,13 @@ class TestCreateOrder(unittest.TestCase):
         self.assertEqual(repo.created[0][1], {"p1": 2})
         self.assertEqual(pr.created[0].userPrice, Decimal("170.50"))
 
+    def test_response_carries_the_charge_even_if_the_reread_is_stale(self):
+        svc, repo, _, _ = make()
+        repo.set_payment_request_id = lambda *a: None  # the re-read does not see the charge yet
+        order = svc.create_order(body(), "acc", "sub-1")
+        self.assertEqual(order.payment_request_id, "pr1")
+        self.assertEqual(order.model_dump(by_alias=True)["paymentRequestId"], "pr1")
+
     def test_order_stores_only_the_payment_method_label(self):
         svc, repo, _, _ = make()
         order = svc.create_order(
