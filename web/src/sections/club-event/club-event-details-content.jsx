@@ -28,17 +28,17 @@ import { ClubEventPerformanceChart } from './club-event-performance-chart';
 
 // ----------------------------------------------------------------------
 
-function computeAIInsights(clubEvent, bookers, t) {
+function computeAIInsights(clubEvent, attendance, t) {
   // No final score yet (e.g. the match hasn't been played, or the result just
   // hasn't been logged) — there's no result to narrate.
   if (!clubEvent?.scores) return [];
 
   const insights = [];
-  const yellowCards = bookers.filter((b) => b.yellowCard).length;
-  const redCards = bookers.filter((b) => b.redCard).length;
-  const lateCount = bookers.filter((b) => b.late).length;
-  const topScorer = [...bookers].sort((a, b) => b.goals - a.goals)[0];
-  const topAssist = [...bookers]
+  const yellowCards = attendance.filter((p) => p.yellowCard).length;
+  const redCards = attendance.filter((p) => p.redCard).length;
+  const lateCount = attendance.filter((p) => p.late).length;
+  const topScorer = [...attendance].sort((a, b) => b.goals - a.goals)[0];
+  const topAssist = [...attendance]
     .filter((b) => b.assists > 0)
     .sort((a, b) => b.assists - a.assists)[0];
   const { home, away } = clubEvent.scores;
@@ -80,7 +80,7 @@ function computeAIInsights(clubEvent, bookers, t) {
 
   if (topScorer?.goals > 0) {
     const assistLine =
-      topAssist && topAssist.id !== topScorer.id && topAssist.assists > 0
+      topAssist && topAssist.personId !== topScorer.personId && topAssist.assists > 0
         ? `, ${t('label_assisted_by')} ${topAssist.name} (${topAssist.assists} ${t('label_assists_abbr')})`
         : '';
     insights.push({
@@ -145,14 +145,17 @@ export function ClubEventDetailsContent({ clubEvent }) {
   const staffNames = (clubEvent?.staff || []).map((id) => users.find((u) => u.id === id)?.name || id);
 
   const slides = clubEvent?.images?.map((s) => ({ src: s })) || [];
-  const bookers = useMemo(() => Object.values(clubEvent?.bookers || {}), [clubEvent?.bookers]);
-  const mvp = bookers.find((b) => b.mvp);
-  const yellowList = bookers.filter((b) => b.yellowCard);
-  const redList = bookers.filter((b) => b.redCard);
-  const lateList = bookers.filter((b) => b.late);
-  const totalGoals = bookers.reduce((s, b) => s + b.goals, 0);
-  const totalAssists = bookers.reduce((s, b) => s + b.assists, 0);
-  const aiInsights = useMemo(() => computeAIInsights(clubEvent, bookers, t), [clubEvent, bookers, t]);
+  const attendance = useMemo(() => clubEvent?.attendance || [], [clubEvent?.attendance]);
+  const mvp = attendance.find((p) => p.mvp);
+  const yellowList = attendance.filter((p) => p.yellowCard);
+  const redList = attendance.filter((p) => p.redCard);
+  const lateList = attendance.filter((p) => p.late);
+  const totalGoals = attendance.reduce((s, p) => s + p.goals, 0);
+  const totalAssists = attendance.reduce((s, p) => s + p.assists, 0);
+  const aiInsights = useMemo(
+    () => computeAIInsights(clubEvent, attendance, t),
+    [clubEvent, attendance, t]
+  );
 
   const hasScore = !!clubEvent?.scores;
   const { home, away } = clubEvent?.scores || {};
@@ -357,7 +360,7 @@ export function ClubEventDetailsContent({ clubEvent }) {
     { label: t('label_assists'), value: totalAssists, icon: 'mdi:shoe-cleat', color: '#0C68E9' },
     {
       label: t('word_players'),
-      value: bookers.length,
+      value: attendance.length,
       icon: 'mdi:account-group',
       color: '#61F3F3',
     },
@@ -752,7 +755,7 @@ export function ClubEventDetailsContent({ clubEvent }) {
       >
         {/* Left column */}
         <Stack spacing={3}>
-          <ClubEventPerformanceChart bookers={bookers} />
+          <ClubEventPerformanceChart attendance={attendance} />
           {renderDiscipline}
           {renderGallery}
           {renderNotes}

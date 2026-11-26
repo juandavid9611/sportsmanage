@@ -83,8 +83,9 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
   const { workspaceRole, selectedWorkspace } = useWorkspace();
   const router = useRouter();
   const isAdminOrCoach = workspaceRole === 'admin' || workspaceRole === 'coach';
+  // "Voy": the user's own row answered yes (toCalendarItem `going`).
   const [isParticipating, setIsParticipating] = useState(
-    (currentEvent?.participants && user?.id in currentEvent.participants) || false
+    !!user?.id && (currentEvent?.going || []).some((person) => person.userId === user.id)
   );
   const EventSchema = useMemo(() => getEventSchema(t), [t]);
 
@@ -152,9 +153,8 @@ export function CalendarForm({ currentEvent, colorOptions, onClose }) {
         setIsParticipating(checked);
         await participateClubEvent(`${currentEvent?.id}`, checked, selectedWorkspace?.id, user);
         toast.success(t('label_participate_success'));
-        // Whether this shows up as "called up" on the match's lineup is
-        // derived live from this event's bookers (see MatchesPanel /
-        // LineupForm) — no local copy to keep in sync.
+        // On a competition match the server keeps "Convocado" following the
+        // attendance this sign-up records — no local copy to keep in sync.
       } catch (error) {
         setIsParticipating(!checked);
         console.error(error);

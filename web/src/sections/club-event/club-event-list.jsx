@@ -41,8 +41,9 @@ function MatchRow({ clubEvent }) {
 
   const result = resultOf(clubEvent.scores);
   const cfg = result ? RESULT_CONFIG[result] : null;
-  const bookerCount = Object.keys(clubEvent.bookers || {}).length;
-  const userBooked = user?.sub && Object.keys(clubEvent.bookers || {}).includes(user.sub);
+  const attendanceCount = clubEvent.attendance?.length || 0;
+  const userAttends =
+    !!user?.sub && (clubEvent.attendance || []).some((p) => p.userId === user.sub);
   const startDate = clubEvent.available?.startDate;
 
   return (
@@ -137,18 +138,18 @@ function MatchRow({ clubEvent }) {
           <Iconify
             icon="solar:users-group-rounded-bold"
             width={14}
-            sx={{ color: userBooked ? 'success.main' : 'text.disabled' }}
+            sx={{ color: userAttends ? 'success.main' : 'text.disabled' }}
           />
           <Typography
             variant="caption"
             sx={{
-              color: userBooked ? 'success.main' : 'text.secondary',
-              fontWeight: userBooked ? 700 : 400,
+              color: userAttends ? 'success.main' : 'text.secondary',
+              fontWeight: userAttends ? 700 : 400,
             }}
           >
-            {bookerCount}
+            {attendanceCount}
           </Typography>
-          {userBooked && (
+          {userAttends && (
             <Iconify icon="eva:checkmark-fill" width={12} sx={{ color: 'success.main' }} />
           )}
         </Stack>

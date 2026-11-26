@@ -15,9 +15,10 @@ import Checkbox from '@mui/material/Checkbox';
 import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
 
+import { toParticipationPatch } from 'src/utils/club-event-view';
 import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
 
-import { patchBooker } from 'src/actions/club-events';
+import { patchParticipation } from 'src/actions/club-events';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Iconify } from 'src/components/iconify';
@@ -26,21 +27,23 @@ import { IncrementerButton } from './components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-export function ClubEventDetailsBookers({ clubEventId, bookers: initialBookers }) {
+// "Asistencia y estadísticas": the attendance records of an event (toClubEventView `attendance`), one row per
+// person; every toggle and counter writes ONE field of that person's participation.
+export function ClubEventAttendanceCard({ clubEventId, attendance: initialAttendance }) {
   const { t } = useTranslation();
-  const [bookers, setBookers] = useState(initialBookers);
+  const [attendance, setAttendance] = useState(initialAttendance);
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   // Only admins and coaches edit stats (the API refuses everybody else): players see the numbers read-only.
   const canEdit = canEditStats(workspaceRole);
 
   const handleClick = useCallback(
-    async (booker, field, newValue) => {
+    async (person, field, newValue) => {
       if (!canEdit) return;
       try {
-        await patchBooker(
+        await patchParticipation(
           clubEventId,
-          booker.id,
-          { name: field, value: String(newValue) },
+          person.personId,
+          toParticipationPatch(field, newValue),
           selectedWorkspace?.id
         );
       } catch (error) {
@@ -50,14 +53,16 @@ export function ClubEventDetailsBookers({ clubEventId, bookers: initialBookers }
         console.error(error);
         return;
       }
-      setBookers((prev) => prev.map((b) => (b.id === booker.id ? { ...b, [field]: newValue } : b)));
+      setAttendance((prev) =>
+        prev.map((p) => (p.personId === person.personId ? { ...p, [field]: newValue } : p))
+      );
     },
     [canEdit, clubEventId, selectedWorkspace?.id, t]
   );
 
-  const maxGoals = Math.max(...bookers.map((b) => b.goals), 1);
-  const approved = bookers.filter((b) => b.approved).length;
-  const unapproved = bookers.length - approved;
+  const maxGoals = Math.max(...attendance.map((p) => p.goals), 1);
+  const present = attendance.filter((p) => p.attended).length;
+  const notPresent = attendance.length - present;
 
   return (
     <Card>
@@ -71,20 +76,20 @@ export function ClubEventDetailsBookers({ clubEventId, bookers: initialBookers }
         <Stack direction="row" alignItems="center" spacing={1.5}>
           <Iconify icon="mdi:account-group" width={20} sx={{ color: 'primary.main' }} />
           <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            {t('label_match_roster')}
+            {t('label_attendance_and_stats')}
           </Typography>
         </Stack>
         <Stack direction="row" spacing={1}>
           <Chip
-            label={`${approved} ${t('label_confirmed_plural')}`}
+            label={`${present} ${t('label_confirmed_plural')}`}
             size="small"
             color="success"
             variant="soft"
             sx={{ fontWeight: 700 }}
           />
-          {unapproved > 0 && (
+          {notPresent > 0 && (
             <Chip
-              label={`${unapproved} ${t('label_pending_plural')}`}
+              label={`${notPresent} ${t('label_pending_plural')}`}
               size="small"
               color="warning"
               variant="soft"
@@ -133,13 +138,13 @@ export function ClubEventDetailsBookers({ clubEventId, bookers: initialBookers }
 
       {/* Player rows */}
       <Stack divider={<Divider sx={{ mx: 2.5 }} />}>
-        {bookers.map((booker) => (
+        {attendance.map((person) => (
           <PlayerRow
-            key={booker.id}
-            booker={booker}
+            key={person.personId}
+            person={person}
             maxGoals={maxGoals}
             canEdit={canEdit}
-            onSelected={(field, val) => handleClick(booker, field, val)}
+            onSelected={(field, val) => handleClick(person, field, val)}
           />
         ))}
       </Stack>
@@ -149,9 +154,9 @@ export function ClubEventDetailsBookers({ clubEventId, bookers: initialBookers }
 
 // ── PlayerRow ──────────────────────────────────────────────────────────
 
-function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
+function PlayerRow({ person, maxGoals, canEdit, onSelected }) {
   const { t } = useTranslation();
-  const contribution = booker.goals + booker.assists;
+  const contribution = person.goals + person.assists;
   const maxContrib = maxGoals + 3; // rough scale ceiling
 
   return (
@@ -170,13 +175,12 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
       {/* Avatar */}
       <Box sx={{ position: 'relative' }}>
         <Avatar
-          src={booker.avatarUrl}
-          alt={booker.name}
+          alt={person.name}
           sx={{ width: 36, height: 36, fontSize: '0.85rem', fontWeight: 700 }}
         >
-          {booker.name?.charAt(0)}
+          {person.name?.charAt(0)}
         </Avatar>
-        {booker.mvp && (
+        {person.mvp && (
           <Box
             sx={{
               position: 'absolute',
@@ -201,7 +205,7 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
       {/* Name + contribution bar */}
       <Stack spacing={0.5} sx={{ minWidth: 0 }}>
         <Typography variant="body2" noWrap sx={{ fontWeight: 700, lineHeight: 1 }}>
-          {booker.name}
+          {person.name}
         </Typography>
         <Stack direction="row" alignItems="center" spacing={0.75}>
           <LinearProgress
@@ -214,7 +218,7 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
               bgcolor: (theme) => alpha(theme.palette.grey[500], 0.1),
               '& .MuiLinearProgress-bar': {
                 borderRadius: 2,
-                bgcolor: booker.mvp ? 'warning.main' : 'primary.main',
+                bgcolor: person.mvp ? 'warning.main' : 'primary.main',
               },
             }}
           />
@@ -231,10 +235,10 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
 
       {/* Contribution bar (big) — hidden on small, colspanned visually */}
       <Stack direction="row" alignItems="center" spacing={0.5}>
-        {booker.goals > 0 && (
+        {person.goals > 0 && (
           <Chip
             icon={<Iconify icon="mdi:soccer" width={12} />}
-            label={booker.goals}
+            label={person.goals}
             size="small"
             color="primary"
             variant="soft"
@@ -246,10 +250,10 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
             }}
           />
         )}
-        {booker.assists > 0 && (
+        {person.assists > 0 && (
           <Chip
             icon={<Iconify icon="mdi:shoe-cleat" width={12} />}
-            label={booker.assists}
+            label={person.assists}
             size="small"
             color="warning"
             variant="soft"
@@ -261,7 +265,7 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
             }}
           />
         )}
-        {booker.goals === 0 && booker.assists === 0 && (
+        {person.goals === 0 && person.assists === 0 && (
           <Typography variant="caption" sx={{ color: 'text.disabled' }}>
             —
           </Typography>
@@ -274,22 +278,22 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
           <Iconify icon="mdi:soccer" width={11} sx={{ color: 'primary.main', flexShrink: 0 }} />
           <IncrementerButton
             name="goals"
-            quantity={booker.goals}
-            disabledDecrease={!canEdit || booker.goals <= 0}
-            disabledIncrease={!canEdit || booker.goals >= 20}
-            onIncrease={() => onSelected('goals', booker.goals + 1)}
-            onDecrease={() => onSelected('goals', booker.goals - 1)}
+            quantity={person.goals}
+            disabledDecrease={!canEdit || person.goals <= 0}
+            disabledIncrease={!canEdit || person.goals >= 20}
+            onIncrease={() => onSelected('goals', person.goals + 1)}
+            onDecrease={() => onSelected('goals', person.goals - 1)}
           />
         </Stack>
         <Stack direction="row" alignItems="center" spacing={0.5}>
           <Iconify icon="mdi:shoe-cleat" width={11} sx={{ color: 'warning.main', flexShrink: 0 }} />
           <IncrementerButton
             name="assists"
-            quantity={booker.assists}
-            disabledDecrease={!canEdit || booker.assists <= 0}
-            disabledIncrease={!canEdit || booker.assists >= 20}
-            onIncrease={() => onSelected('assists', booker.assists + 1)}
-            onDecrease={() => onSelected('assists', booker.assists - 1)}
+            quantity={person.assists}
+            disabledDecrease={!canEdit || person.assists <= 0}
+            disabledIncrease={!canEdit || person.assists >= 20}
+            onIncrease={() => onSelected('assists', person.assists + 1)}
+            onDecrease={() => onSelected('assists', person.assists - 1)}
           />
         </Stack>
       </Stack>
@@ -300,11 +304,11 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
           <Checkbox
             size="small"
             color="warning"
-            checked={booker.mvp}
+            checked={person.mvp}
             disabled={!canEdit}
             icon={<Iconify icon="solar:star-outline" width={16} />}
             checkedIcon={<Iconify icon="solar:star-bold" width={16} />}
-            onClick={() => onSelected('mvp', !booker.mvp)}
+            onClick={() => onSelected('mvp', !person.mvp)}
             sx={{ p: 0.5 }}
           />
         </Tooltip>
@@ -312,11 +316,11 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
           <Checkbox
             size="small"
             color="info"
-            checked={booker.late}
+            checked={person.late}
             disabled={!canEdit}
             icon={<Iconify icon="mdi:clock-alert-outline" width={16} />}
             checkedIcon={<Iconify icon="mdi:clock-alert" width={16} />}
-            onClick={() => onSelected('late', !booker.late)}
+            onClick={() => onSelected('late', !person.late)}
             sx={{ p: 0.5 }}
           />
         </Tooltip>
@@ -324,11 +328,11 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
           <Checkbox
             size="small"
             color="warning"
-            checked={booker.yellowCard}
+            checked={person.yellowCard}
             disabled={!canEdit}
             icon={<Iconify icon="mdi:card-outline" width={16} />}
             checkedIcon={<Iconify icon="mdi:card" width={16} />}
-            onClick={() => onSelected('yellowCard', !booker.yellowCard)}
+            onClick={() => onSelected('yellowCard', !person.yellowCard)}
             sx={{ p: 0.5 }}
           />
         </Tooltip>
@@ -336,11 +340,11 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
           <Checkbox
             size="small"
             color="error"
-            checked={booker.redCard}
+            checked={person.redCard}
             disabled={!canEdit}
             icon={<Iconify icon="mdi:card-remove-outline" width={16} />}
             checkedIcon={<Iconify icon="mdi:card-remove" width={16} />}
-            onClick={() => onSelected('redCard', !booker.redCard)}
+            onClick={() => onSelected('redCard', !person.redCard)}
             sx={{ p: 0.5 }}
           />
         </Tooltip>
@@ -350,13 +354,13 @@ function PlayerRow({ booker, maxGoals, canEdit, onSelected }) {
       <Button
         size="small"
         disabled={!canEdit}
-        variant={booker.approved ? 'soft' : 'outlined'}
-        color={booker.approved ? 'success' : 'inherit'}
-        startIcon={booker.approved ? <Iconify icon="eva:checkmark-fill" width={14} /> : null}
-        onClick={() => onSelected('approved', !booker.approved)}
+        variant={person.attended ? 'soft' : 'outlined'}
+        color={person.attended ? 'success' : 'inherit'}
+        startIcon={person.attended ? <Iconify icon="eva:checkmark-fill" width={14} /> : null}
+        onClick={() => onSelected('attended', !person.attended)}
         sx={{ fontSize: '0.7rem', fontWeight: 700, minWidth: 0, px: 1.25, py: 0.5 }}
       >
-        {booker.approved ? t('label_confirmed_abbr') : t('label_approve')}
+        {person.attended ? t('label_confirmed_abbr') : t('label_approve')}
       </Button>
     </Box>
   );

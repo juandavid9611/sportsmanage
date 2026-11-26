@@ -21,33 +21,27 @@ import DialogActions from '@mui/material/DialogActions';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 
+import { competitionRemovalMessageKey } from 'src/utils/club-event-view';
 import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
-import {
-  toLineup,
-  calledUpSyncPlan,
-  competitionRemovalMessageKey,
-} from 'src/utils/club-event-view';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import {
-  saveLineup,
-  setCalledUp,
-  removeFromCompetition,
-  createCompetitionMatch,
-} from 'src/actions/club-events';
+import { saveLineup, removeFromCompetition, createCompetitionMatch } from 'src/actions/club-events';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
-// A match IS a club event (`/events`, with `competition_id`): a player's real
-// sign-up/withdrawal is a booker of the match itself (the same system that
-// powers Entrenamientos attendance), so "Convocado" follows `match.bookers`.
+// A match IS a club event (`/events`, with `competition_id`): the call-up is
+// part of each person's participation (the rows of `match.lineup`). The API
+// keeps "Convocado" following a rostered player's attendance (the same
+// system that powers Entrenamientos attendance); a match is "Registrada"
+// once a coach saves the call-up (`lineup_saved_at`).
 
 // ----------------------------------------------------------------------
 
+// Stored codes (`lineup_status`) and their labels.
 const POSITION_OPTIONS = [
-  { value: 'titular', label: 'Titular' },
-  { value: 'suplente', label: 'Suplente' },
+  { value: 'starter', label: 'Titular' },
+  { value: 'sub', label: 'Suplente' },
 ];
 
 function fmtFecha(dateStr) {
@@ -71,7 +65,7 @@ export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
     }
   };
 
-  const registradas = matches.filter((m) => !!m.lineup).length;
+  const registradas = matches.filter((m) => !!m.lineup?.saved_at).length;
 
   return (
     <Box>
@@ -140,8 +134,7 @@ export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
 }
 
 function MatchRow({ match, roster, expanded, onToggle, onDelete, workspaceId }) {
-  const { lineup } = match;
-  const registrado = !!lineup;
+  const registrado = !!match.lineup?.saved_at;
 
   return (
     <Box
@@ -228,7 +221,7 @@ function EmptyState({ icon, title, description, action }) {
 }
 
 function LineupForm({ match, roster, workspaceId }) {
-  const { id: matchId, lineup: savedLineup, bookers } = match;
+  const { id: matchId, lineup: savedLineup } = match;
   const { t } = useTranslation();
   const { workspaceRole } = useWorkspace();
   // Only admins and coaches manage the call-up (the API refuses the lineup writes to everybody else).
@@ -236,52 +229,13 @@ function LineupForm({ match, roster, workspaceId }) {
   const [rows, setRows] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Re-seed `rows` from the server every time `savedLineup` changes (e.g. a
-  // player signs up for the linked calendar event from another tab) — but
+  // player signs up for the match and the server calls them up) — but
   // only for players the coach hasn't touched *in this unsaved session*, so
   // a background revalidation can't clobber an edit that's still in
   // progress. `dirtyRef` tracks who's been locally edited since the last
   // load/save; it resets when the match changes or a save completes.
   const dirtyRef = useRef(new Set());
   const prevMatchIdRef = useRef(matchId);
-
-  // Keep the persisted lineup's "called up" in sync with who's *really*
-  // signed up on the match event (its bookers: backend-backed, so this is
-  // true regardless of which device the player or the coach are on).
-  // Only touches players with a real account who have a booker — a guest
-  // roster entry, or a real player who never signed up for this event,
-  // stays fully coach-managed via the toggle below.
-  // A refetch can still carry the lineup from before our own write (index lag): the plan compares against the
-  // lineup we just wrote until the cache catches up, and stops after a few writes that did not settle.
-  const syncRef = useRef({ inFlight: false, attempts: 0, written: null });
-  useEffect(() => {
-    const sync = syncRef.current;
-    if (!canEdit || !bookers || sync.inFlight) return;
-    const plan = calledUpSyncPlan({
-      roster,
-      bookers,
-      savedLineup,
-      written: sync.written,
-      attempts: sync.attempts,
-    });
-    sync.written = plan.written;
-    if (!plan.changes.length) {
-      if (!plan.capped) sync.attempts = 0;
-      return;
-    }
-    // One write for every player that changed: separate concurrent writes
-    // would each replace the whole lineup and overwrite one another.
-    sync.inFlight = true;
-    sync.attempts += 1;
-    setCalledUp({ ...match, lineup: plan.base }, plan.changes, workspaceId)
-      .then((saved) => {
-        sync.written = toLineup(saved?.lineup);
-      })
-      .catch((error) => console.error(error))
-      .finally(() => {
-        // setCalledUp resolves after the first revalidation of the cached lists.
-        sync.inFlight = false;
-      });
-  }, [canEdit, bookers, roster, savedLineup, match, workspaceId]);
 
   useEffect(() => {
     if (prevMatchIdRef.current !== matchId) {
@@ -299,7 +253,7 @@ function LineupForm({ match, roster, workspaceId }) {
           return;
         }
         const saved = savedLineup?.entries?.find((e) => e.roster_entry_id === p.id);
-        next[p.id] = saved || { roster_entry_id: p.id, called_up: false, status: '', minutes: 0 };
+        next[p.id] = saved || { roster_entry_id: p.id, called_up: false, lineup_status: '', minutes: 0 };
       });
       return next;
     });
@@ -313,7 +267,7 @@ function LineupForm({ match, roster, workspaceId }) {
   const handleSave = async () => {
     if (!canEdit) return;
     const values = Object.values(rows);
-    if (values.some((r) => r.called_up && !r.status)) {
+    if (values.some((r) => r.called_up && !r.lineup_status)) {
       toast.error('Todo jugador convocado necesita Estado (Titular/Suplente)');
       return;
     }
@@ -335,7 +289,7 @@ function LineupForm({ match, roster, workspaceId }) {
     <Box>
       <Stack spacing={1}>
         {roster.map((p) => {
-          const row = rows[p.id] || { called_up: false, status: '', minutes: 0 };
+          const row = rows[p.id] || { called_up: false, lineup_status: '', minutes: 0 };
           const calledUp = !!row.called_up;
           return (
             <Stack
@@ -372,7 +326,7 @@ function LineupForm({ match, roster, workspaceId }) {
                       onChange={(e) =>
                         updateRow(p.id, {
                           called_up: e.target.checked,
-                          ...(!e.target.checked && { status: '', minutes: 0 }),
+                          ...(!e.target.checked && { lineup_status: '', minutes: 0 }),
                         })
                       }
                     />
@@ -384,9 +338,9 @@ function LineupForm({ match, roster, workspaceId }) {
                   select
                   size="small"
                   label="Estado"
-                  value={row.status || ''}
+                  value={row.lineup_status || ''}
                   disabled={!canEdit || !calledUp}
-                  onChange={(e) => updateRow(p.id, { status: e.target.value })}
+                  onChange={(e) => updateRow(p.id, { lineup_status: e.target.value })}
                   sx={{ flex: { xs: 1, sm: 'none' }, width: { sm: 140 } }}
                 >
                   <MenuItem value="">—</MenuItem>
