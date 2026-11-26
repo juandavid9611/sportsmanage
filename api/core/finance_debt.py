@@ -9,8 +9,19 @@ def _dec(value: Any) -> Decimal:
     return value if isinstance(value, Decimal) else Decimal(str(value or 0))
 
 
+def _status(row: dict[str, Any]) -> Any:
+    return getattr(row.get("payment_status"), "value", row.get("payment_status"))
+
+
+def paid_amount(row: dict[str, Any]) -> Decimal:
+    """paid_amount of a stored row; rows that predate installments: paid => total, anything else => 0."""
+    if row.get("paid_amount") is not None:
+        return _dec(row["paid_amount"])
+    return _dec(row.get("user_price")) if _status(row) == "paid" else Decimal("0")
+
+
 def outstanding(row: dict[str, Any]) -> Decimal:
-    status = getattr(row.get("payment_status"), "value", row.get("payment_status"))
+    status = _status(row)
     if status not in OPEN_STATES:
         return Decimal("0")
     return max(Decimal("0"), _dec(row.get("user_price")) - _dec(row.get("paid_amount")))

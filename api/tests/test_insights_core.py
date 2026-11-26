@@ -4,7 +4,7 @@ import pytest
 
 from core.insights import (
     Scope, ScopeError, player_competitive, player_training, resolve_scope, team_competitive, team_training,
-    event_kind, event_start, window_events,
+    event_kind, event_start, window_events, competition_records, training_load,
 )
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
@@ -267,3 +267,111 @@ def test_team_training_members_without_sessions_are_left_out_of_average_and_rank
     assert cards["attendance_summary"]["stats"] == {"sessionsTotal": 1, "membersTracked": 1, "averageAttendancePct": 0}
     assert [r["userId"] for r in cards["lowest_attendance"]["rows"]] == ["u1"]
     assert [r["userId"] for r in cards["highest_attendance"]["rows"]] == ["u1"]
+
+
+# ── competition_records / training_load (A2a) ──
+def cmatch(tid, comp, home, away, days_ago=3, **kw):
+    t = event(tid, "match", days_ago, scores={"home": home, "away": away})
+    if comp is not None:
+        t["competition_id"] = comp
+    t.update(kw)
+    return t
+
+
+COMPS = {"c1": {"name": "Liga"}, "c2": "Copa"}
+
+
+def test_competition_records_counts_wins_draws_losses_and_goals_per_competition():
+    got = competition_records(
+        [cmatch("a", "c1", 3, 1), cmatch("b", "c1", 2, 2), cmatch("c", "c1", 0, 1), cmatch("d", "c2", 5, 0)], COMPS)
+    assert got == [
+        {"competitionId": "c1", "name": "Liga", "played": 3, "wins": 1, "draws": 1, "losses": 1,
+         "goalsFor": 5, "goalsAgainst": 4},
+        {"competitionId": "c2", "name": "Copa", "played": 1, "wins": 1, "draws": 0, "losses": 0,
+         "goalsFor": 5, "goalsAgainst": 0},
+    ]
+
+
+def test_competition_records_unknown_competition_has_empty_name():
+    got = competition_records([cmatch("a", "zz", 1, 0)], COMPS)
+    assert got == [{"competitionId": "zz", "name": "", "played": 1, "wins": 1, "draws": 0, "losses": 0,
+                    "goalsFor": 1, "goalsAgainst": 0}]
+
+
+def test_competition_records_ignores_events_without_competition_and_without_scores():
+    unscored = event("u", "match", scores=None)
+    unscored["competition_id"] = "c1"
+    got = competition_records([cmatch("a", None, 1, 0), cmatch("b", "", 1, 0), unscored, cmatch("c", "c1", 1, 0)], COMPS)
+    assert [(r["competitionId"], r["played"]) for r in got] == [("c1", 1)]
+
+
+def test_competition_records_future_matches_are_not_played_when_now_is_given():
+    events = [cmatch("a", "c1", 1, 0), cmatch("f", "c1", 4, 4, days_ago=-2)]
+    got = competition_records(events, COMPS, now=NOW)
+    assert got[0]["played"] == 1 and got[0]["goalsFor"] == 1 and got[0]["draws"] == 0
+
+
+def test_competition_records_a_past_zero_zero_is_a_draw_and_friendlies_count():
+    friendly = cmatch("a", "c1", 0, 0, friendly=True)
+    got = competition_records([friendly], COMPS)
+    assert (got[0]["played"], got[0]["draws"], got[0]["goalsFor"]) == (1, 1, 0)
+
+
+def test_competition_records_empty_inputs():
+    assert competition_records([], COMPS) == []
+    assert competition_records([cmatch("a", "c1", 1, 0)], {})[0]["name"] == ""
+
+
+def test_competition_records_order_is_most_played_then_name_then_id():
+    events = [cmatch("1", "c3", 1, 0), cmatch("2", "c2", 1, 0), cmatch("3", "c1", 1, 0), cmatch("4", "c1", 1, 0),
+              cmatch("5", "z9", 1, 0), cmatch("6", "a9", 1, 0)]
+    comps = {"c1": "Liga", "c2": "Copa", "c3": "Copa"}
+    assert [r["competitionId"] for r in competition_records(events, comps)] == ["c1", "a9", "z9", "c2", "c3"]
+    assert competition_records(events, comps) == competition_records(list(reversed(events)), comps)
+
+
+def test_competition_records_totals_agree_with_team_record_card():
+    events = [cmatch("a", "c1", 3, 1), cmatch("b", "c1", 2, 2), cmatch("c", "c2", 0, 1), cmatch("d", "c2", 0, 0)]
+    stats = team_competitive(events, [])[0]["stats"]
+    got = competition_records(events, COMPS)
+    for key, card_key in (("played", "played"), ("wins", "wins"), ("draws", "draws"), ("losses", "losses"),
+                          ("goalsFor", "goalsFor"), ("goalsAgainst", "goalsAgainst")):
+        assert sum(r[key] for r in got) == stats[card_key]
+
+
+WS = {"w1": {"name": "Sub 15"}, "w2": "Sub 17", "w3": "Sub 20"}
+
+
+def tr(tid, group):
+    return event(tid, "training", group=group)
+
+
+def test_training_load_counts_sessions_and_per_week_with_one_decimal():
+    events = [tr(str(i), "w1") for i in range(5)] + [tr("x", "w2")]
+    got = training_load(events, WS, 28)
+    assert got[0] == {"workspaceId": "w1", "name": "Sub 15", "sessions": 5, "perWeek": 1.2}
+    assert got[1] == {"workspaceId": "w2", "name": "Sub 17", "sessions": 1, "perWeek": 0.2}
+
+
+def test_training_load_lists_workspaces_without_sessions_with_zero():
+    got = training_load([tr("a", "w1")], WS, 7)
+    assert [(r["workspaceId"], r["sessions"], r["perWeek"]) for r in got] == [
+        ("w1", 1, 1.0), ("w2", 0, 0.0), ("w3", 0, 0.0)]
+
+
+def test_training_load_unknown_workspace_name_is_empty():
+    got = training_load([tr("a", "ghost")], {}, 14)
+    assert got == [{"workspaceId": "ghost", "name": "", "sessions": 1, "perWeek": 0.5}]
+
+
+def test_training_load_zero_or_negative_days_never_divides_by_zero():
+    for days in (0, -5):
+        got = training_load([tr("a", "w1")], WS, days)
+        assert got[0]["sessions"] == 1 and got[0]["perWeek"] == 0.0
+
+
+def test_training_load_empty_inputs_and_deterministic_order():
+    assert training_load([], {}, 30) == []
+    events = [tr("1", "w2"), tr("2", "w3"), tr("3", "w3")]
+    assert [r["workspaceId"] for r in training_load(events, WS, 30)] == ["w3", "w2", "w1"]
+    assert training_load(events, WS, 30) == training_load(list(reversed(events)), WS, 30)
