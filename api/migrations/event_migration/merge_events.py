@@ -12,7 +12,8 @@ writes are frozen. A is written only if neither event changed since it was read 
 repointed next, B is deleted last only if it did not change meanwhile: a conflict exits 1 and a rerun completes
 the merge (every step is idempotent). A rerun keeps A's entries where both have one: a change made to B in between
 is not carried over for those keys. A competition match never ends in another workspace than the side that held it
-(exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
+(exit 2). Only correct AFTER the participation fold (one row per person, no `lineup#` rows): an event that still has
+an old mirror row (`lineup#...` or `source`) is refused (exit 2). Writes ClubEvent and Participation: needs the owner's OK. Dry run by default.
 
 Usage:
     python -m migrations.event_migration.merge_events --env prod --keep A --absorb B --i-have-owner-ok [--execute]
@@ -83,6 +84,22 @@ def _unchanged(event: dict, placeholder: str) -> tuple[str, dict]:
     return f"updated_at = {placeholder}", {placeholder: event["updated_at"]}
 
 
+def _unfolded_rows(table_name: str, event_ids) -> list[str]:
+    """The ids of old mirror rows (`lineup#...` or with `source`) of the events: the repo's reads hide them."""
+    from boto3.dynamodb.conditions import Key
+    out = []
+    for event_id in event_ids:
+        kwargs = {"IndexName": "event_index", "KeyConditionExpression": Key("event_id").eq(event_id)}
+        while True:
+            resp = common.table(table_name).query(**kwargs)
+            out += [r["id"] for r in resp.get("Items", [])
+                    if str(r.get("id", "")).startswith("lineup#") or "source" in r]
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    return sorted(out)
+
+
 def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool = False,
         now: str | None = None) -> int:
     if not owner_ok:
@@ -110,6 +127,10 @@ def run(env: str, keep_id: str, absorb_id: str, *, owner_ok: bool, execute: bool
     from repositories.participation_repo_ddb import ParticipationRepo
     repo = ParticipationRepo()
     account_id = keep["account_id"]
+    unfolded = _unfolded_rows(names["Participation"], (keep_id, absorb_id))
+    if unfolded:
+        print(f"ABORT: run the participation fold first; these old mirror rows remain: {unfolded}")
+        return common.EXIT_ENV
     rows = repo.list_by_event(absorb_id, account_id)
     now = now or datetime.now(timezone.utc).isoformat()
     item = merged(keep, absorb, now)

@@ -479,18 +479,27 @@ def test_merge_repoints_every_kind_of_row_to_the_kept_event(db):
          "name": "Invitado", "roster_entry_id": "r2", "called_up": True, "lineup_status": "sub", "minutes": 10,
          "updated_at": NOW},
     ]
-    old_call_up = {"id": "lineup#m9#r1", "source": "lineup", "account_id": "acc1", "event_id": "t2", "user_id": "u1"}
-    for item in b_rows + [old_call_up]:
+    for item in b_rows:
         parts.put_item(Item=item)
     assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 0
     stored = {i["id"]: i for i in parts.scan()["Items"]}
-    assert set(stored) == {"t1#u2", "t1#u3", "t1#guest#r2", "lineup#m9#r1"}  # the old call-up row is never read
+    assert set(stored) == {"t1#u2", "t1#u3", "t1#guest#r2"}
     assert stored["t1#u2"]["rsvp"] == "yes" and stored["t1#u2"]["attended"] is True and stored["t1#u2"]["goals"] == 2
     assert stored["t1#u2"]["event_id"] == "t1" and stored["t1#u2"]["updated_at"] == LATER
     assert stored["t1#u2"]["workspace_id"] == club_events(db)["t1"]["workspace_id"]
     assert "calendar_event_id" not in stored["t1#u2"]
     guest = stored["t1#guest#r2"]
     assert guest["guest"] is True and guest["roster_entry_id"] == "r2" and guest["lineup_status"] == "sub"
+
+
+def test_merge_refuses_before_the_participation_fold(db, capsys):
+    migrate_events.run("prod", execute=True, now=NOW)
+    parts = db.Table("test-Participation")
+    parts.put_item(Item={"id": "lineup#m9#r1", "source": "lineup", "account_id": "acc1", "event_id": "t2",
+                         "user_id": "u1"})
+    before = club_events(db)
+    assert merge_events.run("prod", "t1", "t2", owner_ok=True, execute=True, now=LATER) == 2
+    assert "lineup#m9#r1" in capsys.readouterr().out and club_events(db) == before
 
 
 def test_merge_refuses_and_lists_a_person_with_a_row_on_both_events(db, capsys):
