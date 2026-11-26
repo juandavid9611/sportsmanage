@@ -14,7 +14,8 @@
                            `participation_summary`, `lineup_saved_at`) are not compared. With --plan <plan.json> (the
                            frozen dry run of step 5) the ONLY other differences ignored are the ones the dry run
                            listed: the D8 decisions (one copy of each stat: the decided side), the `name_mismatch`
-                           sign-up names, the `orphan_lineup_entry` and `non_dict_booker` entries the fold drops.
+                           sign-up names, the `attendance_id_mismatch` entry ids, the
+                           `orphan_lineup_entry` and `non_dict_booker` entries the fold drops.
                            Every sampled event's GET /events/{id}/participations must agree with its old-wire maps.
                            --accept-public-overview-change accepts a different public overview (P1 fixes its event
                            projection, commit 7ce26ae: the overview was empty before).
@@ -189,6 +190,7 @@ class DryRun:
         self.decisions = plan.get("decisions") or {}
         notes = plan.get("notes") or {}
         self.name_mismatch = set(notes.get("name_mismatch", []))
+        self.id_mismatch = set(notes.get("attendance_id_mismatch", []))
         self.non_dict = set(notes.get("non_dict_booker", []))
         self.orphan_entries = set(notes.get("orphan_lineup_entry", []))
         self.given = bool(plan)
@@ -220,6 +222,9 @@ def normalize_event(view: Any, dry: DryRun, before: bool) -> Any:
         if before:
             bookers = {u: e for u, e in bookers.items() if f"{event_id}#{u}" not in dry.non_dict}
         bookers = {u: _normal_entry(e) for u, e in bookers.items()}
+        for u, e in bookers.items():  # the dry run listed an entry whose id is not its user id: compat renders the id
+            if f"{event_id}#{u}" in dry.id_mismatch and isinstance(e, dict):
+                e.pop("id", None)
         view["bookers"] = bookers
     if isinstance(participants, dict):
         view["participants"] = {u: ("<name>" if f"{event_id}#{u}" in dry.name_mismatch else (n or ""))

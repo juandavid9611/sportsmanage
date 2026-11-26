@@ -231,3 +231,12 @@ def test_snapshot_reads_both_months_and_the_participations(api):
         assert key in taken, key
     assert taken["events:ws1"]["status"] == 200 and taken[f"participations:{event['id']}"]["status"] == 200
     assert "participations" not in taken["events:ws1"]["body"][0]  # no include: the old wire
+
+
+def test_an_attendance_id_the_dry_run_listed_is_not_compared():
+    before = reads(BEFORE_MATCH)
+    for body in (before["event:e1"]["body"], before["events:ws1"]["body"][0]):
+        body["bookers"]["u1"]["id"] = "Ana"
+    plan = {**PLAN, "notes": {**PLAN["notes"], "attendance_id_mismatch": ["e1#u1"]}}
+    assert verify.compare(before, reads(AFTER_MATCH), verify.DryRun(plan)) == []
+    assert "event:e1: /bookers/u1/id" in verify.compare(before, reads(AFTER_MATCH), verify.DryRun(PLAN))

@@ -23,7 +23,8 @@ from typing import Any, Iterable
 
 from migrations.participation_fold.common import to_plain
 from migrations.participation_fold.legacy_rows import (
-    LINEUP_SOURCE, STAT_FIELDS, STATUS, _int, booker_core, guest_user_id, participation_core,
+    LINEUP_SOURCE, STAT_FIELDS, STATUS, _core, _int, booker_core, guest_user_id, participation_core,
+    plan_lineup_rows,
 )
 
 # Every attribute the fold decides on a row (the unified row of section 2, without the timestamps).
@@ -36,7 +37,7 @@ RETIRED_FIELDS = ("source", "club_match_id", "competition_id")
 DECISION_SIDES = ("booker", "lineup")  # D8: the attendance (Reportes) value or the lineup (Convocatoria) value
 NOTE_KINDS = (
     "name_mismatch", "non_dict_booker", "booker_without_details", "orphan_lineup_entry", "orphan_row", "stale_row",
-    "duplicate_person", "booker_row_drift", "malformed_map", "event_without_account", "account_mismatch",
+    "duplicate_person", "booker_row_drift", "lineup_row_drift", "attendance_id_mismatch", "malformed_map", "event_without_account", "account_mismatch",
     "unused_decision",
 )
 COUNT_KINDS = ("rsvp_only", "booker_only", "rsvp_and_booker", "lineup_merged_into_booker",
@@ -128,6 +129,8 @@ def _event_rows(item: dict[str, Any], roster_by_id: dict[str, dict], decisions: 
             notes["non_dict_booker"].append(row_id(event_id, user_id))
             continue
         attendance[user_id] = entry
+        if entry.get("id") != user_id:  # the old web keys its attendance grid by it; compat renders the user id
+            notes["attendance_id_mismatch"].append(row_id(event_id, user_id))
         target = row(user_id)
         target.update(booker_core(entry))
         target["rsvp"] = "yes" if user_id in participants else "no"
@@ -199,6 +202,19 @@ def _diff(target: dict[str, Any], stored: dict[str, Any]) -> tuple[dict[str, Any
     return sets, removes
 
 
+def mirrored_lineup(event: dict[str, Any], roster_by_id: dict[str, dict]) -> dict[str, dict[str, Any]]:
+    """The `lineup#` rows the old mirror derived from the event's lineup map, by id (legacy_rows.plan_lineup_rows)."""
+    lineup = event.get("lineup") if isinstance(event.get("lineup"), dict) else None
+    if not lineup or not event.get("club_match_id") or not isinstance(lineup.get("entries"), list):
+        return {}
+    match = {"id": event["club_match_id"], "account_id": event.get("account_id"), "lineup": lineup}
+    if event.get("competition_id"):
+        match["tournament_id"] = event["competition_id"]
+    entries = [e for e in lineup["entries"] if isinstance(e, dict)]
+    return {r["id"]: r for r in plan_lineup_rows({**match, "lineup": {**lineup, "entries": entries}}, roster_by_id,
+                                                 event["id"], "")}
+
+
 def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, Any]],
           rows: Iterable[dict[str, Any]], decisions: dict[str, Any] | None, now: str) -> FoldPlan:
     """The fold plan for the whole tables (events and rows as stored, roster entries by id)."""
@@ -242,6 +258,15 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
             continue  # its event is skipped (listed): its rows are left alone
         elif stored.get("source") == LINEUP_SOURCE or str(rid).startswith(f"{LINEUP_SOURCE}#"):
             deletes.append({"id": rid, "account_id": account_id, "reason": "lineup_row"})
+            # The fold deletes it: data only this row holds (it drifted from its lineup map entry) would be lost.
+            expected = mirrored_lineup(owner, roster_by_id).get(rid)
+            if expected is None:
+                notes["lineup_row_drift"].append(f"{rid} fields=['no_lineup_entry']")
+            else:
+                actual = _core(to_plain(stored))
+                drift = [f for f, v in _core(expected).items() if f != "account_id" and actual[f] != v]
+                if drift:
+                    notes["lineup_row_drift"].append(f"{rid} fields={drift}")
         elif rid not in targets:
             notes["stale_row"].append(rid)
             deletes.append({"id": rid, "account_id": account_id, "reason": "stale_row"})
