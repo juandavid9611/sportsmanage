@@ -6,7 +6,6 @@ import { useActiveLink } from 'src/routes/hooks/use-active-link';
 
 import { NavItem } from './nav-item';
 import { navSectionClasses } from '../classes';
-import { isChildPathActive } from '../nav-active';
 import { NavUl, NavLi, NavCollapse } from '../styles';
 
 // ----------------------------------------------------------------------
@@ -14,9 +13,7 @@ import { NavUl, NavLi, NavCollapse } from '../styles';
 export function NavList({ data, render, depth, slotProps, enabledRootRedirect }) {
   const pathname = usePathname();
 
-  // A parent is also active on its children's pages when their paths do not share its prefix.
-  const active =
-    useActiveLink(data.path, !!data.children) || isChildPathActive(data.children, pathname);
+  const active = useActiveLink(data.path, !!data.children);
 
   const [openMenu, setOpenMenu] = useState(active);
 
