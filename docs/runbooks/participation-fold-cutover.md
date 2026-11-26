@@ -130,10 +130,12 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
    Expected: "<fn>: N variables, EVENT_WRITES=None" (or `'on'` when step 0 showed "on") then "done: N or N+1
    variables, EVENT_WRITES='frozen'", exit 0. The exit code decides what happens next, and the env is never
    changed any other way:
-   - exit 2: nothing was written (refused, or AWS rejected the call). Fix the cause (AWS session, profile, region)
-     and run it again.
-   - exit 1 (the map read back differs), 6 (the update was sent but waiting or reading back failed, or the last
-     update Failed), 7 (unexpected) or a traceback: the env MAY BE WRITTEN. Do NOT rerun (a rerun could read a
+   - exit 2: nothing was written: refused before the update, a failure before anything was sent (reading the
+     configuration, no region), or AWS rejected the update itself (InvalidParameterValue, AccessDenied,
+     Validation, NotFound). Fix the cause (AWS session, profile, region) and run it again.
+   - exit 1 (the map read back differs), 6 (the update may have landed: a timeout or connection error, a
+     PreconditionFailed or ResourceConflict after a retry, throttling or another error on the update, or waiting
+     or reading back failed, or the last update Failed), 7 (unexpected) or a traceback: the env MAY BE WRITTEN. Do NOT rerun (a rerun could read a
      damaged map, see EVENT_WRITES as wanted and say "Nothing to change"). Stop and tell the owner with the
      variable names it printed. Restoring the env is the owner's call: an infra deploy (`infra-deploy.yml`, a
      `cdk deploy` of the stack) rewrites the whole map from the stack; compare the variables in the console first.
@@ -165,8 +167,9 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
          --decisions $OUT/decisions.json --execute --function $FN --expect-digest <P> --i-have-owner-ok
 
    Write down the time just before starting it (`date -u +%Y-%m-%dT%H:%M:%SZ`, the "step 7 start" of the
-   rollback). Expected: the dry-run output, then "written: N rows updated or created, M events (lineup_saved_at),
-   K rows deleted" and the last line `done digest=<P>`, in under a minute. Refusals: exit 2 without
+   rollback). Expected: the dry-run output, then "written: N rows updated or created, M events (lineup_saved_at,
+   or rollback marks removed), K rows deleted" (M counts the events that get `lineup_saved_at`; on a re-fold after a
+   rollback it also counts the events whose rollback marks are removed, listed by the dry run's event writes) and the last line `done digest=<P>`, in under a minute. Refusals: exit 2 without
    `--i-have-owner-ok`, exit 4 (the Lambda is not frozen or
    another function was given), exit 2 (that Lambda serves other tables), exit 5 (a pair has no decision), exit 1
    "the plan changed since the dry run" (something wrote between steps 5 and 7: run step 5 again, look at what
@@ -292,8 +295,14 @@ sign-ups vanish on screen) and its writes would land on rows the rerun rebuilds.
 SAME `--since`; never switch modes. Another `--since` is refused (exit 2, nothing written: the events carry the
 mark of the first run), and a rerun that finds rows written after the first run (`app_written_after_partial`)
 refuses (exit 1) unless the owner accepts discarding them (`--discard-app-writes`). The only other way back from a
-half-done rollback is to finish the fold again (steps 5 to 9, which also clear the marks). The run writes every event first (its maps and the mark
-`participation_reversed_since`, with `participation_reversed_at`) and stops before any row when an event write fails ("STOPPED before the rows").
+half-done rollback is to finish the fold again (steps 5 to 9, which also clear the marks; until they are cleared
+the reconcile lists those events as `marks_removed`). The run writes every event first (its maps and the mark
+`participation_reversed_since`, with `participation_reversed_at` = the laptop's clock at that run) and stops before
+any row when an event write fails ("STOPPED before the rows"). A rerun's own row puts are not app writes (they equal
+the old layout); a row the API wrote, or an attendance row it deleted (`<id> (gone)`), after the first run is
+listed as `app_written_after_partial`. The laptop and the Lambda clocks can differ by a few seconds, so an API write
+in those seconds around the first run could be missed; the freeze is what rules that case out (the API cannot
+write while frozen), which is why a half-done rollback is never unfrozen.
 On the rerun a marked event's maps are final: only its rows are finished from them (`maps_final` lists those
 events), so a half-done run cannot read its own old-layout rows as app changes and drop a person or a call-up from
 the maps, which by then are the only copy.
