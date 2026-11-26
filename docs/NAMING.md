@@ -49,24 +49,24 @@ meant a trip: it was the template's name for an event's detail page. Plan: `docs
 | D2 | A new table `ClubEvent` (not the old derived `Event` table; never a logical-id rename). |
 | D3, D4 | Ids are frozen at the migration (old tour id, else `cal_<calendar id>`, else `cm_<match id>`); the legacy calendar and match ids keep resolving through `calendar_index` / `match_index`. |
 | D5 | No dual-write: exports, backups, PITR, a short write freeze (`EVENT_WRITES=frozen`), a create-only copy with a digest-guarded refresh, reconcile and HTTP verification. |
-| D6, D8 | `/events` is the only API after R4; the old `/calendar`, `/tours` and club match routes are legacy adapters until then; linking a calendar event to a match is gone (409). |
+| D6, D8 | `/events` is the only API since R4; the old `/calendar`, `/tours` and club match routes were legacy adapters during R2-R3 and were removed in R4; linking a calendar event to a match is gone. |
 | D7 | `/events` speaks snake_case; `tourGuides` became `staff`. |
 | D9 | The guided-tour onboarding (walktour: `tour_preferences`, `markTourSeen`, `tour_invoice_*` ...) is a different meaning and is NOT renamed. |
 | D10 | Historical docs keep the old term. |
 | D14 | A training's title is always generated ("Entrenamiento <Weekday> <d> de <Month> de <yyyy> - <h:mm AM/PM>", Bogota), never typed; the migration moves a non-generic typed title into an empty description. |
 | D15 | Categories are exactly match, training, friendly, other (Partido, Entrenamiento, Amistoso, Otro); a friendly is a match for every reader; `money` is gone (mapped to other); migrated matches titled "amistoso" become friendlies. |
-| D11, D12, D13 | Dates are ISO UTC (legacy routes render epoch ms); when the old records disagreed, the calendar wins for scheduling (training titles change on screen); new image uploads go under `events/`, old keys stay. |
+| D11, D12, D13 | Dates are ISO UTC (the removed legacy routes rendered epoch ms); when the old records disagreed, the calendar wins for scheduling (training titles change on screen); new image uploads go under `events/`, old keys stay. |
 
 ### What may still say it, and until when
 
 | Until | Paths |
 |---|---|
-| R4 (legacy routes removed) | `api/api/legacy_routes.py`, `api/core/legacy_wire.py`, `api/tests/test_legacy_routes.py`, `api/tests/test_legacy_wire.py`, `api/tests/finance/legacy_wire_capture.py`, `api/tests/finance/test_legacy_routes_auth.py`, `api/tests/fixtures/legacy_wire/**`; web `routes/legacy-paths.js`, `ic-tour.svg` |
-| R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
+| R4 (done 2026-11-25) | nothing left: the API adapters (`/calendar`, `/tours`, club match routes), their tests and golden fixtures, the web redirects of the old `/dashboard/tour/*` pages (`routes/legacy-paths.js`; old links now land on the not-found page) and `ic-tour.svg` are deleted |
+| R5 (old tables dropped) | `api/migrations/event_migration/**`, `api/tests/migrations/**`, `api/tests/fixtures/event_migration/**` (stored rows of the old tables for the migration tests), `api/migrations/archive/**`, `api/tests/test_no_old_tables.py`, the `"Tour"` line of `api/tests/finance/conftest.py`; in infra the `Tour` construct lines of the stack, its env var and output, and the old entries of the dev-seed copy and scrub |
 | forever | historical docs (`docs/superpowers/**`, `docs/plans/**`, `api/docs/**`), this section, `web/src/components/walktour/**`, the guided-tour family (D9), `api/tests/test_no_tour_term.py`, `web/src/utils/no-tour-term.test.js` |
 
 `api/tests/test_no_tour_term.py` enforces this for the API on every test run: it greps every tracked API file with
 `(?i)(?<!walk)(?<!pho)tour(?!nament)` (so `tournament`, `walktour` and `photoUrl` do not count), skips the
 guided-tour stoplist and fails on any other hit outside the allowlist above. Shrink the allowlist at each release.
 `web/src/utils/no-tour-term.test.js` (`node --test`) does the same for the tracked files of `web/src` (names and
-content; allowlist: `routes/legacy-paths.js` until R4, `components/walktour/**`, itself).
+content; allowlist since R4: `components/walktour/**` and itself; the guided-tour stoplist lines are skipped).

@@ -191,3 +191,50 @@ def team_training(training_events: list[dict[str, Any]], rows: Iterable[dict[str
         {"id": "lowest_attendance", "kind": "ranking", "rows": lowest},
         {"id": "highest_attendance", "kind": "ranking", "rows": highest},
     ]
+
+
+def _label(registry: dict[str, Any], key: Any) -> str:
+    """Display name from a registry whose values are either the name or a dict with `name`."""
+    entry = registry.get(key)
+    name = entry.get("name") if isinstance(entry, dict) else entry
+    return name if isinstance(name, str) else ""
+
+
+def competition_records(match_events: Iterable[dict[str, Any]], competitions_by_id: dict[str, Any],
+                        now: datetime | None = None) -> list[dict[str, Any]]:
+    """Played/W/D/L/goals per competition. Same counting as `team_competitive`'s team_record (`_outcome`; the caller
+    already passes past, detailed matches). Only events with a `competition_id` and a recorded `scores` object count;
+    with `now`, events starting after it are skipped too."""
+    acc: dict[str, dict[str, Any]] = {}
+    for event in match_events:
+        comp_id = event.get("competition_id")
+        if not comp_id or not isinstance(event.get("scores"), dict):
+            continue
+        if now is not None:
+            start = event_start(event)
+            if start is not None and start > now:
+                continue
+        outcome, home, away = _outcome(event["scores"])
+        row = acc.setdefault(comp_id, {"competitionId": comp_id, "name": _label(competitions_by_id, comp_id),
+                                       "played": 0, "wins": 0, "draws": 0, "losses": 0, "goalsFor": 0,
+                                       "goalsAgainst": 0})
+        row["played"] += 1
+        row[{"win": "wins", "draw": "draws", "loss": "losses"}[outcome]] += 1
+        row["goalsFor"] += home
+        row["goalsAgainst"] += away
+    return sorted(acc.values(), key=lambda r: (-r["played"], r["name"], r["competitionId"]))
+
+
+def training_load(training_events: Iterable[dict[str, Any]], workspaces_by_id: dict[str, Any],
+                  days: int) -> list[dict[str, Any]]:
+    """Training sessions per workspace over a window of `days` days (events already windowed by the caller).
+    Every known workspace is listed, with 0 when it had none; `perWeek` = sessions / (days / 7), 0.0 if days <= 0."""
+    counts: dict[str, int] = {ws_id: 0 for ws_id in workspaces_by_id}
+    for event in training_events:
+        ws_id = event.get("workspace_id")
+        if ws_id:
+            counts[ws_id] = counts.get(ws_id, 0) + 1
+    weeks = days / 7 if days and days > 0 else 0
+    rows = [{"workspaceId": ws_id, "name": _label(workspaces_by_id, ws_id), "sessions": n,
+             "perWeek": round(n / weeks, 1) if weeks else 0.0} for ws_id, n in counts.items()]
+    return sorted(rows, key=lambda r: (-r["sessions"], r["name"], r["workspaceId"]))

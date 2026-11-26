@@ -23,6 +23,7 @@ import { paths } from 'src/routes/paths';
 
 import { orderBy } from 'src/utils/helper';
 import { fDate } from 'src/utils/format-time';
+import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -144,7 +145,7 @@ export function AttendanceView() {
     workspaceId: selectedWorkspace?.id,
     type: 'training',
   });
-  const isAdminOrCoach = workspaceRole === 'admin' || workspaceRole === 'coach';
+  const isAdminOrCoach = canEditStats(workspaceRole);
 
   const [selectedMonth, setSelectedMonth] = useState(null);
   const [search, setSearch] = useState('');
@@ -249,7 +250,9 @@ export function AttendanceView() {
         );
       } catch (err) {
         setLocalSessions(base);
-        toast.error(t('label_error_updating_attendance'));
+        toast.error(
+          t(isForbiddenError(err) ? 'label_stats_admin_coach_only' : 'label_error_updating_attendance')
+        );
       }
     },
     [localSessions, clubEvents, selectedWorkspace?.id, t]

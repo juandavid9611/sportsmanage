@@ -40,6 +40,13 @@ export const paths = {
       lateArrives: `${ROOTS.DASHBOARD}/analytics/late-arrives`,
     },
     clubTournaments: `${ROOTS.DASHBOARD}/club-tournaments`,
+    // Area landing pages (club accounts; the sidebar links them only with VITE_NAV_PILLARS on).
+    areas: {
+      sports: `${ROOTS.DASHBOARD}/deportiva`,
+      competition: `${ROOTS.DASHBOARD}/deportiva/competencia`,
+      admin: `${ROOTS.DASHBOARD}/administrativa`,
+      finance: `${ROOTS.DASHBOARD}/financiera`,
+    },
     calendar: `${ROOTS.DASHBOARD}/calendar`,
     // Club events (trainings, matches, other): the list shows the matches; details and edit any event.
     events: {

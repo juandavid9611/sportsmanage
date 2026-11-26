@@ -32,4 +32,9 @@ export const CONFIG = {
   },
   onesignalAppId: import.meta.env.VITE_ONESIGNAL_APP_ID ?? '',
   onesignalSafariWebId: import.meta.env.VITE_ONESIGNAL_SAFARI_WEB_ID ?? '',
+  /**
+   * Club sidebar grouped by areas ('on' | 'off', default 'off'). A browser can override it with
+   * localStorage.navPillars = 'on' | 'off' (see layouts/nav-areas.js::isAreaNavEnabled).
+   */
+  navAreas: import.meta.env.VITE_NAV_PILLARS ?? 'off',
 };

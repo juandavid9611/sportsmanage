@@ -179,8 +179,7 @@ America/Bogota), `all_day`, `location`, `description`, `color`, `participants` (
 **Details marker.** `has_details` (stored, on the wire, never in a body) says whether the event has what the old
 details record held (bookers, results, images): the copy sets it when the old group had one; events created on
 the calendar or as details have it; a competition match created off the calendar does not, until it is put on the
-calendar. RSVP writes bookers, the readers count the event and the legacy details routes list it only when it is
-True; the id never decides.
+calendar. RSVP writes bookers and the readers count the event only when it is True; the id never decides.
 
 **Ids (D3, D4).** Migrated events keep the id the read model used (the old details id, else `cal_<calendar id>`,
 else `cm_<match id>`); new events get a uuid4 hex. `calendar_event_id` is the legacy calendar id (an event created
@@ -213,15 +212,10 @@ after (booker rows `{event_id}#{user_id}`) and `EventLineupSync` for match event
 the request). Deleting a competition takes its matches out of it (an event on the calendar stays; the others are
 deleted); removing a roster entry strips it from the lineups.
 
-**Legacy categories.** The legacy routes map the old `money` to `other` on the way in, and render a `friendly`
-as `match` on the way out (the old web bundle has no friendly), including the `tour_type` filter.
-
-**Legacy routes (until R4).** `api/api/legacy_routes.py` and `api/core/legacy_wire.py` serve the old `/calendar`,
-the old details routes and `/club-tournaments/{id}/matches*` from the same Events, with the old paths, bodies,
-permissions and status codes (`deprecated=True`, an INFO log `deprecated route used` with the route template and the
-account id). Linking a calendar event to a match on update answers 409 (D8). They are deleted in R4, once the web
-(R3) has used `/events` for 48 hours with no deprecated call logged. The owner-visible differences are listed in the
-R2 PR and tested by `tests/test_legacy_routes.py` against golden fixtures captured from the retired code.
+**Legacy routes (removed in R4).** The old calendar, details and `/club-tournaments/{id}/matches*` routes were
+served from the same Events by adapters during R2-R3 and are gone: `/events` is the only event API. Old ids still
+resolve through `/events/{id}` (D4). A stored legacy category (`money`, unknown) is normalized to `other` by the
+next write.
 
 **Migration package** (`api/migrations/event_migration/`, deleted in R5): `export_tables.py` (PITR check, backups,
 export), `migrate_events.py` (dry run, create-only `--execute`, `--refresh` preview, `--execute --refresh
@@ -255,9 +249,9 @@ from the main checkout with the table names exported in the shell.
 
 `GET /insights/{pillar}` (`api/api/insights.py`, `InsightsService` in
 `services/insights_service.py`, pure card functions in `core/insights.py`) returns
-role-shaped cards for one pillar. It is read-only. Pillars available: `competitive`
-and `training`. `financial` is not available yet: any unknown pillar, `financial`
-included, answers 404.
+role-shaped cards for one pillar. It is read-only. Pillars available: `competitive`,
+`training` and `financial` (its own service, see "Financial pillar" below); any
+other pillar answers 404.
 
 **Parameters:** `workspace_id` (optional) and `days` (default 90, 7 to 365). The
 route gate accepts `admin`, `coach` and `user`; any other account role (for
@@ -321,6 +315,87 @@ Rankings include ex-members who still have rows in the matches, and the service
 `Event.bookers`. If the mirror drifts (see `reconcile_participation.py`), the
 insights will differ from the event screens until the reconcile is run.
 
+#### Financial pillar
+
+`GET /insights/financial` is served by `FinancialInsightsService`
+(`services/financial_insights_service.py`, pure rules in `core/financial_insights.py`).
+It does not read Participation: the router dispatches it before the Participation
+503 check, and it answers 503 only when `get_financial_insights_service` cannot be
+built. Same gate (`admin|coach|user`) and the CLUB_ONLY soft guard; on top of it the
+service reads the account and refuses (403) a missing account, a tournament account or
+an unknown product even when `PRODUCT_ENFORCEMENT=warn` lets the guard pass, as the hard
+`ClubFinanceAdminChecker` of the finance routes does (no stored product counts as club).
+Any other error inside the service is a 500 whose log carries the exception type and
+frames, never its message.
+
+**Parameters:** `period` (`YYYY-MM`, default the current month in America/Bogota;
+anything else is 422 from the route pattern), `workspace_id` (optional, narrows), `days`
+accepted and ignored for this pillar but still validated (7 to 365, else 422).
+
+**Scope (`resolve_financial_scope`, memberships from DynamoDB only):** `finance:manage`
+(`core/capabilities.capabilities_for` on the account's real product: any ACTIVE
+workspace admin of a club) ->
+`account`, the whole club; any other active member (coach included) -> `self`, only
+their own charges; no active membership -> 403. For an admin, `workspace_id` narrows
+the per-category cards (charges by `user_group`, expenses by `workspace_id`) and the
+club-wide cards (`budget`, `month_balance`, `cash`) are omitted
+(`scope.clubWideOmitted: true`). For a player, `workspace_id` must be one of their
+workspaces (else 403) and keeps only that workspace's charges.
+
+**Response:** `pillar`, `scope` (`kind` `self` or `account`, `workspaceIds`,
+`clubWideOmitted`), `period`, `currency` (account `settings.currency`, default COP),
+`generatedAt`, `cards`. Money is a plain number (int when integral). Cards:
+
+| Scope | Card id (kind) | Fields |
+| --- | --- | --- |
+| self | `my_payments` (stats) | `outstanding`, `openCharges`, `overdueCharges`, `overdueAmount`, `nextDueDate` (YYYY-MM-DD or null), `nextDueAmount` (or null) |
+| account | `collection` (stats) | `billed`, `collected`, `pending`, `charges`, `paidFull`, `collectionPct` |
+| account | `receivables` (stats) | `outstanding`, `overdueAmount`, `overdueCharges`, `openCharges`, `debtors` |
+| account | `top_debtors` (ranking, top 5) | rows `userId`, `name`, `outstanding`, `hasOverdue` (never the e-mail) |
+| account, club-wide | `budget` (stats) | `budgeted`, `spentInBudget`, `outOfBudget`, `outOfBudgetCount`, `spentAll`, `remaining`, `progressPct`, `over` |
+| account, club-wide | `month_balance` (stats) | `expected`, `actual` |
+| account, club-wide | `cash` (list) | stats `total`; rows `id`, `name`, `balance` (active bank accounts, by name) |
+| account | `expenses_pending` (stats) | `pendingApprovalCount`, `pendingApprovalAmount`, `approvedUnpaidCount`, `approvedUnpaidAmount` |
+
+**Rules (reused, not re-implemented):** debt and open states from `core/finance_debt`
+(`outstanding`, `debt_by_user`); paid = `finance_debt.paid_amount` (legacy paid rows
+count in full); `billed` and debt use the stored `user_price`, which the overdue job
+raises to the `overdue_price` once a charge goes overdue (`original_amount` keeps the
+first price), so an overdue surcharge is included; a charge's month = due date, else
+creation date (same as
+`GET /payment_requests/club?month=`); `collection` skips `canceled`; an expense's month
+is its `expense_date` (as `GET /expenses?month=`), `rechazado` never counts, and an
+expense is in budget when it links a budget item with a positive quantity that month
+(lines from `core/budget_model.monthly_budget`); percentages follow the web's
+`progressPercent` (0 to 100, a zero base with something on it is 100), rounded half up;
+`month_balance` = billed - budgeted and collected - everything spent; `expenses_pending`
+is all time (`pendiente`, and `aprobado` with `paid_amount < total_amount`, by the
+remainder). Parity tests copy the fixtures of the web's `income-budget.test.js` and
+`budget-logic.test.js`.
+
+**Sources:** both scopes read the account once (`AccountService.get`: product and
+currency) and the caller's memberships (`get_user_account_memberships`, keyed by user
+and account). Self: `PaymentRequestsRepo.list_by_user`, keyed by `user_id` on
+`user_index` (not by account): the account is a server-side filter AND re-checked on
+every row, with the user id. When `user_index` is missing it reads the account's rows
+from `account_id_index` (paginated, never a table scan) and filters by user in Python;
+the WARNING is logged once per process. Account: `list_all` (`account_id_index`, keyed by
+account), `ExpenseRepo.list_filtered(account, workspace)` once (`account_id_index`), and
+when not narrowed `BudgetItemRepo.list_by_account` (`account_id_index`),
+`BudgetQuantityRepo.list_for_month` (`account_month_index`) and
+`BankAccountService.list_accounts(active_only=True)` (`account_id_index`, then two reads
+per ACTIVE bank account, by bank account id and filtered by account). Charges and
+expenses are also re-checked per row against the account (and the narrowed workspace)
+in the service; budget items, quantities and bank accounts are trusted to the
+account-keyed index queries. No Cognito call.
+
+**Cost and limits:** one INFO line `financial insights scope=<kind> rows=<n> ms=<t>`
+(no PII). Target p95 under 1.5 s for an admin and 300 ms for a player. Out of v1:
+finance tournaments, monthly trends, the per-concept breakdown, the tournament
+product, a coach's view of their team's debts. `user_index`
+is sparse on `created_time`: a charge stored without it would not appear in a
+player's card (every current write path sets it).
+
 ### Charge subject (step 4)
 
 Every charge (a `PaymentRequest` row) records what the money is for. The logic is
@@ -340,12 +415,16 @@ subject, then `order_id`, then `manual`.
 Three attributes are stored: `subject_type`, `subject_id` and `subject_key`
 (`"{type}#{id}"`, absent for `manual`). The sparse GSI `subject_index` is keyed on
 `subject_key`; `PaymentRequestsRepo.list_by_subject` reads it (tenant checked per
-row). `tournament_id` and `tournament_id_index` are still written and still the
-ones read by the finance tournament screens. `update()` moves `subject_key` in the
-same write as a relink or unlink.
+row). `tournament_id` is still written (the account-GSI fallback and the
+tournaments-list totals filter on it); `tournament_id_index` is no longer read
+(dropped in R5). `update()` moves `subject_key` in the same write as a relink or
+unlink.
 
-`CHARGE_SUBJECT_WRITES=off` stops writing the subject (unset or any other value
-means on); afterwards run `reconcile_charge_subject.py --repair`.
+The subject is always written when a charge is created or relinked (there is no
+kill switch: the tournament charge list and the tournament-delete guard read
+`subject_index` only, so a charge without a subject would vanish from both). A charge
+that has `tournament_id` but no subject attributes is not listed; the reconcile
+script (`reconcile_charge_subject.py --repair`) is the gate for such rows.
 
 Scripts (`api/migrations/`, both abort with exit 2 when the tables belong to
 different environments):
@@ -367,22 +446,16 @@ reconcile then reports it as different and `--repair` heals it back to
 The subject fields are stored only: `_map_payment_request` removes them, so no
 API response or request schema changes.
 
-`CHARGE_SUBJECT_READS` (`api/services/charge_subject_reads.py`) picks where
-`PaymentRequestsRepo.list_by_tournament` reads: `off` = `tournament_id_index` only;
-`shadow` = serve `tournament_id_index`,
-also read `subject_index` and compare the id sets (at most once per label,
-account and subject per 120 s per warm container; one mismatch is only a suspect because GSIs are
-eventually consistent, two consecutive ones alert Slack with counts only, no
-PII; any error in the subject path is swallowed and alerted, never reaches the
-request); `on` (default, also for unset or unknown values) = serve `subject_index`, falling back to the legacy query (and
-alerting) on error. Way back: set `CHARGE_SUBJECT_READS=shadow` (or `off`); change it from the
-console or merge the whole variable map, because
-`aws lambda update-function-configuration --environment` replaces it. Gate for `on`:
-the reconcile reports no drift and shadow has stayed quiet (the log line
-`charge subject read matches`, no `Charge subject read mismatch`) over real traffic
-for at least a week. The Slack alert is synchronous (up to about 5 s on the
-request thread), bounded by the 900 s / 3600 s dedupe. Only then flip it, and later change `DEFAULT_MODE` so deploys
-keep it.
+**Charge subject reads.** `PaymentRequestsRepo.list_by_tournament` (the finance-tournament charge list and the
+tournaments-list totals) reads the sparse `subject_index` (`finance_tournament#<id>`) only, tenant checked on every
+row. When the index is missing it falls back to the account GSI filtered by `tournament_id` (same rows, same order:
+both indexes sort by id); through the shared `ChargeSubjectReads` (`api/services/charge_subject_reads.py`, wired by
+`di.py`) any failure of the subject read falls back the same way and alerts Slack (deduped 900 s, synchronous, up
+to about 5 s on the request thread, never fails the request). The superseded `tournament_id_index` read path, the
+`CHARGE_SUBJECT_READS` switch (`off` / `shadow`) and `PAYMENT_REQUEST_TOURNAMENT_GSI` were removed in R4 of the
+event-model plan (`docs/NAMING.md`); the index itself is dropped from the stack in R5. Prerequisite (owner check before release):
+`api/migrations/reconcile_charge_subject.py` exits 0, because a tournament-linked charge without subject attributes
+is no longer listed. `Expense.tournament_id_index` is unrelated and stays.
 
 ### Debt from charges
 
@@ -391,8 +464,9 @@ A person's debt is computed, not stored: `api/core/finance_debt.py` sums, per
 open state (`pending`, `overdue`, `partial`, `approval_pending`); paid and
 canceled charges count 0. `PaymentRequestService.debt_by_user(account_id,
 user_ids=None)` reads the account's charges once (tenant scoped) and optionally
-keeps only the given users. No route exposes it yet, and the hand-typed
-`user_metrics.deuda_acumulada` is untouched.
+keeps only the given users. The first route that exposes it is
+`GET /insights/financial` (`my_payments`, `receivables`, `top_debtors`, see
+"Financial pillar"); the hand-typed `user_metrics.deuda_acumulada` is untouched.
 
 ### Budget read model
 
@@ -694,7 +768,7 @@ When the new feature is a new domain entity (most common case):
 - **Don't instantiate repos in routers.** Always go through `di.py`.
 - **camelCase on the wire.** New schemas should use `CamelModel` so
   Pydantic generates camelCase aliases. Older schemas with hardcoded
-  camelCase field names (e.g. the legacy request models in `core/legacy_wire.py`) are the exception, not the
+  camelCase field names are the exception, not the
   pattern to copy.
 - **S3 paths via `KeyBuilder`.** Never concatenate S3 keys by hand —
   the path-traversal scrubbing and `{env}/accounts/...` prefix matter.

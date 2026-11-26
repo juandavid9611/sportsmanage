@@ -57,41 +57,34 @@ def _link(item_id, tournament_id, **kw):
     payment_request_table().put_item(Item=item)
 
 
-def test_without_reads_helper_it_is_the_legacy_query(finance_db, monkeypatch):
-    _link("a1", "ftn_a")
-    repo = PaymentRequestsRepo()
+def _spy(repo, monkeypatch):
     seen = []
     real = repo._table.query
     monkeypatch.setattr(repo._table, "query", lambda **kw: seen.append(kw["IndexName"]) or real(**kw))
-    assert _ids(repo.list_by_tournament(ACC, "ftn_a")) == ["a1"]
-    assert seen == ["tournament_id_index"]
+    return seen
 
 
-def test_on_reads_the_subject_index(finance_db, monkeypatch):
-    monkeypatch.setenv("CHARGE_SUBJECT_READS", "on")
+@pytest.mark.parametrize("with_reads", [False, True])
+def test_list_by_tournament_reads_only_the_subject_index(finance_db, monkeypatch, with_reads):
     _link("a1", "ftn_a")
-    repo = PaymentRequestsRepo(subject_reads=ChargeSubjectReads(alert=lambda *a, **k: None))
-    seen = []
-    real = repo._table.query
-    monkeypatch.setattr(repo._table, "query", lambda **kw: seen.append(kw["IndexName"]) or real(**kw))
+    repo = PaymentRequestsRepo(subject_reads=ChargeSubjectReads(alert=lambda *a, **k: None) if with_reads else None)
+    seen = _spy(repo, monkeypatch)
     assert _ids(repo.list_by_tournament(ACC, "ftn_a")) == ["a1"]
     assert seen == ["subject_index"]
 
 
-def test_shadow_serves_the_legacy_rows(finance_db, monkeypatch):
-    monkeypatch.setenv("CHARGE_SUBJECT_READS", "shadow")
+def test_with_the_reads_helper_a_failing_subject_read_falls_back_to_the_account_gsi(finance_db, monkeypatch):
     _link("a1", "ftn_a")
-    repo = PaymentRequestsRepo(subject_reads=ChargeSubjectReads(alert=lambda *a, **k: None))
-    seen = []
-    real = repo._table.query
-    monkeypatch.setattr(repo._table, "query", lambda **kw: seen.append(kw["IndexName"]) or real(**kw))
+    _link("b1", "ftn_b")
+    alerts = []
+    repo = PaymentRequestsRepo(subject_reads=ChargeSubjectReads(alert=lambda *a, **k: alerts.append(a)))
+    monkeypatch.setattr(repo, "_subject_gsi", "not_created_yet_index")
+    seen = _spy(repo, monkeypatch)
     assert _ids(repo.list_by_tournament(ACC, "ftn_a")) == ["a1"]
-    assert seen == ["tournament_id_index", "subject_index"]
+    assert seen == ["not_created_yet_index", "account_id_index"] and len(alerts) == 1
 
 
-def test_shadow_ignores_extra_rows_of_the_subject_index(finance_db, monkeypatch):
-    monkeypatch.setenv("CHARGE_SUBJECT_READS", "shadow")
+def test_a_row_only_in_the_subject_index_is_listed(finance_db):
     _link("a1", "ftn_a")
-    _subject("extra", "finance_tournament", "ftn_a")  # only in subject_index: no tournament_id
-    repo = PaymentRequestsRepo(subject_reads=ChargeSubjectReads(alert=lambda *a, **k: None))
-    assert _ids(repo.list_by_tournament(ACC, "ftn_a")) == ["a1"]
+    _subject("extra", "finance_tournament", "ftn_a")  # subject attributes only, no tournament_id
+    assert _ids(PaymentRequestsRepo().list_by_tournament(ACC, "ftn_a")) == ["a1", "extra"]

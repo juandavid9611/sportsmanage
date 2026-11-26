@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from api.schemas.files import FileSpec
 from core.account_type import is_club
-from core.charge_subject import SUBJECT_FIELDS, derive_subject, subject_attrs, subject_update, subject_writes_enabled
-from core.finance_debt import debt_by_user as _debt_by_user
+from core.charge_subject import SUBJECT_FIELDS, derive_subject, subject_attrs, subject_update
+from core.finance_debt import debt_by_user as _debt_by_user, paid_amount as _paid_amount
 from core.finance_month import month_bounds, month_key_of
 from core.finance_money import MoneyError, new_id, parse_money, plain_number, valid_file_name
 from repositories.bank_adjustment_repo_ddb import payment_request_adjustment_id
@@ -57,13 +57,8 @@ def _status_of(item: dict[str, Any], key: str = "payment_status") -> str | None:
     return getattr(value, "value", value)
 
 
-def _paid_of(item: dict[str, Any]) -> Decimal:
-    """paid_amount of a stored row; rows that predate installments: paid => total, anything else => 0."""
-    if item.get("paid_amount") is not None:
-        return _dec(item["paid_amount"])
-    return _dec(item.get("user_price")) if _status_of(item) == "paid" else Decimal("0")
-
-
+# paid_amount of a stored row (legacy paid rows: in full); the rule lives in core.finance_debt.
+_paid_of = _paid_amount
 paid_amount_of = _paid_of  # public name for other services (finance tournaments)
 
 
@@ -243,12 +238,11 @@ class PaymentRequestService:
             })
             if tournament_id:
                 new_payment_request["tournament_id"] = tournament_id
-            if subject_writes_enabled():
-                try:  # best effort: the subject must never block creating a charge
-                    new_payment_request.update(subject_attrs(*derive_subject(new_payment_request, subject)))
-                except Exception:  # noqa: BLE001
-                    logger.warning("charge subject skipped on create (subject_type=%s)",
-                                   subject[0] if subject else None, exc_info=True)
+            try:  # best effort: the subject must never block creating a charge
+                new_payment_request.update(subject_attrs(*derive_subject(new_payment_request, subject)))
+            except Exception:  # noqa: BLE001
+                logger.warning("charge subject skipped on create (subject_type=%s)",
+                               subject[0] if subject else None, exc_info=True)
             if item_id is None:
                 self.repo.put(new_payment_request)
             else:
@@ -352,15 +346,14 @@ class PaymentRequestService:
                 else:
                     self._require_tournament(wanted, account_id)
                     updates["tournament_id"] = wanted
-                if subject_writes_enabled():  # the subject moves in the same transaction as the link
-                    try:  # best effort: the subject must never block relinking a charge
-                        subject_sets, subject_removes = subject_update(raw, wanted)
-                    except Exception:  # noqa: BLE001
-                        logger.warning("charge subject skipped on relink (stored subject_type=%s)",
-                                       raw.get("subject_type"), exc_info=True)
-                    else:
-                        updates.update(subject_sets)
-                        remove.extend(subject_removes)
+                try:  # the subject moves in the same transaction as the link; best effort, it must never block relinking
+                    subject_sets, subject_removes = subject_update(raw, wanted)
+                except Exception:  # noqa: BLE001
+                    logger.warning("charge subject skipped on relink (stored subject_type=%s)",
+                                   raw.get("subject_type"), exc_info=True)
+                else:
+                    updates.update(subject_sets)
+                    remove.extend(subject_removes)
         if new_status is not None:
             if new_status in ("partial", "approval_pending"):
                 raise _http(422, f"status '{new_status}' cannot be set by hand.")

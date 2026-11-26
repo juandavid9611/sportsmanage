@@ -400,6 +400,8 @@ Checks: lint, build, node --test; manual smoke on dev then prod: calendar (creat
 - Web: delete `routes/legacy-paths.js` and the redirect tree, `ic-tour.svg`.
 - Checks: API pytest, web checks, guard grep (only R5 allowlist left). **Review gate:** opus review.
 
+**Done 2026-11-25 (branch `feat/remove-legacy-routes`).** The log gate could not be measured (the INFO line is not emitted in prod); the owner approved the removal anyway (accepted risk: stale tabs of the old bundle get 404 on the old routes). Also removed: the dead code only the adapters used (`details_defaults`, `validate_match_date`, `MatchIn`, `EventService.update(move_to_workspace)`, the `allow_bookers` body path). `tests/fixtures/legacy_wire/stored_sources.json` (used by the migration tests) moved to `tests/fixtures/event_migration/` (R5 allowlist). `verify_event_migration.py` no longer reads the removed routes (its write checks read back through `/events`; an older snapshot still compares on the reads both sides have). Still to confirm by the owner before release: prod `CHARGE_SUBJECT_READS` unset or `on` (the switch is gone; any value now means subject reads) and `api/migrations/reconcile_charge_subject.py` exits 0.
+
 ---
 
 ## 11. R5: drop the old tables and the superseded index (separate, owner-confirmed)

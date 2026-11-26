@@ -1,4 +1,4 @@
-"""Every new charge carries its subject; relinking moves it; responses do not change; the kill switch works."""
+"""Every new charge carries its subject; relinking moves it; responses do not change."""
 from decimal import Decimal
 
 import pytest
@@ -19,8 +19,7 @@ def bulk(**overrides):
 
 
 @pytest.fixture
-def svc(finance_db, monkeypatch):
-    monkeypatch.delenv("CHARGE_SUBJECT_WRITES", raising=False)
+def svc(finance_db):
     service = make_service()
     service.tournaments = FinanceTournamentRepo()
     put_tournament("ftn_a")
@@ -87,25 +86,24 @@ def test_update_of_a_row_without_subject_and_without_link_change_writes_nothing_
     assert "subject_type" not in get_pr("legacy")  # the backfill owns old rows
 
 
-def test_kill_switch(svc, monkeypatch):
-    """With writes off the stored row is exactly what the code stored before the subject existed: the row written
-    with writes on, minus the subject attributes (ids and timestamps aside)."""
-    volatile = {"id", "created_time", "createdAt", "updated_time", "updated_at"}
-
-    def comparable(row, drop_subject=False):
-        return {k: v for k, v in row.items()
-                if k not in volatile and not (drop_subject and k in SUBJECT_FIELDS)}
-
-    _, with_subject = created(svc, tournamentId="ftn_a")
-    monkeypatch.setenv("CHARGE_SUBJECT_WRITES", "off")
-    out, row = created(svc, tournamentId="ftn_a")
-    assert not set(SUBJECT_FIELDS) & set(row)
-    assert comparable(row) == comparable(with_subject, drop_subject=True)
+def test_relink_always_rewrites_the_subject_key(svc):
+    out, _ = created(svc, tournamentId="ftn_a")
     svc.update(out["id"], ACC, bulk(tournamentId="ftn_b"), updated_by="admin")
-    after = get_pr(out["id"])
-    assert not set(SUBJECT_FIELDS) & set(after)
-    assert after["tournament_id"] == "ftn_b"
+    row = get_pr(out["id"])
+    assert (row["subject_id"], row["subject_key"]) == ("ftn_b", "finance_tournament#ftn_b")
+    assert row["tournament_id"] == "ftn_b"
 
+
+def test_a_charge_with_a_tournament_link_but_no_subject_is_not_listed(svc):
+    """Accepted gap: the list reads subject_index only; the reconcile script is the gate for such rows."""
+    from repositories.ddb_session import payment_request_table
+
+    put_pr("nosubject")
+    payment_request_table().update_item(
+        Key={"id": "nosubject"}, UpdateExpression="SET tournament_id = :t",
+        ExpressionAttributeValues={":t": "ftn_a"})
+    assert get_pr("nosubject")["tournament_id"] == "ftn_a" and "subject_key" not in get_pr("nosubject")
+    assert svc.repo.list_by_tournament(ACC, "ftn_a") == []
 
 
 def test_unknown_subject_type_on_create_still_creates_the_charge(svc):

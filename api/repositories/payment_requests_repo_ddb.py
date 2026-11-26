@@ -8,6 +8,7 @@ from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
 
 logger = logging.getLogger(__name__)
+_user_index_warned = False  # the missing-user_index WARNING is logged once per process, not per request
 
 
 def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
@@ -31,7 +32,6 @@ class PaymentRequestsRepo:
         self._user_gsi = os.getenv("PAYMENT_REQUEST_USER_GSI", "user_index")
         self._status_gsi = os.getenv("PAYMENT_REQUEST_STATUS_GSI", "status_index")
         self._account_gsi = os.getenv("PAYMENT_REQUEST_ACCOUNT_GSI", "account_id_index")
-        self._tournament_gsi = os.getenv("PAYMENT_REQUEST_TOURNAMENT_GSI", "tournament_id_index")
         self._subject_gsi = os.getenv("PAYMENT_REQUEST_SUBJECT_GSI", "subject_index")
 
     def get(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
@@ -72,34 +72,46 @@ class PaymentRequestsRepo:
                 FilterExpression=Attr("account_id").eq(account_id)
             )
 
-    def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
-        """Charges linked to a finance tournament: `tournament_id_index` or, per CHARGE_SUBJECT_READS, the
-        `subject_index` (finance_tournament#<id>). Same rows either way once the backfill is done."""
-        legacy = lambda: self._list_by_tournament_legacy(account_id, tournament_id)  # noqa: E731
-        if self._subject_reads is None:
-            return legacy()
-        return self._subject_reads.read(
-            "finance_tournament", account_id, tournament_id, legacy,
-            lambda: self.list_by_subject(account_id, "finance_tournament", tournament_id))
-
-    def _list_by_tournament_legacy(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
-        """The payment requests linked to a finance tournament, read from the sparse `tournament_id_index`
-        (only that tournament's rows, not the club's whole history). The tenant is still checked on every row.
-        While the index does not exist yet (infra deploy pending / GSI backfilling) it falls back to the
-        account GSI filtered by `tournament_id`, which returns the same rows."""
+    def list_by_user(self, account_id: str, user_id: str) -> list[dict[str, Any]]:
+        """One person's charges in this account, from `user_index` (paginated, tenant filtered server-side and
+        re-checked on every row). When the index is missing it falls back to the account rows filtered by user."""
         try:
             items = query_all(
                 self._table,
-                IndexName=self._tournament_gsi,
-                KeyConditionExpression=Key("tournament_id").eq(tournament_id),
+                IndexName=self._user_gsi,
+                KeyConditionExpression=Key("user_id").eq(user_id),
                 FilterExpression=Attr("account_id").eq(account_id),
             )
         except ClientError as exc:
             if not is_missing_index(exc):
                 raise
-            logger.warning("%s not available yet, falling back to %s", self._tournament_gsi, self._account_gsi)
-            return self._list_by_tournament_via_account(account_id, tournament_id)
-        return [i for i in items if i.get("account_id") == account_id]
+            global _user_index_warned
+            if not _user_index_warned:
+                _user_index_warned = True
+                logger.warning("%s not available, falling back to %s", self._user_gsi, self._account_gsi)
+            # Only this account's rows, from the account index (paginated). Never `list_all`: its broad except falls
+            # back to a scan of every club's charges.
+            items = query_all(self._table, IndexName=self._account_gsi,
+                              KeyConditionExpression=Key("account_id").eq(account_id))
+        return [i for i in items if i.get("account_id") == account_id and i.get("user_id") == user_id]
+
+    def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
+        """Charges linked to a finance tournament, from the sparse `subject_index` (finance_tournament#<id>: only
+        that tournament's rows, tenant checked on every row). When the index is missing it falls back to the account
+        GSI filtered by `tournament_id`: the same rows in the same order (both indexes sort by id). With the shared
+        ChargeSubjectReads any failure of the subject read falls back (and alerts); without it only a missing index
+        does. The superseded `tournament_id_index` is no longer read (dropped in R5)."""
+        subject = lambda: self.list_by_subject(account_id, "finance_tournament", tournament_id)  # noqa: E731
+        fallback = lambda: self._list_by_tournament_via_account(account_id, tournament_id)  # noqa: E731
+        if self._subject_reads is not None:
+            return self._subject_reads.read("finance_tournament", account_id, subject, fallback)
+        try:
+            return subject()
+        except ClientError as exc:
+            if not is_missing_index(exc):
+                raise
+            logger.warning("%s not available, falling back to %s", self._subject_gsi, self._account_gsi)
+            return fallback()
 
     def _list_by_tournament_via_account(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
         return query_all(
@@ -124,7 +136,7 @@ class PaymentRequestsRepo:
 
     def list_by_subject(self, account_id: str, subject_type: str, subject_id: str) -> list[dict[str, Any]]:
         """Charges of one subject, from the sparse `subject_index` (tenant filtered server-side and re-checked).
-        Raises ClientError while the index does not exist; callers that must not fail go through ChargeSubjectReads."""
+        Raises ClientError while the index does not exist (list_by_tournament falls back on it)."""
         key = subject_key(subject_type, subject_id)
         if key is None:
             raise ValueError("a subject without id (manual) is not indexed")

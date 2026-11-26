@@ -1,8 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 
-import { legacyEventRoutes } from 'src/routes/legacy-paths';
-
 import { CONFIG } from 'src/config-global';
 import { DashboardLayout } from 'src/layouts/dashboard';
 
@@ -84,6 +82,11 @@ const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summ
 const FinanzasBudgetPage = lazy(() => import('src/pages/dashboard/finanzas/budget'));
 const FinanzasTournamentsPage = lazy(() => import('src/pages/dashboard/finanzas/tournaments'));
 const FinanzasTournamentPage = lazy(() => import('src/pages/dashboard/finanzas/tournament-details'));
+// Area landing pages (linked from the sidebar only with VITE_NAV_PILLARS on)
+const SportsPanelPage = lazy(() => import('src/pages/dashboard/areas/sports'));
+const CompetitionHubPage = lazy(() => import('src/pages/dashboard/areas/competition'));
+const AdminPanelPage = lazy(() => import('src/pages/dashboard/areas/admin'));
+const FinancePanelPage = lazy(() => import('src/pages/dashboard/areas/finance'));
 // ----------------------------------------------------------------------
 
 const layoutContent = (
@@ -161,7 +164,6 @@ export const dashboardRoutes = [
           { path: ':id/edit', element: <ClubEventEditPage /> },
         ],
       },
-      ...legacyEventRoutes,
       {
         path: 'product',
         element: (
@@ -270,6 +272,38 @@ export const dashboardRoutes = [
           { path: ':id', element: <FinanzasDetailsPage /> },
           { path: ':id/edit', element: <FinanzasEditPage /> },
         ],
+      },
+      // Area landing pages: new routes only, no existing path moves (D14).
+      {
+        path: 'deportiva',
+        element: (
+          <ClubOnlyGuard>
+            <Outlet />
+          </ClubOnlyGuard>
+        ),
+        children: [
+          { element: <SportsPanelPage />, index: true },
+          { path: 'competencia', element: <CompetitionHubPage /> },
+        ],
+      },
+      {
+        path: 'administrativa',
+        element: (
+          <ClubOnlyGuard>
+            <AdminOnlyGuard>
+              <AdminPanelPage />
+            </AdminOnlyGuard>
+          </ClubOnlyGuard>
+        ),
+      },
+      {
+        // No finance guard: every member opens it; the server scopes the cards (self / account).
+        path: 'financiera',
+        element: (
+          <ClubOnlyGuard>
+            <FinancePanelPage />
+          </ClubOnlyGuard>
+        ),
       },
     ],
   },

@@ -205,7 +205,7 @@ _charge_subject_reads = None
 
 
 def get_charge_subject_reads():
-    """One shared ChargeSubjectReads so the throttle and mismatch state survive across requests."""
+    """One shared (stateless) ChargeSubjectReads, so the repo and the services read through the same instance."""
     global _charge_subject_reads
     if _charge_subject_reads is None:
         from services.charge_subject_reads import ChargeSubjectReads
@@ -228,6 +228,19 @@ def get_insights_service():
         return InsightsService(get_event_repo(), ParticipationRepo(), get_user_service(), get_membership_service())
     except Exception:  # noqa: BLE001 - insights must never break a request
         logging.getLogger(__name__).warning("insights disabled: could not be built", exc_info=True)
+        return None
+
+
+def get_financial_insights_service():
+    """The financial pillar (charges, expenses, budget, bank accounts; no Participation), or None when it cannot be
+    built."""
+    try:
+        from services.financial_insights_service import FinancialInsightsService
+        return FinancialInsightsService(
+            get_membership_service(), get_account_service(), PaymentRequestsRepo(), ExpenseRepo(), BudgetItemRepo(),
+            BudgetQuantityRepo(), get_bank_account_service())
+    except Exception:  # noqa: BLE001 - insights must never break a request
+        logging.getLogger(__name__).warning("financial insights disabled: could not be built", exc_info=True)
         return None
 
 

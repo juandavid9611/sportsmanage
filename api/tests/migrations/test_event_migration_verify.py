@@ -68,7 +68,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
         fake_get.return_value.json.return_value = {"keys": []}
         import auth
         import di
-        from api import club_tournaments, events, legacy_routes
+        from api import club_tournaments, events
     from repositories.club_roster_repo_ddb import ClubRosterRepo
     from repositories.club_tournament_repo_ddb import ClubTournamentRepo
     from repositories.event_repo_ddb import EventRepo
@@ -80,8 +80,7 @@ def api(finance_db, monkeypatch):  # noqa: F811
     svc = EventService(EventRepo(), writes=EventWrites(), s3=S3Adapter(), competitions=ClubTournamentRepo(),
                        roster=ClubRosterRepo())
     app = FastAPI()
-    for router in (events.router, legacy_routes.calendar_router, legacy_routes.tours_router,
-                   legacy_routes.matches_router, club_tournaments.router):
+    for router in (events.router, club_tournaments.router):
         app.include_router(router)
 
     class Accounts:
@@ -125,9 +124,11 @@ def test_snapshot_reads_every_screen_and_the_events(api):
     client, svc = api
     svc.create({"workspace_id": WS, "title": "x", "start_at": "2026-12-01T15:00:00+00:00"}, ACC, notify=False)
     reads = verify.snapshot(client, [WS], month="2026-12", events=True)
-    for key in ("calendar:ws1", "tours:ws1:match", "tours:ws1:training", "competitions:ws1", "events:ws1"):
+    for key in ("competitions:ws1", "events:ws1"):
         assert key in reads, key
-    assert reads["calendar:ws1"]["status"] == 200 and len(reads["events:ws1"]["body"]) == 1
+    # R4: the legacy routes are gone, so their reads are no longer taken.
+    assert not any(k.startswith(("calendar:", "tours:", "matches:")) for k in reads)
+    assert reads["competitions:ws1"]["status"] == 200 and len(reads["events:ws1"]["body"]) == 1
     assert any(k.startswith("event:") for k in reads)
 
 

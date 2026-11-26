@@ -1,4 +1,4 @@
-"""Pydantic models for club tournaments, roster, matches and lineups (camelCase on the wire)."""
+"""Pydantic models for club tournaments, roster and lineups (camelCase on the wire)."""
 
 from __future__ import annotations
 
@@ -34,11 +34,6 @@ class RosterEntryUpdate(CamelModel):
 
 class RosterBulkIn(CamelModel):
     entries: list[RosterEntryIn] = Field(min_length=1, max_length=100)
-
-
-class MatchIn(CamelModel):
-    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")  # YYYY-MM-DD
-    rival: str = Field(min_length=1, max_length=120)
 
 
 class LineupEntryIn(CamelModel):
