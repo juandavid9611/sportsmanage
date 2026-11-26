@@ -85,7 +85,7 @@ class OrderService:
         items = self.repo.list_all(
             account_id, workspace_id=workspace_id, customer_id=None if is_admin else user_id
         )
-        return [Order.model_validate(item) for item in items]
+        return self._with_payment_status(list(items), account_id)
 
     def get_order(
         self, order_id: str, account_id: str, user_id: Optional[str] = None, is_admin: bool = True
@@ -95,7 +95,22 @@ class OrderService:
             return None
         if not is_admin and (item.get("customer") or {}).get("id") != user_id:
             return None
-        return Order.model_validate(item)
+        return self._with_payment_status([item], account_id)[0]
+
+    def _with_payment_status(self, items: list, account_id: str) -> List[Order]:
+        """Orders with the status of their payment request. A failed lookup leaves it empty, never breaks
+        the order list."""
+        statuses: dict = {}
+        ids = [i.get("payment_request_id") for i in items if i.get("payment_request_id")]
+        if ids:
+            try:
+                statuses = self.payment_request_svc.statuses_by_id(ids, account_id)
+            except Exception:
+                logger.exception("Could not read payment request statuses for %d orders", len(ids))
+        return [
+            Order.model_validate({**i, "payment_status": statuses.get(i.get("payment_request_id"))})
+            for i in items
+        ]
 
     # ---- create ----
 

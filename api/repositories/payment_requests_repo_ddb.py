@@ -2,6 +2,7 @@ import logging
 import os
 from botocore.exceptions import ClientError
 from core.charge_subject import subject_key
+from . import ddb_session
 from .ddb_session import payment_request_table
 from .ddb_transactions import is_missing_index, query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
@@ -47,6 +48,29 @@ class PaymentRequestsRepo:
             return None
             
         return item
+
+    def get_statuses(self, payment_request_ids: Iterable[str], account_id: str) -> dict[str, str]:
+        """{id: status} for the given ids of this account, in BatchGetItem pages of 100 (ids of other accounts
+        or missing ones are left out). Used to show each shop order's payment state."""
+        ids = list(dict.fromkeys(i for i in payment_request_ids if i))
+        client = ddb_session.dynamodb.meta.client  # resource client: plain Python values in and out
+        name = self._table.name
+        out: dict[str, str] = {}
+        for start in range(0, len(ids), 100):
+            request = {name: {
+                "Keys": [{"id": i} for i in ids[start:start + 100]],
+                "ProjectionExpression": "#id, #st, account_id",
+                "ExpressionAttributeNames": {"#id": "id", "#st": "status"},
+            }}
+            for _ in range(5):  # retry unprocessed keys (throttling) a few times
+                resp = client.batch_get_item(RequestItems=request)
+                for item in resp.get("Responses", {}).get(name, []):
+                    if item.get("account_id") == account_id and item.get("status"):
+                        out[item["id"]] = item["status"]
+                request = resp.get("UnprocessedKeys") or {}
+                if not request:
+                    break
+        return out
 
     def list_all(self, account_id: str) -> Iterable[dict[str, Any]]:
         """List all payment requests for the specified account"""

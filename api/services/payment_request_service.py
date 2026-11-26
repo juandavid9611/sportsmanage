@@ -125,6 +125,10 @@ class PaymentRequestService:
             return self._map_payment_request(item)
         return None
 
+    def statuses_by_id(self, payment_request_ids, account_id: str) -> dict[str, str]:
+        """{payment_request_id: status} (approval_pending, pending, partial, overdue, paid...)."""
+        return self.repo.get_statuses(payment_request_ids, account_id)
+
     def _get_light(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
         """Mapped payment request without presigning its images (notifications / order events)."""
         item = self.repo.get(payment_request_id, account_id, consistent=consistent)

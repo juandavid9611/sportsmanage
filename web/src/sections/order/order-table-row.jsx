@@ -34,7 +34,7 @@ import { usePopover, CustomPopover } from 'src/components/custom-popover';
 import { orderComboSummary } from 'src/sections/product/combo-logic';
 import { ComboSelectionsSummary } from 'src/sections/product/product-combo-form';
 
-import { ORDER_STATUS_OPTIONS } from './order-status';
+import { paymentStatusColor, getOrderPaymentStatus } from './order-payment-status';
 
 // ----------------------------------------------------------------------
 
@@ -99,18 +99,8 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
       <TableCell> {fCurrency(row.subtotal)} </TableCell>
 
       <TableCell>
-        <Label
-          variant="soft"
-          color={
-            (row.status === 'completed' && 'success') ||
-            (row.status === 'pending' && 'warning') ||
-            (row.status === 'cancelled' && 'error') ||
-            'default'
-          }
-        >
-          {t(
-            ORDER_STATUS_OPTIONS.find((option) => option.value === row.status)?.label || row.status
-          )}
+        <Label variant="soft" color={paymentStatusColor(getOrderPaymentStatus(row))}>
+          {t(getOrderPaymentStatus(row))}
         </Label>
       </TableCell>
 

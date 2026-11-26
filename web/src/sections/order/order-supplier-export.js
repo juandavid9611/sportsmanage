@@ -2,13 +2,14 @@ import { fDate } from 'src/utils/format-time';
 
 import { PRODUCT_SIZE_OPTIONS } from 'src/_mock';
 
+import { getOrderPaymentStatus } from './order-payment-status';
+
 // Orders that will never be produced.
 const EXCLUDED_STATUSES = new Set(['cancelled', 'refunded']);
 
-// Money received. `pending` and `processing` are created but not paid yet.
-const PAID_STATUSES = new Set(['paid', 'completed']);
-
-export const isOrderPaid = (order) => PAID_STATUSES.has(order?.status);
+// Paid = its payment request is paid (same as "Pagos Totales"); approving, pending, partial
+// and overdue count as not paid yet.
+export const isOrderPaid = (order) => getOrderPaymentStatus(order) === 'paid';
 
 // Cancelled/refunded orders are never sent to the supplier.
 export const isOrderExportable = (order) => !EXCLUDED_STATUSES.has(order?.status);
@@ -80,7 +81,7 @@ export function buildSupplierRows(orders, workspaceNames = {}, scope = 'all') {
             player: order.customer?.name || order.customer?.email || '',
             category: workspaceNames[order.workspaceId] || '',
             ...garment,
-            payment: isOrderPaid(order) ? 'paid' : 'pending',
+            payment: getOrderPaymentStatus(order),
             orderNumber: order.orderNumber || '',
             date: order.createdAt ? fDate(order.createdAt) : '',
             email: order.customer?.email || '',
@@ -144,7 +145,7 @@ export async function downloadSupplierExcel({ orders, workspaceNames, t, fileNam
 
   const rows = buildSupplierRows(orders, workspaceNames, scope).map((r) => ({
     ...r,
-    payment: t(r.payment === 'paid' ? 'label_export_payment_paid' : 'label_export_payment_pending'),
+    payment: t(r.payment),
   }));
   const totals = buildProductionTotals(rows);
 

@@ -54,14 +54,12 @@ import {
 } from 'src/components/table';
 
 import { OrderTableRow } from '../order-table-row';
-import { ORDER_STATUS_OPTIONS } from '../order-status';
 import { OrderTableToolbar } from '../order-table-toolbar';
 import { OrderTableFiltersResult } from '../order-table-filters-result';
+import { ORDER_PAYMENT_TABS, getOrderPaymentStatus } from '../order-payment-status';
 import { isOrderExportable, downloadSupplierExcel } from '../order-supplier-export';
 
 // ----------------------------------------------------------------------
-
-const STATUS_OPTIONS = [{ value: 'all', label: 'all' }, ...ORDER_STATUS_OPTIONS];
 
 // label values below are i18n keys, resolved via t() at render time.
 const TABLE_HEAD = [
@@ -321,28 +319,23 @@ export function OrderListView() {
                 `inset 0 -2px 0 0 ${varAlpha(theme.vars.palette.grey['500Channel'], 0.08)}`,
             }}
           >
-            {STATUS_OPTIONS.map((tab) => (
+            {ORDER_PAYMENT_TABS.map((tab) => (
               <Tab
                 key={tab.value}
                 iconPosition="end"
                 value={tab.value}
-                label={t(tab.label)}
+                label={t(tab.value)}
                 icon={
                   <Label
                     variant={
                       ((tab.value === 'all' || tab.value === filters.state.status) && 'filled') ||
                       'soft'
                     }
-                    color={
-                      (tab.value === 'completed' && 'success') ||
-                      (tab.value === 'pending' && 'warning') ||
-                      (tab.value === 'cancelled' && 'error') ||
-                      'default'
-                    }
+                    color={tab.color}
                   >
-                    {['completed', 'pending', 'cancelled', 'refunded'].includes(tab.value)
-                      ? tableData.filter((user) => user.status === tab.value).length
-                      : tableData.length}
+                    {tab.value === 'all'
+                      ? tableData.length
+                      : tableData.filter((o) => getOrderPaymentStatus(o) === tab.value).length}
                   </Label>
                 }
               />
@@ -544,7 +537,7 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
   }
 
   if (status !== 'all') {
-    inputData = inputData.filter((order) => order.status === status);
+    inputData = inputData.filter((order) => getOrderPaymentStatus(order) === status);
   }
 
   if (ops && ops !== 'all') {

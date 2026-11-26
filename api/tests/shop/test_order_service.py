@@ -128,6 +128,14 @@ class FakePR:
     def cancel_for_order(self, prid, account_id):
         self.cancelled.append(prid)
 
+    statuses = {}
+    statuses_fail = False
+
+    def statuses_by_id(self, ids, account_id):
+        if self.statuses_fail:
+            raise RuntimeError("ddb down")
+        return {i: self.statuses[i] for i in ids if i in self.statuses}
+
 
 class FakeNotifier:
     def __init__(self, fail=False):
@@ -302,6 +310,17 @@ class TestOrderLifecycle(unittest.TestCase):
         self.assertEqual(len(self.svc.list_orders("acc", user_id="sub-2", is_admin=False)), 0)
         self.assertEqual(len(self.svc.list_orders("acc", user_id="sub-1", is_admin=False)), 1)
         self.assertEqual(len(self.svc.list_orders("acc", user_id="sub-2", is_admin=True)), 1)
+
+    def test_orders_carry_the_payment_request_status(self):
+        self.svc.payment_request_svc.statuses = {"pr1": "approval_pending"}
+        self.assertEqual(self.svc.list_orders("acc")[0].payment_status, "approval_pending")
+        self.assertEqual(self.svc.get_order(self.order.id, "acc").payment_status, "approval_pending")
+
+    def test_payment_status_lookup_failure_does_not_break_the_list(self):
+        self.svc.payment_request_svc.statuses_fail = True
+        orders = self.svc.list_orders("acc")
+        self.assertEqual(len(orders), 1)
+        self.assertIsNone(orders[0].payment_status)
 
 
 if __name__ == "__main__":
