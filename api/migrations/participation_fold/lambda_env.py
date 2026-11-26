@@ -4,11 +4,20 @@ read-merge-write of the WHOLE environment map, never a replacement.
 
   --freeze     sets EVENT_WRITES=frozen
   --unfreeze   removes EVENT_WRITES
-Reads the configuration (with its RevisionId), refuses (exit 2, nothing written) when it has no environment map
-or lacks one of the table-name variables the fold scripts use, writes the merged map conditioned on that
-RevisionId (a concurrent change makes the update fail instead of being overwritten), waits for the update, reads
-it back and checks that every variable is as written (exit 1 and STOP otherwise). Prints variable counts and the
-EVENT_WRITES value only, never other values (the map holds secrets). Nothing is written to disk.
+Reads the configuration (with its RevisionId), refuses when it has no environment map or lacks one of the
+table-name variables the fold scripts use, writes the merged map conditioned on that RevisionId (a concurrent
+change makes the update fail instead of being overwritten), waits for the update, reads it back and checks that
+every variable is as written. When nothing needs to change it still checks that the last update Succeeded.
+Prints variable counts, EVENT_WRITES and AWS error CODES only, never a value or an error message (an AWS message
+can echo the request, and the map holds secrets). Nothing is written to disk.
+
+Exit codes (the runbook's stop rules depend on them):
+  0  done (or nothing to change and the function is in a good state)
+  2  NOTHING WRITTEN: refused or failed before the update was accepted; fix the cause and run it again
+  1  WRITTEN, but the map read back differs from the one written: do not rerun, stop and tell the owner
+  6  the update was accepted but waiting or reading it back failed, or the last update is Failed: the state is
+     unknown; do not rerun, stop and tell the owner
+  7  an unexpected failure (possibly written): do not rerun, stop and tell the owner
 
 Usage:
     python -m migrations.participation_fold.lambda_env --function jmanage-api-prod --freeze
@@ -20,25 +29,65 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from botocore.exceptions import BotoCoreError, ClientError  # noqa: E402
+
 from migrations.participation_fold import common  # noqa: E402
 
 FLAG = "EVENT_WRITES"
+EXIT_OK, EXIT_MISMATCH, EXIT_NOTHING_WRITTEN, EXIT_UNKNOWN_AFTER_WRITE, EXIT_UNEXPECTED = 0, 1, 2, 6, 7
+
+
+class StepFailed(Exception):
+    def __init__(self, step: str, code: str, exit_code: int) -> None:
+        super().__init__(step)
+        self.step, self.code, self.exit_code = step, code, exit_code
+
+
+def _call(step: str, exit_code: int, fn, **kwargs):
+    """One AWS call; a failure becomes StepFailed with the error CODE only (never the message or the request)."""
+    try:
+        return fn(**kwargs)
+    except ClientError as exc:
+        raise StepFailed(step, str(exc.response.get("Error", {}).get("Code") or "ClientError"), exit_code) from None
+    except BotoCoreError as exc:
+        raise StepFailed(step, type(exc).__name__, exit_code) from None
+
+
+def _variables(config: dict) -> dict:
+    return ((config.get("Environment") or {}).get("Variables")) or {}
+
+
+def _settled(client, function: str) -> int:
+    """Wait for an update in progress; EXIT_UNKNOWN_AFTER_WRITE when the last update Failed."""
+    config = _call("read the configuration", EXIT_NOTHING_WRITTEN, client.get_function_configuration,
+                   FunctionName=function)
+    if config.get("LastUpdateStatus") == "InProgress":
+        _call("wait for the update in progress", EXIT_UNKNOWN_AFTER_WRITE, client.get_waiter("function_updated").wait,
+              FunctionName=function)
+        config = _call("read the configuration", EXIT_UNKNOWN_AFTER_WRITE, client.get_function_configuration,
+                       FunctionName=function)
+    status = config.get("LastUpdateStatus") or "Successful"
+    if status != "Successful":
+        print(f"STOP: the function's last update is {status}. Do not rerun; tell the owner.")
+        return EXIT_UNKNOWN_AFTER_WRITE
+    return EXIT_OK
 
 
 def run(function: str, *, freeze: bool, client=None) -> int:
     if client is None:
         import boto3
         client = boto3.client("lambda")
-    config = client.get_function_configuration(FunctionName=function)
-    variables = ((config.get("Environment") or {}).get("Variables")) or {}
+    config = _call("read the configuration", EXIT_NOTHING_WRITTEN, client.get_function_configuration,
+                   FunctionName=function)
+    variables = _variables(config)
     missing = [env_var for env_var in common.TABLES.values() if not variables.get(env_var)]
     if not variables or missing:
         print(f"ABORT: {function} has no environment map or lacks {missing}: wrong function, profile or region? "
               "Nothing written.")
-        return common.EXIT_ENV
+        return EXIT_NOTHING_WRITTEN
     if not config.get("RevisionId"):
         print("ABORT: the configuration has no RevisionId. Nothing written.")
-        return common.EXIT_ENV
+        return EXIT_NOTHING_WRITTEN
     merged = dict(variables)
     if freeze:
         merged[FLAG] = "frozen"
@@ -46,19 +95,41 @@ def run(function: str, *, freeze: bool, client=None) -> int:
         merged.pop(FLAG, None)
     print(f"{function}: {len(variables)} variables, {FLAG}={variables.get(FLAG)!r}")
     if merged == variables:
-        print(f"Nothing to change: {FLAG}={merged.get(FLAG)!r}.")
-        return common.EXIT_OK
-    client.update_function_configuration(FunctionName=function, Environment={"Variables": merged},
-                                         RevisionId=config["RevisionId"])
-    client.get_waiter("function_updated").wait(FunctionName=function)
-    after = ((client.get_function_configuration(FunctionName=function).get("Environment") or {})
-             .get("Variables")) or {}
+        code = _settled(client, function)
+        if code == EXIT_OK:
+            print(f"Nothing to change: {FLAG}={merged.get(FLAG)!r}, last update Successful.")
+        return code
+    # A rejected update (validation, a changed RevisionId) is not applied: nothing written.
+    _call("update the configuration", EXIT_NOTHING_WRITTEN, client.update_function_configuration,
+          FunctionName=function, Environment={"Variables": merged}, RevisionId=config["RevisionId"])
+    _call("wait for the update", EXIT_UNKNOWN_AFTER_WRITE, client.get_waiter("function_updated").wait,
+          FunctionName=function)
+    after_config = _call("read the configuration back", EXIT_UNKNOWN_AFTER_WRITE, client.get_function_configuration,
+                         FunctionName=function)
+    after = _variables(after_config)
     if after != merged:
         changed = sorted(k for k in merged.keys() | after.keys() if merged.get(k) != after.get(k))
-        print(f"STOP: the environment read back differs from the one written, variables {changed}. Tell the owner.")
-        return common.EXIT_DRIFT
+        print(f"STOP: the environment read back differs from the one written, variables {changed}. Do not rerun; "
+              "tell the owner.")
+        return EXIT_MISMATCH
+    if (after_config.get("LastUpdateStatus") or "Successful") != "Successful":
+        print(f"STOP: the update ended {after_config.get('LastUpdateStatus')}. Do not rerun; tell the owner.")
+        return EXIT_UNKNOWN_AFTER_WRITE
     print(f"done: {len(after)} variables, {FLAG}={after.get(FLAG)!r}")
-    return common.EXIT_OK
+    return EXIT_OK
+
+
+def safe_run(function: str, *, freeze: bool, client=None) -> int:
+    """`run` with every failure turned into a step name and an error code (no message, no traceback)."""
+    try:
+        return run(function, freeze=freeze, client=client)
+    except StepFailed as exc:
+        written = "nothing written" if exc.exit_code == EXIT_NOTHING_WRITTEN else "state unknown: do not rerun"
+        print(f"STOP: {exc.step} failed ({exc.code}); {written}.")
+        return exc.exit_code
+    except Exception as exc:  # noqa: BLE001 - never print a message or a traceback (they can hold the env)
+        print(f"STOP: unexpected {type(exc).__name__}; the env may be written. Do not rerun; tell the owner.")
+        return EXIT_UNEXPECTED
 
 
 def main() -> None:
@@ -68,7 +139,7 @@ def main() -> None:
     group.add_argument("--freeze", action="store_true")
     group.add_argument("--unfreeze", action="store_true")
     args = parser.parse_args()
-    sys.exit(run(args.function, freeze=args.freeze))
+    sys.exit(safe_run(args.function, freeze=args.freeze))
 
 
 if __name__ == "__main__":

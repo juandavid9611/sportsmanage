@@ -62,3 +62,63 @@ def test_a_read_back_that_differs_is_a_stop(capsys):
 def test_nothing_to_change_writes_nothing():
     fake = FakeLambda({**BASE, "EVENT_WRITES": "frozen"})
     assert lambda_env.run("fn", freeze=True, client=fake) == common.EXIT_OK and fake.updates == []
+
+
+def _client_error(code, message):
+    from botocore.exceptions import ClientError
+    return ClientError({"Error": {"Code": code, "Message": message}}, "UpdateFunctionConfiguration")
+
+
+class Failing(FakeLambda):
+    def __init__(self, variables, *, fail_update=None, fail_wait=None, status="Successful"):
+        super().__init__(variables)
+        self.fail_update, self.fail_wait, self.status, self.waited = fail_update, fail_wait, status, 0
+
+    def get_function_configuration(self, FunctionName):
+        config = super().get_function_configuration(FunctionName)
+        config["LastUpdateStatus"] = self.status
+        return config
+
+    def update_function_configuration(self, **kwargs):
+        if self.fail_update:
+            raise self.fail_update
+        super().update_function_configuration(**kwargs)
+
+    def get_waiter(self, name):
+        outer = self
+
+        class Waiter:
+            def wait(self, FunctionName):
+                outer.waited += 1
+                if outer.fail_wait:
+                    raise outer.fail_wait
+                outer.status = "Successful"
+        return Waiter()
+
+
+def test_an_aws_error_prints_the_step_and_code_only_never_the_message(capsys):
+    leak = f"Environment variables {{'ONESIGNAL_REST_API_KEY': '{SECRET}'}} exceed 4 KB"
+    fake = Failing(BASE, fail_update=_client_error("InvalidParameterValueException", leak))
+    assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_NOTHING_WRITTEN
+    captured = capsys.readouterr()
+    assert SECRET not in captured.out + captured.err and "exceed" not in captured.out
+    assert "update the configuration failed (InvalidParameterValueException); nothing written" in captured.out
+
+
+def test_a_failure_after_the_write_is_unknown_and_an_unexpected_one_is_distinct(capsys):
+    fake = Failing(BASE, fail_wait=_client_error("ResourceConflictException", SECRET))
+    assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_UNKNOWN_AFTER_WRITE
+    fake = Failing(BASE, fail_update=RuntimeError(f"boom {SECRET}"))
+    assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_UNEXPECTED
+    captured = capsys.readouterr()
+    assert SECRET not in captured.out + captured.err and "do not rerun" in captured.out.lower()
+    assert len({lambda_env.EXIT_OK, lambda_env.EXIT_MISMATCH, lambda_env.EXIT_NOTHING_WRITTEN,
+                lambda_env.EXIT_UNKNOWN_AFTER_WRITE, lambda_env.EXIT_UNEXPECTED}) == 5
+
+
+def test_nothing_to_change_still_checks_the_last_update(capsys):
+    fake = Failing({**BASE, "EVENT_WRITES": "frozen"}, status="InProgress")
+    assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_OK and fake.waited == 1
+    fake = Failing({**BASE, "EVENT_WRITES": "frozen"}, status="Failed")
+    assert lambda_env.safe_run("fn", freeze=True, client=fake) == lambda_env.EXIT_UNKNOWN_AFTER_WRITE
+    assert "Failed" in capsys.readouterr().out and fake.updates == []
