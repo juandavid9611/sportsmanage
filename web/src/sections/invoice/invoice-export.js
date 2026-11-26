@@ -3,9 +3,7 @@ import { downloadExcel } from 'src/utils/excel-download';
 import { getPaidAmount, getRemainingAmount } from 'src/utils/payment-request';
 
 import { paymentTypeLabelKey } from './invoice-list-params';
-
-// Same order as the "Pagos Totales" tabs.
-const STATUS_ORDER = ['approval_pending', 'pending', 'partial', 'overdue', 'paid'];
+import { sumRows, statusLabelKey, buildStatusSummary } from './invoice-export-totals';
 
 const num = (v) => {
   const n = Number(v);
@@ -30,37 +28,15 @@ export function buildInvoiceRows(invoices, t) {
       paid: num(getPaidAmount(inv)),
       remaining: num(getRemainingAmount(inv)),
       statusKey: inv.status || '',
-      status: inv.status ? t(inv.status) : '',
+      status: inv.status ? t(statusLabelKey(inv.status)) : '',
     };
   });
-}
-
-// Count and money per status (tab order first, then any other status).
-export function buildStatusSummary(rows) {
-  const map = new Map();
-  rows.forEach((r) => {
-    const cur = map.get(r.statusKey) || {
-      statusKey: r.statusKey,
-      status: r.status,
-      count: 0,
-      amount: 0,
-      paid: 0,
-      remaining: 0,
-    };
-    cur.count += 1;
-    cur.amount += r.amount;
-    cur.paid += r.paid;
-    cur.remaining += r.remaining;
-    map.set(r.statusKey, cur);
-  });
-  const rank = (k) => (STATUS_ORDER.includes(k) ? STATUS_ORDER.indexOf(k) : STATUS_ORDER.length);
-  return [...map.values()].sort((a, b) => rank(a.statusKey) - rank(b.statusKey));
 }
 
 export async function downloadInvoicesExcel({ invoices, t, fileName }) {
   const rows = buildInvoiceRows(invoices, t);
   const summary = buildStatusSummary(rows);
-  const sum = (key) => summary.reduce((acc, r) => acc + r[key], 0);
+  const totals = sumRows(rows);
 
   await downloadExcel({
     fileName,
@@ -84,9 +60,9 @@ export async function downloadInvoicesExcel({ invoices, t, fileName }) {
         rows,
         totalRow: {
           payer: t('total'),
-          amount: sum('amount'),
-          paid: sum('paid'),
-          remaining: sum('remaining'),
+          amount: totals.amount,
+          paid: totals.paid,
+          remaining: totals.remaining,
         },
       },
       {
@@ -102,9 +78,9 @@ export async function downloadInvoicesExcel({ invoices, t, fileName }) {
         totalRow: {
           status: t('total'),
           count: rows.length,
-          amount: sum('amount'),
-          paid: sum('paid'),
-          remaining: sum('remaining'),
+          amount: totals.amount,
+          paid: totals.paid,
+          remaining: totals.remaining,
         },
       },
     ],
