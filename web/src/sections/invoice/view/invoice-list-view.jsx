@@ -164,21 +164,26 @@ export function InvoiceListView() {
 
   const notFound = (!dataFiltered.length && canReset) || !dataFiltered.length;
 
-  const getInvoiceLength = (status) => tableData.filter((item) => item.status === status).length;
+  // Totals and tab counts follow the "Tipo de cobro" filter (e.g. only the shop orders).
+  const typeData = tableData.filter((invoice) =>
+    matchesPaymentType(invoice, filters.state.category)
+  );
+
+  const getInvoiceLength = (status) => typeData.filter((item) => item.status === status).length;
 
   const getTotalAmount = (status) =>
     sumBy(
-      tableData.filter((item) => item.status === status),
+      typeData.filter((item) => item.status === status),
       (invoice) => invoice.totalAmount
     );
 
-  const getPercentByStatus = (status) => (getInvoiceLength(status) / tableData.length) * 100;
+  const getPercentByStatus = (status) => (getInvoiceLength(status) / (typeData.length || 1)) * 100;
 
   const TABS = [
     {
       value: 'all',
       color: 'default',
-      count: tableData.length,
+      count: typeData.length,
     },
     {
       value: 'approval_pending',
@@ -371,9 +376,9 @@ export function InvoiceListView() {
             >
               <InvoiceAnalytic
                 title={t('total')}
-                total={tableData.length}
+                total={typeData.length}
                 percent={100}
-                price={sumBy(tableData, (invoice) => invoice.totalAmount)}
+                price={sumBy(typeData, (invoice) => invoice.totalAmount)}
                 icon="solar:bill-list-bold-duotone"
                 color={theme.vars.palette.info.main}
               />
@@ -401,7 +406,7 @@ export function InvoiceListView() {
                 total={getInvoiceLength('partial')}
                 percent={getPercentByStatus('partial')}
                 price={sumBy(
-                  tableData.filter((item) => item.status === 'partial'),
+                  typeData.filter((item) => item.status === 'partial'),
                   getRemainingAmount
                 )}
                 icon="solar:wallet-money-bold-duotone"
