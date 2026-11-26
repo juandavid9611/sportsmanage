@@ -2501,5 +2501,7 @@
   "insight_field_pendingApprovalCount": "To approve",
   "insight_field_pendingApprovalAmount": "Amount to approve",
   "insight_field_approvedUnpaidCount": "Approved, unpaid",
-  "insight_field_approvedUnpaidAmount": "Amount to pay"
+  "insight_field_approvedUnpaidAmount": "Amount to pay",
+  "insight_retry": "Retry",
+  "label_competition_hub_error": "The club tournaments could not be loaded"
 }

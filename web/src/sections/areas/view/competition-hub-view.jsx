@@ -43,7 +43,7 @@ const STRIP_CARDS = ['team_record', 'player'];
 export function CompetitionHubView() {
   const { t } = useTranslation();
   const { user } = useAuthContext();
-  const { selectedWorkspace, workspaceRole } = useWorkspace();
+  const { selectedWorkspace, workspaceRole, workspacesLoading } = useWorkspace();
   const workspaceId = selectedWorkspace?.id;
   const canManage = workspaceRole === 'admin' || workspaceRole === 'coach';
 
@@ -56,7 +56,12 @@ export function CompetitionHubView() {
   const mine = useGetEngagementTournamentsForUser(canManage ? null : user?.id, workspaceId);
 
   const tournaments = canManage ? club.tournaments : mine.entries.map((entry) => entry.tournament);
-  const tournamentsLoading = !workspaceId || (canManage ? club.tournamentsLoading : mine.entriesLoading);
+  // Skeletons only while something is really loading: no workspace once the list loaded = nothing to show.
+  const tournamentsLoading =
+    !!workspacesLoading ||
+    (!!workspaceId && (canManage ? club.tournamentsLoading : mine.entriesLoading));
+  // The player hook (actions/engagement.js, owned by the fold-in) exposes no error; the club one does.
+  const tournamentsError = canManage && !!club.tournamentsError;
 
   return (
     <DashboardContent maxWidth={false}>
@@ -88,6 +93,8 @@ export function CompetitionHubView() {
           loading={competitive.insightsLoading}
           error={competitive.insightsError}
           status={competitive.insightsStatus}
+          onRetry={competitive.insightsRetry}
+          retrying={competitive.insightsValidating}
           skeletons={1}
         />
 
@@ -104,11 +111,15 @@ export function CompetitionHubView() {
             </Grid>
           )}
 
-          {!tournamentsLoading && !tournaments.length && (
+          {!tournamentsLoading && tournamentsError && (
+            <EmptyContent filled title={t('label_competition_hub_error')} sx={{ py: 6 }} />
+          )}
+
+          {!tournamentsLoading && !tournamentsError && !tournaments.length && (
             <EmptyContent filled title={t('label_competition_hub_empty')} sx={{ py: 6 }} />
           )}
 
-          {!tournamentsLoading && !!tournaments.length && (
+          {!tournamentsLoading && !tournamentsError && !!tournaments.length && (
             <Grid container spacing={3}>
               {tournaments.map((tournament) => (
                 <Grid key={tournament.id} xs={12} sm={6} lg={4}>

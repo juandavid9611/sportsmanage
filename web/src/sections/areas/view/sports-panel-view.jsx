@@ -82,6 +82,8 @@ export function SportsPanelView() {
             loading={training.insightsLoading}
             error={training.insightsError}
             status={training.insightsStatus}
+            onRetry={training.insightsRetry}
+            retrying={training.insightsValidating}
           />
         </Stack>
 
@@ -92,6 +94,8 @@ export function SportsPanelView() {
             loading={competitive.insightsLoading}
             error={competitive.insightsError}
             status={competitive.insightsStatus}
+            onRetry={competitive.insightsRetry}
+            retrying={competitive.insightsValidating}
           />
         </Stack>
       </Stack>

@@ -23,7 +23,7 @@ export function useGetInsights(pillar, { workspaceId, days, period, enabled = tr
       ? insightsKey(pillar, { workspace_id: workspaceId, days, period }, endpoints.insights)
       : null;
 
-  const { data, isLoading, error } = useSWR(key, fetcher, swrOptions);
+  const { data, isLoading, isValidating, error, mutate } = useSWR(key, fetcher, swrOptions);
 
   return useMemo(
     () => ({
@@ -32,7 +32,10 @@ export function useGetInsights(pillar, { workspaceId, days, period, enabled = tr
       insightsError: error || null,
       // HTTP status of the failure (403 no access, 404 pillar not deployed, 503 not configured).
       insightsStatus: error?.status ?? error?.response?.status ?? null,
+      insightsValidating: isValidating,
+      // No automatic retry; the generic error state offers a button that calls this.
+      insightsRetry: () => mutate(),
     }),
-    [data, error, isLoading]
+    [data, error, isLoading, isValidating, mutate]
   );
 }

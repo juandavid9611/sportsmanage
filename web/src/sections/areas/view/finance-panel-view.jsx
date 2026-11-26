@@ -37,7 +37,8 @@ export function FinancePanelView() {
   const [category, setCategory] = useState(ALL_CATEGORIES);
   const workspaceId = category === ALL_CATEGORIES ? undefined : category;
 
-  const { insights, insightsLoading, insightsError, insightsStatus } = useGetInsights(
+  const { insights, insightsLoading, insightsError, insightsStatus, insightsRetry, insightsValidating } =
+    useGetInsights(
     'financial',
     { period, workspaceId }
   );
@@ -108,6 +109,8 @@ export function FinancePanelView() {
         loading={insightsLoading}
         error={insightsError}
         status={insightsStatus}
+        onRetry={insightsRetry}
+        retrying={insightsValidating}
       />
     </DashboardContent>
   );
