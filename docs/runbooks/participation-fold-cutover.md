@@ -1,5 +1,7 @@
 # Runbook: participation fold cutover (M-P)
 
+> Note (2026-11-26): release P2 removed the API's compatibility window (old-wire maps, the two old patch routes, the `legacy event wire served` log); the rollback section's `reverse_fold` stays valid until C strips the maps.
+
 This is the cutover of release P1 of `docs/superpowers/plans/2026-11-25-participation-fold-in.md`. It moves every
 per-person fact of the club events (sign-ups, attendance, call-ups, stats) from the three maps on the `ClubEvent`
 items into one `Participation` row per event and person. Prod writes happen only inside a short freeze that the
