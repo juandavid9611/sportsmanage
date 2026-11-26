@@ -13,7 +13,6 @@ import { paper } from 'src/theme/styles';
 import { NavItem } from './nav-item';
 import { NavUl, NavLi } from '../styles';
 import { navSectionClasses } from '../classes';
-import { isChildPathActive } from '../nav-active';
 
 // ----------------------------------------------------------------------
 
@@ -24,9 +23,7 @@ export function NavList({ data, depth, render, cssVars, slotProps, enabledRootRe
 
   const navItemRef = useRef(null);
 
-  // A parent is also active on its children's pages when their paths do not share its prefix.
-  const active =
-    useActiveLink(data.path, !!data.children) || isChildPathActive(data.children, pathname);
+  const active = useActiveLink(data.path, !!data.children);
 
   const [openMenu, setOpenMenu] = useState(false);
 
