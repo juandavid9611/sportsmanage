@@ -211,7 +211,7 @@ def execute_plan(plan: fold_model.FoldPlan, names: dict[str, str], stored_rows: 
                                 "ExpressionAttributeNames": {"#id": "id"}}) for c in plan.creates]
     results = {"rows": common.write_all(rows_table, first)}
     results["events"] = common.write_all(events_table, [
-        (w["id"], "update", common.update_kwargs(w["id"], w["set"], (), stored_events.get(w["id"])))
+        (w["id"], "update", common.update_kwargs(w["id"], w["set"], w.get("remove", ()), stored_events.get(w["id"])))
         for w in plan.event_writes])
     results["deletes"] = common.write_all(rows_table, [
         (d["id"], "delete", common.delete_kwargs(d["id"], stored_rows.get(d["id"]))) for d in plan.deletes])

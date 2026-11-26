@@ -697,3 +697,80 @@ def test_reverse_refuses_maps_holding_a_dynamodb_set():
     item = {"id": "e", "account_id": "acc1", "participants": {"u1": "Ana"}, "bookers": {"u1": {"tags": {"a", "b"}}}}
     with pytest.raises(ValueError, match="DynamoDB set"):
         reverse_model.build([item], {}, [], {}, "2026-12-01T00:00:00+00:00", "now")
+
+
+def _half_done_reverse(db, tmp_path, capsys, monkeypatch, since="2026-12-01T04:00:00+00:00"):
+    """The third review's probe: a default-mode reverse that fails on one row put (lineup#m#r2)."""
+    _match_with_two_call_ups(db)
+    path = decisions_file(tmp_path, {})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    real = common.thread_table
+
+    class Flaky:
+        def __init__(self, table):
+            self._table = table
+
+        def put_item(self, **kwargs):
+            if kwargs["Item"]["id"] == "lineup#m#r2":
+                raise RuntimeError("down")
+            return self._table.put_item(**kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._table, name)
+
+    monkeypatch.setattr(common, "thread_table", lambda name: Flaky(real(name)))
+    assert reverse(since, owner_ok=True, execute=True, decisions_file=path) == common.EXIT_DRIFT
+    monkeypatch.setattr(common, "thread_table", real)
+    capsys.readouterr()
+    return path
+
+
+def test_a_rerun_with_another_since_is_refused_before_any_write(db, tmp_path, capsys, monkeypatch):
+    path = _half_done_reverse(db, tmp_path, capsys, monkeypatch)
+    before = snapshot(db)
+    for execute_it in (False, True):  # the dry run shows the refusal too
+        assert reverse("2026-12-01T04:01:00+00:00", owner_ok=True, execute=execute_it,
+                       decisions_file=path) == common.EXIT_ENV
+        out = capsys.readouterr().out
+        assert "1 events carry the mark" in out and "2026-12-01T04:00:00+00:00" in out
+    assert snapshot(db) == before
+    participants, entries, _ = _maps(db)
+    assert participants == {"u1": "Ana Pérez"} and entries == ["r1", "r2"]
+    assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, execute=True, decisions_file=path) == common.EXIT_OK
+
+
+def test_a_rerun_refuses_rows_written_after_the_half_done_run(db, tmp_path, capsys, monkeypatch):
+    path = _half_done_reverse(db, tmp_path, capsys, monkeypatch)
+    db.Table("test-Participation").update_item(  # P1 served a write while the rollback was half done
+        Key={"id": "e#u1"}, UpdateExpression="SET goals = :g, updated_at = :t",
+        ExpressionAttributeValues={":g": 3, ":t": "2026-12-02T01:00:00+00:00"})
+    before = snapshot(db)
+    assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, execute=True, decisions_file=path) == common.EXIT_DRIFT
+    out = capsys.readouterr().out
+    assert "app_written_after_partial: 1" in out and "e#u1" in out and snapshot(db) == before
+    assert reverse("2026-12-01T04:00:00+00:00", owner_ok=True, execute=True, decisions_file=path,
+                   discard_app_writes=True) == common.EXIT_OK
+
+
+def test_rows_only_refuses_an_app_delete(legacy_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    legacy_db.Table("test-Participation").delete_item(Key={"id": "e_train#u2"})
+    before = snapshot(legacy_db)
+    assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=True,
+                   decisions_file=path) == common.EXIT_DRIFT
+    assert "e_train#u2 (gone)" in capsys.readouterr().out and snapshot(legacy_db) == before
+
+
+def test_a_re_fold_after_a_rollback_clears_its_marks(legacy_db, tmp_path, capsys):
+    path = decisions_file(tmp_path, {"e_match#u2": "booker"})
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    assert reverse("2026-12-01T02:59:00+00:00", owner_ok=True, execute=True, rows_only=True,
+                   decisions_file=path) == common.EXIT_OK
+    marked = legacy_db.Table("test-ClubEvent").get_item(Key={"id": "e_train"})["Item"]
+    assert marked["participation_reversed_since"] and marked["participation_reversed_at"]
+    capsys.readouterr()
+    assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    for item in legacy_db.Table("test-ClubEvent").scan()["Items"]:
+        assert "participation_reversed_since" not in item and "participation_reversed_at" not in item
+    assert reverse("2026-12-01T05:00:00+00:00", owner_ok=True, decisions_file=path) == common.EXIT_OK  # no mark left

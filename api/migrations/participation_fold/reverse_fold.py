@@ -9,10 +9,13 @@ Puts the data back in the shape the PRE-P1 code reads (reverse_model):
   - --rows-only (before the unfreeze; --since = the start of the fold): the maps are not changed (nobody could write);
 then, in both modes, the old row layout is restored from the maps: attendance rows `{event_id}#{user_id}`, the
 `lineup#<club_match_id>#<roster entry>` rows, every other row of the event deleted, `lineup_saved_at` removed.
-The event writes (maps, and in the default mode the mark `participation_reversed_since`) go first; if any fails the
-run stops before writing a row. A rerun with the same --since finishes the rows of the marked events from their
-maps and plans the others again, so a half-done run never loses a person. --rows-only refuses (exit 1) when a row
-is neither its fold target nor its old-layout row (an app write it would overwrite), unless --discard-app-writes.
+The event writes (the maps, and the mark `participation_reversed_since` = --since with `participation_reversed_at`
+= the run time) go first; if any fails the run stops before writing a row. A rerun with the same --since finishes
+the rows of the marked events from their maps and plans the others again, so a half-done run never loses a
+person. A run with another --since than a mark refuses (exit 2, nothing written); a rerun that finds a row written
+after the mark's run (the API served writes in between) refuses (exit 1) unless --discard-app-writes. --rows-only refuses (exit 1) when a row
+is neither its fold target nor its old-layout row, or a fold target's row is gone (an app write or delete it
+would undo), unless --discard-app-writes.
 Give --decisions (the file the fold ran with) so the people whose stats the decisions changed read as untouched.
 
 --execute writes only while the API Lambda given with --function has EVENT_WRITES=frozen (exit 4) and serves these
@@ -86,6 +89,16 @@ def run(env: str, since: str, *, owner_ok: bool, execute: bool = False, rows_onl
                                     for w in plan.event_writes])
     common.show("old-layout rows to put", [p["id"] for p in plan.row_puts])
     common.show("rows to delete", plan.row_deletes)
+    if plan.notes["foreign_mark"]:
+        marks = sorted({m.split(" mark=", 1)[1] for m in plan.notes["foreign_mark"]})
+        print(f"ABORT: {len(plan.notes['foreign_mark'])} events carry the mark of a rollback run with another --since "
+              f"({', '.join(marks)}). Rerun with exactly that --since; nothing written.")
+        return common.EXIT_ENV
+    if plan.notes["app_written_after_partial"] and not discard_app_writes:
+        print("ABORT: rows were written after the half-done rollback run (listed as app_written_after_partial): the "
+              "API served writes in between. Rebuilding would discard them; tell the owner. --discard-app-writes "
+              "overwrites them (owner OK).")
+        return common.EXIT_DRIFT
     if rows_only and plan.notes["app_written_rows"] and not discard_app_writes:
         print("ABORT: --rows-only would overwrite these app writes from the frozen maps (listed above as "
               "app_written_rows). Before the unfreeze this means something wrote during the freeze: stop and tell the "

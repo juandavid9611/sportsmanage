@@ -34,6 +34,8 @@ ROW_FIELDS = (
 )
 # Written by the old mirrors, not any more: removed from a kept row.
 RETIRED_FIELDS = ("source", "club_match_id", "competition_id")
+# Set on an event by reverse_fold (reverse_model.REVERSED_MARK / REVERSED_AT); removed by a re-fold.
+ROLLBACK_MARKS = ("participation_reversed_since", "participation_reversed_at")
 DECISION_SIDES = ("booker", "lineup")  # D8: the attendance (Reportes) value or the lineup (Convocatoria) value
 NOTE_KINDS = (
     "name_mismatch", "non_dict_booker", "booker_without_details", "orphan_lineup_entry", "orphan_row", "stale_row",
@@ -240,9 +242,14 @@ def build(events: Iterable[dict[str, Any]], roster_by_id: dict[str, dict[str, An
                 attendance_of[row_id(item["id"], user_id)] = entry
         lineup = item.get("lineup") if isinstance(item.get("lineup"), dict) else {}
         saved_at = lineup.get("saved_at")
-        if saved_at and item.get("lineup_saved_at") != saved_at:
-            event_writes.append({"id": item["id"], "account_id": item["account_id"],
-                                 "set": {"lineup_saved_at": saved_at}})
+        marks = sorted(m for m in ROLLBACK_MARKS if m in item)  # a re-fold after a rollback clears its marks
+        if (saved_at and item.get("lineup_saved_at") != saved_at) or marks:
+            write = {"id": item["id"], "account_id": item["account_id"], "set": {}}
+            if saved_at and item.get("lineup_saved_at") != saved_at:
+                write["set"]["lineup_saved_at"] = saved_at
+            if marks:
+                write["remove"] = marks
+            event_writes.append(write)
 
     creates, updates, deletes = [], [], []
     stored_ids = set()
@@ -308,7 +315,8 @@ def canonical(plan: FoldPlan) -> dict[str, Any]:
     return {
         "targets": [plan.targets[rid] for rid in sorted(plan.targets)],
         "deletes": sorted(d["id"] for d in plan.deletes),
-        "event_writes": sorted((w["id"], w["set"]["lineup_saved_at"]) for w in plan.event_writes),
+        "event_writes": sorted((w["id"], w["set"].get("lineup_saved_at"), *([w["remove"]] if w.get("remove") else []))
+                               for w in plan.event_writes),
         "decisions": plan.decisions,
     }
 
