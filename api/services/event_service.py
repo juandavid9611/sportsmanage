@@ -231,12 +231,11 @@ class EventService:
         if not existing:
             return False
         if existing.get("calendar_event_id") or has_details(existing):
-            after = self.update(existing["id"], account_id, {}, internal={
-                "competition_id": None, "club_match_id": None, "opponent": None, "lineup_saved_at": None})
-            if after is None:
-                return False
-            self._people().clear_call_ups(after)
-            return True
+            # The call-ups first, the event last: a failure in between leaves a match without call-ups (a rerun
+            # finishes it), never a plain event that still carries call-up fields.
+            self._people().clear_call_ups(existing)
+            return self.update(existing["id"], account_id, {}, internal={
+                "competition_id": None, "club_match_id": None, "opponent": None, "lineup_saved_at": None}) is not None
         return self.delete(existing["id"], account_id)
 
     def strip_roster_entry(self, competition_id: str, roster_entry_id: str, account_id: str) -> list[str]:

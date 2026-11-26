@@ -44,7 +44,7 @@ class LineupEntryIn(CamelModel):
 
 
 class LineupIn(CamelModel):
-    entries: list[LineupEntryIn] = Field(max_length=100)
+    entries: list[LineupEntryIn] = Field(max_length=99)  # one transaction: the entries' rows + the event
 
 
 class LineupEntryStatPatch(BaseModel):

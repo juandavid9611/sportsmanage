@@ -425,3 +425,32 @@ def test_per_person_and_lineup_writes_leave_a_training_title_alone_and_an_empty_
     svc.repo.update("ev1", ACC, {"title": "Entreno", "category": "training", "type": "training"}, now=NOW)
     svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r1", "called_up": True}])
     assert svc.repo.get("ev1", ACC)["title"] == "Entreno"
+
+
+def test_leaving_the_competition_clears_the_call_ups_before_touching_the_event(env, monkeypatch):
+    svc, _, participations = env
+    svc.create(body(competition_id="ct1"), ACC)
+    svc.save_lineup("ev1", ACC, [{"roster_entry_id": "r2", "called_up": True}])
+
+    def broken(*a, **k):
+        raise RuntimeError("dynamo down")
+
+    clear = svc.participations.clear_call_ups
+    svc.participations.clear_call_ups = broken
+    with pytest.raises(RuntimeError):
+        svc.remove_from_competition("ev1", ACC)
+    assert svc.repo.get("ev1", ACC)["competition_id"] == "ct1" and "ev1#guest#r2" in rows(participations, "ev1")
+    svc.participations.clear_call_ups = clear
+    monkeypatch.setattr(svc.repo, "update", broken)
+    with pytest.raises(RuntimeError):
+        svc.remove_from_competition("ev1", ACC)
+    assert svc.repo.get("ev1", ACC)["competition_id"] == "ct1" and rows(participations, "ev1") == {}
+
+
+def test_a_lineup_body_holds_at_most_99_entries():
+    from pydantic import ValidationError
+    from api.schemas.club_tournaments import LineupIn
+    entry = {"rosterEntryId": "r1", "calledUp": True}
+    assert len(LineupIn(entries=[entry] * 99).entries) == 99
+    with pytest.raises(ValidationError):
+        LineupIn(entries=[entry] * 100)
