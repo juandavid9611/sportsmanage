@@ -15,6 +15,7 @@ import Tooltip from '@mui/material/Tooltip';
 import TableBody from '@mui/material/TableBody';
 import { useTheme } from '@mui/material/styles';
 import IconButton from '@mui/material/IconButton';
+import LoadingButton from '@mui/lab/LoadingButton';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
@@ -23,6 +24,7 @@ import { RouterLink } from 'src/routes/components';
 import { useBoolean } from 'src/hooks/use-boolean';
 import { useSetState } from 'src/hooks/use-set-state';
 
+import { todayIso } from 'src/utils/excel-download';
 import { sumBy, includesText } from 'src/utils/helper';
 import { fIsAfter, fIsBetween } from 'src/utils/format-time';
 import { getRemainingAmount } from 'src/utils/payment-request';
@@ -52,6 +54,7 @@ import {
 
 import { InvoiceAnalytic } from '../invoice-analytic';
 import { InvoiceTableRow } from '../invoice-table-row';
+import { downloadInvoicesExcel } from '../invoice-export';
 import { InvoiceReviewDrawer } from '../invoice-review-drawer';
 import { InvoiceTableToolbar } from '../invoice-table-toolbar';
 import { InvoiceTableFiltersResult } from '../invoice-table-filters-result';
@@ -341,6 +344,26 @@ export function InvoiceListView() {
   }, [searchParams, nextQuery]);
 
   // Revisión rápida: cobros con abono por revisar dentro de la lista actual (filtrada y ordenada).
+  const [exporting, setExporting] = useState(false);
+
+  // Exports exactly what the table shows: current tab, filters and order.
+  const handleExportExcel = useCallback(async () => {
+    setExporting(true);
+    try {
+      const count = await downloadInvoicesExcel({
+        invoices: dataFiltered,
+        t,
+        fileName: `${t('label_invoice_export_file_name')}-${todayIso()}.xlsx`,
+      });
+      toast.success(t('label_invoice_export_done', { count }));
+    } catch (error) {
+      console.error(error);
+      toast.error(t('label_export_supplier_failed'));
+    } finally {
+      setExporting(false);
+    }
+  }, [dataFiltered, t]);
+
   const pendingReviewCount = useMemo(() => countPendingReview(dataFiltered), [dataFiltered]);
   const nextReviewId = reviewId ? getNextPendingReviewId(dataFiltered, reviewId) : null;
 
@@ -356,14 +379,34 @@ export function InvoiceListView() {
           ]}
           sx={{ mb: { xs: 3, md: 5 } }}
           action={
-            <Button
-              component={RouterLink}
-              href={paths.dashboard.admin.invoice.new}
-              variant="contained"
-              startIcon={<Iconify icon="mingcute:add-line" />}
+            <Stack
+              direction="row"
+              spacing={1.5}
+              sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}
             >
-              {t('new_payment_request')}
-            </Button>
+              <Tooltip title={t('label_invoice_export_help')}>
+                <span>
+                  <LoadingButton
+                    variant="soft"
+                    loading={exporting}
+                    disabled={paymentRequestsLoading || !dataFiltered.length}
+                    onClick={handleExportExcel}
+                    startIcon={<Iconify icon="vscode-icons:file-type-excel" />}
+                  >
+                    {t('label_invoice_export')}
+                  </LoadingButton>
+                </span>
+              </Tooltip>
+
+              <Button
+                component={RouterLink}
+                href={paths.dashboard.admin.invoice.new}
+                variant="contained"
+                startIcon={<Iconify icon="mingcute:add-line" />}
+              >
+                {t('new_payment_request')}
+              </Button>
+            </Stack>
           }
         />
 

@@ -207,11 +207,10 @@ export function InvoiceNewEditForm({ currentInvoice }) {
   const [uploading, setUploading] = useState(false);
 
   const uploadErrorMessage = useCallback(
-    (error) => (
-        describeUploadFailure(error, { online: navigator.onLine, t }) ||
-        error?.message ||
-        t('label_file_upload_error')
-      ),
+    (error) =>
+      describeUploadFailure(error, { online: navigator.onLine, t }) ||
+      error?.message ||
+      t('label_file_upload_error'),
     [t]
   );
 
@@ -528,7 +527,11 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                 {installmentsEnabled && (
                   <Stack
                     spacing={1}
-                    sx={{ p: 2, borderRadius: 1, bgcolor: (theme) => theme.palette.background.neutral }}
+                    sx={{
+                      p: 2,
+                      borderRadius: 1,
+                      bgcolor: (theme) => theme.palette.background.neutral,
+                    }}
                   >
                     <Typography variant="body2">
                       {t('label_installments_paid_so_far')}: {fCurrency(paidAmount)}

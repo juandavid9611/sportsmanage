@@ -7,8 +7,6 @@ import { fDateRangeShortLabel } from 'src/utils/format-time';
 
 import { chipProps, FiltersBlock, FiltersResult } from 'src/components/filters-result';
 
-import { ORDER_STATUS_OPTIONS } from './order-status';
-
 // ----------------------------------------------------------------------
 
 const OPS_LABELS = {
@@ -49,10 +47,7 @@ export function OrderTableFiltersResult({ filters, totalResults, onResetPage, sx
       <FiltersBlock label={t('filter_label_status')} isShow={filters.state.status !== 'all'}>
         <Chip
           {...chipProps}
-          label={t(
-            ORDER_STATUS_OPTIONS.find((option) => option.value === filters.state.status)?.label ||
-              filters.state.status
-          )}
+          label={t(filters.state.status)}
           onDelete={handleRemoveStatus}
           sx={{ textTransform: 'capitalize' }}
         />
