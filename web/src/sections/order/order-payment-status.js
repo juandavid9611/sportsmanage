@@ -8,15 +8,21 @@ export const ORDER_PAYMENT_TABS = [
   { value: 'partial', color: 'info' },
   { value: 'overdue', color: 'error' },
   { value: 'paid', color: 'success' },
+  { value: 'cancelled', color: 'error' },
+  { value: 'refunded', color: 'default' },
 ];
 
 const COLORS = Object.fromEntries(ORDER_PAYMENT_TABS.map((tab) => [tab.value, tab.color]));
 
+// A cancelled or refunded order is shown as such whatever its charge says. The API spells the charge
+// state `canceled` (one l) while the order and the locale use `cancelled`.
 // Orders without a payment request (old ones) fall back to the order status.
 export function getOrderPaymentStatus(order) {
-  if (order?.paymentStatus) return order.paymentStatus;
-  if (order?.status === 'paid' || order?.status === 'completed') return 'paid';
   if (order?.status === 'cancelled' || order?.status === 'refunded') return order.status;
+  if (order?.paymentStatus) {
+    return order.paymentStatus === 'canceled' ? 'cancelled' : order.paymentStatus;
+  }
+  if (order?.status === 'paid' || order?.status === 'completed') return 'paid';
   return 'pending';
 }
 
