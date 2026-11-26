@@ -255,3 +255,41 @@ def test_compare_refuses_a_snapshot_of_another_month(monkeypatch, capsys, tmp_pa
     assert exit_info.value.code == 2 and "same --month" in capsys.readouterr().out
     assert verify.compare({**reads(BEFORE_MATCH), "_meta": {"month": "2026-11"}}, reads(AFTER_MATCH),
                           verify.DryRun(PLAN)) == []  # the meta key is not a read
+
+
+P2_MATCH = {"id": "e1", "title": "Vs Rojos", "updated_at": "t0", "lineup_saved_at": "s",
+            "participations": [{"person_id": "u1", "rsvp": "yes"}], "participation_summary": {"going": 1}}
+
+
+def test_new_wire_reads_finds_the_p2_views_only():
+    assert verify.new_wire_reads(reads(P2_MATCH)) == ["event:e1", "events:ws1"]
+    assert verify.new_wire_reads(reads(AFTER_MATCH)) == []  # P1: the maps are there
+    assert verify.new_wire_reads(reads({**AFTER_MATCH, "participations": []})) == []  # P1 item: both
+    assert verify.new_wire_reads(reads(BEFORE_MATCH)) == []  # pre-P1
+
+
+def _compare_argv(monkeypatch, saved):
+    monkeypatch.setattr("sys.argv", ["verify", "--base-url", "http://x", "--account", "a", "--compare", str(saved),
+                                     "--month", "2026-11"])
+    monkeypatch.setenv("SM_ID_TOKEN", _jwt({"exp": 9999999999, "sub": "u"}))
+
+
+def test_compare_refuses_a_snapshot_of_a_p2_api(monkeypatch, capsys, tmp_path):
+    saved = tmp_path / "before.json"
+    saved.write_text(json.dumps({**reads(P2_MATCH), "_meta": {"month": "2026-11"}}))
+    _compare_argv(monkeypatch, saved)
+    monkeypatch.setattr(verify, "snapshot", lambda *a, **k: pytest.fail("must refuse before reading"))
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main()
+    assert exit_info.value.code == 2 and "P2 API" in capsys.readouterr().out
+
+
+def test_compare_refuses_a_live_p2_api(monkeypatch, capsys, tmp_path):
+    saved = tmp_path / "before.json"
+    saved.write_text(json.dumps({**reads(BEFORE_MATCH), "_meta": {"month": "2026-11"}}))
+    _compare_argv(monkeypatch, saved)
+    monkeypatch.setattr(verify, "snapshot", lambda *a, **k: reads(P2_MATCH))
+    monkeypatch.setattr(verify, "compare", lambda *a, **k: pytest.fail("must refuse before comparing"))
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main()
+    assert exit_info.value.code == 2 and "P2 wire" in capsys.readouterr().out

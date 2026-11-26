@@ -27,8 +27,9 @@
                            deletes the guest row; then deletes everything and checks nothing is left.
 
 Since P2 the API no longer renders the old-wire maps: --snapshot/--compare compare those maps, so they only make
-sense while a pre-P1 or P1 API is live (a rollback redeploys the pre-P1 code); --write-checks uses the new routes
-only and works on P1 and P2.
+sense while a pre-P1 or P1 API is live (a rollback redeploys the pre-P1 code). --compare refuses (exit 2, nothing
+compared) when the snapshot or the live reads hold an event view with `participations` but none of the old maps
+(the P2 wire). --write-checks uses the new routes only and works on P1 and P2.
 
 The admin id token comes from env SM_ID_TOKEN (a leading "Bearer " is stripped); it is never printed or logged, and
 an expired token is refused. It prints which reads did not answer 200 and the status counts, never values.
@@ -303,6 +304,23 @@ def agreement(reads: dict) -> list[str]:
     return problems
 
 
+_OLD_MAPS = ("participants", "bookers")
+
+
+def new_wire_reads(reads: dict) -> list[str]:
+    """The event reads that answered the P2 wire: a view with `participations` and none of the old maps (there is
+    nothing to compare: the maps are what --compare checks)."""
+    out = []
+    for key, value in sorted((reads or {}).items()):
+        if not key.startswith(("events:", "event:")) or not isinstance(value, dict):
+            continue
+        body = value.get("body")
+        views = body if isinstance(body, list) else [body]
+        if any(isinstance(v, dict) and "participations" in v and not any(m in v for m in _OLD_MAPS) for v in views):
+            out.append(key)
+    return out
+
+
 def compare(before: dict, after: dict, dry: DryRun | None = None, *,
             accept_public_overview: bool = False) -> list[str]:
     dry = dry or DryRun()
@@ -459,6 +477,9 @@ def main() -> None:
             print(f"ABORT: the snapshot was taken for month {month!r}, this run would read {args.month!r}: pass the "
                   "same --month to every run.")
             sys.exit(2)
+        if new_wire_reads(before):
+            print("ABORT: the snapshot was taken from a P2 API (event views without the old maps): nothing to compare.")
+            sys.exit(2)
     workspaces = [w for w in args.workspaces.split(",") if w]
     reads = snapshot(api, workspaces, month=args.month)
     failed = failed_reads(reads)
@@ -473,6 +494,10 @@ def main() -> None:
             json.dump({**reads, META: {"month": args.month}}, fh)
         print(f"snapshot of {len(reads)} reads written to {args.snapshot} (PII: keep it outside the repo)")
         sys.exit(1 if failed else 0)
+    if new_wire_reads(reads):
+        print("ABORT: the live API serves the P2 wire (event views without the old maps): --compare needs a pre-P1 "
+              "or P1 API. Nothing compared.")
+        sys.exit(2)
     plan = None
     if args.plan:
         with open(os.path.expanduser(args.plan), encoding="utf-8") as fh:
