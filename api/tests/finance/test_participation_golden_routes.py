@@ -65,11 +65,35 @@ def wire_maps(client, event_id):
     return {k: v for k, v in maps_of(res.json()).items() if v is not None}
 
 
+def list_maps(client):
+    """The three maps of every event of the old list route (no `include`), by event id."""
+    res = client.get("/events", params={**WS, "limit": 200})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert not body.get("next_cursor")
+    for item in body["items"]:
+        assert "participations" not in item and "participation_summary" not in item
+    return {item["id"]: {k: v for k, v in maps_of(item).items() if v is not None} for item in body["items"]}
+
+
+# The legacy router answered a service validation error (EventValidationError is a ValueError) with 400.
+LEGACY_ERROR_STATUS = {"EventValidationError": 400}
+
+
 @pytest.mark.parametrize("event_id", sorted(GOLDEN["views"]))
 def test_the_old_wire_of_a_folded_event_is_the_legacy_view(http, event_id):
     client, _ = http
     seed_folded()
     assert wire_maps(client, event_id) == normalize_legacy(GOLDEN["views"][event_id], ROSTER_BY_ID)
+
+
+def test_the_old_list_route_without_include_is_the_legacy_view_of_every_event(http):
+    client, _ = http
+    seed_folded()
+    listed = list_maps(client)
+    assert set(listed) == set(GOLDEN["views"])
+    for event_id, legacy in GOLDEN["views"].items():
+        assert listed[event_id] == normalize_legacy(legacy, ROSTER_BY_ID), event_id
 
 
 @pytest.mark.parametrize("name", sorted(n for n, o in GOLDEN["operations"].items() if o["call"]["op"] in ROUTE_OPS))
@@ -78,9 +102,28 @@ def test_every_operation_through_the_old_routes_leaves_the_legacy_maps(http, nam
     outcome = GOLDEN["operations"][name]
     seed_folded()
     res = request(client, who, outcome["call"])
-    assert (res.status_code == 200) == (outcome["error"] is None), (res.status_code, res.text, outcome["error"])
+    status = 200 if outcome["error"] is None else LEGACY_ERROR_STATUS[outcome["error"]]
+    assert res.status_code == status, (res.status_code, res.text, outcome["error"])
     for event_id, legacy in outcome["after"].items():
         assert wire_maps(client, event_id) == expected(name, event_id, legacy), event_id
+    listed = list_maps(client)
+    for event_id, legacy in outcome["after"].items():
+        if legacy is None:
+            assert event_id not in listed
+        else:
+            assert listed[event_id] == expected(name, event_id, legacy), event_id
+    if status != 200:
+        return
+    event_id = outcome["call"].get("event")
+    if outcome["call"]["op"] == "attendance_patch":  # the old answer: {"bookers": <the event's map>}
+        body = res.json()
+        assert set(body) == {"bookers"}
+        assert body["bookers"] == expected(name, event_id, outcome["after"][event_id])["bookers"]
+    if outcome["call"]["op"] == "lineup_stat_patch":  # the old answer: the event view
+        body = res.json()
+        assert body["id"] == event_id
+        assert {k: v for k, v in maps_of(body).items() if v is not None} == expected(
+            name, event_id, outcome["after"][event_id])
 
 
 def test_every_route_operation_of_the_record_is_replayed():
