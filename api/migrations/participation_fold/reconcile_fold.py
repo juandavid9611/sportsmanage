@@ -5,7 +5,8 @@ M-P steps 8 and 11). Read-only by default.
 Rebuilds the target rows from `participants`, `bookers` and `lineup` on the ClubEvent items (they stay frozen and
 unread until C) with the same decisions as the fold, and compares them with the stored rows: missing, extra and
 different rows (field names only, never values), and the events whose `lineup_saved_at` is not their
-map's `lineup.saved_at` (a lineup_saved_at write of the fold that failed or was skipped). Invariants checked on every stored row: no `lineup#` row, no
+map's `lineup.saved_at` (a lineup_saved_at write of the fold that failed or was skipped), listed apart from the events that still carry
+the marks of a rollback (`marks_removed`: a re-fold removes them). Invariants checked on every stored row: no `lineup#` row, no
 `source`, the id is `{event_id}#{user_id}`, one row per (event, person), the event exists, and `account_id` and
 `workspace_id` equal the event's. With --since <ISO> (the unfreeze time), rows the app wrote after it
 (`updated_at >= --since`) and target rows that are gone (an app withdrawal deletes a row) are listed apart and not
@@ -33,7 +34,7 @@ from core.events import to_utc_iso  # noqa: E402
 from migrations.participation_fold import common, fold_model  # noqa: E402
 from migrations.participation_fold.legacy_rows import LINEUP_SOURCE  # noqa: E402
 
-DRIFT_KINDS = ("missing", "extra", "different", "lineup_saved_at", "lineup_row", "has_source", "bad_id", "duplicate_person",
+DRIFT_KINDS = ("missing", "extra", "different", "lineup_saved_at", "marks_removed", "lineup_row", "has_source", "bad_id", "duplicate_person",
                "orphan_row", "account_mismatch", "workspace_mismatch")
 
 
@@ -79,13 +80,15 @@ def compare(events: list[dict], roster: dict[str, dict], rows: list[dict], decis
     plan = fold_model.build(events, roster, rows, decisions, "reconcile")
     stored = {r["id"]: r for r in rows}
     out: dict[str, list[str]] = {k: [] for k in ("missing", "extra", "different", "app_written", "gone_since",
-                                                  "lineup_saved_at", "app_written_events")}
+                                                  "lineup_saved_at", "marks_removed", "app_written_events")}
     for write in plan.event_writes:  # the event's lineup_saved_at is not the map's lineup.saved_at
         event = by_id[write["id"]]
         if since and event.get("app_written_at") and _written_since({"updated_at": event["app_written_at"]}, since):
             out["app_written_events"].append(write["id"])
-        else:
+        elif "lineup_saved_at" in write["set"]:
             out["lineup_saved_at"].append(write["id"])
+        if write.get("remove"):  # rollback marks a (re-)fold has not removed yet
+            out["marks_removed"].append(write["id"])
     for create in plan.creates:
         out["gone_since" if since else "missing"].append(create["id"])
     for update in plan.updates:

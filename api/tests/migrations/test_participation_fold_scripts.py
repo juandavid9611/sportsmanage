@@ -314,7 +314,7 @@ def test_execute_writes_the_plan_and_a_rerun_writes_nothing(fold_db, tmp_path, c
     fresh = dry_digest(capsys, path)
     assert execute(path, fresh) == common.EXIT_OK
     out = capsys.readouterr().out
-    assert "written: 0 rows updated or created, 0 events (lineup_saved_at), 0 rows deleted" in out
+    assert "written: 0 rows updated or created, 0 events (lineup_saved_at, or rollback marks removed), 0 rows deleted" in out
     assert snapshot(fold_db) == before
 
 
@@ -376,7 +376,7 @@ def test_an_incomplete_run_exits_1_and_a_rerun_with_a_fresh_digest_finishes(fold
     fresh = dry_digest(capsys, path)
     assert fresh != digest
     assert execute(path, fresh) == common.EXIT_OK
-    assert "written: 2 rows updated or created, 0 events (lineup_saved_at), 0 rows deleted" in \
+    assert "written: 2 rows updated or created, 0 events (lineup_saved_at, or rollback marks removed), 0 rows deleted" in \
         capsys.readouterr().out
     assert reconcile(decisions_file=path) == common.EXIT_OK
 
@@ -771,7 +771,10 @@ def test_a_re_fold_after_a_rollback_clears_its_marks(legacy_db, tmp_path, capsys
     marked = legacy_db.Table("test-ClubEvent").get_item(Key={"id": "e_train"})["Item"]
     assert marked["participation_reversed_since"] and marked["participation_reversed_at"]
     capsys.readouterr()
+    assert reconcile(decisions_file=path) == common.EXIT_DRIFT
+    assert "marks_removed: 2" in capsys.readouterr().out
     assert execute(path, dry_digest(capsys, path)) == common.EXIT_OK
+    assert reconcile(decisions_file=path) == common.EXIT_OK  # marks_removed: 0
     for item in legacy_db.Table("test-ClubEvent").scan()["Items"]:
         assert "participation_reversed_since" not in item and "participation_reversed_at" not in item
     assert reverse("2026-12-01T05:00:00+00:00", owner_ok=True, decisions_file=path) == common.EXIT_OK  # no mark left

@@ -290,7 +290,7 @@ def run(env: str, *, report: str | None = None, execute: bool = False, decisions
         return common.EXIT_DRIFT
     results = execute_plan(plan, names, {r["id"]: r for r in rows}, {e["id"]: e for e in events})
     print(f"written: {len(results['rows']['ok'])} rows updated or created, {len(results['events']['ok'])} events "
-          f"(lineup_saved_at), {len(results['deletes']['ok'])} rows deleted")
+          f"(lineup_saved_at, or rollback marks removed), {len(results['deletes']['ok'])} rows deleted")
     failed = False
     for part, outcome in results.items():
         for kind in ("conflict", "error"):

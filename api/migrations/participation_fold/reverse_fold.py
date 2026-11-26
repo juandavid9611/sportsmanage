@@ -21,7 +21,9 @@ Give --decisions (the file the fold ran with) so the people whose stats the deci
 --execute writes only while the API Lambda given with --function has EVENT_WRITES=frozen (exit 4) and serves these
 tables (exit 2); PITR must be ENABLED on ClubEvent and Participation (exit 3, checked before reading). Every write is
 conditioned on the item as read. The dry run prints ids and attribute names only, never values.
-Exit codes: 0 ok, 1 writes not applied or app writes found by --rows-only (listed), 2 environment or arguments, 3 PITR, 4 not frozen, 5 decisions.
+Exit codes: 0 ok; 1 writes not applied, app writes found by --rows-only, or rows written or deleted after a
+half-done run (app_written_after_partial), all listed; 2 environment or arguments, or an event marked by a rollback
+run with another --since; 3 PITR; 4 not frozen; 5 decisions.
 
 Usage:
     python -m migrations.participation_fold.reverse_fold --env prod --since <T_unfreeze> --decisions decisions.json \
@@ -157,7 +159,8 @@ def main() -> None:
     parser.add_argument("--since", required=True)
     parser.add_argument("--rows-only", action="store_true", help="before the unfreeze: never change the maps")
     parser.add_argument("--discard-app-writes", action="store_true",
-                        help="with --rows-only: overwrite rows the app changed (owner OK)")
+                        help="overwrite rows the app changed or deleted: the --rows-only app_written_rows and, in "
+                             "both modes, app_written_after_partial including (gone) rows (owner OK)")
     parser.add_argument("--decisions", help="the decisions.json the fold ran with")
     parser.add_argument("--i-have-owner-ok", dest="owner_ok", action="store_true")
     parser.add_argument("--execute", action="store_true")
