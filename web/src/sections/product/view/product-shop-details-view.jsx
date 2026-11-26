@@ -1,8 +1,5 @@
 import { useTranslation } from 'react-i18next';
 
-import Tab from '@mui/material/Tab';
-import Box from '@mui/material/Box';
-import Tabs from '@mui/material/Tabs';
 import Card from '@mui/material/Card';
 import Button from '@mui/material/Button';
 import Grid from '@mui/material/Unstable_Grid2';
@@ -12,10 +9,6 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
-import { useTabs } from 'src/hooks/use-tabs';
-
-import { varAlpha } from 'src/theme/styles';
-
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
@@ -23,39 +16,15 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { CartIcon } from '../components/cart-icon';
 import { useCheckoutContext } from '../../checkout/context';
 import { ProductDetailsSkeleton } from '../product-skeleton';
-import { ProductDetailsReview } from '../product-details-review';
 import { ProductDetailsSummary } from '../product-details-summary';
 import { ProductDetailsCarousel } from '../product-details-carousel';
 import { ProductDetailsDescription } from '../product-details-description';
 
 // ----------------------------------------------------------------------
 
-// title/description values below are i18n keys, resolved via t() at render time.
-const SUMMARY = [
-  {
-    title: 'label_summary_original_title',
-    description: 'label_summary_original_desc',
-    icon: 'solar:verified-check-bold',
-  },
-  {
-    title: 'label_summary_replacement_title',
-    description: 'label_summary_replacement_desc',
-    icon: 'solar:clock-circle-bold',
-  },
-  {
-    title: 'label_summary_warranty_title',
-    description: 'label_summary_warranty_desc',
-    icon: 'solar:shield-check-bold',
-  },
-];
-
-// ----------------------------------------------------------------------
-
 export function ProductShopDetailsView({ product, error, loading }) {
   const { t } = useTranslation();
   const checkout = useCheckoutContext();
-
-  const tabs = useTabs('description');
 
   if (loading) {
     return (
@@ -118,57 +87,12 @@ export function ProductShopDetailsView({ product, error, loading }) {
         </Grid>
       </Grid>
 
-      <Box
-        gap={5}
-        display="grid"
-        gridTemplateColumns={{ xs: 'repeat(1, 1fr)', md: 'repeat(3, 1fr)' }}
-        sx={{ my: 10 }}
-      >
-        {SUMMARY.map((item) => (
-          <Box key={item.title} sx={{ textAlign: 'center', px: 5 }}>
-            <Iconify icon={item.icon} width={32} sx={{ color: 'primary.main' }} />
-
-            <Typography variant="subtitle1" sx={{ mb: 1, mt: 2 }}>
-              {t(item.title)}
-            </Typography>
-
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {t(item.description)}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-
-      <Card>
-        <Tabs
-          value={tabs.value}
-          onChange={tabs.onChange}
-          sx={{
-            px: 3,
-            boxShadow: (theme) =>
-              `inset 0 -2px 0 0 ${varAlpha(theme.vars.palette.grey['500Channel'], 0.08)}`,
-          }}
-        >
-          {[
-            { value: 'description', label: t('label_description') },
-            { value: 'reviews', label: `${t('label_reviews')} (${product?.reviews?.length ?? 0})` },
-          ].map((tab) => (
-            <Tab key={tab.value} value={tab.value} label={tab.label} />
-          ))}
-        </Tabs>
-
-        {tabs.value === 'description' && (
-          <ProductDetailsDescription description={product?.description} />
-        )}
-
-        {tabs.value === 'reviews' && (
-          <ProductDetailsReview
-            ratings={product?.ratings}
-            reviews={product?.reviews}
-            totalRatings={product?.totalRatings}
-            totalReviews={product?.totalReviews}
-          />
-        )}
+      {/* Only the description: no reviews, guarantees or share links in the club shop. */}
+      <Card sx={{ mt: { xs: 5, md: 8 } }}>
+        <Typography variant="h6" sx={{ px: 3, pt: 3 }}>
+          {t('label_description')}
+        </Typography>
+        <ProductDetailsDescription description={product?.description} />
       </Card>
     </Container>
   );

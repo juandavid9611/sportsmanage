@@ -1,6 +1,5 @@
 import logging
 import os
-import uuid
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Attr, Key
@@ -115,6 +114,14 @@ def build_status_transaction(
     return items
 
 
+ORDER_COUNTER_PREFIX = "order-counter#"
+
+
+def format_order_number(seq: int) -> str:
+    """1 -> "001", 42 -> "042", 1000 -> "1000"."""
+    return f"{seq:03d}"
+
+
 class OrderRepo:
     def __init__(self):
         self.table = order_table()
@@ -124,10 +131,20 @@ class OrderRepo:
     def _now_iso(self) -> str:
         return datetime.now(timezone.utc).isoformat()
 
-    @staticmethod
-    def new_order_number() -> str:
-        """Human-friendly and collision-resistant: #YYMMDD-XXXXXXXX (32 random bits per day)."""
-        return f"#{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
+    def new_order_number(self, account_id: str) -> str:
+        """Sequential shop order code per club: "001", "002", ... (Daniel, 2026-11-25: a record of every shop order).
+
+        One counter item per account in the Order table (`id = order-counter#<account>`), incremented atomically with
+        `ADD seq :one`, so two orders at the same time never get the same number. The item has no `account_id`
+        attribute: it never shows in the account GSI (order lists) nor passes the tenant check of `get_by_id`.
+        A number whose order fails later is not reused (a gap, never a duplicate)."""
+        resp = self.table.update_item(
+            Key={"id": f"{ORDER_COUNTER_PREFIX}{account_id}"},
+            UpdateExpression="ADD seq :one SET counter_for = :acc",
+            ExpressionAttributeValues={":one": 1, ":acc": account_id},
+            ReturnValues="UPDATED_NEW",
+        )
+        return format_order_number(int(resp["Attributes"]["seq"]))
 
     def _transact(self, items: List[Dict[str, Any]]) -> None:
         self.table.meta.client.transact_write_items(TransactItems=items)

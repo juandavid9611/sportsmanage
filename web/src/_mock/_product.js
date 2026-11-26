@@ -11,15 +11,18 @@ export const PRODUCT_CATEGORY_OPTIONS = ['Shoes', 'Apparel', 'Accessories'];
 export const PRODUCT_RATING_OPTIONS = ['up4Star', 'up3Star', 'up2Star', 'up1Star'];
 
 // "colors" is the field/payload key kept for API compatibility, but for this club store it
-// means jersey version (Local/Visitante), not an actual color — see JERSEY_LOCATION_OPTIONS
-// in product-new-edit-form.jsx for the admin-form pair of this list.
-export const PRODUCT_COLOR_OPTIONS = ['Local', 'Visitante'];
+// means the sleeve (Manga corta / Manga larga), not an actual color. It replaced the jersey
+// version (Local/Visitante) on 2026-11-25.
+export const PRODUCT_SLEEVE_OPTIONS = ['Manga corta', 'Manga larga'];
+export const PRODUCT_COLOR_OPTIONS = PRODUCT_SLEEVE_OPTIONS;
 
 export const PRODUCT_SIZE_OPTIONS = [
+  { value: 'XS', label: 'XS' },
   { value: 'S', label: 'S' },
   { value: 'M', label: 'M' },
   { value: 'L', label: 'L' },
   { value: 'XL', label: 'XL' },
+  { value: 'XXL', label: 'XXL' },
   { value: 'XXXL', label: 'XXXL' },
 ];
 
@@ -46,7 +49,8 @@ export const PRODUCT_SORT_OPTIONS = [
 export const PRODUCT_CATEGORY_OPTIONS_ES = ['Camisetas', 'Balones', 'Accesorios', 'Otros'];
 
 // values below are i18n keys, resolved via t() at render time (see checkout-steps.jsx).
-export const PRODUCT_CHECKOUT_STEPS = ['label_cart', 'label_billing_and_address', 'payment'];
+// The billing/address step was removed (2026-11-25): the cart goes straight to payment.
+export const PRODUCT_CHECKOUT_STEPS = ['label_cart', 'payment'];
 
 // ----------------------------------------------------------------------
 

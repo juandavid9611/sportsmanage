@@ -10,10 +10,13 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
+import { showsStock } from 'src/utils/product-stock';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
+import { lineSavings } from './checkout-savings';
+import { ComboSelectionsSummary } from '../product/product-combo-form';
 import { IncrementerButton } from '../product/components/incrementer-button';
 
 // ----------------------------------------------------------------------
@@ -56,25 +59,45 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
                 </>
               )}
             </Stack>
+
+            {!!row.comboSummary && <ComboSelectionsSummary summary={row.comboSummary} />}
           </Stack>
         </Stack>
       </TableCell>
 
-      <TableCell>{fCurrency(row.price)}</TableCell>
+      <TableCell>
+        {lineSavings(row) > 0 && (
+          <Box
+            component="span"
+            sx={{ display: 'block', color: 'text.disabled', textDecoration: 'line-through' }}
+          >
+            {fCurrency(row.originalPrice)}
+          </Box>
+        )}
+        {fCurrency(row.price)}
+        {lineSavings(row) > 0 && (
+          <Label color="success" sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }}>
+            {t('label_checkout_you_save', { amount: fCurrency(lineSavings(row)) })}
+          </Label>
+        )}
+      </TableCell>
 
       <TableCell>
         <Box sx={{ width: 88, textAlign: 'right' }}>
+          {/* A combo is one line per combo (own sizes and name): its quantity is always 1. */}
           <IncrementerButton
             quantity={row.quantity}
             onDecrease={onDecrease}
             onIncrease={onIncrease}
-            disabledDecrease={row.quantity <= 1}
-            disabledIncrease={row.quantity >= row.available}
+            disabledDecrease={row.quantity <= 1 || !!row.lineId}
+            disabledIncrease={row.quantity >= row.available || !!row.lineId}
           />
 
-          <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>
-            {t('label_available_lowercase')}: {row.available}
-          </Typography>
+          {showsStock(row.available) && (
+            <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>
+              {t('label_available_lowercase')}: {row.available}
+            </Typography>
+          )}
         </Box>
       </TableCell>
 

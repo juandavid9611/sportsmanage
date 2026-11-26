@@ -7,6 +7,8 @@ import { fDateRangeShortLabel } from 'src/utils/format-time';
 
 import { chipProps, FiltersBlock, FiltersResult } from 'src/components/filters-result';
 
+import { paymentTypeLabelKey } from './invoice-list-params';
+
 // ----------------------------------------------------------------------
 
 export function InvoiceTableFiltersResult({ filters, totalResults, onResetPage, sx }) {
@@ -26,6 +28,16 @@ export function InvoiceTableFiltersResult({ filters, totalResults, onResetPage, 
     [filters, onResetPage]
   );
 
+  const handleRemoveType = useCallback(
+    (inputValue) => {
+      onResetPage();
+      filters.setState({
+        category: (filters.state.category || []).filter((item) => item !== inputValue),
+      });
+    },
+    [filters, onResetPage]
+  );
+
   const handleRemoveStatus = useCallback(() => {
     onResetPage();
     filters.setState({ status: 'all' });
@@ -41,6 +53,17 @@ export function InvoiceTableFiltersResult({ filters, totalResults, onResetPage, 
       <FiltersBlock label={t('filter_label_service')} isShow={!!filters.state.service.length}>
         {filters.state.service.map((item) => (
           <Chip {...chipProps} key={item} label={item} onDelete={() => handleRemoveService(item)} />
+        ))}
+      </FiltersBlock>
+
+      <FiltersBlock label={t('label_payment_type')} isShow={!!filters.state.category?.length}>
+        {(filters.state.category || []).map((item) => (
+          <Chip
+            {...chipProps}
+            key={item}
+            label={paymentTypeLabelKey(item) ? t(paymentTypeLabelKey(item)) : item}
+            onDelete={() => handleRemoveType(item)}
+          />
         ))}
       </FiltersBlock>
 

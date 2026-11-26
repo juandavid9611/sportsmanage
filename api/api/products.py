@@ -105,7 +105,10 @@ async def delete_product(
     account_id: str = Depends(get_account_id),
     svc: ProductService = Depends(get_product_service)
 ):
-    existing = svc.delete_product(product_id, account_id)
+    try:
+        existing = svc.delete_product(product_id, account_id)
+    except ValueError as e:  # still part of a combo
+        raise HTTPException(status_code=409, detail=str(e))
     if not existing:
         raise HTTPException(status_code=404, detail="Product not found")
     return
