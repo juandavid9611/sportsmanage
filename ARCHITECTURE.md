@@ -292,7 +292,8 @@ they print their table names first and exit 2 on a dev/prod mix; exports and rep
 `~/sportsmanage-exports/`, never the repo): `export_tables.py` (PITR check, on-demand backups, export),
 `fold_participation.py` (dry run and report; `--execute --decisions --function --expect-digest --i-have-owner-ok`
 only while the API Lambda is frozen), `reconcile_fold.py` (read-only; `--repair-orphans` with the owner's OK), `verify_fold.py` (HTTP
-snapshot, compare and dev write checks) and `reverse_fold.py` (the rollback, owner OK). The cutover runbook is
+snapshot, compare and dev write checks), `reverse_fold.py` (the rollback, owner OK) and `lambda_env.py` (the
+checked freeze and unfreeze of the API Lambda env map). The cutover runbook is
 `docs/runbooks/participation-fold-cutover.md`. `api/migrations/event_migration/merge_events.py` repoints every row
 of the absorbed event and refuses before the fold.
 

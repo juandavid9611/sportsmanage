@@ -48,7 +48,9 @@ be empty). Nothing else changes on screen.
        eval "$(aws lambda get-function-configuration --function-name $FN --query Environment.Variables --output json \
          | python3 -c 'import json,sys; v=json.load(sys.stdin); print("\n".join(f"export {k}={v[k]}" for k in v if k.endswith("_TABLE_NAME")))')"
 
-   Every script prints its table names first and stops (exit 2) on a dev/prod mix or a mismatch with `--env`.
+   This only reads and exports names; if the read fails nothing is exported and every script stops (exit 2) on the
+   missing names. Every script prints its table names first and stops (exit 2) on a dev/prod mix or a mismatch
+   with `--env`.
 5. An admin id token for the HTTP checks: log in to the app, copy a fresh `.idToken` and `export SM_ID_TOKEN=...`
    (a leading "Bearer " is fine). It is never printed; an expired token is refused, so take a fresh one at step 9.
    Also note the API base URL, the account id and the workspace ids (`WS=ws1,ws2`).
@@ -57,8 +59,11 @@ be empty). Nothing else changes on screen.
 
 Run from `/Users/juan.arevalo/repos/sportsmanage/api` unless a step says the pre-P1 checkout. `OUT` is the export
 folder of the day, for example `OUT=~/sportsmanage-exports/prod-20261201T2200`; it holds personal data and stays
-outside the repo (0700 folder, 0600 files). The Lambda env map holds secrets: the commands below never write it
-to disk (it is read, merged and passed straight back). Set the month of the usage report once, with the exact
+outside the repo (0700 folder, 0600 files). The Lambda env map holds secrets: it is changed only through
+`lambda_env.py` (steps 4 and 10), which never writes it to disk. Set `VMONTH` (the `YYYY-MM` of the votation
+previews, for example `VMONTH=2026-11`) once and pass `--month $VMONTH` to EVERY `verify_fold.py` run: the default is
+the current UTC month, and a 22:00 Bogota slot is already the next day in UTC, so a cutover near a month end would
+otherwise compare two different months (verify refuses that). Set the month of the usage report once, with the exact
 Spanish month name the report uses in its file names, for example `MONTH=10 MES=octubre YEAR=2026`. If that month's
 report is tracked in git (today only `abril_2026`), run `git checkout -- migrations/` in that checkout afterwards.
 
@@ -69,7 +74,10 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
        chmod 600 $OUT/lambda-before.zip
        aws lambda get-function-configuration --function-name $FN --query Environment.Variables.EVENT_WRITES
 
-   Expected: a zip of a few MB, and `null` (or `"on"`) for `EVENT_WRITES`.
+       unzip -tq $OUT/lambda-before.zip
+
+   Expected: a zip of a few MB that `unzip -tq` reports as without errors (an expired download URL or a failed
+   read gives an empty or broken file: stop and download it again), and `null` (or `"on"`) for `EVENT_WRITES`.
 
 1. Export and back up the four tables:
 
@@ -85,7 +93,7 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
 
        cd /Users/juan.arevalo/repos/sportsmanage/api
        .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
-         --workspaces $WS --snapshot $OUT/before.json
+         --workspaces $WS --month $VMONTH --snapshot $OUT/before.json
        cd ~/sportsmanage-pre-p1/api
        /Users/juan.arevalo/repos/sportsmanage/api/.venv/bin/python migrations/usage_report.py --month $MONTH --year $YEAR
        mv migrations/usage_report_${MES}_${YEAR}.log $OUT/before-usage.log
@@ -103,18 +111,24 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
    279 events and 5.1k rows on prod; about 24 conflict pairs; `deletes_lineup_row` about 231), no line "conflict
    pairs without a decision". A NEW conflict pair goes to the owner now; record the decision in `decisions.json`
    and rerun into a new folder. Check the notes too: `non_dict_booker` must be 0, or each listed id acknowledged by
-   the owner (the fold drops such an entry); `name_mismatch` ids are expected (the attendance name wins).
+   the owner (the fold drops such an entry); `name_mismatch` ids are expected (the attendance name wins);
+   `lineup_row_drift` must be 0, or each listed row acknowledged by the owner (a `lineup#` row whose content differs
+   from its lineup map entry holds data the fold deletes with the row; it stays only in the step 1 export);
+   `attendance_id_mismatch` lists attendance entries whose `id` is not their user id: the owner acknowledges them
+   (the old web's attendance grid keys players by that id, the compat wire renders the user id; verify ignores the
+   `id` of exactly these entries).
 
-4. Freeze. Merge `EVENT_WRITES=frozen` into the WHOLE env map (never replace it with only that variable):
+4. Freeze. `lambda_env.py` merges `EVENT_WRITES=frozen` into the WHOLE env map: it reads the configuration and
+   its RevisionId, refuses when the map is missing or lacks a table-name variable (exit 2, nothing written: wrong
+   profile, region or expired session), writes the merged map conditioned on the RevisionId, waits, and reads it
+   back (exit 1 "STOP" when anything differs). Never hand-build the map with a shell substitution: a failed read
+   would send an empty map and wipe every variable.
 
-       aws lambda update-function-configuration --function-name $FN --query LastUpdateStatus --environment "$(
-         aws lambda get-function-configuration --function-name $FN --query Environment --output json \
-         | python3 -c 'import json,sys; e=json.load(sys.stdin); e["Variables"]["EVENT_WRITES"]="frozen"; print(json.dumps({"Variables": e["Variables"]}))')"
-       aws lambda wait function-updated --function-name $FN
-       aws lambda get-function-configuration --function-name $FN --query Environment.Variables.EVENT_WRITES
+       .venv/bin/python -m migrations.participation_fold.lambda_env --function $FN --freeze
 
-   Expected: `"frozen"`. Confirm in the app (or with curl) that an RSVP answers 503 with the "Mantenimiento"
-   message.
+   Expected: "<fn>: N variables, EVENT_WRITES=None" then "done: N+1 variables, EVENT_WRITES='frozen'", exit 0. Any
+   other exit is a stop: check the AWS session and run it again; never change the env any other way. Confirm in
+   the app (or with curl) that an RSVP answers 503 with the "Mantenimiento" message.
 
 5. Wait 3 minutes (old containers drain; the Lambda timeout is 120 s). Then the frozen dry run:
 
@@ -123,12 +137,15 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
 
    Note the printed `digest=<P>`. Expected: the same counts as step 3 (only writes made before the freeze can
    differ), no pair without a decision, and the same `non_dict_booker` check as step 3. `$OUT/dry2/plan.json` is
-   the list of documented differences for step 9.
+   the list of documented differences for step 9; the same `lineup_row_drift` and `attendance_id_mismatch` checks
+   as step 3.
 
 6. Release P1 (code only, the env is kept). First confirm the merge has no `infra/` change
    (`git diff --stat origin/main...feat/participation-fold-p1 -- infra` prints nothing): an infra push runs
    `cdk deploy`, which rewrites the env map and drops `EVENT_WRITES` in the middle of the freeze. Prod: merge the P1
-   branch to `main` (`api-deploy.yml` runs `update-function-code`); dev: merge it to `develop`. Watch the Action
+   branch to `main` with `git merge --no-ff` (a merge commit, so a rollback can `git revert -m 1` it; merging P1
+   again after such a revert needs a revert of the revert) and push (`api-deploy.yml` runs
+   `update-function-code`); dev: the same to `develop`. Watch the Action
    finish, then confirm:
    `GET /events/<id>/participations?workspace_id=<ws>` answers 200 and a participation PATCH answers 503. Go to
    step 7 at once (see "What users notice").
@@ -152,12 +169,15 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
        .venv/bin/python -m migrations.participation_fold.reconcile_fold --env $ENV --decisions $OUT/decisions.json
 
    Expected: every list at 0 (also `lineup_saved_at`, the events whose call-up date the fold did not write) and
-   "No drift.", exit 0. Run it without `--since` here: only then is a missing row drift.
+   "No drift.", exit 0. Run it without `--since` here: only then is a missing row drift, and only then is a
+   `lineup_saved_at` write the fold missed always drift (with `--since`, an event any app edit touched since then is
+   listed apart as `app_written_events`).
 
 9. Verify (fresh `SM_ID_TOKEN`), then count the invoice users with the P1 code:
 
        .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
-         --workspaces $WS --compare $OUT/before.json --plan $OUT/dry2/plan.json --accept-public-overview-change
+         --workspaces $WS --month $VMONTH --compare $OUT/before.json --plan $OUT/dry2/plan.json \
+         --accept-public-overview-change
        .venv/bin/python migrations/usage_report.py --month $MONTH --year $YEAR
        mv migrations/usage_report_${MES}_${YEAR}.log $OUT/after-usage.log
        mv migrations/reporte_vittoria_${MES}_${YEAR}.html $OUT/after-invoice.html
@@ -178,21 +198,20 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
    --i-have-owner-ok`), and they need writes, so after step 10.
 
 10. Unfreeze. First record T_unfreeze, with a margin: take the time BEFORE the env change and subtract one minute,
-    so no app write can carry a stamp before it. Then read-merge-write the env map without `EVENT_WRITES`:
+    so no app write can carry a stamp before it. Then remove `EVENT_WRITES` with the same checked merge:
 
         date -u -v-1M +%Y-%m-%dT%H:%M:%SZ   # T_unfreeze (macOS; on Linux: date -u -d '-1 minute' ...)
-        aws lambda update-function-configuration --function-name $FN --query LastUpdateStatus --environment "$(
-          aws lambda get-function-configuration --function-name $FN --query Environment --output json \
-          | python3 -c 'import json,sys; e=json.load(sys.stdin); e["Variables"].pop("EVENT_WRITES", None); print(json.dumps({"Variables": e["Variables"]}))')"
-        aws lambda wait function-updated --function-name $FN
+        .venv/bin/python -m migrations.participation_fold.lambda_env --function $FN --unfreeze
 
-    An RSVP works again.
+    Expected: "done: N variables, EVENT_WRITES=None", exit 0 (any other exit is a stop, as in step 4). An RSVP works
+    again.
 
 11. Owner spot check, in the app (the old web, through the old wire): one RSVP yes and no, one attendance toggle,
     one stat edit, one call-up save, and a look at the public page and the insights. Then:
 
         .venv/bin/python -m migrations.participation_fold.verify_fold --base-url <API URL> --account <account id> \
-          --workspaces $WS --compare $OUT/before.json --plan $OUT/dry2/plan.json --accept-public-overview-change
+          --workspaces $WS --month $VMONTH --compare $OUT/before.json --plan $OUT/dry2/plan.json \
+          --accept-public-overview-change
         .venv/bin/python -m migrations.participation_fold.reconcile_fold --env $ENV --decisions $OUT/decisions.json \
           --since <T_unfreeze>
 
@@ -201,7 +220,8 @@ report is tracked in git (today only `abril_2026`), run `git checkout -- migrati
     lost row (both are `gone_since`): the step 8 run is the one that proves no row was lost.
 
     Then clean up: `$OUT` keeps the exports, the reports, `decisions.json`, `before.json` and `lambda-before.zip`
-    (the rollback needs them until P2). Delete it all after C + 30 days, as the plan says. No env map was written.
+    (the rollback needs them until P2). Delete it all after C + 30 days, as the plan says. No env map was written
+    to disk.
 
 12. Release W1 (the web). The P2 gate (removing the old wire) can only go quiet once the web sends
     `include=participations` on EVERY `/events` call that returns event views (list, item, create, update,
@@ -227,8 +247,12 @@ Before step 10 (still frozen), the users wrote nothing:
        .venv/bin/python -m migrations.participation_fold.reverse_fold --env $ENV --since <step 7 start> --rows-only \
          --decisions $OUT/decisions.json --i-have-owner-ok --execute --function $FN
 
-   Expected: "people written back into the maps: 0", `lineup_without_match_id: 0`, the `lineup#` rows to put, the
-   sign-up-only and guest rows to delete, then "done". A rerun writes nothing.
+   Expected: "people written back into the maps: 0", `lineup_without_match_id: 0`, `app_written_rows: 0`, the
+   `lineup#` rows to put, the sign-up-only and guest rows to delete, then "done". `--rows-only` refuses (exit 1,
+   nothing written) when a row is neither its fold target nor its old-layout row: an app write it would overwrite
+   from the frozen maps. Before the unfreeze that means something wrote during the freeze: stop and tell the owner
+   (`--discard-app-writes` overwrites them, owner OK only). After the unfreeze never use `--rows-only`. A rerun
+   writes nothing; run the dry run once more and check it lists nothing to write.
 3. Unfreeze (step 10).
 
 The maps and every attendance row come back as the old code had them. What the rollback cannot give back are the
@@ -247,8 +271,16 @@ owner before executing when any of these lists is not empty: `changed_before_sin
 T_unfreeze: written back, but nothing should have written then), `call_up_not_restored` (a call-up made after the
 unfreeze on a match without a saved call-up: the old web will not show it) and `lineup_without_match_id` (a call-up
 on an event without a legacy match id: no `lineup#` rows can be rebuilt). Then execute with `--execute --function
-$FN`, put the old code back (rollback step 1, including the revert of the merge) and unfreeze. PITR (35 days) and
-the step 1 backups cover the rest.
+$FN`. After it, run the dry run again: it must list nothing to write ("events to write: 0", "old-layout rows to
+put: 0", "rows to delete: 0"). Then put the old code back (rollback step 1, including the revert of the merge) and
+unfreeze. PITR (35 days) and the step 1 backups cover the rest.
+
+If that execute does not finish (exit 1), stay frozen and rerun the SAME command with the SAME `--since`; never
+switch to `--rows-only` and never use another `--since`. The run writes every event first (its maps and the mark
+`participation_reversed_since`) and stops before any row when an event write fails ("STOPPED before the rows").
+On the rerun a marked event's maps are final: only its rows are finished from them (`maps_final` lists those
+events), so a half-done run cannot read its own old-layout rows as app changes and drop a person or a call-up from
+the maps, which by then are the only copy.
 
 If a script damages data: restore the step 1 backup or PITR into a NEW table, compare, and copy back only the
 affected items, with the owner's OK.

@@ -60,7 +60,7 @@ reads and writes in `services/event_service.py` (`EventService`), routes in `api
 - `migrations/event_migration/` is the one-off copy into `ClubEvent` and its tooling (deleted in R5).
 - `migrations/participation_fold/` folds the frozen event maps into the rows and holds the cutover tooling:
   `export_tables.py`, `fold_participation.py` (dry run; `--execute` only while `EVENT_WRITES=frozen`),
-  `reconcile_fold.py`, `verify_fold.py`, `reverse_fold.py`. Runbook: `docs/runbooks/participation-fold-cutover.md`.
+  `reconcile_fold.py`, `verify_fold.py`, `reverse_fold.py`, `lambda_env.py` (checked freeze/unfreeze). Runbook: `docs/runbooks/participation-fold-cutover.md`.
   Never touch prod tables outside the owner's freeze; exports and reports go to `~/sportsmanage-exports/`.
 - Guards: `tests/test_no_old_tables.py` (no code reads the retired tables or their switches) and
   `tests/test_no_tour_term.py` (the retired term stays out of the code; allowlist and history in `docs/NAMING.md`).
