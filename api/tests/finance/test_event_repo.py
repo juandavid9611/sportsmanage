@@ -2,15 +2,17 @@
 resolution (D4), windows and cursors, atomic map and lineup writes, absent values never stored as None."""
 import pytest
 
+from core.events import RETIRED_ATTRIBUTES
 from repositories.event_repo_ddb import EventRepo, InvalidStartKey
 
 NOW = "2026-11-24T10:00:00+00:00"
 LATER = "2026-11-24T11:00:00+00:00"
+ATTENDANCE_MAP = RETIRED_ATTRIBUTES[1]  # the stored name of the old attendance map (frozen on folded items until C)
 
 
 def event(event_id="e1", account_id="acc1", workspace_id="ws1", start="2026-12-01T15:00:00+00:00", **extra):
     item = {"id": event_id, "account_id": account_id, "workspace_id": workspace_id, "type": "match",
-            "category": "match", "title": "vs Rojos", "all_day": False, "participants": {}, "bookers": {},
+            "category": "match", "title": "vs Rojos", "all_day": False, "participants": {}, ATTENDANCE_MAP: {},
             "created_at": NOW, "updated_at": NOW}
     if start:
         item["start_at"] = start
@@ -182,7 +184,7 @@ def test_the_repo_has_no_writer_of_the_retired_per_person_maps(repo):
 
 def test_list_for_public_overview_projects_and_bounds(repo):
     for i in range(4):
-        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, bookers={"u1": {"approved": True}},
+        repo.create(event(f"m{i}", scores={"home": 1, "away": 0}, **{ATTENDANCE_MAP: {"u1": {"approved": True}}},
                           has_details=True))
     repo.create(event("o1", type="other", category="money"))
     repo.create(event("x", account_id="acc2"))
