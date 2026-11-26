@@ -8,8 +8,9 @@
                            public overview and the insights. Take it with the PRE-P1 code live (step 2).
   --compare before.json    take the same reads again and compare. Normalized on both sides: lineup entries ordered
                            by roster entry id with the six stats; a missing attendance-entry key reads as its default;
-                           the constant keys of an old attendance entry (`id`, `avatarUrl`, `guests`: the web
-                           re-derives them) are not compared; the keys P1 adds to an event view (`participations`,
+                           `avatarUrl` and `guests` of an old attendance entry are not compared (the web
+                           re-derives avatars and never reads guests; `id` is compared, the attendance grid keys
+                           its players by it); the keys P1 adds to an event view (`participations`,
                            `participation_summary`, `lineup_saved_at`) are not compared. With --plan <plan.json> (the
                            frozen dry run of step 5) the ONLY other differences ignored are the ones the dry run
                            listed: the D8 decisions (one copy of each stat: the decided side), the `name_mismatch`
@@ -49,7 +50,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 SAMPLED_EVENTS = 20
 ADDED_BY_P1 = ("participations", "participation_summary", "lineup_saved_at")
-ENTRY_CONSTANTS = ("id", "avatarUrl", "guests")
+# Not compared: the web re-derives avatars from live users and never reads `guests`. `id` IS compared: the
+# attendance grid (web attendance-view.jsx) keys its players by it.
+ENTRY_CONSTANTS = ("avatarUrl", "guests")
 _ENTRY_DEFAULTS = {"approved": False, "late": False, "yellowCard": False, "redCard": False, "mvp": False,
                    "goals": 0, "assists": 0, "name": ""}
 _STATS = ("goals", "assists", "mvp", "late", "yellow_card", "red_card")
@@ -155,8 +158,10 @@ def snapshot(api: Api, workspaces: list[str], *, month: str, seed: int = 7) -> d
 
 
 def failed_reads(reads: dict) -> list[str]:
-    """The /events reads that did not answer 200 (failures, not differences)."""
-    return sorted(k for k, v in reads.items() if k.startswith(("events:", "event:")) and v.get("status") != 200)
+    """The reads that did not answer 200 and are failures: every read except the public overview (it may 404) and
+    the participations route (it answers 404 on the pre-P1 code)."""
+    return sorted(k for k, v in reads.items() if v.get("status") != 200
+                  and k != "public_overview" and not k.startswith("participations:"))
 
 
 def non_ok_reads(reads: dict) -> list[str]:
@@ -292,9 +297,13 @@ def compare(before: dict, after: dict, dry: DryRun | None = None, *,
             accept_public_overview: bool = False) -> list[str]:
     dry = dry or DryRun()
     problems = []
-    for key in sorted(before):
-        if key.startswith("participations:") or key not in after:
+    for key in sorted(before.keys() | after.keys()):
+        if key.startswith("participations:"):
             continue  # the participations route exists from P1 on; checked by `agreement`
+        if key not in after or key not in before:
+            # other --workspaces, a month that changed (UTC) or a sampled event that is gone: never "equal"
+            problems.append(f"{key}: read only {'before' if key in before else 'after'}")
+            continue
         if key == "public_overview" and accept_public_overview:
             continue
         b, a = before[key], after[key]

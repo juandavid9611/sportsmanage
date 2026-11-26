@@ -16,8 +16,8 @@ from tests.finance.conftest import finance_db  # noqa: F401
 ACC, WS, ME = "acc1", "ws1", "u-admin"
 
 
-def entry(name, **fields):
-    return {"id": name, "name": name, "avatarUrl": "https://dead/presigned", "guests": 1, "approved": True,
+def entry(uid, name, **fields):
+    return {"id": uid, "name": name, "avatarUrl": "https://dead/presigned", "guests": 1, "approved": True,
             "late": False, "yellowCard": False, "redCard": False, "mvp": False, "goals": 0, "assists": 0, **fields}
 
 
@@ -28,7 +28,7 @@ def lineup_entry(rid, **fields):
 BEFORE_MATCH = {
     "id": "e1", "title": "Vs Rojos", "updated_at": "t0",
     "participants": {"u1": "Ana", "u2": "Beto B."},
-    "bookers": {"u1": entry("Ana", goals=2), "u2": {"id": "u2", "name": "Beto", "approved": True},
+    "bookers": {"u1": entry("u1", "Ana", goals=2), "u2": {"id": "u2", "name": "Beto", "approved": True},
                 "u4": "garbage"},
     "lineup": {"saved_at": "s", "entries": [lineup_entry("r2", mvp=True), lineup_entry("r1", goals=3),
                                             lineup_entry("rx")]},
@@ -36,8 +36,8 @@ BEFORE_MATCH = {
 AFTER_MATCH = {
     "id": "e1", "title": "Vs Rojos", "updated_at": "t0", "lineup_saved_at": "s",
     "participants": {"u1": "Ana", "u2": "Beto"},
-    "bookers": {"u1": {**entry("Ana", goals=2), "id": "u1", "avatarUrl": None},
-                "u2": {**entry("Beto"), "id": "u2", "avatarUrl": None}},
+    "bookers": {"u1": {**entry("u1", "Ana", goals=2), "avatarUrl": None},
+                "u2": {**entry("u2", "Beto"), "avatarUrl": None}},
     "lineup": {"saved_at": "s", "entries": [
         {**lineup_entry("r1", goals=2), "assists": 0, "mvp": False, "late": False, "yellow_card": False,
          "red_card": False},
@@ -82,6 +82,12 @@ def test_compare_still_reports_any_other_difference_without_values():
                                                              accept_public_overview=True)
 
 
+def test_the_attendance_entry_id_is_compared():
+    after = reads(AFTER_MATCH)
+    after["event:e1"]["body"]["bookers"]["u1"]["id"] = "someone-else"
+    assert verify.compare(reads(BEFORE_MATCH), after, verify.DryRun(PLAN)) == ["event:e1: /bookers/u1/id"]
+
+
 def test_a_lineup_decision_moves_the_lineup_value_into_the_attendance_entry():
     plan = {**PLAN, "decisions": {"e1#u1": {"goals": "lineup"}, "e1#u2": "booker"}}
     after = reads(AFTER_MATCH)
@@ -108,6 +114,18 @@ def test_a_status_change_is_reported_and_failed_event_reads_are_failures():
     assert "event:e1: status 200 != 500" in verify.compare(before, after, verify.DryRun(PLAN))
     assert verify.failed_reads(after) == ["event:e1"]
     assert verify.status_counts(after) == {200: 3, 500: 1}
+    after["analytics:ws1:/top_goals_and_assists"]["status"] = 503
+    after["public_overview"]["status"] = 404
+    after["participations:e1"] = {"status": 404, "body": None}
+    assert verify.failed_reads(after) == ["analytics:ws1:/top_goals_and_assists", "event:e1"]
+
+
+def test_a_read_taken_on_one_side_only_is_a_difference():
+    before, after = reads(BEFORE_MATCH), reads(AFTER_MATCH)
+    before["votation_preview:ws1:2026-11"] = {"status": 200, "body": []}
+    after["votation_preview:ws1:2026-12"] = {"status": 200, "body": []}
+    assert verify.compare(before, after, verify.DryRun(PLAN)) == [
+        "votation_preview:ws1:2026-11: read only before", "votation_preview:ws1:2026-12: read only after"]
 
 
 def _jwt(claims: dict) -> str:
