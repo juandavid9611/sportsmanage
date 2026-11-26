@@ -1,0 +1,174 @@
+import { fDate } from 'src/utils/format-time';
+import { downloadExcel } from 'src/utils/excel-download';
+
+import { PRODUCT_SIZE_OPTIONS } from 'src/_mock';
+
+import { getOrderPaymentStatus } from './order-payment-status';
+
+// Orders that will never be produced.
+const EXCLUDED_STATUSES = new Set(['cancelled', 'refunded']);
+
+// Paid = its payment request is paid (same as "Pagos Totales"); approving, pending, partial
+// and overdue count as not paid yet.
+export const isOrderPaid = (order) => getOrderPaymentStatus(order) === 'paid';
+
+// Cancelled/refunded orders are never sent to the supplier.
+export const isOrderExportable = (order) => !EXCLUDED_STATUSES.has(order?.status);
+
+// Export scopes offered in the order list menu.
+export const EXPORT_SCOPES = {
+  all: () => true,
+  unpaid: (order) => !isOrderPaid(order),
+  paid: isOrderPaid,
+};
+
+const SIZE_ORDER = PRODUCT_SIZE_OPTIONS.map((o) => o.value);
+
+const sizeRank = (size) => {
+  const i = SIZE_ORDER.indexOf(size);
+  return i === -1 ? SIZE_ORDER.length : i;
+};
+
+const byText = (a, b) => `${a ?? ''}`.localeCompare(`${b ?? ''}`, 'es', { sensitivity: 'base' });
+
+const numberOrEmpty = (value) => {
+  if (value === null || value === undefined || value === '') return '';
+  const n = Number(value);
+  return Number.isNaN(n) ? value : n;
+};
+
+// Garments of one order line. A combo expands into one garment per chosen item (uniform,
+// jacket...); items with nothing chosen (e.g. the registration) are not garments.
+function lineGarments(item) {
+  if (item.combo?.length) {
+    return item.combo
+      .filter((sel) => sel.values?.length)
+      .map((sel) => {
+        const v = Object.fromEntries(sel.values.map((x) => [x.fieldKey, x.value]));
+        return {
+          combo: item.name || '',
+          product: v.product || sel.productName || sel.itemName || '',
+          size: v.size ?? '',
+          sleeve: v.sleeve ?? '',
+          jerseyName: v.name ?? '',
+          jerseyNumber: numberOrEmpty(v.number),
+          quantity: item.quantity || 1,
+        };
+      });
+  }
+  return [
+    {
+      combo: '',
+      product: item.name || '',
+      size: item.size || '',
+      sleeve: item.colors?.[0] || '',
+      jerseyName: '',
+      jerseyNumber: '',
+      quantity: item.quantity || 0,
+    },
+  ];
+}
+
+// One row per garment: what the supplier needs to make and label each piece.
+export function buildSupplierRows(orders, workspaceNames = {}, scope = 'all') {
+  const inScope = EXPORT_SCOPES[scope] || EXPORT_SCOPES.all;
+  const rows = [];
+  orders
+    .filter((order) => !EXCLUDED_STATUSES.has(order.status) && inScope(order))
+    .forEach((order) => {
+      (order.items || []).forEach((item) => {
+        lineGarments(item).forEach((garment) => {
+          rows.push({
+            player: order.customer?.name || order.customer?.email || '',
+            category: workspaceNames[order.workspaceId] || '',
+            ...garment,
+            payment: getOrderPaymentStatus(order),
+            orderNumber: order.orderNumber || '',
+            date: order.createdAt ? fDate(order.createdAt) : '',
+            email: order.customer?.email || '',
+            phone: order.customer?.phoneNumber || '',
+          });
+        });
+      });
+    });
+
+  const num = (r) => (typeof r.jerseyNumber === 'number' ? r.jerseyNumber : 1e9);
+  return rows.sort(
+    (a, b) =>
+      byText(a.product, b.product) ||
+      byText(a.category, b.category) ||
+      num(a) - num(b) ||
+      byText(a.player, b.player)
+  );
+}
+
+// Units to produce per product / size / sleeve.
+export function buildProductionTotals(rows) {
+  const map = new Map();
+  rows.forEach((r) => {
+    const key = [r.product, r.size, r.sleeve].join('\u0000');
+    const current = map.get(key) || {
+      product: r.product,
+      size: r.size,
+      sleeve: r.sleeve,
+      quantity: 0,
+    };
+    current.quantity += r.quantity;
+    map.set(key, current);
+  });
+  return [...map.values()].sort(
+    (a, b) =>
+      byText(a.product, b.product) ||
+      sizeRank(a.size) - sizeRank(b.size) ||
+      byText(a.size, b.size) ||
+      byText(a.sleeve, b.sleeve)
+  );
+}
+
+// Builds the supplier .xlsx of these orders and downloads it; returns the garment count.
+export async function downloadSupplierExcel({ orders, workspaceNames, t, fileName, scope }) {
+  const rows = buildSupplierRows(orders, workspaceNames, scope).map((r) => ({
+    ...r,
+    payment: t(r.payment),
+  }));
+  const totals = buildProductionTotals(rows);
+
+  await downloadExcel({
+    fileName,
+    sheets: [
+      {
+        name: t('label_export_sheet_players'),
+        columns: [
+          { header: t('label_export_player'), key: 'player', width: 30 },
+          { header: t('category'), key: 'category', width: 16 },
+          { header: t('label_export_combo'), key: 'combo', width: 22 },
+          { header: t('label_export_product'), key: 'product', width: 26 },
+          { header: t('word_size'), key: 'size', width: 8 },
+          { header: t('label_export_sleeve'), key: 'sleeve', width: 14 },
+          { header: t('label_export_jersey_name'), key: 'jerseyName', width: 18 },
+          { header: t('label_jersey_number'), key: 'jerseyNumber', width: 10 },
+          { header: t('word_quantity'), key: 'quantity', width: 10 },
+          { header: t('label_export_payment'), key: 'payment', width: 12 },
+          { header: t('order'), key: 'orderNumber', width: 14 },
+          { header: t('label_date'), key: 'date', width: 14 },
+          { header: t('label_export_email'), key: 'email', width: 28 },
+          { header: t('label_export_phone'), key: 'phone', width: 16 },
+        ],
+        rows,
+      },
+      {
+        name: t('label_export_sheet_totals'),
+        columns: [
+          { header: t('label_export_product'), key: 'product', width: 26 },
+          { header: t('word_size'), key: 'size', width: 8 },
+          { header: t('label_export_sleeve'), key: 'sleeve', width: 14 },
+          { header: t('word_quantity'), key: 'quantity', width: 10 },
+        ],
+        rows: totals,
+        totalRow: { product: t('total'), quantity: totals.reduce((sum, r) => sum + r.quantity, 0) },
+      },
+    ],
+  });
+
+  return rows.length;
+}

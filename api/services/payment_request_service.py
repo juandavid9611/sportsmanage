@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from api.schemas.files import FileSpec
 from core.account_type import is_club
 from core.charge_subject import SUBJECT_FIELDS, derive_subject, subject_attrs, subject_update
-from core.finance_debt import debt_by_user as _debt_by_user
+from core.finance_debt import debt_by_user as _debt_by_user, paid_amount as _paid_amount
 from core.finance_month import month_bounds, month_key_of
 from core.finance_money import MoneyError, new_id, parse_money, plain_number, valid_file_name
 from repositories.bank_adjustment_repo_ddb import payment_request_adjustment_id
@@ -57,13 +57,8 @@ def _status_of(item: dict[str, Any], key: str = "payment_status") -> str | None:
     return getattr(value, "value", value)
 
 
-def _paid_of(item: dict[str, Any]) -> Decimal:
-    """paid_amount of a stored row; rows that predate installments: paid => total, anything else => 0."""
-    if item.get("paid_amount") is not None:
-        return _dec(item["paid_amount"])
-    return _dec(item.get("user_price")) if _status_of(item) == "paid" else Decimal("0")
-
-
+# paid_amount of a stored row (legacy paid rows: in full); the rule lives in core.finance_debt.
+_paid_of = _paid_amount
 paid_amount_of = _paid_of  # public name for other services (finance tournaments)
 
 
@@ -129,6 +124,10 @@ class PaymentRequestService:
         if item:
             return self._map_payment_request(item)
         return None
+
+    def statuses_by_id(self, payment_request_ids, account_id: str) -> dict[str, str]:
+        """{payment_request_id: status} (approval_pending, pending, partial, overdue, paid...)."""
+        return self.repo.get_statuses(payment_request_ids, account_id)
 
     def _get_light(self, payment_request_id: str, account_id: str, *, consistent: bool = False) -> dict[str, Any] | None:
         """Mapped payment request without presigning its images (notifications / order events)."""

@@ -5,6 +5,9 @@ import Container from '@mui/material/Container';
 import Grid from '@mui/material/Unstable_Grid2';
 import Typography from '@mui/material/Typography';
 
+import { paths } from 'src/routes/paths';
+import { useRouter } from 'src/routes/hooks';
+
 import { PRODUCT_CHECKOUT_STEPS } from 'src/_mock/_product';
 
 import { CheckoutCart } from '../checkout-cart';
@@ -12,13 +15,13 @@ import { useCheckoutContext } from '../context';
 import { CheckoutSteps } from '../checkout-steps';
 import { CheckoutPayment } from '../checkout-payment';
 import { CheckoutOrderComplete } from '../checkout-order-complete';
-import { CheckoutBillingAddress } from '../checkout-billing-address';
 
 // ----------------------------------------------------------------------
 
 export function CheckoutView() {
   const { t } = useTranslation();
   const checkout = useCheckoutContext();
+  const router = useRouter();
 
   useEffect(() => {
     checkout.initialStep();
@@ -40,12 +43,25 @@ export function CheckoutView() {
       <>
         {checkout.activeStep === 0 && <CheckoutCart />}
 
-        {checkout.activeStep === 1 && <CheckoutBillingAddress />}
-
-        {checkout.activeStep === 2 && <CheckoutPayment />}
+        {/* No billing/address step: the cart goes straight to payment (pickup at the club). */}
+        {checkout.activeStep === 1 && <CheckoutPayment />}
 
         {checkout.completed && (
-          <CheckoutOrderComplete open onReset={checkout.onReset} onDownloadPDF={() => {}} />
+          <CheckoutOrderComplete
+            open
+            orderNumber={checkout.lastOrderNumber}
+            onReset={checkout.onReset}
+            onGoToPayments={() => {
+              const chargeId = checkout.lastPaymentRequestId;
+              checkout.onReset();
+              // Straight to the charge of this order to upload the receipt (else the list of payments).
+              router.push(
+                chargeId
+                  ? paths.dashboard.admin.invoice.edit(chargeId)
+                  : paths.dashboard.user.invoice.invoiceList
+              );
+            }}
+          />
         )}
       </>
     </Container>

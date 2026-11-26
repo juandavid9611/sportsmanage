@@ -102,6 +102,8 @@ export function getNavData(t, language) {
           icon: ICONS.product,
           roles: ['admin', 'user'],
           clubOnly: true,
+          // Visible para todos, pero solo los admins pueden entrar (ver filterNavByAccountType).
+          adminOnly: true,
         },
         {
           title: t('label_club_tournaments'),

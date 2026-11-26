@@ -65,6 +65,7 @@ export function CheckoutBillingAddress() {
 
         <Grid xs={12} md={4}>
           <CheckoutSummary
+            items={checkout.items}
             total={checkout.total}
             subtotal={checkout.subtotal}
             discount={checkout.discount}

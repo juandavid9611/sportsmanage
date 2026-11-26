@@ -24,7 +24,7 @@ import { useSetState } from 'src/hooks/use-set-state';
 
 import { PRODUCT_STOCK_OPTIONS } from 'src/_mock';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { deleteProduct, useGetProducts } from 'src/actions/product';
+import { deleteProduct, updateProduct, useGetProducts } from 'src/actions/product';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -63,6 +63,25 @@ export function ProductListView() {
   const router = useRouter();
 
   const { products, productsLoading } = useGetProducts();
+
+  // Publish / unpublish from the list (a draft is not shown in the shop).
+  const [publishingId, setPublishingId] = useState(null);
+  const handleTogglePublish = useCallback(
+    async (row, checked) => {
+      setPublishingId(row.id);
+      try {
+        await updateProduct(row.id, { publish: checked ? 'published' : 'draft' });
+        toast.success(
+          t(checked ? 'label_product_published_toast' : 'label_product_unpublished_toast')
+        );
+      } catch (error) {
+        toast.error(error.message || t('label_product_save_failed'));
+      } finally {
+        setPublishingId(null);
+      }
+    },
+    [t]
+  );
 
   const filters = useSetState({ publish: [], stock: [] });
 
@@ -185,11 +204,16 @@ export function ProductListView() {
     {
       field: 'publish',
       headerName: t('label_publish'),
-      width: 110,
+      width: 170,
       type: 'singleSelect',
-      editable: true,
       valueOptions: translatedPublishOptions,
-      renderCell: (params) => <RenderCellPublish params={params} />,
+      renderCell: (params) => (
+        <RenderCellPublish
+          params={params}
+          onToggle={handleTogglePublish}
+          busy={publishingId === params.row.id}
+        />
+      ),
     },
     {
       type: 'actions',

@@ -12,6 +12,7 @@ from services.order_rules import (
     RESTOCK_STATUSES, ShopError, aggregate_quantities, can_transition, compute_totals, money,
 )
 from services.payment_request_service import PaymentRequestService
+from services.combo_rules import ComboError, inherited_image_keys, installment_settings, validate_selections
 from services.product_rules import effective_price
 from api.schemas.orders import Order, OrderCreate, OrderUpdate, OrderCheckUpdate
 from api.schemas.payments import BulkPutPaymentRequest
@@ -84,7 +85,7 @@ class OrderService:
         items = self.repo.list_all(
             account_id, workspace_id=workspace_id, customer_id=None if is_admin else user_id
         )
-        return [Order.model_validate(item) for item in items]
+        return self._with_payment_status(list(items), account_id)
 
     def get_order(
         self, order_id: str, account_id: str, user_id: Optional[str] = None, is_admin: bool = True
@@ -94,7 +95,22 @@ class OrderService:
             return None
         if not is_admin and (item.get("customer") or {}).get("id") != user_id:
             return None
-        return Order.model_validate(item)
+        return self._with_payment_status([item], account_id)[0]
+
+    def _with_payment_status(self, items: list, account_id: str) -> List[Order]:
+        """Orders with the status of their payment request. A failed lookup leaves it empty, never breaks
+        the order list."""
+        statuses: dict = {}
+        ids = [i.get("payment_request_id") for i in items if i.get("payment_request_id")]
+        if ids:
+            try:
+                statuses = self.payment_request_svc.statuses_by_id(ids, account_id)
+            except Exception:
+                logger.exception("Could not read payment request statuses for %d orders", len(ids))
+        return [
+            Order.model_validate({**i, "payment_status": statuses.get(i.get("payment_request_id"))})
+            for i in items
+        ]
 
     # ---- create ----
 
@@ -116,8 +132,10 @@ class OrderService:
             if qty > int(products[pid].get("available", 0)):
                 raise ShopError("out_of_stock", f"Stock insuficiente para {products[pid]['name']}")
 
-        order_items, priced = self._build_items(lines, products)
+        order_items, priced = self._build_items(lines, products, account_id)
         totals = compute_totals(priced, payload.shipping, payload.discount)
+        # Combos may allow installments and a fixed due date (pretemporada); a normal product keeps the shop default.
+        payment_settings = installment_settings([products[l["product_id"]].get("combo") or None for l in lines])
 
         customer = payload.customer
         email = token_email or customer.email
@@ -129,7 +147,7 @@ class OrderService:
             "id": order_id,
             "account_id": account_id,
             "workspace_id": payload.workspace_id,
-            "order_number": self.repo.new_order_number(),
+            "order_number": self.repo.new_order_number(account_id),  # "001", "002"... per club
             "created_at": now,
             "taxes": Decimal("0"),
             "items": order_items,
@@ -160,7 +178,7 @@ class OrderService:
             raise ShopError("out_of_stock", "Stock insuficiente: otro pedido se llevo las ultimas unidades")
 
         try:
-            payment_request_id = self._create_payment_request_for_order(item, account_id)
+            payment_request_id = self._create_payment_request_for_order(item, account_id, payment_settings)
         except Exception:
             logger.exception("Payment request creation failed for order %s; cancelling", order_id)
             self._cancel_after_failure(item, account_id)
@@ -182,19 +200,33 @@ class OrderService:
             "order_created",
         )
         refreshed = self.repo.get_by_id(order_id, account_id) or item
+        # The read right after the writes is eventually consistent and may not show the charge yet: the response
+        # must carry it (the web opens that charge so the buyer uploads the receipt).
+        if payment_request_id and not refreshed.get("payment_request_id"):
+            refreshed = {**refreshed, "payment_request_id": payment_request_id}
         return Order.model_validate(refreshed)
 
-    def _build_items(self, lines: list, products: dict):
+    def _build_items(self, lines: list, products: dict, account_id: Optional[str] = None):
         order_items, priced = [], []
+        components: dict = {}
+
+        def lookup(pid: str):  # combo components (may be drafts: they are not sold alone)
+            if pid not in components:
+                components[pid] = self.product_repo.get_by_id(pid, account_id) if account_id else None
+            return components[pid]
+
         for line in lines:
             p = products[line["product_id"]]
             color, size = line.get("color"), line.get("size")
+            combo = self._combo_line(p, line, lookup)
             if p.get("colors") and color not in p["colors"]:
                 raise ShopError("invalid", f"Color invalido para {p['name']}")
             if p.get("sizes") and size not in p["sizes"]:
                 raise ShopError("invalid", f"Talla invalida para {p['name']}")
             unit = effective_price(p["price"], p.get("price_sale"))
             cover = p.get("cover_url") or ((p.get("images") or [None])[0])
+            if not cover and p.get("combo"):  # a combo without its own photos: the first of its products
+                cover = (inherited_image_keys(p["combo"], lookup) or [None])[0]
             order_items.append({
                 "id": p["id"],
                 "sku": p.get("sku") or p["id"],
@@ -205,9 +237,27 @@ class OrderService:
                 "available": int(p.get("available", 0)),
                 "colors": [color] if color else [],
                 "size": size or "",
+                **({"combo": combo} if combo is not None else {}),
             })
             priced.append((unit, line["quantity"]))
         return order_items, priced
+
+    @staticmethod
+    def _combo_line(product: dict, line: dict, lookup):
+        """What the buyer chose for a combo (validated against its products), None for a normal product. A combo
+        line is one combo: each one carries its own sizes, name and number, so buying two means two lines."""
+        selections = line.get("combo_selections")
+        combo = product.get("combo")
+        if not combo:
+            if selections:
+                raise ShopError("invalid", f"{product['name']} no es un combo")
+            return None
+        if int(line["quantity"]) != 1:
+            raise ShopError("invalid", f"Cada combo {product['name']} se compra por separado (cantidad 1)")
+        try:
+            return validate_selections(combo, selections, lookup, product["name"])
+        except ComboError as exc:
+            raise ShopError("invalid", str(exc)) from None
 
     def _notify(self, fn, label: str) -> None:
         try:
@@ -276,7 +326,7 @@ class OrderService:
                     "order_status_changed",
                 )
         refreshed = self.repo.get_by_id(order_id, account_id)
-        return Order.model_validate(refreshed) if refreshed else None
+        return self._with_payment_status([refreshed], account_id)[0] if refreshed else None
 
     def delete_order(self, order_id: str, account_id: str) -> bool:
         """Soft delete: cancel the order, restore stock and cancel the linked payment request."""
@@ -320,7 +370,7 @@ class OrderService:
         previous = (existing.get(field) or {}).get("checked", False)
         if previous == payload.checked:
             # Idempotent: no state change, no event, return current state.
-            return Order.model_validate(existing)
+            return self._with_payment_status([existing], account_id)[0]
 
         check_value = {
             "checked": payload.checked,
@@ -337,9 +387,11 @@ class OrderService:
         self.repo.append_event(order_id, account_id, build_event(event_type, meta=meta))
 
         refreshed = self.repo.get_by_id(order_id, account_id) or existing
-        return Order.model_validate(refreshed)
+        return self._with_payment_status([refreshed], account_id)[0]
 
-    def _create_payment_request_for_order(self, order_item: dict, account_id: str) -> Optional[str]:
+    def _create_payment_request_for_order(
+        self, order_item: dict, account_id: str, payment_settings: tuple = (False, None, None)
+    ) -> Optional[str]:
         customer = order_item.get("customer") or {}
         if not customer.get("email") or not customer.get("id"):
             return None
@@ -355,6 +407,9 @@ class OrderService:
         except ValueError:
             due_dt = datetime.now(timezone.utc) + timedelta(days=PAYMENT_DUE_DAYS_DEFAULT)
         due_date = due_dt.isoformat()
+        allow_installments, max_installments, combo_due = payment_settings
+        if combo_due and combo_due >= create_date[:10]:  # a past date would make the charge overdue at once
+            due_date = f"{combo_due}T23:59:59"
 
         description_items = ", ".join(
             f"{i.get('name', '')} x{i.get('quantity', 1)}" for i in (order_item.get("items") or [])
@@ -374,6 +429,8 @@ class OrderService:
             }],
             userPrice=total_amount,
             orderId=order_item["id"],
+            allowInstallments=allow_installments,
+            maxInstallments=max_installments,
         )
         created = self.payment_request_svc.bulk_create(bulk, account_id)
         if not created:

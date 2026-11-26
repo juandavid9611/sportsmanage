@@ -15,6 +15,7 @@ import Tooltip from '@mui/material/Tooltip';
 import TableBody from '@mui/material/TableBody';
 import { useTheme } from '@mui/material/styles';
 import IconButton from '@mui/material/IconButton';
+import LoadingButton from '@mui/lab/LoadingButton';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
@@ -23,6 +24,7 @@ import { RouterLink } from 'src/routes/components';
 import { useBoolean } from 'src/hooks/use-boolean';
 import { useSetState } from 'src/hooks/use-set-state';
 
+import { todayIso } from 'src/utils/excel-download';
 import { sumBy, includesText } from 'src/utils/helper';
 import { fIsAfter, fIsBetween } from 'src/utils/format-time';
 import { getRemainingAmount } from 'src/utils/payment-request';
@@ -52,6 +54,7 @@ import {
 
 import { InvoiceAnalytic } from '../invoice-analytic';
 import { InvoiceTableRow } from '../invoice-table-row';
+import { downloadInvoicesExcel } from '../invoice-export';
 import { InvoiceReviewDrawer } from '../invoice-review-drawer';
 import { InvoiceTableToolbar } from '../invoice-table-toolbar';
 import { InvoiceTableFiltersResult } from '../invoice-table-filters-result';
@@ -61,6 +64,8 @@ import {
   parseListParams,
   getUrlWriteDelay,
   countPendingReview,
+  paymentTypeOptions,
+  matchesPaymentType,
   listParamsSignature,
   getExternalListState,
   getNextPendingReviewId,
@@ -83,6 +88,7 @@ function get_table_head(t) {
 const DEFAULT_FILTERS = {
   name: '',
   service: [],
+  category: [],
   status: 'all',
   startDate: null,
   endDate: null,
@@ -129,6 +135,7 @@ export function InvoiceListView() {
     {
       name: initial.name,
       service: initial.service,
+      category: initial.category,
       status: initial.status,
       startDate: toDate(initial.startDate),
       endDate: toDate(initial.endDate),
@@ -154,26 +161,32 @@ export function InvoiceListView() {
   const canReset =
     !!filters.state.name ||
     filters.state.service.length > 0 ||
+    filters.state.category.length > 0 ||
     filters.state.status !== 'all' ||
     (!!filters.state.startDate && !!filters.state.endDate);
 
   const notFound = (!dataFiltered.length && canReset) || !dataFiltered.length;
 
-  const getInvoiceLength = (status) => tableData.filter((item) => item.status === status).length;
+  // Totals and tab counts follow the "Tipo de cobro" filter (e.g. only the shop orders).
+  const typeData = tableData.filter((invoice) =>
+    matchesPaymentType(invoice, filters.state.category)
+  );
+
+  const getInvoiceLength = (status) => typeData.filter((item) => item.status === status).length;
 
   const getTotalAmount = (status) =>
     sumBy(
-      tableData.filter((item) => item.status === status),
+      typeData.filter((item) => item.status === status),
       (invoice) => invoice.totalAmount
     );
 
-  const getPercentByStatus = (status) => (getInvoiceLength(status) / tableData.length) * 100;
+  const getPercentByStatus = (status) => (getInvoiceLength(status) / (typeData.length || 1)) * 100;
 
   const TABS = [
     {
       value: 'all',
       color: 'default',
-      count: tableData.length,
+      count: typeData.length,
     },
     {
       value: 'approval_pending',
@@ -280,6 +293,7 @@ export function InvoiceListView() {
     name: filters.state.name,
     status: filters.state.status,
     service: filters.state.service,
+    category: filters.state.category,
     startDate: toIsoDate(filters.state.startDate),
     endDate: toIsoDate(filters.state.endDate),
     page: table.page,
@@ -299,6 +313,7 @@ export function InvoiceListView() {
       setFilters({
         name: next.name,
         service: next.service,
+        category: next.category,
         status: next.status,
         startDate: toDate(next.startDate),
         endDate: toDate(next.endDate),
@@ -313,10 +328,15 @@ export function InvoiceListView() {
 
     if (nextQuery === currentQuery) return undefined;
 
-    const timer = setTimeout(() => {
-      lastSignature.current = listParamsSignature(parseListParams(new URLSearchParams(nextQuery)));
-      setSearchParams(new URLSearchParams(nextQuery), { replace: true });
-    }, getUrlWriteDelay(searchParams, listState));
+    const timer = setTimeout(
+      () => {
+        lastSignature.current = listParamsSignature(
+          parseListParams(new URLSearchParams(nextQuery))
+        );
+        setSearchParams(new URLSearchParams(nextQuery), { replace: true });
+      },
+      getUrlWriteDelay(searchParams, listState)
+    );
     return () => clearTimeout(timer);
     // Solo reacciona a la URL y al estado de la lista (nextQuery lo resume): `listState` se recalcula en
     // cada render y las funciones de estado son estables.
@@ -324,6 +344,26 @@ export function InvoiceListView() {
   }, [searchParams, nextQuery]);
 
   // Revisión rápida: cobros con abono por revisar dentro de la lista actual (filtrada y ordenada).
+  const [exporting, setExporting] = useState(false);
+
+  // Exports exactly what the table shows: current tab, filters and order.
+  const handleExportExcel = useCallback(async () => {
+    setExporting(true);
+    try {
+      const count = await downloadInvoicesExcel({
+        invoices: dataFiltered,
+        t,
+        fileName: `${t('label_invoice_export_file_name')}-${todayIso()}.xlsx`,
+      });
+      toast.success(t('label_invoice_export_done', { count }));
+    } catch (error) {
+      console.error(error);
+      toast.error(t('label_export_supplier_failed'));
+    } finally {
+      setExporting(false);
+    }
+  }, [dataFiltered, t]);
+
   const pendingReviewCount = useMemo(() => countPendingReview(dataFiltered), [dataFiltered]);
   const nextReviewId = reviewId ? getNextPendingReviewId(dataFiltered, reviewId) : null;
 
@@ -339,14 +379,34 @@ export function InvoiceListView() {
           ]}
           sx={{ mb: { xs: 3, md: 5 } }}
           action={
-            <Button
-              component={RouterLink}
-              href={paths.dashboard.admin.invoice.new}
-              variant="contained"
-              startIcon={<Iconify icon="mingcute:add-line" />}
+            <Stack
+              direction="row"
+              spacing={1.5}
+              sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}
             >
-              {t('new_payment_request')}
-            </Button>
+              <Tooltip title={t('label_invoice_export_help')}>
+                <span>
+                  <LoadingButton
+                    variant="soft"
+                    loading={exporting}
+                    disabled={paymentRequestsLoading || !dataFiltered.length}
+                    onClick={handleExportExcel}
+                    startIcon={<Iconify icon="vscode-icons:file-type-excel" />}
+                  >
+                    {t('label_invoice_export')}
+                  </LoadingButton>
+                </span>
+              </Tooltip>
+
+              <Button
+                component={RouterLink}
+                href={paths.dashboard.admin.invoice.new}
+                variant="contained"
+                startIcon={<Iconify icon="mingcute:add-line" />}
+              >
+                {t('new_payment_request')}
+              </Button>
+            </Stack>
           }
         />
 
@@ -359,9 +419,9 @@ export function InvoiceListView() {
             >
               <InvoiceAnalytic
                 title={t('total')}
-                total={tableData.length}
+                total={typeData.length}
                 percent={100}
-                price={sumBy(tableData, (invoice) => invoice.totalAmount)}
+                price={sumBy(typeData, (invoice) => invoice.totalAmount)}
                 icon="solar:bill-list-bold-duotone"
                 color={theme.vars.palette.info.main}
               />
@@ -389,7 +449,7 @@ export function InvoiceListView() {
                 total={getInvoiceLength('partial')}
                 percent={getPercentByStatus('partial')}
                 price={sumBy(
-                  tableData.filter((item) => item.status === 'partial'),
+                  typeData.filter((item) => item.status === 'partial'),
                   getRemainingAmount
                 )}
                 icon="solar:wallet-money-bold-duotone"
@@ -452,6 +512,7 @@ export function InvoiceListView() {
 
           <InvoiceTableToolbar
             filters={filters}
+            typeOptions={paymentTypeOptions(tableData)}
             dateError={dateError}
             onResetPage={table.onResetPage}
           />
@@ -599,7 +660,7 @@ export function InvoiceListView() {
 }
 
 function applyFilter({ inputData, comparator, filters, dateError }) {
-  const { name, status, service, startDate, endDate } = filters;
+  const { name, status, service, category, startDate, endDate } = filters;
 
   const stabilizedThis = inputData.map((el, index) => [el, index]);
 
@@ -623,6 +684,10 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
 
   if (status !== 'all') {
     inputData = inputData.filter((invoice) => invoice.status === status);
+  }
+
+  if (category?.length) {
+    inputData = inputData.filter((invoice) => matchesPaymentType(invoice, category));
   }
 
   if (service.length) {

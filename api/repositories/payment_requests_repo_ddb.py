@@ -2,12 +2,14 @@ import logging
 import os
 from botocore.exceptions import ClientError
 from core.charge_subject import subject_key
+from . import ddb_session
 from .ddb_session import payment_request_table
 from .ddb_transactions import is_missing_index, query_all, tx_update
 from boto3.dynamodb.conditions import Key, Attr
 from typing import Iterable, Any
 
 logger = logging.getLogger(__name__)
+_user_index_warned = False  # the missing-user_index WARNING is logged once per process, not per request
 
 
 def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
@@ -47,6 +49,30 @@ class PaymentRequestsRepo:
             
         return item
 
+    def get_statuses(self, payment_request_ids: Iterable[str], account_id: str) -> dict[str, str]:
+        """{id: status} for the given ids of this account, in BatchGetItem pages of 100 (ids of other accounts
+        or missing ones are left out). Used to show each shop order's payment state."""
+        ids = list(dict.fromkeys(i for i in payment_request_ids if i))
+        client = ddb_session.dynamodb.meta.client  # resource client: plain Python values in and out
+        name = self._table.name
+        out: dict[str, str] = {}
+        for start in range(0, len(ids), 100):
+            request = {name: {
+                "Keys": [{"id": i} for i in ids[start:start + 100]],
+                "ProjectionExpression": "#id, payment_status, account_id",
+                "ExpressionAttributeNames": {"#id": "id"},
+            }}
+            for _ in range(5):  # retry unprocessed keys (throttling) a few times
+                resp = client.batch_get_item(RequestItems=request)
+                for item in resp.get("Responses", {}).get(name, []):
+                    status = item.get("payment_status")  # stored name; the service exposes it as `status`
+                    if item.get("account_id") == account_id and status:
+                        out[item["id"]] = getattr(status, "value", status)
+                request = resp.get("UnprocessedKeys") or {}
+                if not request:
+                    break
+        return out
+
     def list_all(self, account_id: str) -> Iterable[dict[str, Any]]:
         """List all payment requests for the specified account"""
         try:
@@ -70,6 +96,29 @@ class PaymentRequestsRepo:
                 self._table,
                 FilterExpression=Attr("account_id").eq(account_id)
             )
+
+    def list_by_user(self, account_id: str, user_id: str) -> list[dict[str, Any]]:
+        """One person's charges in this account, from `user_index` (paginated, tenant filtered server-side and
+        re-checked on every row). When the index is missing it falls back to the account rows filtered by user."""
+        try:
+            items = query_all(
+                self._table,
+                IndexName=self._user_gsi,
+                KeyConditionExpression=Key("user_id").eq(user_id),
+                FilterExpression=Attr("account_id").eq(account_id),
+            )
+        except ClientError as exc:
+            if not is_missing_index(exc):
+                raise
+            global _user_index_warned
+            if not _user_index_warned:
+                _user_index_warned = True
+                logger.warning("%s not available, falling back to %s", self._user_gsi, self._account_gsi)
+            # Only this account's rows, from the account index (paginated). Never `list_all`: its broad except falls
+            # back to a scan of every club's charges.
+            items = query_all(self._table, IndexName=self._account_gsi,
+                              KeyConditionExpression=Key("account_id").eq(account_id))
+        return [i for i in items if i.get("account_id") == account_id and i.get("user_id") == user_id]
 
     def list_by_tournament(self, account_id: str, tournament_id: str) -> list[dict[str, Any]]:
         """Charges linked to a finance tournament, from the sparse `subject_index` (finance_tournament#<id>: only

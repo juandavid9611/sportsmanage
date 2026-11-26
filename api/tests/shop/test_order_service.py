@@ -69,8 +69,8 @@ class FakeOrderRepo:
         self.alive = {"p1"}
 
     @staticmethod
-    def new_order_number():
-        return "#T-1"
+    def new_order_number(account_id):
+        return "001"
 
     def create_with_stock(self, item, account_id, quantities):
         if self.fail_stock:
@@ -97,6 +97,9 @@ class FakeOrderRepo:
 
     def append_event(self, oid, account_id, event):
         self.events.append(event["type"])
+
+    def set_check(self, oid, account_id, field, value):
+        self.orders[oid][field] = value
 
     def set_delivery(self, *a):
         pass
@@ -127,6 +130,14 @@ class FakePR:
 
     def cancel_for_order(self, prid, account_id):
         self.cancelled.append(prid)
+
+    statuses = {}
+    statuses_fail = False
+
+    def statuses_by_id(self, ids, account_id):
+        if self.statuses_fail:
+            raise RuntimeError("ddb down")
+        return {i: self.statuses[i] for i in ids if i in self.statuses}
 
 
 class FakeNotifier:
@@ -196,6 +207,13 @@ class TestCreateOrder(unittest.TestCase):
         self.assertEqual(order.payment_request_id, "pr1")
         self.assertEqual(repo.created[0][1], {"p1": 2})
         self.assertEqual(pr.created[0].userPrice, Decimal("170.50"))
+
+    def test_response_carries_the_charge_even_if_the_reread_is_stale(self):
+        svc, repo, _, _ = make()
+        repo.set_payment_request_id = lambda *a: None  # the re-read does not see the charge yet
+        order = svc.create_order(body(), "acc", "sub-1")
+        self.assertEqual(order.payment_request_id, "pr1")
+        self.assertEqual(order.model_dump(by_alias=True)["paymentRequestId"], "pr1")
 
     def test_order_stores_only_the_payment_method_label(self):
         svc, repo, _, _ = make()
@@ -295,6 +313,31 @@ class TestOrderLifecycle(unittest.TestCase):
         self.assertEqual(len(self.svc.list_orders("acc", user_id="sub-2", is_admin=False)), 0)
         self.assertEqual(len(self.svc.list_orders("acc", user_id="sub-1", is_admin=False)), 1)
         self.assertEqual(len(self.svc.list_orders("acc", user_id="sub-2", is_admin=True)), 1)
+
+    def test_orders_carry_the_payment_request_status(self):
+        self.svc.payment_request_svc.statuses = {"pr1": "approval_pending"}
+        self.assertEqual(self.svc.list_orders("acc")[0].payment_status, "approval_pending")
+        self.assertEqual(self.svc.get_order(self.order.id, "acc").payment_status, "approval_pending")
+
+    def test_every_order_the_service_returns_keeps_the_payment_status(self):
+        # The web swaps the row for the response of a check toggle / update: it must not lose the status.
+        from api.schemas.orders import OrderCheckUpdate, OrderUpdate
+
+        self.svc.payment_request_svc.statuses = {"pr1": "partial"}
+        checked = self.svc.set_provider_check(self.order.id, "acc", "admin-1", OrderCheckUpdate(checked=True))
+        self.assertEqual(checked.payment_status, "partial")
+        again = self.svc.set_provider_check(self.order.id, "acc", "admin-1", OrderCheckUpdate(checked=True))
+        self.assertEqual(again.payment_status, "partial")  # idempotent branch
+        delivered = self.svc.set_delivery_check(self.order.id, "acc", "admin-1", OrderCheckUpdate(checked=True))
+        self.assertEqual(delivered.payment_status, "partial")
+        updated = self.svc.update_order(self.order.id, "acc", OrderUpdate(status="paid"))
+        self.assertEqual(updated.payment_status, "partial")
+
+    def test_payment_status_lookup_failure_does_not_break_the_list(self):
+        self.svc.payment_request_svc.statuses_fail = True
+        orders = self.svc.list_orders("acc")
+        self.assertEqual(len(orders), 1)
+        self.assertIsNone(orders[0].payment_status)
 
 
 if __name__ == "__main__":
