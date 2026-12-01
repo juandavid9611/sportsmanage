@@ -203,3 +203,125 @@ def test_http_roundtrip_and_permissions(env):
     assert player.post("/incomes", json={"date": "2026-11-20", "amount": 1, "bank_account_id": bank["id"],
                                          "category": "Evento", "detail": "x"}).status_code == 403
     assert build_client(env, workspace_roles={WS: "admin"}, club=False).get("/incomes").status_code == 403
+
+
+# ── review #115: retries, bounded read, concurrent edits ─────────────────────
+
+def test_a_retried_create_with_the_same_key_stores_one_income(env):
+    bank = make_bank(env, opening=0)
+    first = income(env, bank["id"], 100, idempotency_key="form-1234-abcd")
+    again = income(env, bank["id"], 100, idempotency_key="form-1234-abcd")
+    assert again["id"] == first["id"] and first["id"].startswith("inc_")
+    assert len(env.incomes.list_incomes(ACC)) == 1 and balance(env, bank["id"]) == 100
+    # the same key with another amount is a different request: refused, nothing stored
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"], 999, idempotency_key="form-1234-abcd")
+    assert err.value.status_code == 409
+    # the key is per club: another club with the same key gets its own income
+    foreign_bank = make_bank(env, acct="acc2")
+    assert income(env, foreign_bank["id"], 100, acct="acc2", idempotency_key="form-1234-abcd")["id"] != first["id"]
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"], idempotency_key="bad key!")
+    assert err.value.status_code == 422
+
+
+def test_a_concurrent_retry_that_wins_the_insert_is_replayed(env, monkeypatch):
+    bank = make_bank(env, opening=0)
+    stored = income(env, bank["id"], 100, idempotency_key="form-race-0001")
+    real_get = env.adjustment_repo.get
+    misses = iter([True])  # the first lookup misses (the other request had not written yet), then the real one
+
+    monkeypatch.setattr(env.adjustment_repo, "get", lambda i, a: None if next(misses, False) else real_get(i, a))
+    assert income(env, bank["id"], 100, idempotency_key="form-race-0001")["id"] == stored["id"]
+    monkeypatch.undo()
+    assert balance(env, bank["id"]) == 100
+
+
+def test_the_list_reads_only_incomes_not_the_other_movements(env, monkeypatch):
+    bank = make_bank(env)
+    for _ in range(5):
+        make_adjustment(env, bank["id"], 10)  # manual adjustments (charge payments live in the same table)
+    mine = income(env, bank["id"], 100)
+    scanned = []
+    real_query = env.adjustment_repo.table.query
+
+    def counting_query(**kwargs):
+        page = real_query(**kwargs)
+        scanned.append(page.get("ScannedCount", len(page["Items"])))
+        return page
+
+    monkeypatch.setattr(env.adjustment_repo.table, "query", counting_query)
+    assert [i["id"] for i in env.incomes.list_incomes(ACC)] == [mine["id"]]
+    assert sum(scanned) == 1
+
+
+def test_an_edit_on_a_stale_read_is_refused_not_overwritten(env, monkeypatch):
+    bank = make_bank(env)
+    out = income(env, bank["id"], 100)
+    stale = env.adjustment_repo.get(out["id"], ACC)
+    env.incomes.update_income(out["id"], UpdateIncome(amount=200), ACC, "admin-a")  # someone else edits first
+    monkeypatch.setattr(env.adjustment_repo, "get", lambda i, a: dict(stale))  # this request read before that edit
+    with pytest.raises(FinanceError) as err:
+        env.incomes.update_income(out["id"], UpdateIncome(amount=300), ACC, "admin-b")
+    assert err.value.status_code == 409
+    monkeypatch.undo()
+    assert env.incomes.get_income(out["id"], ACC)["amount"] == 200
+
+
+def test_expected_version_from_the_client(env):
+    bank = make_bank(env)
+    out = income(env, bank["id"], 100)
+    edited = env.incomes.update_income(out["id"], UpdateIncome(amount=150, expected_version=out["version"]),
+                                       ACC, "u1")
+    assert edited["version"] != out["version"]
+    with pytest.raises(FinanceError) as err:  # the version the first screen read is old now
+        env.incomes.update_income(out["id"], UpdateIncome(amount=175, expected_version=out["version"]), ACC, "u1")
+    assert err.value.status_code == 409
+    assert env.incomes.get_income(out["id"], ACC)["amount"] == 150
+
+
+def test_an_edit_racing_a_void_is_refused(env, monkeypatch):
+    bank = make_bank(env, opening=0)
+    out = income(env, bank["id"], 100)
+    stale = env.adjustment_repo.get(out["id"], ACC)
+    env.incomes.void_income(out["id"], VoidIncome(), ACC, "u1")
+    monkeypatch.setattr(env.adjustment_repo, "get", lambda i, a: dict(stale))
+    with pytest.raises(FinanceError) as err:
+        env.incomes.update_income(out["id"], UpdateIncome(amount=500), ACC, "u2")
+    assert err.value.status_code == 409
+    monkeypatch.undo()
+    assert balance(env, bank["id"]) == 0
+
+
+def test_a_void_racing_an_edit_or_another_void(env, monkeypatch):
+    bank = make_bank(env, opening=0)
+    out = income(env, bank["id"], 100)
+    stale = env.adjustment_repo.get(out["id"], ACC)
+    env.incomes.update_income(out["id"], UpdateIncome(amount=120), ACC, "u1")
+    real_get = env.adjustment_repo.get
+    # voiding a version that was edited meanwhile still voids it (the latest version)
+    monkeypatch.setattr(env.adjustment_repo, "get", lambda i, a: dict(stale))
+    assert env.incomes.void_income(out["id"], VoidIncome(), ACC, "u2")["voided"] is True
+    assert real_get(out["id"], ACC)["amount"] == Decimal("120")
+    monkeypatch.undo()
+    # a second void on a stale (not voided) read answers the voided income, not an error
+    reads = iter([dict(stale)])
+    monkeypatch.setattr(env.adjustment_repo, "get", lambda i, a: next(reads, None) or real_get(i, a))
+    assert env.incomes.void_income(out["id"], VoidIncome(), ACC, "u3")["voided"] is True
+    monkeypatch.undo()
+    assert balance(env, bank["id"]) == 0
+
+
+def test_http_403_404_and_409(env):
+    bank = make_bank(env)
+    admin = build_client(env, workspace_roles={WS: "admin"})
+    income_id = admin.post("/incomes", json={"date": "2026-11-20", "amount": 100, "bank_account_id": bank["id"],
+                                             "category": "Rifa", "detail": "Rifa"}).json()["id"]
+    player = build_client(env, workspace_roles={WS: "user"})
+    assert player.get(f"/incomes/{income_id}").status_code == 403
+    assert player.put(f"/incomes/{income_id}", json={"amount": 1}).status_code == 403
+    assert player.post(f"/incomes/{income_id}/void", json={}).status_code == 403
+    assert admin.get("/incomes/inc_missing").status_code == 404
+    assert admin.put("/incomes/inc_missing", json={"amount": 1}).status_code == 404
+    assert admin.post(f"/incomes/{income_id}/void", json={}).status_code == 200
+    assert admin.put(f"/incomes/{income_id}", json={"amount": 1}).status_code == 409

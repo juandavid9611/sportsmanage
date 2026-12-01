@@ -9,6 +9,7 @@ import {
   incomePayload,
   emptyIncomeForm,
   incomeFormError,
+  incomeVsExpense,
   summarizeIncomes,
   INCOME_CATEGORIES,
 } from './income-logic.js';
@@ -117,4 +118,35 @@ test('months, filters and totals (voided ones do not count)', () => {
     { category: 'Patrocinio', total: 500 },
     { category: 'Rifa', total: 0.3 },
   ]);
+});
+
+test('income vs expense: paid charges + other incomes - paid expenses', () => {
+  const totals = incomeVsExpense({
+    paymentRequests: [
+      { status: 'paid', paidAmount: 100000 },
+      { status: 'partial', paidAmount: 0.1 }, // abonos aprobados de un cobro parcial
+      { status: 'canceled', paidAmount: 999 }, // cancelado: no cuenta
+      { status: 'pending' }, // sin paidAmount
+    ],
+    incomes: [{ amount: 0.2 }, { amount: 50000 }, { amount: 777, voided: true }],
+    expenses: [
+      { status: 'pagado', paid_amount: 30000 },
+      { status: 'aprobado', paid_amount: 5000 }, // cuota ya pagada
+      { status: 'rechazado', paid_amount: 1 },
+    ],
+  });
+  assert.deepEqual(totals, {
+    paymentIncome: 100000.1,
+    otherIncome: 50000.2,
+    totalIncome: 150000.3,
+    totalExpensePaid: 35000,
+    netBalance: 115000.3,
+  });
+  assert.deepEqual(incomeVsExpense({}), {
+    paymentIncome: 0,
+    otherIncome: 0,
+    totalIncome: 0,
+    totalExpensePaid: 0,
+    netBalance: 0,
+  });
 });

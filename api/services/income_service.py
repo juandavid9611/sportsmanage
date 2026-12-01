@@ -10,19 +10,41 @@ includes it with no extra code. Movements created by payment requests (`source =
 balance adjustments (`source = "manual"`) are not incomes and are never listed or edited here.
 
 An income can be edited (amount, date, account, category, detail) and voided (`voided_at`): a voided income stays
-stored for the record but no longer counts in the balance nor in the lists. Access: club finance admin (router);
+stored for the record but no longer counts in the balance nor in the lists.
+
+Review of #115 (Juanda):
+- Every income id starts with `inc_`; the list queries the account GSI with `begins_with(id, "inc_")`, so it reads
+  only incomes, never the club's charge-payment adjustments.
+- `idempotency_key` (one per form) derives the id: a retried create returns the stored income, never a second one.
+- Edits are conditioned on the `updated_at` read (optionally on the client's `expected_version`): a concurrent edit
+  answers 409 instead of being silently overwritten. Access: club finance admin (router);
 `workspace_id` is only a label; another club's income => 404.
 """
+import hashlib
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 from api.schemas.finance_constants import ID_PREFIXES, INCOME_CATEGORIES
-from core.finance_money import new_id, plain_number
+from core.finance_money import new_id, plain_number, valid_idempotency_key
 from repositories.bank_account_repo_ddb import ConditionFailed
+from repositories.bank_adjustment_repo_ddb import AdjustmentExists
 from services.bank_account_service import FinanceError, iso_date, money, now_iso, require_club_workspace
 
 INCOME_SOURCE = "income"
+# Every income id starts with this prefix, so the account GSI (sort key `id`) reads only the incomes of the club.
+INCOME_ID_PREFIX = f"{ID_PREFIXES['income']}_"
+
+
+def income_id_for_key(account_id: str, idempotency_key: str) -> str:
+    """Deterministic id of the income created with `idempotency_key` in this club (a replay finds it)."""
+    digest = hashlib.sha256(f"{account_id}:{idempotency_key}".encode()).hexdigest()[:32]
+    return f"{INCOME_ID_PREFIX}{digest}"
+
+
+def income_version(item: dict[str, Any]) -> str:
+    """What `expected_version` must carry to edit this income: its last change (or creation) timestamp."""
+    return item.get("updated_at") or item.get("created_at") or ""
 
 
 def is_income(item: dict[str, Any] | None) -> bool:
@@ -50,6 +72,7 @@ def wire_income(item: dict[str, Any]) -> dict[str, Any]:
         "created_at": item.get("created_at"),
         "updated_by": item.get("updated_by"),
         "updated_at": item.get("updated_at"),
+        "version": income_version(item),
     }
 
 
@@ -100,12 +123,12 @@ class IncomeService:
                      workspace_id=None, include_voided: bool = False) -> list[dict[str, Any]]:
         date_from = iso_date(date_from, field="date_from") if date_from else None
         date_to = iso_date(date_to, field="date_to") if date_to else None
+        # Reads only the incomes of the club (id prefix on the GSI sort key), dates and voided filtered by DynamoDB.
+        items = self.adjustments.list_by_id_prefix(account_id, INCOME_ID_PREFIX, date_from=date_from,
+                                                   date_to=date_to, include_voided=include_voided)
         out = []
-        for item in self.adjustments.list_by_account(account_id):
-            if not is_income(item) or (is_voided(item) and not include_voided):
-                continue
-            day = item.get("date", "")
-            if (date_from and day < date_from) or (date_to and day > date_to):
+        for item in items:
+            if not is_income(item):
                 continue
             if bank_account_id and item.get("bank_account_id") != bank_account_id:
                 continue
@@ -121,14 +144,30 @@ class IncomeService:
         return wire_income(self._get_or_404(income_id, account_id))
 
     # ------------------------------------------------------------------ writes
+    def _replay(self, existing: dict[str, Any] | None, amount: Decimal, bank_account_id: str) -> dict[str, Any]:
+        """The income a previous request with the same idempotency_key stored (same amount and account)."""
+        if not is_income(existing) or Decimal(existing["amount"]) != amount \
+                or existing.get("bank_account_id") != bank_account_id:
+            raise FinanceError(409, "This idempotency_key was already used with a different amount or account")
+        return wire_income(existing)
+
     def create_income(self, body, account_id: str, user_id: str) -> dict[str, Any]:
+        key = body.idempotency_key
+        if key is not None and not valid_idempotency_key(key):
+            raise FinanceError(422, "idempotency_key must be 8-64 characters of [A-Za-z0-9_-]")
+        income_id = income_id_for_key(account_id, key) if key else new_id(ID_PREFIXES["income"])
+        amount = money(body.amount)  # > 0
+        if key:
+            existing = self.adjustments.get(income_id, account_id)
+            if existing:
+                return self._replay(existing, amount, body.bank_account_id)
         bank = self._bank(body.bank_account_id, account_id)
         item = {
-            "id": new_id(ID_PREFIXES["income"]),
+            "id": income_id,
             "account_id": account_id,
             "workspace_id": bank["workspace_id"],  # a movement lives with its bank account
             "bank_account_id": bank["id"],
-            "amount": money(body.amount),  # > 0
+            "amount": amount,
             "date": _income_date(body.date),
             "note": _detail(body.detail),
             "source": INCOME_SOURCE,
@@ -141,13 +180,18 @@ class IncomeService:
         }
         if body.workspace_id:
             item["category_workspace_id"] = require_club_workspace(self.workspaces, body.workspace_id, account_id)
-        self.adjustments.create(item)
+        try:
+            self.adjustments.create(item)
+        except AdjustmentExists:  # a concurrent retry with the same key won the insert
+            return self._replay(self.adjustments.get(income_id, account_id), amount, bank["id"])
         return wire_income(item)
 
     def update_income(self, income_id: str, body, account_id: str, user_id: str) -> dict[str, Any]:
         current = self._get_or_404(income_id, account_id)
         if is_voided(current):
             raise FinanceError(409, "The income is voided")
+        if body.expected_version and body.expected_version != income_version(current):
+            raise FinanceError(409, "The income was changed by someone else; reload it")
         fields = body.model_fields_set
         sets: dict[str, Any] = {}
         if "amount" in fields and body.amount is not None:
@@ -169,7 +213,9 @@ class IncomeService:
             return wire_income(current)
         sets.update({"updated_by": user_id, "updated_at": now_iso()})
         try:
-            self.adjustments.update_income(income_id, account_id, sets)
+            # Conditioned on the version read above: a concurrent edit or void makes this fail instead of being lost.
+            self.adjustments.update_income(income_id, account_id, sets,
+                                           expected_updated_at=current.get("updated_at"))
         except ConditionFailed:
             raise FinanceError(409, "The income was changed or voided meanwhile; reload it") from None
         return wire_income({**current, **sets})
@@ -181,7 +227,8 @@ class IncomeService:
             return wire_income(current)
         sets = {"voided_at": now_iso(), "voided_by": user_id, "void_reason": (body.reason or "").strip()}
         try:
-            self.adjustments.update_income(income_id, account_id, sets)
+            # Voiding the latest version is fine even if it was edited meanwhile: no version check.
+            self.adjustments.update_income(income_id, account_id, sets, check_version=False)
         except ConditionFailed:
             refreshed = self.adjustments.get(income_id, account_id)
             if is_voided(refreshed):

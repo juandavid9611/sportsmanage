@@ -84,6 +84,34 @@ export function filterIncomes(
   );
 }
 
+// "Ingresos vs. egresos" del Resumen financiero (todo ya filtrado por la categoría elegida):
+// - Cobros pagados: `paidAmount` de cada cobro no cancelado (un cobro 'partial' u 'overdue' con abonos
+//   aprobados ya tiene plata real cobrada).
+// - Otros ingresos: los de Finanzas > Ingresos, sin anulados.
+// - Egresos pagados: `paid_amount` de todo egreso no rechazado (un 'aprobado' puede tener cuotas pagadas).
+export function incomeVsExpense({ paymentRequests, expenses, incomes }) {
+  const sumCents = (rows, pick) => (rows || []).reduce((acc, row) => acc + cents(pick(row)), 0);
+  const payment = sumCents(
+    (paymentRequests || []).filter((item) => item.status !== 'canceled'),
+    (item) => item.paidAmount
+  );
+  const other = sumCents(
+    (incomes || []).filter((item) => !item.voided),
+    (item) => item.amount
+  );
+  const expensePaid = sumCents(
+    (expenses || []).filter((item) => item.status !== 'rechazado'),
+    (item) => item.paid_amount
+  );
+  return {
+    paymentIncome: payment / 100,
+    otherIncome: other / 100,
+    totalIncome: (payment + other) / 100,
+    totalExpensePaid: expensePaid / 100,
+    netBalance: (payment + other - expensePaid) / 100,
+  };
+}
+
 // Total y total por categoría (sin anulados), categorías de mayor a menor.
 export function summarizeIncomes(incomes) {
   const byCategory = new Map();

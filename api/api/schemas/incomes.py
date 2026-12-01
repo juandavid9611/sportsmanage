@@ -22,12 +22,19 @@ class CreateIncome(BaseModel):
     detail: str = Field(min_length=1, max_length=MAX_TEXT)
     # Optional category (workspace) of the club the income belongs to: a label, never an access check.
     workspace_id: str | None = Field(default=None, max_length=MAX_NAME)
+    # One key per form the client opens (8-64 of [A-Za-z0-9_-]): a retried POST (double click, timeout) returns the
+    # income already stored instead of counting the money twice.
+    idempotency_key: str | None = None
 
     _blank = field_validator("workspace_id", mode="before")(_blank_to_none)
 
 
 class UpdateIncome(BaseModel):
-    """Absent fields keep their value; `workspace_id` null/blank = no club category."""
+    """Absent fields keep their value; `workspace_id` null/blank = no club category.
+
+    `expected_version` (the `version` the client read) makes the edit fail with 409 when someone else changed the
+    income since. Without it the edit still cannot overwrite a change made between this request's read and write.
+    """
 
     date: str | None = None
     amount: Money | None = None
@@ -35,6 +42,7 @@ class UpdateIncome(BaseModel):
     category: str | None = None
     detail: str | None = Field(default=None, max_length=MAX_TEXT)
     workspace_id: str | None = Field(default=None, max_length=MAX_NAME)
+    expected_version: str | None = Field(default=None, max_length=64)
 
     _blank = field_validator("workspace_id", mode="before")(_blank_to_none)
 

@@ -25,7 +25,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { summarizeIncomes } from '../income-logic';
+import { incomeVsExpense } from '../income-logic';
 import { useClubFinance } from '../use-club-finance';
 import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
 import { FinanceCategoryFilter } from '../finance-category-filter';
@@ -50,10 +50,7 @@ export function FinanzasSummaryView() {
     paymentRequestsError,
   } = useGetClubPaymentRequests();
 
-  const expenses = useMemo(
-    () => filterByCategory(allExpenses, categoryId),
-    [allExpenses, categoryId]
-  );
+  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
   // Los cobros guardan su categoría en `group`.
   const paymentRequests = useMemo(
     () => filterByCategory(allPaymentRequests, categoryId, 'group'),
@@ -80,25 +77,12 @@ export function FinanzasSummaryView() {
   const getExpensePercent = (status) =>
     expenses.length ? (getExpenseLength(status) / expenses.length) * 100 : 0;
 
-  // paymentRequests ya trae paidAmount en todos los cobros (total si está
-  // pagado, 0 si no) — un cobro 'partial' u 'overdue' con abonos aprobados
-  // ya tiene plata real cobrada que un filtro solo por 'paid' ignoraría.
-  const paymentIncome = sumBy(
-    paymentRequests.filter((item) => item.status !== 'canceled'),
-    (item) => item.paidAmount || 0
-  );
-  // Ingresos extra anotados en Finanzas > Ingresos (patrocinios, donaciones...), sin anulados.
-  const otherIncome = summarizeIncomes(filterByCategory(allIncomes, categoryId)).total;
-  const totalIncome = paymentIncome + otherIncome;
-  // Paid-out money isn't only the expenses that reached 'pagado' — an
-  // 'aprobado' expense can already have partial payments (cuotas) against
-  // it, and those are real money out the door too. Only 'rechazado' never
-  // paid anything.
-  const totalExpensePaid = sumBy(
-    expenses.filter((item) => item.status !== 'rechazado'),
-    (item) => item.paid_amount || 0
-  );
-  const netBalance = totalIncome - totalExpensePaid;
+  // Cobros pagados + otros ingresos - egresos pagados (reglas en income-logic.js, con pruebas).
+  const { paymentIncome, otherIncome, totalIncome, totalExpensePaid, netBalance } = incomeVsExpense({
+    paymentRequests,
+    expenses,
+    incomes: filterByCategory(allIncomes, categoryId),
+  });
 
   return (
     <DashboardContent>
@@ -110,11 +94,7 @@ export function FinanzasSummaryView() {
           { name: t('label_finanzas_summary') },
         ]}
         action={
-          <FinanceCategoryFilter
-            value={categoryId}
-            onChange={setCategoryId}
-            categories={categories}
-          />
+          <FinanceCategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} />
         }
         sx={{ mb: { xs: 3, md: 5 } }}
       />

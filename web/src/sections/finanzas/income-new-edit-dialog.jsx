@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
@@ -33,6 +34,8 @@ export function IncomeNewEditDialog({ open, onClose, currentIncome, bankAccounts
   const { t } = useTranslation();
   const { categories } = useClubFinance();
   const today = dayjs().format('YYYY-MM-DD');
+  // Una llave por formulario abierto (igual que el pago de un egreso).
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   const initial = currentIncome ? incomeToForm(currentIncome) : emptyIncomeForm(today);
   const methods = useForm({
@@ -58,9 +61,14 @@ export function IncomeNewEditDialog({ open, onClose, currentIncome, bankAccounts
     }
     try {
       if (currentIncome) {
-        await updateIncome(currentIncome.id, incomePayload(form));
+        // Si otro admin lo cambió desde que se abrió el formulario, la API responde 409.
+        await updateIncome(currentIncome.id, {
+          ...incomePayload(form),
+          expected_version: currentIncome.version,
+        });
       } else {
-        await createIncome(incomePayload(form));
+        // La misma llave en cada reintento de este formulario: la API no guarda el ingreso dos veces.
+        await createIncome({ ...incomePayload(form), idempotency_key: idempotencyKey });
       }
       toast.success(t(currentIncome ? 'update_success' : 'create_success'));
       onClose();
