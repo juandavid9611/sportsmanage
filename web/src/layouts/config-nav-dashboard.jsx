@@ -189,6 +189,7 @@ export function getNavData(t, language) {
           clubOnly: true,
           children: [
             { title: t('label_expenses'), path: paths.dashboard.finanzas.root },
+            { title: t('label_incomes'), path: paths.dashboard.finanzas.incomes },
             { title: t('label_bank_accounts'), path: paths.dashboard.finanzas.accounts },
             { title: t('label_budget'), path: paths.dashboard.finanzas.budget },
             { title: t('label_finanzas_tournaments'), path: paths.dashboard.finanzas.tournaments },

@@ -14,6 +14,7 @@ import { paths } from 'src/routes/paths';
 import { sumBy } from 'src/utils/helper';
 import { fCurrency } from 'src/utils/format-number';
 
+import { useGetIncomes } from 'src/actions/incomes';
 import { useGetExpenses } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
@@ -24,6 +25,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { summarizeIncomes } from '../income-logic';
 import { useClubFinance } from '../use-club-finance';
 import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
 import { FinanceCategoryFilter } from '../finance-category-filter';
@@ -41,22 +43,27 @@ export function FinanzasSummaryView() {
 
   const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts();
+  const { incomes: allIncomes, incomesLoading, incomesError } = useGetIncomes();
   const {
     paymentRequests: allPaymentRequests,
     paymentRequestsLoading,
     paymentRequestsError,
   } = useGetClubPaymentRequests();
 
-  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
+  const expenses = useMemo(
+    () => filterByCategory(allExpenses, categoryId),
+    [allExpenses, categoryId]
+  );
   // Los cobros guardan su categoría en `group`.
   const paymentRequests = useMemo(
     () => filterByCategory(allPaymentRequests, categoryId, 'group'),
     [allPaymentRequests, categoryId]
   );
 
-  if (expensesLoading || bankAccountsLoading || paymentRequestsLoading) return <LoadingScreen />;
+  if (expensesLoading || bankAccountsLoading || paymentRequestsLoading || incomesLoading)
+    return <LoadingScreen />;
 
-  if (expensesError || bankAccountsError || paymentRequestsError) {
+  if (expensesError || bankAccountsError || paymentRequestsError || incomesError) {
     return (
       <DashboardContent>
         <EmptyContent filled title={t('label_finanzas_load_error')} sx={{ py: 10 }} />
@@ -76,10 +83,13 @@ export function FinanzasSummaryView() {
   // paymentRequests ya trae paidAmount en todos los cobros (total si está
   // pagado, 0 si no) — un cobro 'partial' u 'overdue' con abonos aprobados
   // ya tiene plata real cobrada que un filtro solo por 'paid' ignoraría.
-  const totalIncome = sumBy(
+  const paymentIncome = sumBy(
     paymentRequests.filter((item) => item.status !== 'canceled'),
     (item) => item.paidAmount || 0
   );
+  // Ingresos extra anotados en Finanzas > Ingresos (patrocinios, donaciones...), sin anulados.
+  const otherIncome = summarizeIncomes(filterByCategory(allIncomes, categoryId)).total;
+  const totalIncome = paymentIncome + otherIncome;
   // Paid-out money isn't only the expenses that reached 'pagado' — an
   // 'aprobado' expense can already have partial payments (cuotas) against
   // it, and those are real money out the door too. Only 'rechazado' never
@@ -100,7 +110,11 @@ export function FinanzasSummaryView() {
           { name: t('label_finanzas_summary') },
         ]}
         action={
-          <FinanceCategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} />
+          <FinanceCategoryFilter
+            value={categoryId}
+            onChange={setCategoryId}
+            categories={categories}
+          />
         }
         sx={{ mb: { xs: 3, md: 5 } }}
       />
@@ -182,6 +196,20 @@ export function FinanzasSummaryView() {
           <Card sx={{ height: 1 }}>
             <CardHeader title={t('label_income_vs_expense')} />
             <Stack spacing={1.5} sx={{ p: 3 }} divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
+              <Stack direction="row" justifyContent="space-between">
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {t('label_payment_income')}
+                </Typography>
+                <Typography variant="body2">{fCurrency(paymentIncome) || '$0'}</Typography>
+              </Stack>
+
+              <Stack direction="row" justifyContent="space-between">
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {t('label_other_income')}
+                </Typography>
+                <Typography variant="body2">{fCurrency(otherIncome) || '$0'}</Typography>
+              </Stack>
+
               <Stack direction="row" justifyContent="space-between">
                 <Typography variant="body2">{t('label_total_income')}</Typography>
                 <Typography variant="subtitle2" sx={{ color: 'success.main' }}>
