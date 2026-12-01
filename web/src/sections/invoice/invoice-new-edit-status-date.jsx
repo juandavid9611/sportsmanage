@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFormContext } from 'react-hook-form';
 
@@ -10,11 +11,13 @@ import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Field } from 'src/components/hook-form';
 
+import { getDefaultReviewAccountId } from './installment-amounts';
+
 // ----------------------------------------------------------------------
 
 export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) {
   const { t } = useTranslation();
-  const { watch } = useFormContext();
+  const { watch, setValue } = useFormContext();
   const { selectedWorkspace } = useWorkspace();
   // Cuentas de TODO el club (finanzas del club): se puede acreditar a cualquiera desde cualquier categoría.
   const { bankAccounts } = useGetBankAccounts(!!selectedWorkspace?.id);
@@ -23,6 +26,15 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
   const selectableAccounts = bankAccounts.filter(
     (account) => account.is_active || account.id === values.accountId
   );
+
+  // Al pasar a pagado la cuenta es obligatoria (club con cuentas activas): se preselecciona la primera activa.
+  const needsDefault = values.status === 'paid' && !accountAlreadyPaid && !values.accountId;
+  const defaultAccountId = getDefaultReviewAccountId(bankAccounts, values.accountId);
+  useEffect(() => {
+    if (needsDefault && defaultAccountId) {
+      setValue('accountId', defaultAccountId, { shouldValidate: true });
+    }
+  }, [needsDefault, defaultAccountId, setValue]);
 
   return (
     <Stack
