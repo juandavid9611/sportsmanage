@@ -77,7 +77,17 @@ export function IncomeListView() {
   const [dialog, setDialog] = useState(null); // { income } | { income: null } (nuevo)
   const [voidTarget, setVoidTarget] = useState(null);
 
-  const { incomes, incomesLoading, incomesError } = useGetIncomes({ includeVoided: showVoided });
+  // Siempre con los anulados y se filtran en pantalla: cambiar "Ver anulados" no recarga la página (ni cierra un
+  // diálogo abierto).
+  const {
+    incomes: allIncomes,
+    incomesLoading,
+    incomesError,
+  } = useGetIncomes({ includeVoided: true });
+  const incomes = useMemo(
+    () => (showVoided ? allIncomes : allIncomes.filter((income) => !income.voided)),
+    [allIncomes, showVoided]
+  );
   const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts();
 
   const accountName = useCallback(

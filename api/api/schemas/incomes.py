@@ -20,7 +20,7 @@ class CreateIncome(BaseModel):
     bank_account_id: str = Field(min_length=1, max_length=MAX_NAME)  # the account the money entered
     category: str  # one of finance_constants.INCOME_CATEGORIES
     detail: str = Field(min_length=1, max_length=MAX_TEXT)
-    # Optional category (workspace) of the club the income belongs to: a label, never an access check.
+    # Club category (workspace) the income belongs to, never an access check; absent = the bank account's.
     workspace_id: str | None = Field(default=None, max_length=MAX_NAME)
     # One key per form the client opens (8-64 of [A-Za-z0-9_-]): a retried POST (double click, timeout) returns the
     # income already stored instead of counting the money twice.
@@ -30,7 +30,8 @@ class CreateIncome(BaseModel):
 
 
 class UpdateIncome(BaseModel):
-    """Absent fields keep their value; `workspace_id` null/blank = no club category.
+    """Absent fields keep their value (an explicit null on amount/date/category/detail/account is a 422);
+    `workspace_id` null/blank = the category of its bank account.
 
     `expected_version` (the `version` the client read) makes the edit fail with 409 when someone else changed the
     income since. Without it the edit still cannot overwrite a change made between this request's read and write.

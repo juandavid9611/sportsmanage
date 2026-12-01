@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 /* eslint-disable import/extensions */
 import {
+  clubToday,
   incomeToForm,
   incomeMonths,
   filterIncomes,
@@ -22,7 +23,7 @@ const VALID = {
   bankAccountId: 'bac_1',
   category: 'Patrocinio',
   detail: ' Patrocinio tienda ',
-  workspaceId: '',
+  workspaceId: 'ws1',
 };
 
 test('form validation mirrors the API', () => {
@@ -44,6 +45,10 @@ test('form validation mirrors the API', () => {
     'label_income_error_category'
   );
   assert.equal(incomeFormError({ ...VALID, detail: '  ' }, TODAY), 'label_income_error_detail');
+  assert.equal(
+    incomeFormError({ ...VALID, workspaceId: '' }, TODAY),
+    'label_income_error_club_category'
+  );
   assert.equal(INCOME_CATEGORIES.includes('Otros'), true);
 });
 
@@ -54,7 +59,7 @@ test('payload and form round trip', () => {
     bank_account_id: 'bac_1',
     category: 'Patrocinio',
     detail: 'Patrocinio tienda',
-    workspace_id: null,
+    workspace_id: 'ws1',
   });
   const income = {
     id: 'inc_1',
@@ -149,4 +154,9 @@ test('income vs expense: paid charges + other incomes - paid expenses', () => {
     totalExpensePaid: 0,
     netBalance: 0,
   });
+});
+
+test('today is the club day (Bogotá)', () => {
+  assert.equal(clubToday(new Date('2026-12-02T03:00:00Z')), '2026-12-01');
+  assert.equal(clubToday(new Date('2026-12-02T06:00:00Z')), '2026-12-02');
 });

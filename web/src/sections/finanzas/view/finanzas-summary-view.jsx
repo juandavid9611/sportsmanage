@@ -60,7 +60,8 @@ export function FinanzasSummaryView() {
   if (expensesLoading || bankAccountsLoading || paymentRequestsLoading || incomesLoading)
     return <LoadingScreen />;
 
-  if (expensesError || bankAccountsError || paymentRequestsError || incomesError) {
+  // Si /incomes falla solo se degradan las líneas de otros ingresos; el resto del resumen sigue funcionando.
+  if (expensesError || bankAccountsError || paymentRequestsError) {
     return (
       <DashboardContent>
         <EmptyContent filled title={t('label_finanzas_load_error')} sx={{ py: 10 }} />
@@ -81,7 +82,7 @@ export function FinanzasSummaryView() {
   const { paymentIncome, otherIncome, totalIncome, totalExpensePaid, netBalance } = incomeVsExpense({
     paymentRequests,
     expenses,
-    incomes: filterByCategory(allIncomes, categoryId),
+    incomes: incomesError ? [] : filterByCategory(allIncomes, categoryId),
   });
 
   return (
@@ -187,7 +188,13 @@ export function FinanzasSummaryView() {
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                   {t('label_other_income')}
                 </Typography>
-                <Typography variant="body2">{fCurrency(otherIncome) || '$0'}</Typography>
+                {incomesError ? (
+                  <Typography variant="body2" sx={{ color: 'warning.main' }}>
+                    {t('label_income_load_error')}
+                  </Typography>
+                ) : (
+                  <Typography variant="body2">{fCurrency(otherIncome) || '$0'}</Typography>
+                )}
               </Stack>
 
               <Stack direction="row" justifyContent="space-between">
