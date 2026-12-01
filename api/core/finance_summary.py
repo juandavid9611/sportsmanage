@@ -441,3 +441,100 @@ def build_summary(data: SummaryInput, start: date, end: date, today: date, *, by
             "expense_funnel": expense_funnel(data.listed_expenses, start, end),
         },
     }
+
+
+# ---------------------------------------------------------------- movements (`GET /finance/movements`)
+
+MOVEMENT_KINDS = ("charge", "income", "expense")
+MOVEMENTS_PAGE = 100
+MAX_MOVEMENTS_PAGE = 500
+
+
+def movement_rows(credited: Iterable[dict[str, Any]], expense_payments: Iterable[dict[str, Any]],
+                  charges: Iterable[dict[str, Any]], expenses: Iterable[dict[str, Any]], bank_names: dict[str, str],
+                  start: date, end: date) -> list[dict[str, Any]]:
+    """The rows the summary adds up, newest first: charge payments credited to an account and other incomes (by
+    their movement date) and expense payments (by `paid_at`). Voided movements never appear. `type` is the charge
+    type (category), the income category or the expense category, the same keys as the composition charts."""
+    charge_by_id = {c.get("id"): c for c in charges}
+    expense_by_id = {e.get("id"): e for e in expenses}
+    rows = []
+    for m in credited:
+        day = _day(m.get("date"))
+        if m.get("voided_at") or not _between(day, start, end):
+            continue
+        if m.get("source") == "payment_request":
+            charge = charge_by_id.get(m.get("payment_request_id")) or {}
+            rows.append({"id": m["id"], "kind": "charge", "date": day, "amount": _dec(m.get("amount")),
+                         "bank_account_id": m.get("bank_account_id"),
+                         "bank_name": bank_names.get(m.get("bank_account_id"), ""),
+                         "detail": charge.get("concept") or m.get("note") or "",
+                         "person": (charge.get("payment_request_to") or {}).get("name") or "",
+                         "type": (charge.get("category") or "").strip() or "other",
+                         "workspace_id": charge.get("user_group"),
+                         "payment_request_id": m.get("payment_request_id"), "created_at": m.get("created_at") or ""})
+        elif m.get("source") == "income":
+            rows.append({"id": m["id"], "kind": "income", "date": day, "amount": _dec(m.get("amount")),
+                         "bank_account_id": m.get("bank_account_id"),
+                         "bank_name": bank_names.get(m.get("bank_account_id"), ""),
+                         "detail": m.get("note") or "", "person": "", "type": m.get("category") or "Otros",
+                         "workspace_id": m.get("category_workspace_id") or m.get("workspace_id"),
+                         "income_id": m["id"], "created_at": m.get("created_at") or ""})
+    for p in expense_payments:
+        day = _day(p.get("paid_at"))
+        if not _between(day, start, end):
+            continue
+        expense = expense_by_id.get(p.get("expense_id")) or {}
+        rows.append({"id": p["id"], "kind": "expense", "date": day, "amount": _dec(p.get("amount")),
+                     "bank_account_id": p.get("bank_account_id"),
+                     "bank_name": bank_names.get(p.get("bank_account_id"), ""),
+                     "detail": expense.get("detail") or "", "person": expense.get("beneficiary_name") or "",
+                     "type": expense.get("category") or "Otros", "workspace_id": expense.get("workspace_id"),
+                     "expense_id": p.get("expense_id"), "created_at": p.get("created_at") or ""})
+    rows.sort(key=_movement_key, reverse=True)
+    return rows
+
+
+def _movement_key(row: dict[str, Any]) -> tuple[str, str, str]:
+    return (row.get("date") or "", row.get("created_at") or "", row["id"])
+
+
+def _encode(key: tuple[str, str, str]) -> str:
+    import base64
+    import json
+    return base64.urlsafe_b64encode(json.dumps(list(key)).encode()).decode().rstrip("=")
+
+
+def _decode(cursor: str) -> tuple[str, str, str]:
+    import base64
+    import json
+    try:
+        key = json.loads(base64.urlsafe_b64decode((cursor + "=" * (-len(cursor) % 4)).encode()).decode())
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("Invalid cursor") from exc
+    if not (isinstance(key, list) and len(key) == 3 and all(isinstance(k, str) for k in key)):
+        raise ValueError("Invalid cursor")
+    return tuple(key)
+
+
+def movements_page(rows: list[dict[str, Any]], *, kinds: list[str] | None = None, type_key: str | None = None,
+                   limit: int = MOVEMENTS_PAGE, cursor: str | None = None) -> dict[str, Any]:
+    """Filter by kind (charge / income / expense) and type, total everything that matches, and cut one page."""
+    kinds = [k for k in (kinds or []) if k]
+    unknown = [k for k in kinds if k not in MOVEMENT_KINDS]
+    if unknown:
+        raise ValueError(f"kind must be one of {', '.join(MOVEMENT_KINDS)}")
+    if not 1 <= limit <= MAX_MOVEMENTS_PAGE:
+        raise ValueError(f"limit must be between 1 and {MAX_MOVEMENTS_PAGE}")
+    chosen = [r for r in rows if (not kinds or r["kind"] in kinds) and (not type_key or r["type"] == type_key)]
+    totals = {kind: sum((r["amount"] for r in chosen if r["kind"] == kind), ZERO) for kind in MOVEMENT_KINDS}
+    totals["in"] = totals["charge"] + totals["income"]
+    totals["out"] = totals["expense"]
+    totals["net"] = totals["in"] - totals["out"]
+    totals["count"] = len(chosen)
+    if cursor:
+        after = _decode(cursor)
+        chosen = [r for r in chosen if _movement_key(r) < after]
+    page = chosen[:limit]
+    return {"items": [{k: v for k, v in r.items() if k != "created_at"} for r in page], "totals": totals,
+            "next_cursor": _encode(_movement_key(page[-1])) if len(chosen) > limit else None}

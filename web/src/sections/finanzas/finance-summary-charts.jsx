@@ -374,7 +374,7 @@ const FUNNEL_COLORS = {
   rejected: 'error',
 };
 
-export function ExpenseFunnel({ funnel, filters, period }) {
+export function ExpenseFunnel({ funnel, filters, period, note }) {
   const { t } = useTranslation();
   const stages = funnel || [];
   const base = Number(stages[0]?.amount) || 0;
@@ -382,7 +382,9 @@ export function ExpenseFunnel({ funnel, filters, period }) {
   return (
     <ChartCard
       title={t('label_summary_chart_funnel')}
-      subheader={period ? `${fDate(period.from)} – ${fDate(period.to)}` : null}
+      subheader={[period ? `${fDate(period.from)} – ${fDate(period.to)}` : null, note]
+        .filter(Boolean)
+        .join(' · ')}
     >
       <Stack spacing={1.5}>
         {stages.map((stage) => {

@@ -52,11 +52,19 @@ test('each card opens its detail with the filters', () => {
   const f = { from: '2026-12-01', to: '2026-12-31', categoryId: 'all', bankAccountId: 'all' };
   assert.equal(
     kpiLink('total_income', f),
-    '/dashboard/invoice?status=paid&start=2026-12-01&end=2026-12-31&fecha=vencimiento&categoria=todas'
+    '/dashboard/finanzas/movimientos?tipo=cobros%2Cingresos&desde=2026-12-01&hasta=2026-12-31'
+  );
+  assert.equal(
+    kpiLink('collection_rate', f),
+    '/dashboard/invoice?start=2026-12-01&end=2026-12-31&fecha=vencimiento&categoria=todas'
   );
   assert.equal(
     kpiLink('expenses_paid', f),
-    '/dashboard/finanzas?estado=pagado&desde=2026-12-01&hasta=2026-12-31'
+    '/dashboard/finanzas/movimientos?tipo=egresos&desde=2026-12-01&hasta=2026-12-31'
+  );
+  assert.equal(
+    kpiLink('net_balance', f),
+    '/dashboard/finanzas/movimientos?desde=2026-12-01&hasta=2026-12-31'
   );
   assert.equal(
     kpiLink('cash_balance', { ...f, bankAccountId: 'bac_1' }),

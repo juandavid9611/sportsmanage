@@ -85,6 +85,7 @@ export const endpoints = {
   expenses: '/expenses',
   incomes: '/incomes',
   financeSummary: '/finance/summary',
+  financeMovements: '/finance/movements',
   budgetItems: '/budget-items',
   budgetQuantities: '/budget-quantities',
 };

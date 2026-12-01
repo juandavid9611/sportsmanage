@@ -3,7 +3,10 @@
 //   /dashboard/finanzas/summary?periodo=mes|mes_anterior|trimestre|anio|personalizado&desde=&hasta=&categoria=&cuenta=
 //
 // Cada número del resumen lleva a su vista de detalle con los mismos filtros en la URL:
+//   Movimientos             /dashboard/finanzas/movimientos?tipo=cobros,ingresos,egresos&clase=&desde=&hasta=&categoria=&cuenta=
+//                           (la plata que entró o salió por el día en que se movió: lo que suman ingresos y egresos)
 //   Cobros (Pagos Totales)  /dashboard/invoice?status=&start=&end=&fecha=vencimiento&categoria=<id|todas>
+//                           (lo facturado por vencimiento: tasa de recaudo, cartera y conciliación)
 //   Otros ingresos          /dashboard/finanzas/ingresos?desde=&hasta=&categoria=&cuenta=
 //   Egresos                 /dashboard/finanzas?estado=&desde=&hasta=&categoria=&cuenta=
 //   Cuentas                 /dashboard/finanzas/accounts?cuenta=<id>  (abre los movimientos de esa cuenta)
@@ -142,6 +145,58 @@ export function expensesLink({ status, from, to, categoryId, bankAccountId, tipo
 
 export function accountLink(bankAccountId) {
   return withQuery(`${DASHBOARD}/finanzas/accounts`, { cuenta: realId(bankAccountId) });
+}
+
+// Movimientos: la plata que entró (cobros abonados a una cuenta, otros ingresos) o salió (pagos de egresos) por el día
+// en que se movió. Es la misma base de ingresos y egresos del resumen, así el número y la lista coinciden.
+export const MOVEMENT_KINDS = { cobros: 'charge', ingresos: 'income', egresos: 'expense' };
+const KIND_PARAM = Object.fromEntries(
+  Object.entries(MOVEMENT_KINDS).map(([param, kind]) => [kind, param])
+);
+
+export function movementsLink({ kinds, type, from, to, categoryId, bankAccountId } = {}) {
+  return withQuery(`${DASHBOARD}/finanzas/movimientos`, {
+    tipo:
+      (kinds || [])
+        .map((kind) => KIND_PARAM[kind])
+        .filter(Boolean)
+        .join(',') || null,
+    clase: type || null,
+    desde: from,
+    hasta: to,
+    categoria: realId(categoryId),
+    cuenta: realId(bankAccountId),
+  });
+}
+
+// Estado de la vista de movimientos desde la URL (por defecto el mes actual de `today`).
+export function parseMovementsParams(searchParams, today) {
+  const get = getter(searchParams);
+  const from = get('desde');
+  const to = get('hasta');
+  const range =
+    isIsoDate(from) && isIsoDate(to) && from <= to ? { from, to } : presetRange('mes', today);
+  const kinds = (get('tipo') || '')
+    .split(',')
+    .map((param) => MOVEMENT_KINDS[param.trim()])
+    .filter(Boolean);
+  return {
+    ...range,
+    kinds: [...new Set(kinds)],
+    type: (get('clase') || '').trim().slice(0, 60) || null,
+    categoryId: validId(get('categoria')) || ALL,
+    bankAccountId: validId(get('cuenta')) || ALL,
+  };
+}
+
+// Parámetros para GET /finance/movements.
+export function movementsQuery({ from, to, kinds, type, categoryId, bankAccountId }) {
+  const query = { date_from: from, date_to: to };
+  if (kinds?.length) query.kind = kinds.join(',');
+  if (type) query.type = type;
+  if (categoryId && categoryId !== ALL) query.workspace_id = categoryId;
+  if (bankAccountId && bankAccountId !== ALL) query.bank_account_id = bankAccountId;
+  return query;
 }
 
 // ── lo que leen las vistas de destino ──────────────────────────────────────

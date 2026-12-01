@@ -2,7 +2,7 @@
 // cada una. Los valores llegan calculados de GET /finance/summary (api/core/finance_summary.py).
 
 // eslint-disable-next-line import/extensions
-import { chargesLink, accountLink, expensesLink } from './finance-summary-params.js';
+import { chargesLink, accountLink, movementsLink } from './finance-summary-params.js';
 
 // format: money (COP sin decimales) | pct (%, 1 decimal) | months (meses, 1 decimal)
 export const KPI_CARDS = [
@@ -92,20 +92,19 @@ export function formatChange(change, unit) {
 // A dónde lleva cada tarjeta (con el periodo, la categoría y la cuenta del resumen).
 export function kpiLink(key, filters) {
   const { from, to, categoryId, bankAccountId } = filters;
+  const movements = (kinds) => movementsLink({ kinds, from, to, categoryId, bankAccountId });
   switch (key) {
+    // Ingresos y egresos cuentan por el día en que la plata se movió: la lista de movimientos suma lo mismo.
     case 'total_income':
-    case 'collection_rate':
-      return chargesLink({ status: key === 'total_income' ? 'paid' : null, from, to, categoryId });
+      return movements(['charge', 'income']);
     case 'expenses_paid':
-    case 'operating_margin':
+      return movements(['expense']);
     case 'net_balance':
-      return expensesLink({
-        status: key === 'expenses_paid' ? 'pagado' : null,
-        from,
-        to,
-        categoryId,
-        bankAccountId,
-      });
+    case 'operating_margin':
+      return movements([]);
+    // La tasa de recaudo es sobre lo facturado (vencimiento): Pagos Totales por vencimiento.
+    case 'collection_rate':
+      return chargesLink({ from, to, categoryId });
     case 'cash_balance':
     case 'cash_months':
       return accountLink(bankAccountId);

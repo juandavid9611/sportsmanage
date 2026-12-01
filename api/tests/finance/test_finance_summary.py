@@ -401,3 +401,48 @@ def test_an_unlabeled_income_counts_in_the_category_of_its_account():
     total = svc.get("acc1")["income"]["other_income"]
     by_ws = [svc.get("acc1", workspace_id=ws)["income"]["other_income"] for ws in ("ws1", "ws2")]
     assert by_ws == [20, 50] and sum(by_ws) == total == 70
+
+
+def test_a_charge_paid_without_an_account_is_not_income_but_shows_in_the_reconciliation():
+    """A legacy charge marked paid without choosing an account has no movement: it adds 0 to the income (no money
+    reached an account) and the reconciliation shows it."""
+    out = club().get("acc1")  # c2 (due 7 Dec) collected 100 and has no movement
+    assert out["income"]["payment_income"] == 300  # only c1, credited
+    assert out["kpis"]["collection_rate"]["collected"] == 400  # billed basis still counts c2's 100
+    assert out["reconciliation"] == {"charges": 1, "amount": 100}
+
+
+# ── movements (`GET /finance/movements`) ─────────────────────────────────────
+
+def test_movements_are_the_rows_the_summary_adds_up():
+    svc = club()
+    summary = svc.get("acc1")
+    page = svc.movements("acc1")
+    assert [(r["kind"], r["date"], r["amount"]) for r in page["items"]] == [
+        ("income", "2026-12-08", 50), ("charge", "2026-12-06", 300), ("expense", "2026-12-03", 150)]
+    charge_row = page["items"][1]
+    assert charge_row["detail"] == "" and charge_row["bank_name"] == "Davivienda" and charge_row["type"] == "other"
+    t = page["totals"]
+    assert t["charge"] == summary["income"]["payment_income"] and t["income"] == summary["income"]["other_income"]
+    assert t["in"] == summary["income"]["total_income"] and t["out"] == summary["income"]["expenses_paid"]
+    assert t["net"] == summary["income"]["net_balance"] and t["count"] == 3
+    # the voided income and the other club's rows never appear
+    assert {r["id"] for r in page["items"]} == {"inc_1", "adj_pr_c1_s", "p1"}
+
+
+def test_movements_filters_and_pages():
+    svc = club()
+    charges = svc.movements("acc1", date_from="2026-11-01", date_to="2026-12-31", kinds=["charge"])
+    assert [r["payment_request_id"] for r in charges["items"]] == ["c1", "c4"]
+    assert charges["totals"]["charge"] == 700 and charges["totals"]["count"] == 2
+    assert svc.movements("acc1", bank_account_id="b2")["totals"]["count"] == 1  # only the income in Caja
+    assert svc.movements("acc1", workspace_id="ws2")["totals"]["in"] == 50
+    assert svc.movements("acc1", kinds=["expense"], type_key="Otros")["totals"]["out"] == 150
+    first = svc.movements("acc1", limit=2)
+    second = svc.movements("acc1", limit=2, cursor=first["next_cursor"])
+    assert len(first["items"]) == 2 and [r["id"] for r in second["items"]] == ["p1"]
+    assert second["next_cursor"] is None and second["totals"]["count"] == 3
+    for kwargs in ({"kinds": ["nope"]}, {"limit": 0}, {"cursor": "bad"}):
+        with pytest.raises(FinanceError) as err:
+            svc.movements("acc1", **kwargs)
+        assert err.value.status_code == 422

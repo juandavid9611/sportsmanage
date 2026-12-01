@@ -11,8 +11,11 @@ import {
   incomesLink,
   summaryQuery,
   expensesLink,
+  movementsLink,
+  movementsQuery,
   chargeRangeDate,
   parseSummaryParams,
+  parseMovementsParams,
   parseIncomeListParams,
   serializeSummaryParams,
   parseChargeScopeParams,
@@ -151,4 +154,44 @@ test('destination views read their params', () => {
 test('today is the club day (Bogotá), not the browser one', () => {
   assert.equal(clubToday(new Date('2026-12-02T03:00:00Z')), '2026-12-01'); // 10 pm in Bogotá
   assert.equal(clubToday(new Date('2026-12-02T06:00:00Z')), '2026-12-02');
+});
+
+test('movements: link, params and query', () => {
+  const link = movementsLink({
+    kinds: ['charge', 'income'],
+    type: 'monthly',
+    from: '2026-02-01',
+    to: '2026-02-28',
+    categoryId: 'ws1',
+    bankAccountId: 'all',
+  });
+  assert.equal(
+    link,
+    '/dashboard/finanzas/movimientos?tipo=cobros%2Cingresos&clase=monthly&desde=2026-02-01&hasta=2026-02-28&categoria=ws1'
+  );
+  const state = parseMovementsParams(new URL(`http://x${link}`).searchParams, TODAY);
+  assert.deepEqual(state, {
+    from: '2026-02-01',
+    to: '2026-02-28',
+    kinds: ['charge', 'income'],
+    type: 'monthly',
+    categoryId: 'ws1',
+    bankAccountId: 'all',
+  });
+  assert.deepEqual(movementsQuery(state), {
+    date_from: '2026-02-01',
+    date_to: '2026-02-28',
+    kind: 'charge,income',
+    type: 'monthly',
+    workspace_id: 'ws1',
+  });
+  // defaults: this month, every kind; junk kinds are ignored
+  assert.deepEqual(parseMovementsParams(qs('tipo=nada'), TODAY), {
+    from: '2026-02-01',
+    to: '2026-02-28',
+    kinds: [],
+    type: null,
+    categoryId: 'all',
+    bankAccountId: 'all',
+  });
 });

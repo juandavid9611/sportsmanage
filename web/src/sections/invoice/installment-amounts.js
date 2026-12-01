@@ -77,7 +77,7 @@ export function sortSubmissionsByDate(submissions) {
 // Solo se ofrecen las cuentas activas. Por defecto: la última cuenta usada en este cobro si sigue
 // activa; si no, la primera cuenta activa; si el club no tiene ninguna, '' (se aprueba sin cuenta).
 export function getDefaultReviewAccountId(bankAccounts, lastAccountId) {
-  const active = (bankAccounts || []).filter((account) => account?.is_active);
+  const active = (bankAccounts || []).filter((account) => account && account.is_active !== false);
   if (lastAccountId && active.some((account) => account.id === lastAccountId)) return lastAccountId;
   return active[0]?.id || '';
 }
@@ -85,7 +85,7 @@ export function getDefaultReviewAccountId(bankAccounts, lastAccountId) {
 // Clave de traducción del error de la cuenta, o '' si se puede aprobar. Con cuentas activas es
 // obligatorio elegir una; sin cuentas se aprueba sin cuenta (comportamiento anterior).
 export function getReviewAccountError(bankAccounts, selectedAccountId) {
-  const active = (bankAccounts || []).filter((account) => account?.is_active);
+  const active = (bankAccounts || []).filter((account) => account && account.is_active !== false);
   if (active.length === 0) return '';
   return active.some((account) => account.id === selectedAccountId)
     ? ''

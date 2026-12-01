@@ -22,7 +22,7 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
 
   const values = watch();
   const selectableAccounts = bankAccounts.filter(
-    (account) => account.is_active || account.id === values.accountId
+    (account) => account.is_active !== false || account.id === values.accountId
   );
 
   // Al pasar a pagado la cuenta es obligatoria (club con cuentas activas). Solo se preselecciona si el club tiene

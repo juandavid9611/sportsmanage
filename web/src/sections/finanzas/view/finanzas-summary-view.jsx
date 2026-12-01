@@ -20,6 +20,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 
 import { paths } from 'src/routes/paths';
+import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { fDate } from 'src/utils/format-time';
@@ -32,7 +33,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useClubFinance } from '../use-club-finance';
-import { monthRange } from '../finance-summary-charts-logic';
+import { monthLink } from '../finance-summary-charts-logic';
 import { FinanceCategoryFilter } from '../finance-category-filter';
 import { kpiLink, KPI_CARDS, formatMoney } from '../finance-summary-kpis';
 import { FinanceSummaryKpiCard, FinanceSummaryKpiCardSkeleton } from '../finance-summary-kpi-card';
@@ -52,7 +53,7 @@ import {
   incomesLink,
   accountLink,
   summaryQuery,
-  expensesLink,
+  movementsLink,
   PERIOD_PRESETS,
   parseSummaryParams,
   serializeSummaryParams,
@@ -65,6 +66,7 @@ import {
 
 export function FinanzasSummaryView() {
   const { t } = useTranslation();
+  const router = useRouter();
   const { categories } = useClubFinance();
   const { bankAccounts } = useGetBankAccounts();
 
@@ -311,7 +313,7 @@ export function FinanzasSummaryView() {
                   <SummaryRow
                     label={t('label_payment_income')}
                     value={summary.income.payment_income}
-                    href={chargesLink({ status: 'paid', ...filters })}
+                    href={movementsLink({ ...filters, kinds: ['charge'] })}
                     muted
                   />
                   <SummaryRow
@@ -323,19 +325,19 @@ export function FinanzasSummaryView() {
                   <SummaryRow
                     label={t('label_total_income')}
                     value={summary.income.total_income}
-                    href={chargesLink({ status: 'paid', ...filters })}
+                    href={movementsLink({ ...filters, kinds: ['charge', 'income'] })}
                     color="success.main"
                   />
                   <SummaryRow
                     label={t('label_total_expense')}
                     value={summary.income.expenses_paid}
-                    href={expensesLink({ status: 'pagado', ...filters })}
+                    href={movementsLink({ ...filters, kinds: ['expense'] })}
                     color="error.main"
                   />
                   <SummaryRow
                     label={t('label_net_balance')}
                     value={summary.income.net_balance}
-                    href={expensesLink(filters)}
+                    href={movementsLink(filters)}
                     color={summary.income.net_balance < 0 ? 'error.main' : 'success.main'}
                     strong
                   />
@@ -381,9 +383,7 @@ export function FinanzasSummaryView() {
             <Grid xs={12} lg={7}>
               <MonthlyIncomeExpenseChart
                 monthly={summary.charts.monthly}
-                onSelectMonth={(month) =>
-                  setFilters({ preset: 'personalizado', ...monthRange(month) })
-                }
+                onSelectMonth={(month) => router.push(monthLink(month, filters))}
               />
             </Grid>
             <Grid xs={12} lg={5}>
@@ -412,6 +412,7 @@ export function FinanzasSummaryView() {
                 funnel={summary.charts.expense_funnel}
                 filters={filters}
                 period={summary.period}
+                note={byAccount ? t('label_summary_funnel_account_note') : null}
               />
             </Grid>
           </Grid>

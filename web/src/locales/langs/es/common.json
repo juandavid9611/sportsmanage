@@ -2579,7 +2579,7 @@
   "label_charges_scope_due_date": "Las fechas filtran por vencimiento.",
   "label_charges_scope_leave": "Ver solo mi categoría",
   "label_summary_chart_monthly": "Ingresos vs. egresos por mes",
-  "label_summary_chart_monthly_help": "Últimos 12 meses. Haz clic en un mes para ver solo ese mes.",
+  "label_summary_chart_monthly_help": "Últimos 12 meses. Haz clic en un mes para ver sus movimientos.",
   "label_summary_cumulative_net": "Balance neto acumulado",
   "label_summary_chart_cash": "Flujo de caja",
   "label_summary_chart_cash_help": "Saldo de las cuentas al final de cada mes",
@@ -2612,5 +2612,16 @@
   "label_income_error_club_category": "Elige la categoría del club",
   "label_income_conflict_reloaded": "Otro admin cambió este ingreso: se recargó con los datos actuales. Revísalo y guarda de nuevo.",
   "label_income_conflict_voided": "Otro admin anuló este ingreso mientras lo editabas.",
-  "label_income_load_error": "No se pudieron cargar"
+  "label_income_load_error": "No se pudieron cargar",
+  "label_movements": "Movimientos",
+  "label_movements_kind": "Tipo",
+  "label_movements_type": "Clase",
+  "label_movements_kind_all": "Todos",
+  "label_movements_kind_in": "Entradas (cobros + otros ingresos)",
+  "label_movements_kind_charge": "Cobro",
+  "label_movements_kind_income": "Otro ingreso",
+  "label_movements_kind_expense": "Egreso",
+  "label_movements_in": "Entradas",
+  "label_movements_out": "Salidas",
+  "label_summary_funnel_account_note": "solo egresos con esta cuenta asignada"
 }

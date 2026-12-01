@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 /* eslint-disable import/extensions */
 import {
   agingLink,
+  monthLink,
   funnelLink,
   monthRange,
   incomeItemLabel,
@@ -40,7 +41,7 @@ test('aging buckets open those charges', () => {
 test('composition slices and funnel stages open their lists', () => {
   assert.equal(
     incomeSliceLink({ source: 'charge', key: 'monthly' }, F),
-    '/dashboard/invoice?status=paid&tipo=monthly&start=2026-12-01&end=2026-12-31&fecha=vencimiento&categoria=todas'
+    '/dashboard/finanzas/movimientos?tipo=cobros&clase=monthly&desde=2026-12-01&hasta=2026-12-31'
   );
   assert.equal(
     incomeSliceLink({ source: 'income', key: 'Patrocinio' }, F),
@@ -48,7 +49,11 @@ test('composition slices and funnel stages open their lists', () => {
   );
   assert.equal(
     expenseSliceLink({ key: 'Cancha' }, { ...F, bankAccountId: 'bac_1' }),
-    '/dashboard/finanzas?tipo=Cancha&desde=2026-12-01&hasta=2026-12-31&cuenta=bac_1'
+    '/dashboard/finanzas/movimientos?tipo=egresos&clase=Cancha&desde=2026-12-01&hasta=2026-12-31&cuenta=bac_1'
+  );
+  assert.equal(
+    monthLink('2026-02', { categoryId: 'ws1', bankAccountId: 'all' }),
+    '/dashboard/finanzas/movimientos?desde=2026-02-01&hasta=2026-02-28&categoria=ws1'
   );
   assert.equal(
     funnelLink({ key: 'paid' }, F),

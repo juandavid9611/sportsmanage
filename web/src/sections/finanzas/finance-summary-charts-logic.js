@@ -3,7 +3,7 @@
 
 /* eslint-disable import/extensions */
 import { paymentTypeLabelKey } from '../invoice/invoice-list-params.js';
-import { chargesLink, incomesLink, expensesLink } from './finance-summary-params.js';
+import { chargesLink, incomesLink, expensesLink, movementsLink } from './finance-summary-params.js';
 /* eslint-enable import/extensions */
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -42,24 +42,25 @@ export function agingLink(bucket, { categoryId } = {}) {
   });
 }
 
-// Segmento de la composición de ingresos -> cobros pagados de ese tipo, u otros ingresos de esa categoría.
+// Segmento de la composición de ingresos -> los abonos de cobros de ese tipo (por fecha de abono, como el gráfico), u
+// otros ingresos de esa categoría (la lista de ingresos ya es por su fecha).
 export function incomeSliceLink(item, filters) {
   const { from, to, categoryId, bankAccountId } = filters;
   if (item.source === 'income') {
     return incomesLink({ from, to, categoryId, bankAccountId, tipo: item.key });
   }
-  return chargesLink({
-    status: 'paid',
-    tipo: item.key === 'other' ? null : item.key,
-    from,
-    to,
-    categoryId,
-  });
+  return movementsLink({ kinds: ['charge'], type: item.key, from, to, categoryId, bankAccountId });
 }
 
+// Segmento de egresos por categoría -> los pagos de esa categoría (por fecha de pago, como el gráfico).
 export function expenseSliceLink(item, filters) {
   const { from, to, categoryId, bankAccountId } = filters;
-  return expensesLink({ tipo: item.key, from, to, categoryId, bankAccountId });
+  return movementsLink({ kinds: ['expense'], type: item.key, from, to, categoryId, bankAccountId });
+}
+
+// Barra de un mes -> los movimientos de ese mes.
+export function monthLink(month, { categoryId, bankAccountId } = {}) {
+  return movementsLink({ ...monthRange(month), categoryId, bankAccountId });
 }
 
 const FUNNEL_STATUS = {
