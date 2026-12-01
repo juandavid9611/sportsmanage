@@ -7,6 +7,7 @@ import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -32,7 +33,11 @@ import { getRemainingAmount } from 'src/utils/payment-request';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { deletePaymentRequest, useGetPaymentRequests } from 'src/actions/paymentRequest';
+import {
+  deletePaymentRequest,
+  useGetPaymentRequests,
+  useGetClubPaymentRequests,
+} from 'src/actions/paymentRequest';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -57,7 +62,13 @@ import { InvoiceTableRow } from '../invoice-table-row';
 import { downloadInvoicesExcel } from '../invoice-export';
 import { InvoiceReviewDrawer } from '../invoice-review-drawer';
 import { InvoiceTableToolbar } from '../invoice-table-toolbar';
+import { useClubFinance } from '../../finanzas/use-club-finance';
 import { InvoiceTableFiltersResult } from '../invoice-table-filters-result';
+import {
+  ALL,
+  chargeRangeDate,
+  parseChargeScopeParams,
+} from '../../finanzas/finance-summary-params';
 import {
   clampPage,
   mergeListParams,
@@ -129,7 +140,27 @@ export function InvoiceListView() {
 
   const { selectedWorkspace } = useWorkspace();
 
-  const { paymentRequests, paymentRequestsLoading } = useGetPaymentRequests(selectedWorkspace?.id);
+  // ?categoria=<id|todas> (desde el Resumen financiero): cobros de todo el club o de esa categoría, no solo los de
+  // la categoría en la que está parado el usuario; ?fecha=vencimiento filtra el rango por vencimiento.
+  const chargeScope = useMemo(() => parseChargeScopeParams(searchParams), [searchParams]);
+  const { categoryNameOf } = useClubFinance();
+  const workspaceRequests = useGetPaymentRequests(chargeScope.scope ? null : selectedWorkspace?.id);
+  const clubRequests = useGetClubPaymentRequests(!!chargeScope.scope);
+  const paymentRequestsLoading = chargeScope.scope
+    ? clubRequests.paymentRequestsLoading
+    : workspaceRequests.paymentRequestsLoading;
+  const paymentRequests = useMemo(() => {
+    if (!chargeScope.scope) return workspaceRequests.paymentRequests;
+    if (chargeScope.scope === ALL) return clubRequests.paymentRequests;
+    return clubRequests.paymentRequests.filter((item) => item.group === chargeScope.scope);
+  }, [chargeScope.scope, workspaceRequests.paymentRequests, clubRequests.paymentRequests]);
+
+  const handleLeaveClubScope = useCallback(() => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('categoria');
+    next.delete('fecha');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const filters = useSetState(
     {
@@ -150,6 +181,7 @@ export function InvoiceListView() {
     comparator: getComparator(table.order, table.orderBy),
     filters: filters.state,
     dateError,
+    byDueDate: chargeScope.byDueDate,
   });
 
   // La página de la URL puede quedar fuera de rango (lista que aún carga, menos filas): se muestra la
@@ -410,6 +442,23 @@ export function InvoiceListView() {
           }
         />
 
+        {chargeScope.scope && (
+          <Alert
+            severity="info"
+            sx={{ mb: 3 }}
+            action={
+              <Button color="inherit" size="small" onClick={handleLeaveClubScope}>
+                {t('label_charges_scope_leave')}
+              </Button>
+            }
+          >
+            {chargeScope.scope === ALL
+              ? t('label_charges_scope_club')
+              : t('label_charges_scope_category', { name: categoryNameOf(chargeScope.scope) })}
+            {chargeScope.byDueDate && ` ${t('label_charges_scope_due_date')}`}
+          </Alert>
+        )}
+
         <Card sx={{ mb: { xs: 3, md: 5 } }}>
           <Scrollbar sx={{ minHeight: 108 }}>
             <Stack
@@ -659,7 +708,7 @@ export function InvoiceListView() {
   );
 }
 
-function applyFilter({ inputData, comparator, filters, dateError }) {
+function applyFilter({ inputData, comparator, filters, dateError, byDueDate = false }) {
   const { name, status, service, category, startDate, endDate } = filters;
 
   const stabilizedThis = inputData.map((el, index) => [el, index]);
@@ -698,7 +747,9 @@ function applyFilter({ inputData, comparator, filters, dateError }) {
 
   if (!dateError) {
     if (startDate && endDate) {
-      inputData = inputData.filter((invoice) => fIsBetween(invoice.createDate, startDate, endDate));
+      inputData = inputData.filter((invoice) =>
+        fIsBetween(chargeRangeDate(invoice, byDueDate), startDate, endDate)
+      );
     }
   }
 

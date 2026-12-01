@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
+import Chip from '@mui/material/Chip';
 import Tabs from '@mui/material/Tabs';
 import Card from '@mui/material/Card';
 import Table from '@mui/material/Table';
@@ -22,6 +24,7 @@ import { RouterLink } from 'src/routes/components';
 import { useSetState } from 'src/hooks/use-set-state';
 
 import { sumBy } from 'src/utils/helper';
+import { fDate } from 'src/utils/format-time';
 
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -54,6 +57,7 @@ import { getApproveErrorMessage } from '../expense-approve-error';
 import { FinanceCategoryFilter } from '../finance-category-filter';
 import { ALL_CATEGORIES, filterByCategory } from '../club-finance';
 import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
+import { parseExpenseListParams } from '../finance-summary-params';
 
 // ----------------------------------------------------------------------
 
@@ -88,9 +92,23 @@ export function ExpenseListView() {
 
   const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
   const { bankAccounts } = useGetBankAccounts();
-  const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
+  // Filtros iniciales desde la URL (?estado=&desde=&hasta=&categoria=&cuenta=), p. ej. desde el Resumen financiero.
+  const [searchParams] = useSearchParams();
+  const [initial] = useState(() => parseExpenseListParams(searchParams));
+  const [categoryId, setCategoryId] = useState(initial.categoryId);
+  const [dateRange, setDateRange] = useState(
+    initial.from ? { from: initial.from, to: initial.to } : null
+  );
   // Las tarjetas y pestañas cuentan solo la categoría filtrada ("Todas" = el club entero).
-  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
+  const expenses = useMemo(
+    () =>
+      filterByCategory(allExpenses, categoryId).filter(
+        (expense) =>
+          !dateRange ||
+          (expense.expense_date >= dateRange.from && expense.expense_date <= dateRange.to)
+      ),
+    [allExpenses, categoryId, dateRange]
+  );
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [approveTarget, setApproveTarget] = useState(null);
@@ -107,11 +125,15 @@ export function ExpenseListView() {
     }));
   }, [expenses, bankAccounts, categoryNameOf]);
 
-  const filters = useSetState({ query: '', status: 'all', account_id: 'all' });
+  const filters = useSetState({
+    query: '',
+    status: initial.status,
+    account_id: initial.accountId,
+  });
 
   useEffect(() => {
     table.onResetPage();
-  }, [filters.state.query, filters.state.status, filters.state.account_id, categoryId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filters.state.query, filters.state.status, filters.state.account_id, categoryId, dateRange]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dataFiltered = applyFilter({ inputData: expensesWithAccount, filters: filters.state });
 
@@ -125,7 +147,8 @@ export function ExpenseListView() {
     !!filters.state.query ||
     filters.state.status !== 'all' ||
     filters.state.account_id !== 'all' ||
-    categoryId !== ALL_CATEGORIES;
+    categoryId !== ALL_CATEGORIES ||
+    !!dateRange;
 
   const notFound = !dataFiltered.length;
 
@@ -327,6 +350,16 @@ export function ExpenseListView() {
               ))}
             </TextField>
 
+            {dateRange && (
+              <Chip
+                variant="soft"
+                color="info"
+                label={`${t('label_expense_date')}: ${fDate(dateRange.from)} – ${fDate(dateRange.to)}`}
+                onDelete={() => setDateRange(null)}
+                sx={{ alignSelf: 'center' }}
+              />
+            )}
+
             {canReset && (
               <Button
                 color="error"
@@ -334,6 +367,7 @@ export function ExpenseListView() {
                 onClick={() => {
                   filters.setState({ query: '', status: 'all', account_id: 'all' });
                   setCategoryId(ALL_CATEGORIES);
+                  setDateRange(null);
                 }}
               >
                 {t('clear')}

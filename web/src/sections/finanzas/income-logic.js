@@ -73,11 +73,20 @@ export function incomeMonths(incomes) {
 // Filtro en pantalla: mes ('all' o YYYY-MM), categoría, cuenta y categoría del club ('all' = todas).
 export function filterIncomes(
   incomes,
-  { month = 'all', category = 'all', bankAccountId = 'all', workspaceId = 'all' } = {}
+  {
+    month = 'all',
+    category = 'all',
+    bankAccountId = 'all',
+    workspaceId = 'all',
+    from = null, // rango 'YYYY-MM-DD' (inclusive), p. ej. desde el Resumen financiero
+    to = null,
+  } = {}
 ) {
   return (incomes || []).filter(
     (i) =>
       (month === 'all' || (i.date || '').startsWith(month)) &&
+      (!from || (i.date || '') >= from) &&
+      (!to || (i.date || '') <= to) &&
       (category === 'all' || i.category === category) &&
       (bankAccountId === 'all' || i.bank_account_id === bankAccountId) &&
       (workspaceId === 'all' || i.workspace_id === workspaceId)

@@ -1,88 +1,151 @@
-import { useMemo, useState } from 'react';
+import dayjs from 'dayjs';
+import { useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 
+import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
+import Tooltip from '@mui/material/Tooltip';
+import MenuItem from '@mui/material/MenuItem';
 import Grid from '@mui/material/Unstable_Grid2';
+import TextField from '@mui/material/TextField';
 import { useTheme } from '@mui/material/styles';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
+import ButtonBase from '@mui/material/ButtonBase';
+import LinearProgress from '@mui/material/LinearProgress';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 
 import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
 
-import { sumBy } from 'src/utils/helper';
-import { fCurrency } from 'src/utils/format-number';
+import { fDate } from 'src/utils/format-time';
 
-import { useGetIncomes } from 'src/actions/incomes';
-import { useGetExpenses } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
-import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
+import { useGetFinanceSummary } from 'src/actions/finance-summary';
 
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
-import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { incomeVsExpense } from '../income-logic';
 import { useClubFinance } from '../use-club-finance';
 import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
 import { FinanceCategoryFilter } from '../finance-category-filter';
-import { ALL_CATEGORIES, filterByCategory } from '../club-finance';
+import { kpiLink, KPI_CARDS, formatMoney } from '../finance-summary-kpis';
+import { FinanceSummaryKpiCard, FinanceSummaryKpiCardSkeleton } from '../finance-summary-kpi-card';
+import {
+  ALL,
+  presetRange,
+  chargesLink,
+  incomesLink,
+  accountLink,
+  summaryQuery,
+  expensesLink,
+  PERIOD_PRESETS,
+  parseSummaryParams,
+  serializeSummaryParams,
+} from '../finance-summary-params';
 
 // ----------------------------------------------------------------------
+// Resumen financiero del club (fase 1 del rediseño, Daniel 2026-12-01). Todo llega calculado de
+// GET /finance/summary con los filtros de la URL (?periodo=&desde=&hasta=&categoria=&cuenta=) y cada número lleva a
+// su vista de detalle con los mismos filtros.
+
+const EXPENSE_STATUSES = [
+  { value: 'pendiente', icon: 'solar:sort-by-time-bold-duotone', color: 'warning' },
+  { value: 'aprobado', icon: 'solar:shield-check-bold-duotone', color: 'info' },
+  { value: 'pagado', icon: 'solar:file-check-bold-duotone', color: 'success' },
+  { value: 'rechazado', icon: 'solar:file-corrupted-bold-duotone', color: 'error' },
+];
 
 export function FinanzasSummaryView() {
   const { t } = useTranslation();
   const theme = useTheme();
-  // Resumen de todo el club (no cambia al cambiar de categoría). El filtro "Categoría" aplica a
-  // egresos y cobros; los saldos de las cuentas son siempre los del club.
   const { categories } = useClubFinance();
-  const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
+  const { bankAccounts } = useGetBankAccounts();
 
-  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses();
-  const { bankAccounts, bankAccountsLoading, bankAccountsError } = useGetBankAccounts();
-  const { incomes: allIncomes, incomesLoading, incomesError } = useGetIncomes();
-  const {
-    paymentRequests: allPaymentRequests,
-    paymentRequestsLoading,
-    paymentRequestsError,
-  } = useGetClubPaymentRequests();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const today = dayjs().format('YYYY-MM-DD');
+  const filters = useMemo(() => parseSummaryParams(searchParams, today), [searchParams, today]);
 
-  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
-  // Los cobros guardan su categoría en `group`.
-  const paymentRequests = useMemo(
-    () => filterByCategory(allPaymentRequests, categoryId, 'group'),
-    [allPaymentRequests, categoryId]
+  const setFilters = useCallback(
+    (patch) => {
+      const next = { ...filters, ...patch };
+      if (patch.preset && patch.preset !== 'personalizado') {
+        Object.assign(next, presetRange(patch.preset, today));
+      }
+      setSearchParams(serializeSummaryParams(next), { replace: true });
+    },
+    [filters, setSearchParams, today]
   );
 
-  if (expensesLoading || bankAccountsLoading || paymentRequestsLoading || incomesLoading)
-    return <LoadingScreen />;
+  const handleCustomDate = (field) => (value) => {
+    if (!value || !dayjs(value).isValid()) return;
+    const range = {
+      from: filters.from,
+      to: filters.to,
+      [field]: dayjs(value).format('YYYY-MM-DD'),
+    };
+    if (range.from > range.to) return;
+    setFilters({ preset: 'personalizado', ...range });
+  };
 
-  if (expensesError || bankAccountsError || paymentRequestsError || incomesError) {
-    return (
-      <DashboardContent>
-        <EmptyContent filled title={t('label_finanzas_load_error')} sx={{ py: 10 }} />
-      </DashboardContent>
-    );
-  }
+  const { summary, summaryLoading, summaryError, summaryValidating } = useGetFinanceSummary(
+    summaryQuery(filters)
+  );
 
-  const getExpenseLength = (status) => expenses.filter((item) => item.status === status).length;
-  const getExpenseTotal = (status) =>
-    sumBy(
-      expenses.filter((item) => item.status === status),
-      (expense) => expense.total_amount
-    );
-  const getExpensePercent = (status) =>
-    expenses.length ? (getExpenseLength(status) / expenses.length) * 100 : 0;
+  const byCategory = filters.categoryId !== ALL;
+  const byAccount = filters.bankAccountId !== ALL;
+  const kpis = summary?.kpis;
 
-  // Cobros pagados + otros ingresos - egresos pagados (reglas en income-logic.js, con pruebas).
-  const { paymentIncome, otherIncome, totalIncome, totalExpensePaid, netBalance } = incomeVsExpense({
-    paymentRequests,
-    expenses,
-    incomes: filterByCategory(allIncomes, categoryId),
-  });
+  const captionOf = (key) => {
+    if (!kpis) return null;
+    if (key === 'collection_rate') {
+      if (byAccount) return t('label_kpi_not_by_account');
+      const { collected, billed } = kpis.collection_rate;
+      return t('label_kpi_collected_of', {
+        collected: formatMoney(collected),
+        billed: formatMoney(billed),
+      });
+    }
+    if (key === 'receivables') {
+      return t('label_kpi_debtors', {
+        count: kpis.receivables.debtors,
+        charges: kpis.receivables.charges,
+      });
+    }
+    if ((key === 'cash_balance' || key === 'cash_months') && byCategory)
+      return t('label_kpi_club_cash');
+    if (key === 'cash_months' && kpis.cash_months.value === null) return t('label_kpi_no_expenses');
+    if (key === 'total_income') {
+      return t('label_kpi_income_split', {
+        charges: formatMoney(summary.income.payment_income),
+        other: formatMoney(summary.income.other_income),
+      });
+    }
+    return null;
+  };
+
+  const valueColorOf = (key) => {
+    if (!kpis) return undefined;
+    if (key === 'cash_months') return `${kpis.cash_months.level}.main`;
+    if (key === 'net_balance' || key === 'operating_margin') {
+      return (kpis[key].value ?? 0) < 0 ? 'error.main' : undefined;
+    }
+    return undefined;
+  };
+
+  const nothingYet =
+    summary &&
+    !summary.income.total_income &&
+    !summary.income.expenses_paid &&
+    !summary.kpis.receivables.value &&
+    !summary.accounts.length;
 
   return (
     <DashboardContent>
@@ -93,130 +156,293 @@ export function FinanzasSummaryView() {
           { name: t('label_finanzas'), href: paths.dashboard.finanzas.root },
           { name: t('label_finanzas_summary') },
         ]}
-        action={
-          <FinanceCategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} />
-        }
-        sx={{ mb: { xs: 3, md: 5 } }}
+        sx={{ mb: 3 }}
       />
 
-      <Card sx={{ mb: { xs: 3, md: 5 } }}>
-        <Scrollbar sx={{ minHeight: 108 }}>
-          <Stack
-            direction="row"
-            divider={<Divider orientation="vertical" flexItem sx={{ borderStyle: 'dashed' }} />}
-            sx={{ py: 2 }}
+      {/* ── filtros globales (en la URL) ─────────────────────────────── */}
+      <Card sx={{ p: 2.5, mb: 3, position: 'relative' }}>
+        {summaryValidating && summary && (
+          <LinearProgress sx={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2 }} />
+        )}
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 2 }} alignItems="center">
+          <TextField
+            select
+            size="small"
+            label={t('label_summary_period')}
+            value={filters.preset}
+            onChange={(event) => setFilters({ preset: event.target.value })}
+            sx={{ minWidth: 180 }}
           >
-            <InvoiceAnalytic
-              title={t('label_status_pendiente')}
-              total={getExpenseLength('pendiente')}
-              percent={getExpensePercent('pendiente')}
-              price={getExpenseTotal('pendiente')}
-              icon="solar:sort-by-time-bold-duotone"
-              color={theme.vars.palette.warning.main}
-              unitLabel={t('label_expenses')}
-            />
+            {PERIOD_PRESETS.map((preset) => (
+              <MenuItem key={preset} value={preset}>
+                {t(`label_summary_period_${preset}`)}
+              </MenuItem>
+            ))}
+          </TextField>
 
-            <InvoiceAnalytic
-              title={t('label_status_aprobado')}
-              total={getExpenseLength('aprobado')}
-              percent={getExpensePercent('aprobado')}
-              price={getExpenseTotal('aprobado')}
-              icon="solar:shield-check-bold-duotone"
-              color={theme.vars.palette.info.main}
-              unitLabel={t('label_expenses')}
-            />
+          {filters.preset === 'personalizado' && (
+            <>
+              <DatePicker
+                label={t('label_summary_from')}
+                value={dayjs(filters.from)}
+                maxDate={dayjs(filters.to)}
+                onChange={handleCustomDate('from')}
+                slotProps={{ textField: { size: 'small', sx: { width: 170 } } }}
+              />
+              <DatePicker
+                label={t('label_summary_to')}
+                value={dayjs(filters.to)}
+                minDate={dayjs(filters.from)}
+                onChange={handleCustomDate('to')}
+                slotProps={{ textField: { size: 'small', sx: { width: 170 } } }}
+              />
+            </>
+          )}
 
-            <InvoiceAnalytic
-              title={t('label_status_pagado')}
-              total={getExpenseLength('pagado')}
-              percent={getExpensePercent('pagado')}
-              price={getExpenseTotal('pagado')}
-              icon="solar:file-check-bold-duotone"
-              color={theme.vars.palette.success.main}
-              unitLabel={t('label_expenses')}
-            />
+          <FinanceCategoryFilter
+            value={filters.categoryId}
+            onChange={(value) => setFilters({ categoryId: value })}
+            categories={categories}
+          />
 
-            <InvoiceAnalytic
-              title={t('label_status_rechazado')}
-              total={getExpenseLength('rechazado')}
-              percent={getExpensePercent('rechazado')}
-              price={getExpenseTotal('rechazado')}
-              icon="solar:file-corrupted-bold-duotone"
-              color={theme.vars.palette.error.main}
-              unitLabel={t('label_expenses')}
-            />
-          </Stack>
-        </Scrollbar>
+          <TextField
+            select
+            size="small"
+            label={t('label_account')}
+            value={filters.bankAccountId}
+            onChange={(event) => setFilters({ bankAccountId: event.target.value })}
+            sx={{ minWidth: 180 }}
+          >
+            <MenuItem value={ALL}>{t('label_summary_all_accounts')}</MenuItem>
+            {bankAccounts.map((account) => (
+              <MenuItem key={account.id} value={account.id}>
+                {account.name}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <Box sx={{ flexGrow: 1 }} />
+
+          {summary && (
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              {t('label_summary_period_range', {
+                from: fDate(summary.period.from),
+                to: fDate(summary.period.to),
+                prevFrom: fDate(summary.period.previous_from),
+                prevTo: fDate(summary.period.previous_to),
+              })}
+            </Typography>
+          )}
+        </Stack>
       </Card>
 
-      <Grid container spacing={3}>
-        <Grid xs={12} md={6}>
-          <Card sx={{ p: 3, height: 1 }}>
-            <Typography variant="h6" sx={{ mb: 2 }}>
-              {t('label_bank_accounts')}
-            </Typography>
+      {summaryError && !summary && (
+        <EmptyContent
+          filled
+          title={t('label_finanzas_load_error')}
+          description={summaryError.message}
+          sx={{ py: 10 }}
+        />
+      )}
 
-            <Stack spacing={1.5} divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
-              {bankAccounts.map((account) => (
-                <Stack key={account.id} direction="row" justifyContent="space-between">
-                  <Typography variant="body2">{account.name}</Typography>
-                  <Typography
-                    variant="subtitle2"
-                    sx={{ color: account.balance < 0 ? 'error.main' : 'text.primary' }}
-                  >
-                    {fCurrency(account.balance)}
-                  </Typography>
+      {/* ── conciliación: plata cobrada que no llegó a ninguna cuenta ─── */}
+      {summary?.reconciliation?.amount > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 3 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              component={RouterLink}
+              href={chargesLink({ status: 'paid', ...filters })}
+            >
+              {t('label_view_detail')}
+            </Button>
+          }
+        >
+          {t('label_summary_reconciliation', {
+            count: summary.reconciliation.charges,
+            amount: formatMoney(summary.reconciliation.amount),
+          })}
+        </Alert>
+      )}
+
+      {nothingYet && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          {t('label_summary_empty')}
+        </Alert>
+      )}
+
+      {/* ── KPIs ──────────────────────────────────────────────────────── */}
+      {(summary || summaryLoading) && (
+        <Grid container spacing={{ xs: 2, md: 3 }} sx={{ mb: 3 }}>
+          {KPI_CARDS.map((card) => (
+            <Grid key={card.key} xs={6} md={3}>
+              {kpis ? (
+                <FinanceSummaryKpiCard
+                  card={card}
+                  kpi={kpis[card.key]}
+                  href={kpiLink(card.key, filters)}
+                  caption={captionOf(card.key)}
+                  valueColor={valueColorOf(card.key)}
+                />
+              ) : (
+                <FinanceSummaryKpiCardSkeleton />
+              )}
+            </Grid>
+          ))}
+        </Grid>
+      )}
+
+      {summary && (
+        <>
+          <Grid container spacing={3} sx={{ mb: 3 }}>
+            {/* Ingresos vs. egresos */}
+            <Grid xs={12} md={6}>
+              <Card sx={{ height: 1 }}>
+                <CardHeader title={t('label_income_vs_expense')} />
+                <Stack sx={{ p: 2 }} divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
+                  <SummaryRow
+                    label={t('label_payment_income')}
+                    value={summary.income.payment_income}
+                    href={chargesLink({ status: 'paid', ...filters })}
+                    muted
+                  />
+                  <SummaryRow
+                    label={t('label_other_income')}
+                    value={summary.income.other_income}
+                    href={incomesLink(filters)}
+                    muted
+                  />
+                  <SummaryRow
+                    label={t('label_total_income')}
+                    value={summary.income.total_income}
+                    href={chargesLink({ status: 'paid', ...filters })}
+                    color="success.main"
+                  />
+                  <SummaryRow
+                    label={t('label_total_expense')}
+                    value={summary.income.expenses_paid}
+                    href={expensesLink({ status: 'pagado', ...filters })}
+                    color="error.main"
+                  />
+                  <SummaryRow
+                    label={t('label_net_balance')}
+                    value={summary.income.net_balance}
+                    href={expensesLink(filters)}
+                    color={summary.income.net_balance < 0 ? 'error.main' : 'success.main'}
+                    strong
+                  />
                 </Stack>
-              ))}
-            </Stack>
+              </Card>
+            </Grid>
+
+            {/* Cuentas */}
+            <Grid xs={12} md={6}>
+              <Card sx={{ height: 1 }}>
+                <CardHeader
+                  title={t('label_bank_accounts')}
+                  subheader={t('label_summary_cash_at', {
+                    date: fDate(summary.period.to < today ? summary.period.to : today),
+                  })}
+                />
+                <Stack sx={{ p: 2 }} divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
+                  {summary.accounts.map((account) => (
+                    <SummaryRow
+                      key={account.id}
+                      label={account.name}
+                      value={account.balance}
+                      href={accountLink(account.id)}
+                      color={account.balance < 0 ? 'error.main' : 'text.primary'}
+                    />
+                  ))}
+                  {!summary.accounts.length && (
+                    <Typography variant="body2" sx={{ color: 'text.secondary', p: 1 }}>
+                      {t('label_summary_no_accounts')}
+                    </Typography>
+                  )}
+                </Stack>
+              </Card>
+            </Grid>
+          </Grid>
+
+          {/* Egresos del periodo por estado */}
+          <Card>
+            <CardHeader title={t('label_summary_expenses_by_status')} />
+            <Scrollbar sx={{ minHeight: 108 }}>
+              <Stack
+                direction="row"
+                divider={<Divider orientation="vertical" flexItem sx={{ borderStyle: 'dashed' }} />}
+                sx={{ py: 2 }}
+              >
+                {EXPENSE_STATUSES.map((status) => {
+                  const item = summary.expenses_by_status[status.value];
+                  const count = Object.values(summary.expenses_by_status).reduce(
+                    (acc, s) => acc + s.count,
+                    0
+                  );
+                  return (
+                    <Tooltip key={status.value} title={t('label_view_detail')} arrow>
+                      <ButtonBase
+                        component={RouterLink}
+                        href={expensesLink({ status: status.value, ...filters })}
+                        sx={{
+                          flex: '1 1 0',
+                          minWidth: 200,
+                          borderRadius: 1,
+                          '&:hover': { bgcolor: 'action.hover' },
+                        }}
+                      >
+                        <InvoiceAnalytic
+                          title={t(`label_status_${status.value}`)}
+                          total={item.count}
+                          percent={count ? (item.count / count) * 100 : 0}
+                          price={item.amount}
+                          icon={status.icon}
+                          color={theme.vars.palette[status.color].main}
+                          unitLabel={t('label_expenses')}
+                        />
+                      </ButtonBase>
+                    </Tooltip>
+                  );
+                })}
+              </Stack>
+            </Scrollbar>
           </Card>
-        </Grid>
-
-        <Grid xs={12} md={6}>
-          <Card sx={{ height: 1 }}>
-            <CardHeader title={t('label_income_vs_expense')} />
-            <Stack spacing={1.5} sx={{ p: 3 }} divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  {t('label_payment_income')}
-                </Typography>
-                <Typography variant="body2">{fCurrency(paymentIncome) || '$0'}</Typography>
-              </Stack>
-
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  {t('label_other_income')}
-                </Typography>
-                <Typography variant="body2">{fCurrency(otherIncome) || '$0'}</Typography>
-              </Stack>
-
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">{t('label_total_income')}</Typography>
-                <Typography variant="subtitle2" sx={{ color: 'success.main' }}>
-                  {fCurrency(totalIncome)}
-                </Typography>
-              </Stack>
-
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">{t('label_total_expense')}</Typography>
-                <Typography variant="subtitle2" sx={{ color: 'error.main' }}>
-                  {fCurrency(totalExpensePaid)}
-                </Typography>
-              </Stack>
-
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="subtitle1">{t('label_net_balance')}</Typography>
-                <Typography
-                  variant="h6"
-                  sx={{ color: netBalance < 0 ? 'error.main' : 'success.main' }}
-                >
-                  {fCurrency(netBalance)}
-                </Typography>
-              </Stack>
-            </Stack>
-          </Card>
-        </Grid>
-      </Grid>
+        </>
+      )}
     </DashboardContent>
+  );
+}
+
+// ----------------------------------------------------------------------
+
+function SummaryRow({ label, value, href, color, muted, strong }) {
+  const { t } = useTranslation();
+  return (
+    <Tooltip title={t('label_view_detail')} placement="left" arrow>
+      <ButtonBase
+        component={RouterLink}
+        href={href}
+        sx={{
+          px: 1,
+          py: 1.25,
+          borderRadius: 1,
+          justifyContent: 'space-between',
+          '&:hover': { bgcolor: 'action.hover' },
+        }}
+      >
+        <Typography
+          variant={strong ? 'subtitle1' : 'body2'}
+          sx={{ color: muted ? 'text.secondary' : 'text.primary', textAlign: 'left' }}
+        >
+          {label}
+        </Typography>
+        <Typography variant={strong ? 'h6' : 'subtitle2'} sx={{ color: color || 'text.primary' }}>
+          {formatMoney(value)}
+        </Typography>
+      </ButtonBase>
+    </Tooltip>
   );
 }
