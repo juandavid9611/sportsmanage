@@ -212,6 +212,120 @@ def expenses_by_status(expenses: Iterable[dict[str, Any]], start: date, end: dat
     return out
 
 
+# ---------------------------------------------------------------- charts (phase 2)
+
+# "Gasto deportivo" = staff of the teams. The club's expense categories (web `expense-categories.js`) only have
+# "Entrenador" for that today; add "Nómina" here if the club starts using it.
+SPORTING_EXPENSE_CATEGORIES = ("Entrenador", "Nómina", "Cuerpo técnico")
+CONCENTRATION_SHARE = Decimal(60)  # % of the income from a single source that is a risk
+AGING_BUCKETS = (("d1_30", 1, 30), ("d31_60", 31, 60), ("d61_90", 61, 90), ("d90_plus", 91, None))
+
+
+def _group(pairs: Iterable[tuple[str, Decimal]]) -> dict[str, Decimal]:
+    out: dict[str, Decimal] = {}
+    for key, amount in pairs:
+        if amount:
+            out[key] = out.get(key, ZERO) + amount
+    return out
+
+
+def _ranked(groups: dict[str, Decimal], source: str) -> list[dict[str, Any]]:
+    return [{"source": source, "key": k, "amount": v} for k, v in groups.items()]
+
+
+def income_composition(charges: list[dict[str, Any]], credited: list[dict[str, Any]], start: date, end: date, *,
+                       by_account: bool) -> dict[str, Any]:
+    """Where the money of the period came from: charges by their type (`category`: monthly, order, Torneos...) and
+    other incomes by their income category. `concentration` = the single biggest source when it is over 60%."""
+    if by_account:  # the charge payments credited to the account in the period, by the type of their charge
+        type_of = {c.get("id"): (c.get("category") or "").strip() or "other" for c in charges}
+        charge_groups = _group((type_of.get(m.get("payment_request_id"), "other"), _dec(m.get("amount")))
+                               for m in credited if m.get("source") == "payment_request" and not m.get("voided_at")
+                               and _between(_day(m.get("date")), start, end))
+    else:
+        charge_groups = _group(((c.get("category") or "").strip() or "other", paid_amount(c))
+                               for c in charges_in(charges, start, end))
+    income_groups = _group(((m.get("category") or "Otros"), _dec(m.get("amount")))
+                           for m in credited if m.get("source") == "income" and not m.get("voided_at")
+                           and _between(_day(m.get("date")), start, end))
+    items = _ranked(charge_groups, "charge") + _ranked(income_groups, "income")
+    items.sort(key=lambda i: (-i["amount"], i["source"], i["key"]))
+    total = sum((i["amount"] for i in items), ZERO)
+    for item in items:
+        item["share"] = ratio_pct(item["amount"], total)
+    top = items[0] if items else None
+    concentration = ({"source": top["source"], "key": top["key"], "share": top["share"]}
+                     if top and top["share"] is not None and top["share"] > CONCENTRATION_SHARE else None)
+    return {"total": total, "items": items, "concentration": concentration}
+
+
+def expense_composition(expenses: list[dict[str, Any]], payments: list[dict[str, Any]], start: date, end: date,
+                        total_income: Decimal) -> dict[str, Any]:
+    """Money paid out in the period by expense category, and the sporting spend (staff) over the income."""
+    category_of = {e.get("id"): e.get("category") or "Otros" for e in expenses}
+    groups = _group((category_of.get(p.get("expense_id"), "Otros"), _dec(p.get("amount")))
+                    for p in payments if _between(_day(p.get("paid_at")), start, end))
+    items = sorted(({"key": k, "amount": v} for k, v in groups.items()), key=lambda i: (-i["amount"], i["key"]))
+    total = sum((i["amount"] for i in items), ZERO)
+    for item in items:
+        item["share"] = ratio_pct(item["amount"], total)
+    sporting = sum((v for k, v in groups.items() if k in SPORTING_EXPENSE_CATEGORIES), ZERO)
+    return {"total": total, "items": items, "sporting_amount": sporting,
+            "sporting_categories": list(SPORTING_EXPENSE_CATEGORIES),
+            "sporting_share_of_income": ratio_pct(sporting, total_income)}
+
+
+def receivables_aging(rows: Iterable[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """What is owed today by how late it is: not due yet (or no due date), 1-30, 31-60, 61-90 and 90+ days. Each
+    bucket carries its due-date range so the web can open those charges."""
+    buckets = {"current": {"key": "current", "amount": ZERO, "charges": 0, "due_from": today.isoformat(),
+                           "due_to": None}}
+    for key, low, high in AGING_BUCKETS:
+        buckets[key] = {"key": key, "amount": ZERO, "charges": 0,
+                        "due_from": (today - timedelta(days=high)).isoformat() if high else None,
+                        "due_to": (today - timedelta(days=low)).isoformat()}
+    for r in rows:
+        owed = outstanding(r)
+        if owed <= 0:
+            continue
+        due = _day(r.get("due_date"))
+        late = (today - date.fromisoformat(due)).days if due else 0
+        key = "current"
+        for name, low, high in AGING_BUCKETS:
+            if late >= low and (high is None or late <= high):
+                key = name
+        buckets[key]["amount"] += owed
+        buckets[key]["charges"] += 1
+    return list(buckets.values())
+
+
+def expense_funnel(expenses: Iterable[dict[str, Any]], start: date, end: date) -> list[dict[str, Any]]:
+    """Expenses of the period through approval: registered -> approved (approved or paid) -> paid; and rejected."""
+    rows = [e for e in expenses if _between(_day(e.get("expense_date")), start, end)]
+
+    def stage(key, keep):
+        chosen = [e for e in rows if keep(e.get("status"))]
+        return {"key": key, "count": len(chosen), "amount": sum((_dec(e.get("total_amount")) for e in chosen), ZERO)}
+
+    return [stage("registered", lambda s: True),
+            stage("approved", lambda s: s in ("aprobado", "pagado")),
+            stage("paid", lambda s: s == "pagado"),
+            stage("rejected", lambda s: s == "rechazado")]
+
+
+def monthly_chart(months: list[tuple[date, date]], series: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Income vs expenses per month with the running net balance of the 12 months and the cash at month end."""
+    running = ZERO
+    out = []
+    for (start, _end), values in zip(months, series):
+        running += values["net_balance"]
+        out.append({"month": start.strftime("%Y-%m"), "payment_income": values["payment_income"],
+                    "other_income": values["other_income"], "income": values["total_income"],
+                    "expenses": values["expenses_paid"], "net": values["net_balance"], "cumulative_net": running,
+                    "cash": values["cash_balance"]})
+    return out
+
+
 # ---------------------------------------------------------------- the summary
 
 class SummaryInput:
@@ -305,4 +419,13 @@ def build_summary(data: SummaryInput, start: date, end: date, today: date, *, by
         "expenses_by_status": expenses_by_status(data.expenses, start, end),
         "reconciliation": reconciliation(charges_in(data.charges, start, end), credited) if not by_account else None,
         "months": [s.strftime("%Y-%m") for s, _ in months],
+        "charts": {
+            "monthly": monthly_chart(months, series),
+            "income_composition": income_composition(data.charges, data.credited_movements, start, end,
+                                                     by_account=by_account),
+            "expense_composition": expense_composition(data.expenses, data.expense_payments, start, end,
+                                                       current["total_income"]),
+            "aging": receivables_aging(data.charges, today),
+            "expense_funnel": expense_funnel(data.expenses, start, end),
+        },
     }

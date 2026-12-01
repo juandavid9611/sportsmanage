@@ -260,3 +260,75 @@ def test_http_permissions(finance_db):
     assert client("admin").get("/finance/summary", params={"date_from": "x", "date_to": "y"}).status_code == 422
     assert client("user").get("/finance/summary").status_code == 403
     assert client("admin", is_club=False).get("/finance/summary").status_code == 403
+
+
+# ── phase 2: charts ──────────────────────────────────────────────────────────
+
+def test_receivables_aging_buckets():
+    today = date(2026, 12, 15)
+    rows = [charge("a", 100, "pending", "2026-12-20"),                 # not due yet
+            charge("b", 100, "pending", None, user="u2"),              # no due date: current
+            charge("c", 100, "overdue", "2026-12-14", paid=40),        # 1 day late -> 60 owed
+            charge("d", 100, "overdue", "2026-11-15"),                 # 30 days
+            charge("e", 100, "overdue", "2026-11-14"),                 # 31 days
+            charge("f", 100, "overdue", "2026-09-16"),                 # 90 days
+            charge("g", 100, "overdue", "2026-09-15"),                 # 91 days
+            charge("h", 100, "paid", "2026-01-01", paid=100)]          # nothing owed
+    aging = {b["key"]: b for b in fs.receivables_aging(rows, today)}
+    assert list(aging) == ["current", "d1_30", "d31_60", "d61_90", "d90_plus"]
+    assert (aging["current"]["amount"], aging["current"]["charges"]) == (200, 2)
+    assert (aging["d1_30"]["amount"], aging["d1_30"]["charges"]) == (160, 2)
+    assert aging["d31_60"]["amount"] == 100 and aging["d61_90"]["amount"] == 100 and aging["d90_plus"]["amount"] == 100
+    assert aging["d31_60"]["due_from"] == "2026-10-16" and aging["d31_60"]["due_to"] == "2026-11-14"
+    assert aging["d90_plus"]["due_from"] is None and aging["d90_plus"]["due_to"] == "2026-09-15"
+
+
+def test_income_composition_and_concentration():
+    rows = [{**charge("a", 700, "paid", "2026-12-01", paid=700), "category": "monthly"},
+            {**charge("b", 100, "paid", "2026-12-02", paid=100), "category": "order"},
+            {**charge("c", 100, "partial", "2026-12-03", paid=50), "category": " monthly "}]
+    credited = [{"source": "income", "category": "Patrocinio", "amount": D(150), "date": "2026-12-05"},
+                {"source": "income", "category": "Rifa", "amount": D(99), "date": "2026-12-05", "voided_at": "x"}]
+    out = fs.income_composition(rows, credited, date(2026, 12, 1), date(2026, 12, 31), by_account=False)
+    assert out["total"] == 1000
+    assert [(i["source"], i["key"], i["amount"], i["share"]) for i in out["items"]] == [
+        ("charge", "monthly", 750, D("75.0")), ("income", "Patrocinio", 150, D("15.0")),
+        ("charge", "order", 100, D("10.0"))]
+    assert out["concentration"] == {"source": "charge", "key": "monthly", "share": D("75.0")}
+    even = fs.income_composition(rows[1:], credited, date(2026, 12, 1), date(2026, 12, 31), by_account=False)
+    assert even["concentration"] is None  # 50 / 33 / 17
+
+
+def test_expense_composition_and_sporting_share():
+    expenses = [{"id": "e1", "category": "Entrenador"}, {"id": "e2", "category": "Cancha"}]
+    payments = [{"expense_id": "e1", "amount": D(300), "paid_at": "2026-12-02"},
+                {"expense_id": "e2", "amount": D(100), "paid_at": "2026-12-03"},
+                {"expense_id": "e2", "amount": D(999), "paid_at": "2026-11-03"}]  # another month
+    out = fs.expense_composition(expenses, payments, date(2026, 12, 1), date(2026, 12, 31), D(1000))
+    assert [(i["key"], i["amount"], i["share"]) for i in out["items"]] == [("Entrenador", 300, D("75.0")),
+                                                                           ("Cancha", 100, D("25.0"))]
+    assert out["sporting_amount"] == 300 and out["sporting_share_of_income"] == D("30.0")
+    assert fs.expense_composition(expenses, payments, date(2026, 12, 1), date(2026, 12, 31), D(0))[
+        "sporting_share_of_income"] is None
+
+
+def test_expense_funnel():
+    expenses = [{"status": s, "total_amount": D(a), "expense_date": "2026-12-05"}
+                for s, a in (("pendiente", 10), ("aprobado", 20), ("pagado", 30), ("rechazado", 40))]
+    expenses.append({"status": "pagado", "total_amount": D(999), "expense_date": "2026-10-01"})
+    funnel = {s["key"]: (s["count"], s["amount"])
+              for s in fs.expense_funnel(expenses, date(2026, 12, 1), date(2026, 12, 31))}
+    assert funnel == {"registered": (4, 100), "approved": (2, 50), "paid": (1, 30), "rejected": (1, 40)}
+
+
+def test_summary_carries_the_charts():
+    charts = club().get("acc1")["charts"]
+    monthly = charts["monthly"]
+    assert len(monthly) == 12 and monthly[-1]["month"] == "2026-12"
+    assert monthly[-2]["income"] == 400 and monthly[-1]["income"] == 450 and monthly[-1]["expenses"] == 150
+    assert monthly[-1]["cumulative_net"] == sum(m["net"] for m in monthly) == 400 - 90 + 300
+    assert monthly[-1]["cash"] == 710
+    assert charts["income_composition"]["total"] == 450
+    assert charts["expense_composition"]["items"] == [{"key": "Otros", "amount": 150, "share": 100.0}]
+    assert [b["key"] for b in charts["aging"]] == ["current", "d1_30", "d31_60", "d61_90", "d90_plus"]
+    assert charts["expense_funnel"][0] == {"key": "registered", "count": 2, "amount": 230}

@@ -111,14 +111,16 @@ test('destination views read their params', () => {
     ),
     {
       status: 'pagado',
+      expenseType: 'all',
       from: '2026-02-01',
       to: '2026-02-28',
       categoryId: 'ws1',
       accountId: 'bac_1',
     }
   );
-  assert.deepEqual(parseExpenseListParams(qs('estado=x&desde=2026-02-01')), {
+  assert.deepEqual(parseExpenseListParams(qs('estado=x&desde=2026-02-01&tipo=Cancha')), {
     status: 'all',
+    expenseType: 'Cancha',
     from: null,
     to: null,
     categoryId: 'all',

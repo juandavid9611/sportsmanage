@@ -56,8 +56,8 @@ import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
 import { getApproveErrorMessage } from '../expense-approve-error';
 import { FinanceCategoryFilter } from '../finance-category-filter';
 import { ALL_CATEGORIES, filterByCategory } from '../club-finance';
-import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
 import { parseExpenseListParams } from '../finance-summary-params';
+import { ExpenseMarkPaidDialog } from '../expense-mark-paid-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -99,15 +99,20 @@ export function ExpenseListView() {
   const [dateRange, setDateRange] = useState(
     initial.from ? { from: initial.from, to: initial.to } : null
   );
+  // ?tipo=<categoría de gasto> (p. ej. desde la composición de egresos del Resumen financiero).
+  const [expenseType, setExpenseType] = useState(
+    initial.expenseType !== 'all' ? initial.expenseType : null
+  );
   // Las tarjetas y pestañas cuentan solo la categoría filtrada ("Todas" = el club entero).
   const expenses = useMemo(
     () =>
       filterByCategory(allExpenses, categoryId).filter(
         (expense) =>
-          !dateRange ||
-          (expense.expense_date >= dateRange.from && expense.expense_date <= dateRange.to)
+          (!dateRange ||
+            (expense.expense_date >= dateRange.from && expense.expense_date <= dateRange.to)) &&
+          (!expenseType || (expense.category || 'Otros') === expenseType)
       ),
-    [allExpenses, categoryId, dateRange]
+    [allExpenses, categoryId, dateRange, expenseType]
   );
 
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -148,7 +153,8 @@ export function ExpenseListView() {
     filters.state.status !== 'all' ||
     filters.state.account_id !== 'all' ||
     categoryId !== ALL_CATEGORIES ||
-    !!dateRange;
+    !!dateRange ||
+    !!expenseType;
 
   const notFound = !dataFiltered.length;
 
@@ -350,6 +356,16 @@ export function ExpenseListView() {
               ))}
             </TextField>
 
+            {expenseType && (
+              <Chip
+                variant="soft"
+                color="info"
+                label={`${t('label_summary_expense_type')}: ${expenseType}`}
+                onDelete={() => setExpenseType(null)}
+                sx={{ alignSelf: 'center' }}
+              />
+            )}
+
             {dateRange && (
               <Chip
                 variant="soft"
@@ -368,6 +384,7 @@ export function ExpenseListView() {
                   filters.setState({ query: '', status: 'all', account_id: 'all' });
                   setCategoryId(ALL_CATEGORIES);
                   setDateRange(null);
+                  setExpenseType(null);
                 }}
               >
                 {t('clear')}

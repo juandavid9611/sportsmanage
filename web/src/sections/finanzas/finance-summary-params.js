@@ -103,9 +103,10 @@ const realId = (id) => (id && id !== ALL ? id : null);
 
 // Cobros: el resumen agrupa los cobros por fecha de vencimiento (si no tienen, la de creación) y por toda la
 // categoría elegida (o el club entero), así que la lista se abre igual.
-export function chargesLink({ status, from, to, categoryId } = {}) {
+export function chargesLink({ status, from, to, categoryId, tipo } = {}) {
   return withQuery(`${DASHBOARD}/invoice`, {
     status,
+    tipo,
     start: from,
     end: to,
     fecha: from && to ? 'vencimiento' : null,
@@ -113,8 +114,9 @@ export function chargesLink({ status, from, to, categoryId } = {}) {
   });
 }
 
-export function incomesLink({ from, to, categoryId, bankAccountId } = {}) {
+export function incomesLink({ from, to, categoryId, bankAccountId, tipo } = {}) {
   return withQuery(`${DASHBOARD}/finanzas/ingresos`, {
+    tipo,
     desde: from,
     hasta: to,
     categoria: realId(categoryId),
@@ -122,9 +124,10 @@ export function incomesLink({ from, to, categoryId, bankAccountId } = {}) {
   });
 }
 
-export function expensesLink({ status, from, to, categoryId, bankAccountId } = {}) {
+export function expensesLink({ status, from, to, categoryId, bankAccountId, tipo } = {}) {
   return withQuery(`${DASHBOARD}/finanzas`, {
     estado: status,
+    tipo,
     desde: from,
     hasta: to,
     categoria: realId(categoryId),
@@ -140,7 +143,7 @@ export function accountLink(bankAccountId) {
 
 const EXPENSE_STATUSES = ['pendiente', 'aprobado', 'pagado', 'rechazado'];
 
-// Egresos: ?estado=&desde=&hasta=&categoria=&cuenta= (fechas = fecha del egreso).
+// Egresos: ?estado=&tipo=&desde=&hasta=&categoria=&cuenta= (fechas = fecha del egreso, tipo = su categoría de gasto).
 export function parseExpenseListParams(searchParams) {
   const get = getter(searchParams);
   const from = get('desde');
@@ -148,6 +151,7 @@ export function parseExpenseListParams(searchParams) {
   const hasRange = isIsoDate(from) && isIsoDate(to) && from <= to;
   return {
     status: EXPENSE_STATUSES.includes(get('estado')) ? get('estado') : ALL,
+    expenseType: (get('tipo') || '').trim().slice(0, 60) || ALL,
     from: hasRange ? from : null,
     to: hasRange ? to : null,
     categoryId: validId(get('categoria')) || ALL,

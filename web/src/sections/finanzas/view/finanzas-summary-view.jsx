@@ -13,7 +13,6 @@ import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
 import Grid from '@mui/material/Unstable_Grid2';
 import TextField from '@mui/material/TextField';
-import { useTheme } from '@mui/material/styles';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -29,15 +28,22 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useGetFinanceSummary } from 'src/actions/finance-summary';
 
-import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useClubFinance } from '../use-club-finance';
-import { InvoiceAnalytic } from '../../invoice/invoice-analytic';
+import { monthRange } from '../finance-summary-charts-logic';
 import { FinanceCategoryFilter } from '../finance-category-filter';
 import { kpiLink, KPI_CARDS, formatMoney } from '../finance-summary-kpis';
 import { FinanceSummaryKpiCard, FinanceSummaryKpiCardSkeleton } from '../finance-summary-kpi-card';
+import {
+  CashFlowChart,
+  ExpenseFunnel,
+  ReceivablesAgingChart,
+  IncomeCompositionChart,
+  ExpenseCompositionChart,
+  MonthlyIncomeExpenseChart,
+} from '../finance-summary-charts';
 import {
   ALL,
   presetRange,
@@ -56,16 +62,8 @@ import {
 // GET /finance/summary con los filtros de la URL (?periodo=&desde=&hasta=&categoria=&cuenta=) y cada número lleva a
 // su vista de detalle con los mismos filtros.
 
-const EXPENSE_STATUSES = [
-  { value: 'pendiente', icon: 'solar:sort-by-time-bold-duotone', color: 'warning' },
-  { value: 'aprobado', icon: 'solar:shield-check-bold-duotone', color: 'info' },
-  { value: 'pagado', icon: 'solar:file-check-bold-duotone', color: 'success' },
-  { value: 'rechazado', icon: 'solar:file-corrupted-bold-duotone', color: 'error' },
-];
-
 export function FinanzasSummaryView() {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { categories } = useClubFinance();
   const { bankAccounts } = useGetBankAccounts();
 
@@ -367,49 +365,45 @@ export function FinanzasSummaryView() {
             </Grid>
           </Grid>
 
-          {/* Egresos del periodo por estado */}
-          <Card>
-            <CardHeader title={t('label_summary_expenses_by_status')} />
-            <Scrollbar sx={{ minHeight: 108 }}>
-              <Stack
-                direction="row"
-                divider={<Divider orientation="vertical" flexItem sx={{ borderStyle: 'dashed' }} />}
-                sx={{ py: 2 }}
-              >
-                {EXPENSE_STATUSES.map((status) => {
-                  const item = summary.expenses_by_status[status.value];
-                  const count = Object.values(summary.expenses_by_status).reduce(
-                    (acc, s) => acc + s.count,
-                    0
-                  );
-                  return (
-                    <Tooltip key={status.value} title={t('label_view_detail')} arrow>
-                      <ButtonBase
-                        component={RouterLink}
-                        href={expensesLink({ status: status.value, ...filters })}
-                        sx={{
-                          flex: '1 1 0',
-                          minWidth: 200,
-                          borderRadius: 1,
-                          '&:hover': { bgcolor: 'action.hover' },
-                        }}
-                      >
-                        <InvoiceAnalytic
-                          title={t(`label_status_${status.value}`)}
-                          total={item.count}
-                          percent={count ? (item.count / count) * 100 : 0}
-                          price={item.amount}
-                          icon={status.icon}
-                          color={theme.vars.palette[status.color].main}
-                          unitLabel={t('label_expenses')}
-                        />
-                      </ButtonBase>
-                    </Tooltip>
-                  );
-                })}
-              </Stack>
-            </Scrollbar>
-          </Card>
+          {/* ── gráficos (fase 2) ─────────────────────────────────────── */}
+          <Grid container spacing={3}>
+            <Grid xs={12} lg={7}>
+              <MonthlyIncomeExpenseChart
+                monthly={summary.charts.monthly}
+                onSelectMonth={(month) =>
+                  setFilters({ preset: 'personalizado', ...monthRange(month) })
+                }
+              />
+            </Grid>
+            <Grid xs={12} lg={5}>
+              <CashFlowChart
+                monthly={summary.charts.monthly}
+                bankAccountId={filters.bankAccountId}
+              />
+            </Grid>
+            <Grid xs={12} md={6}>
+              <IncomeCompositionChart
+                composition={summary.charts.income_composition}
+                filters={filters}
+              />
+            </Grid>
+            <Grid xs={12} md={6}>
+              <ExpenseCompositionChart
+                composition={summary.charts.expense_composition}
+                filters={filters}
+              />
+            </Grid>
+            <Grid xs={12} md={7}>
+              <ReceivablesAgingChart aging={summary.charts.aging} filters={filters} />
+            </Grid>
+            <Grid xs={12} md={5}>
+              <ExpenseFunnel
+                funnel={summary.charts.expense_funnel}
+                filters={filters}
+                period={summary.period}
+              />
+            </Grid>
+          </Grid>
         </>
       )}
     </DashboardContent>
