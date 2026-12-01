@@ -1994,6 +1994,7 @@
   "label_jersey_location": "Sleeve",
   "label_jersey_location_colon": "Sleeve:",
   "label_jersey_location_lowercase": "sleeve",
+
   "label_finanzas": "Finances",
   "label_finanzas_tournaments": "Tournaments",
   "label_finance_tournament_status_planned": "Planned",
@@ -2197,6 +2198,7 @@
   "label_no_adjustments": "No adjustments registered yet",
   "label_deactivate_account": "Deactivate account",
   "label_account_deactivated": "Account deactivated",
+
   "label_expense": "Expense",
   "label_expenses": "Expenses",
   "label_new_expense": "New expense",
@@ -2220,11 +2222,13 @@
   "label_select_account": "Select account",
   "label_proof_images": "Proof of payment",
   "label_no_expenses": "No expenses registered yet",
+
   "label_status_pendiente": "Pending",
   "label_status_aprobado": "Approved",
   "label_status_rechazado": "Rejected",
   "label_status_pagado": "Paid",
   "label_status_all": "All",
+
   "label_reject": "Reject",
   "label_mark_paid": "Mark paid",
   "label_rejection_reason": "Rejection reason",
@@ -2515,8 +2519,7 @@
   "label_income_account": "Account",
   "label_income_category": "Income type",
   "label_income_detail": "Detail",
-  "label_income_club_category": "Club category (optional)",
-  "label_income_no_club_category": "No category",
+  "label_income_club_category": "Club category",
   "label_income_total": "Total income",
   "label_income_count_one": "{{count}} income",
   "label_income_count_other": "{{count}} incomes",
@@ -2605,5 +2608,9 @@
   "label_summary_funnel_rejected": "Rejected",
   "label_summary_expense_type": "Expense type",
   "label_kpi_billed_in_period": "{{collected}} of {{billed}} due in the period",
-  "label_summary_inactive_account": "inactive"
+  "label_summary_inactive_account": "inactive",
+  "label_income_error_club_category": "Pick the club category",
+  "label_income_conflict_reloaded": "Another admin changed this income: it was reloaded with the current data. Check it and save again.",
+  "label_income_conflict_voided": "Another admin voided this income while you were editing it.",
+  "label_income_load_error": "Could not be loaded"
 }

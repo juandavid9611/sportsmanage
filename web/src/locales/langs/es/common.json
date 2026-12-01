@@ -1994,6 +1994,7 @@
   "label_jersey_location": "Manga",
   "label_jersey_location_colon": "Manga:",
   "label_jersey_location_lowercase": "manga",
+
   "label_finanzas": "Finanzas",
   "label_finanzas_tournaments": "Torneos",
   "label_finance_tournament_status_planned": "Planeado",
@@ -2197,6 +2198,7 @@
   "label_no_adjustments": "Todavía no hay ajustes registrados",
   "label_deactivate_account": "Desactivar cuenta",
   "label_account_deactivated": "Cuenta desactivada",
+
   "label_expense": "Egreso",
   "label_expenses": "Egresos",
   "label_new_expense": "Nuevo egreso",
@@ -2220,11 +2222,13 @@
   "label_select_account": "Seleccionar cuenta",
   "label_proof_images": "Comprobantes de pago",
   "label_no_expenses": "Todavía no hay egresos registrados",
+
   "label_status_pendiente": "Pendiente",
   "label_status_aprobado": "Aprobado",
   "label_status_rechazado": "Rechazado",
   "label_status_pagado": "Pagado",
   "label_status_all": "Todos",
+
   "label_reject": "Rechazar",
   "label_mark_paid": "Marcar pagado",
   "label_rejection_reason": "Motivo del rechazo",
@@ -2515,8 +2519,7 @@
   "label_income_account": "Cuenta",
   "label_income_category": "Tipo de ingreso",
   "label_income_detail": "Detalle",
-  "label_income_club_category": "Categoría del club (opcional)",
-  "label_income_no_club_category": "Sin categoría",
+  "label_income_club_category": "Categoría del club",
   "label_income_total": "Total de ingresos",
   "label_income_count_one": "{{count}} ingreso",
   "label_income_count_other": "{{count}} ingresos",
@@ -2605,5 +2608,9 @@
   "label_summary_funnel_rejected": "Rechazados",
   "label_summary_expense_type": "Tipo de gasto",
   "label_kpi_billed_in_period": "{{collected}} de {{billed}} que vence en el periodo",
-  "label_summary_inactive_account": "inactiva"
+  "label_summary_inactive_account": "inactiva",
+  "label_income_error_club_category": "Elige la categoría del club",
+  "label_income_conflict_reloaded": "Otro admin cambió este ingreso: se recargó con los datos actuales. Revísalo y guarda de nuevo.",
+  "label_income_conflict_voided": "Otro admin anuló este ingreso mientras lo editabas.",
+  "label_income_load_error": "No se pudieron cargar"
 }

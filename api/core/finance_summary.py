@@ -3,7 +3,7 @@
 Rows are stored items (snake_case, Decimal). The money rules are the existing ones, reused:
 - the money of the charges ("Cobros pagados") counts on the day it was credited to a bank account (the
   `payment_request` movement), like the expenses (paid_at) and the cash: the net of a period is the change of the cash
-  it explains (review of #116). The due date (else the creation date) of a charge only says what was billed in a
+  it explains. The due date (else the creation date) of a charge only says what was billed in a
   period: billed, the collection rate and the reconciliation. Debt = `finance_debt.outstanding`; canceled charges
   never count;
 - other incomes = bank-account movements with `source = "income"` that are not voided (`income_service`);
@@ -18,8 +18,8 @@ payments credited to that account) and the expenses of the funnel; the collectio
 charges, not accounts, so they ignore it (the response says so in `scope`). The cash includes inactive accounts, like
 the bank-account screen.
 
-Daniel, 2026-12-01: the history of charges paid without a bank account makes the result and the cash disagree; the
-`reconciliation` block counts the collected money that never reached an account.
+Charges paid without choosing a bank account make the result and the cash disagree: the `reconciliation` block
+counts the collected money of the period that never reached an account.
 """
 import calendar
 from datetime import date, timedelta

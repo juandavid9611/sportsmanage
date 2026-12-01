@@ -26,7 +26,7 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
   );
 
   // Al pasar a pagado la cuenta es obligatoria (club con cuentas activas). Solo se preselecciona si el club tiene
-  // UNA cuenta activa; con varias queda vacía para que el admin elija a conciencia (revisión de #116).
+  // UNA cuenta activa; con varias queda vacía para que el admin elija a conciencia.
   const activeAccounts = bankAccounts.filter((account) => account.is_active !== false);
   const needsDefault =
     values.status === 'paid' &&

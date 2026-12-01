@@ -113,11 +113,13 @@ def test_update_amount_and_account_moves_the_balance(env):
     assert env.incomes.get_income(out["id"], ACC)["updated_by"] == "u2"
 
 
-def test_update_clears_the_club_category_and_validates(env):
-    bank = make_bank(env)
-    out = income(env, bank["id"], workspace_id=WS)
-    assert env.incomes.update_income(out["id"], UpdateIncome(workspace_id=None), ACC, "u1")["workspace_id"] is None
-    for body in (UpdateIncome(amount=0), UpdateIncome(category="X"), UpdateIncome(detail=" ")):
+def test_update_resets_the_club_category_and_validates(env):
+    bank = make_bank(env)  # its category is WS
+    out = income(env, bank["id"], workspace_id=OTHER_WS)
+    # null = back to the category of its bank account: an income always has one
+    assert env.incomes.update_income(out["id"], UpdateIncome(workspace_id=None), ACC, "u1")["workspace_id"] == WS
+    for body in (UpdateIncome(amount=0), UpdateIncome(category="X"), UpdateIncome(detail=" "),
+                 UpdateIncome(amount=None), UpdateIncome(date=None), UpdateIncome(bank_account_id=None)):
         with pytest.raises(FinanceError) as err:
             env.incomes.update_income(out["id"], body, ACC, "u1")
         assert err.value.status_code == 422
@@ -194,7 +196,7 @@ def test_http_roundtrip_and_permissions(env):
                                            "category": "Evento", "detail": "Bingo"})
     assert created.status_code == 201
     income_id = created.json()["id"]
-    assert admin.get("/incomes").json()[0]["detail"] == "Bingo"
+    assert admin.get("/incomes").json()["items"][0]["detail"] == "Bingo"
     assert admin.put(f"/incomes/{income_id}", json={"amount": 130000}).json()["amount"] == 130000
     assert admin.post(f"/incomes/{income_id}/void", json={"reason": "error"}).json()["voided"] is True
 
@@ -325,3 +327,91 @@ def test_http_403_404_and_409(env):
     assert admin.put("/incomes/inc_missing", json={"amount": 1}).status_code == 404
     assert admin.post(f"/incomes/{income_id}/void", json={}).status_code == 200
     assert admin.put(f"/incomes/{income_id}", json={"amount": 1}).status_code == 409
+
+
+# ── second review of #115 ────────────────────────────────────────────────────
+
+def test_every_income_has_a_club_category(env):
+    """New incomes default to the category of their bank account, older unlabeled rows fall back to it, and the
+    category filter follows the same rule, so the per-category figures add up to the club total."""
+    bank = make_bank(env)  # category WS
+    labelled = income(env, bank["id"], 100, workspace_id=OTHER_WS)
+    defaulted = income(env, bank["id"], 200)
+    assert defaulted["workspace_id"] == WS
+    legacy = {"id": "inc_legacy", "account_id": ACC, "workspace_id": WS, "bank_account_id": bank["id"],
+              "source": "income", "amount": Decimal("50"), "date": "2026-11-01", "note": "Vieja",
+              "category": "Otros", "created_at": "2026-11-01T00:00:00+00:00"}
+    env.adjustment_repo.create(legacy)
+    assert env.incomes.get_income("inc_legacy", ACC)["workspace_id"] == WS
+    by_ws = env.incomes.list_incomes(ACC, workspace_id=WS)
+    by_other = env.incomes.list_incomes(ACC, workspace_id=OTHER_WS)
+    assert {i["id"] for i in by_ws} == {defaulted["id"], "inc_legacy"}
+    assert [i["id"] for i in by_other] == [labelled["id"]]
+    assert incomes_total(by_ws) + incomes_total(by_other) == incomes_total(env.incomes.list_incomes(ACC))
+
+
+def test_a_replay_with_other_data_or_after_a_void_is_409(env):
+    bank = make_bank(env)
+    key = "form-replay-0001"
+    first = income(env, bank["id"], 100, idempotency_key=key)
+    assert income(env, bank["id"], 100, idempotency_key=key)["id"] == first["id"]  # the same request
+    for change in ({"date": "2026-11-21"}, {"category": "Rifa"}, {"detail": "Otro detalle"},
+                   {"workspace_id": OTHER_WS}):
+        with pytest.raises(FinanceError) as err:
+            income(env, bank["id"], 100, idempotency_key=key, **change)
+        assert err.value.status_code == 409
+    env.incomes.void_income(first["id"], VoidIncome(), ACC, "u1")
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"], 100, idempotency_key=key)
+    assert err.value.status_code == 409 and "voided" in err.value.detail
+
+
+def test_pages_with_limit_and_cursor(env):
+    bank = make_bank(env)
+    made = [income(env, bank["id"], 10 + i, date=f"2026-11-{10 + i:02d}") for i in range(5)]
+    newest_first = [m["id"] for m in reversed(made)]
+    page1 = env.incomes.list_page(ACC, limit=2)
+    page2 = env.incomes.list_page(ACC, limit=2, cursor=page1["next_cursor"])
+    page3 = env.incomes.list_page(ACC, limit=2, cursor=page2["next_cursor"])
+    assert [i["id"] for i in page1["items"] + page2["items"] + page3["items"]] == newest_first
+    assert page3["next_cursor"] is None
+    # an income added meanwhile (newer) does not shift the next pages
+    income(env, bank["id"], 99, date="2026-11-30")
+    assert [i["id"] for i in env.incomes.list_page(ACC, limit=2, cursor=page1["next_cursor"])["items"]] == \
+        newest_first[2:4]
+    for kwargs in ({"limit": 0}, {"limit": 501}, {"cursor": "not-a-cursor"}):
+        with pytest.raises(FinanceError) as err:
+            env.incomes.list_page(ACC, **kwargs)
+        assert err.value.status_code == 422
+
+
+def test_voiding_moves_the_version_and_says_who(env):
+    bank = make_bank(env)
+    out = income(env, bank["id"], 100)
+    voided = env.incomes.void_income(out["id"], VoidIncome(reason="x"), ACC, "u9")
+    assert voided["voided_by"] == "u9" and voided["updated_by"] == "u9"
+    assert voided["version"] != out["version"] and voided["updated_at"] == voided["voided_at"]
+
+
+def test_tomorrow_is_the_club_day(env, monkeypatch):
+    import services.income_service as module
+
+    bank = make_bank(env)
+    monkeypatch.setattr(module, "club_today", lambda: date(2026, 12, 1))  # 1 Dec in Bogotá (already 2 Dec in UTC)
+    assert income(env, bank["id"], date="2026-12-02")["date"] == "2026-12-02"
+    with pytest.raises(FinanceError):
+        income(env, bank["id"], date="2026-12-03")
+
+
+def test_http_replay_answers_200_and_list_pages(env):
+    bank = make_bank(env)
+    admin = build_client(env, workspace_roles={WS: "admin"})
+    payload = {"date": "2026-11-20", "amount": 100, "bank_account_id": bank["id"], "category": "Rifa",
+               "detail": "Rifa", "idempotency_key": "form-http-0001"}
+    assert admin.post("/incomes", json=payload).status_code == 201
+    again = admin.post("/incomes", json=payload)
+    assert again.status_code == 200 and again.json()["detail"] == "Rifa"
+    assert admin.post("/incomes", json={**payload, "amount": 101}).status_code == 409
+    page = admin.get("/incomes", params={"limit": 1}).json()
+    assert len(page["items"]) == 1 and page["next_cursor"] is None
+    assert admin.get("/incomes", params={"limit": 0}).status_code == 422

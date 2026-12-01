@@ -1,4 +1,4 @@
-"""Daniel, 2026-12-01: in a club with an active bank account, collected money must say which account it entered.
+"""In a club with an active bank account, collected money must say which account it entered.
 Approving a payment and marking a charge paid by hand without an account answer 422 and write nothing. Tournament
 accounts, clubs without an active account and rejections keep working as before."""
 from decimal import Decimal
@@ -76,7 +76,7 @@ def test_rejecting_or_editing_other_fields_never_needs_one(finance_db):
 
 
 def test_a_legacy_account_without_is_active_counts_as_active(finance_db):
-    """Review of #116: same rule as the bank-account and summary services (`is_active is not False`)."""
+    """Same rule as the bank-account and summary services (`is_active is not False`)."""
     from repositories.ddb_session import bank_account_table
 
     bank_account_table().put_item(Item={"id": "bac_legacy", "account_id": ACC, "workspace_id": "ws1",

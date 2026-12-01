@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from core import finance_summary as fs
 from core.financial_insights import to_plain
 from services.bank_account_service import FinanceError
+from services.income_service import income_category
 
 CLUB_TZ = ZoneInfo("America/Bogota")
 
@@ -73,7 +74,7 @@ class FinanceSummaryService:
         for bank_id in scope_bank_ids:
             for m in movements_by_bank.get(bank_id, []):
                 if m.get("source") == "income":
-                    if not workspace_id or m.get("category_workspace_id") == workspace_id:
+                    if not workspace_id or income_category(m) == workspace_id:  # same rule as /incomes
                         credited.append(m)
                 elif m.get("source") == "payment_request":
                     if not workspace_id or group_of.get(m.get("payment_request_id")) == workspace_id:

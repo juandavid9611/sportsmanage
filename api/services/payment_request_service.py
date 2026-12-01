@@ -915,8 +915,8 @@ class PaymentRequestService:
             raise _http(422, f"Files were not uploaded: {', '.join(missing)}.")
 
     def _require_bank_account_choice(self, account_id: str, bank_account_id: str | None) -> None:
-        """Daniel, 2026-12-01: in a club with bank accounts, money that is collected must say which account it entered
-        (otherwise the result and the cash never match). Tournament accounts and clubs without an active account
+        """In a club with bank accounts, money that is collected must say which account it entered (otherwise the
+        result and the cash never match). Tournament accounts and clubs without an active account
         keep working as before."""
         if bank_account_id or self.accounts is None or self.bank_accounts is None:
             return

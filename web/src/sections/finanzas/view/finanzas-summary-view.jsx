@@ -59,7 +59,7 @@ import {
 } from '../finance-summary-params';
 
 // ----------------------------------------------------------------------
-// Resumen financiero del club (fase 1 del rediseño, Daniel 2026-12-01). Todo llega calculado de
+// Resumen financiero del club. Todo llega calculado de
 // GET /finance/summary con los filtros de la URL (?periodo=&desde=&hasta=&categoria=&cuenta=) y cada número lleva a
 // su vista de detalle con los mismos filtros.
 

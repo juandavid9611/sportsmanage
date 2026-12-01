@@ -199,7 +199,7 @@ def test_summary_of_the_month():
 
 
 def test_a_charge_paid_in_another_month_than_its_due_date():
-    """Review of #116: due 10 Nov, credited 5 Dec -> December income, not November; the net equals the cash change."""
+    """Due 10 Nov, credited 5 Dec -> December income, not November; the net equals the cash change."""
     late = {"id": "adj_pr_c3_s", "account_id": "acc1", "bank_account_id": "b2", "source": "payment_request",
             "payment_request_id": "c3", "amount": D(100), "date": "2026-12-05"}
     nov = club(extra_movements=[late]).get("acc1", date_from="2026-11-01", date_to="2026-11-30")
@@ -391,3 +391,13 @@ def test_summary_carries_the_charts():
     assert charts["expense_composition"]["items"] == [{"key": "Otros", "amount": 150, "share": 100.0}]
     assert [b["key"] for b in charts["aging"]] == ["current", "d1_30", "d31_60", "d61_90", "d90_plus"]
     assert charts["expense_funnel"][0] == {"key": "registered", "count": 2, "amount": 230}
+
+
+def test_an_unlabeled_income_counts_in_the_category_of_its_account():
+    """Same rule as /incomes: every income has a club category, so the categories add up to the club total."""
+    legacy = {"id": "inc_old", "account_id": "acc1", "bank_account_id": "b2", "workspace_id": "ws1",
+              "source": "income", "amount": D(20), "date": "2026-12-10"}
+    svc = club(extra_movements=[legacy])
+    total = svc.get("acc1")["income"]["other_income"]
+    by_ws = [svc.get("acc1", workspace_id=ws)["income"]["other_income"] for ws in ("ws1", "ws2")]
+    assert by_ws == [20, 50] and sum(by_ws) == total == 70

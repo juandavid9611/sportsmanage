@@ -1,7 +1,8 @@
 // Ingresos del club (Finanzas > Ingresos). Reglas puras, sin React, para probarlas con `node --test`.
 // Misma lista y reglas que la API (api/schemas/finance_constants.py INCOME_CATEGORIES, services/income_service.py):
 // monto > 0 con máx. 2 decimales, fecha no futura (máx. mañana), categoría de la lista, detalle obligatorio,
-// cuenta activa. Los montos se suman en centavos para no arrastrar errores de float.
+// cuenta activa, categoría del club (todo ingreso tiene una, como los cobros y los egresos). Los montos se suman en
+// centavos para no arrastrar errores de float.
 
 export const INCOME_CATEGORIES = [
   'Patrocinio',
@@ -16,6 +17,11 @@ export const INCOME_CATEGORIES = [
 ];
 
 const cents = (value) => Math.round((Number(value) || 0) * 100);
+
+// 'YYYY-MM-DD' de hoy en Bogotá: la API valida "máximo mañana" con la hora del club, no la del navegador.
+export function clubToday(now = new Date()) {
+  return now.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+}
 
 export function emptyIncomeForm(today) {
   return { date: today, amount: 0, bankAccountId: '', category: '', detail: '', workspaceId: '' };
@@ -42,6 +48,7 @@ export function incomeFormError(form, today) {
   if (!form.bankAccountId) return 'label_income_error_account';
   if (!INCOME_CATEGORIES.includes(form.category)) return 'label_income_error_category';
   if (!(form.detail || '').trim()) return 'label_income_error_detail';
+  if (!form.workspaceId) return 'label_income_error_club_category';
   return null;
 }
 
