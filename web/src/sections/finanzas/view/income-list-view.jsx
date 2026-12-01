@@ -46,8 +46,8 @@ import {
 
 import { useClubFinance } from '../use-club-finance';
 import { IncomeNewEditDialog } from '../income-new-edit-dialog';
-import { FinanceCategoryFilter } from '../finance-category-filter';
 import { parseIncomeListParams } from '../finance-summary-params';
+import { FinanceCategoryFilter } from '../finance-category-filter';
 import { incomeMonths, filterIncomes, summarizeIncomes, INCOME_CATEGORIES } from '../income-logic';
 
 // ----------------------------------------------------------------------

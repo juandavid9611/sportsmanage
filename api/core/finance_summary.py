@@ -446,8 +446,10 @@ def build_summary(data: SummaryInput, start: date, end: date, today: date, *, by
 # ---------------------------------------------------------------- movements (`GET /finance/movements`)
 
 MOVEMENT_KINDS = ("charge", "income", "expense")
-MOVEMENTS_PAGE = 100
-MAX_MOVEMENTS_PAGE = 500
+# One request answers the Movements screen (every page would re-read the club history): the newest rows up to this
+# cap, and the totals of everything that matches. A cursor still reads further when a client needs it.
+MAX_MOVEMENTS_PAGE = 2000
+MOVEMENTS_PAGE = MAX_MOVEMENTS_PAGE
 
 
 def movement_rows(credited: Iterable[dict[str, Any]], expense_payments: Iterable[dict[str, Any]],

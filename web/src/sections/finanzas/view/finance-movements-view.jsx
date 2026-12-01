@@ -5,9 +5,12 @@ import { useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import MenuItem from '@mui/material/MenuItem';
+import Checkbox from '@mui/material/Checkbox';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -54,20 +57,10 @@ import {
 // egresos) por el día en que se movió. Son las filas que suma el Resumen financiero, así sus números y esta lista
 // coinciden. Filtros en la URL (?tipo=cobros,ingresos,egresos&clase=&desde=&hasta=&categoria=&cuenta=).
 
-const KIND_OPTIONS = [
-  { value: 'all', kinds: [] },
-  { value: 'in', kinds: ['charge', 'income'] },
-  { value: 'charge', kinds: ['charge'] },
-  { value: 'income', kinds: ['income'] },
-  { value: 'expense', kinds: ['expense'] },
-];
+// Tipos de movimiento: selección múltiple (ninguno = todos), así cualquier combinación de la URL se ve tal cual se
+// filtra.
+const KINDS = ['charge', 'income', 'expense'];
 const KIND_COLOR = { charge: 'success', income: 'info', expense: 'error' };
-
-const kindOptionOf = (kinds) =>
-  KIND_OPTIONS.find(
-    (option) =>
-      option.kinds.length === kinds.length && option.kinds.every((kind) => kinds.includes(kind))
-  )?.value || 'all';
 
 const TABLE_HEAD = [
   { id: 'date', label: 'label_income_date' },
@@ -107,7 +100,7 @@ export function FinanceMovementsView() {
     if (range.from <= range.to) setFilters(range);
   };
 
-  const { movements, totals, movementsLoading, movementsError, movementsValidating } =
+  const { movements, totals, truncated, movementsLoading, movementsError, movementsValidating } =
     useGetFinanceMovements(movementsQuery(filters));
 
   const typeLabel = (row) => {
@@ -148,18 +141,31 @@ export function FinanceMovementsView() {
             select
             size="small"
             label={t('label_movements_kind')}
-            value={kindOptionOf(filters.kinds)}
-            onChange={(event) =>
-              setFilters({
-                kinds: KIND_OPTIONS.find((option) => option.value === event.target.value).kinds,
-                type: null,
-              })
-            }
-            sx={{ minWidth: 180 }}
+            value={filters.kinds}
+            onChange={(event) => {
+              const { value } = event.target;
+              const kinds = (typeof value === 'string' ? value.split(',') : value).filter(Boolean);
+              setFilters({ kinds: kinds.length === KINDS.length ? [] : kinds, type: null });
+            }}
+            SelectProps={{
+              multiple: true,
+              displayEmpty: true,
+              renderValue: (selected) =>
+                selected.length
+                  ? selected.map((kind) => t(`label_movements_kind_${kind}`)).join(', ')
+                  : t('label_movements_kind_all'),
+            }}
+            InputLabelProps={{ shrink: true }}
+            sx={{ minWidth: 200 }}
           >
-            {KIND_OPTIONS.map((option) => (
-              <MenuItem key={option.value} value={option.value}>
-                {t(`label_movements_kind_${option.value}`)}
+            {KINDS.map((kind) => (
+              <MenuItem key={kind} value={kind}>
+                <Checkbox
+                  size="small"
+                  checked={filters.kinds.includes(kind)}
+                  sx={{ p: 0.5, mr: 1 }}
+                />
+                {t(`label_movements_kind_${kind}`)}
               </MenuItem>
             ))}
           </TextField>
@@ -202,14 +208,12 @@ export function FinanceMovementsView() {
           </TextField>
 
           {filters.type && (
-            <Label
+            <Chip
               variant="soft"
               color="info"
-              sx={{ cursor: 'pointer' }}
-              onClick={() => setFilters({ type: null })}
-            >
-              {`${t('label_movements_type')}: ${filters.type} ✕`}
-            </Label>
+              label={`${t('label_movements_type')}: ${filters.type}`}
+              onDelete={() => setFilters({ type: null })}
+            />
           )}
         </Stack>
       </Card>
@@ -223,6 +227,15 @@ export function FinanceMovementsView() {
         />
       ) : (
         <>
+          {truncated && (
+            <Alert severity="info" sx={{ mb: 3 }}>
+              {t('label_movements_truncated', {
+                shown: movements.length.toLocaleString('es-CO'),
+                count: (totals?.count || 0).toLocaleString('es-CO'),
+              })}
+            </Alert>
+          )}
+
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 2, mb: 3 }}>
             {[
               { key: 'in', label: 'label_movements_in', color: 'success.main' },
@@ -289,7 +302,7 @@ export function FinanceMovementsView() {
                                   whiteSpace: 'nowrap',
                                 }}
                               >
-                                {`${out ? '−' : '+'}${formatMoney(row.amount)}`}
+                                {out ? formatMoney(-row.amount) : `+${formatMoney(row.amount)}`}
                               </Typography>
                             </TableCell>
                           </TableRow>

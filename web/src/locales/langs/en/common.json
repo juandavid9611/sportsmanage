@@ -2612,16 +2612,15 @@
   "label_income_error_club_category": "Pick the club category",
   "label_income_conflict_reloaded": "Another admin changed this income: it was reloaded with the current data. Check it and save again.",
   "label_income_conflict_voided": "Another admin voided this income while you were editing it.",
-  "label_income_load_error": "Could not be loaded",
   "label_movements": "Movements",
   "label_movements_kind": "Kind",
   "label_movements_type": "Type",
   "label_movements_kind_all": "All",
-  "label_movements_kind_in": "Money in (charges + other income)",
   "label_movements_kind_charge": "Charge",
   "label_movements_kind_income": "Other income",
   "label_movements_kind_expense": "Expense",
   "label_movements_in": "Money in",
   "label_movements_out": "Money out",
-  "label_summary_funnel_account_note": "only expenses with this account"
+  "label_summary_funnel_account_note": "only expenses with this account",
+  "label_movements_truncated": "Showing the {{shown}} most recent of {{count}} movements. The totals cover all of them; narrow the period or the filters to see the rest."
 }

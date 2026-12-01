@@ -1,39 +1,27 @@
 import useSWR from 'swr';
 import { useMemo } from 'react';
 
-import axiosInstance, { endpoints } from 'src/utils/axios';
+import { fetcher, endpoints } from 'src/utils/axios';
 
 // ----------------------------------------------------------------------
-// Movimientos del club: GET /finance/movements -> páginas { items, totals, next_cursor, period }.
+// Movimientos del club: GET /finance/movements -> { items, totals, next_cursor, period }.
 // La plata que entró (cobros abonados a una cuenta, otros ingresos) o salió (pagos de egresos) por el día en que se
-// movió: las mismas filas que suma el Resumen financiero. Se siguen las páginas (cada respuesta queda acotada) y
-// `totals` es el de todo lo que coincide (viene igual en cada página).
+// movió: las mismas filas que suma el Resumen financiero. UNA sola petición por pantalla (cada página volvería a leer
+// la historia del club): las filas más recientes hasta el tope de la API y los totales de todo lo que coincide.
+// `truncated` = hay más filas que el tope (la pantalla pide acotar el periodo o los filtros).
 
-const PAGE = 500;
-
-async function fetchAllMovements([url, query]) {
-  const items = [];
-  let cursor = null;
-  let first = null;
-  do {
-    // eslint-disable-next-line no-await-in-loop
-    const res = await axiosInstance.get(url, { params: { ...query, limit: PAGE, cursor } });
-    first = first || res.data;
-    items.push(...(res.data?.items || []));
-    cursor = res.data?.next_cursor || null;
-  } while (cursor);
-  return { items, totals: first?.totals, period: first?.period };
-}
+export const MOVEMENTS_CAP = 2000;
 
 export function useGetFinanceMovements(query, enabled = true) {
-  const key = enabled ? [endpoints.financeMovements, query] : null;
-  const { data, isLoading, error, isValidating } = useSWR(key, fetchAllMovements, {
-    keepPreviousData: true,
-  });
+  const key = enabled
+    ? [endpoints.financeMovements, { params: { ...query, limit: MOVEMENTS_CAP } }]
+    : null;
+  const { data, isLoading, error, isValidating } = useSWR(key, fetcher, { keepPreviousData: true });
   return useMemo(
     () => ({
       movements: error ? [] : data?.items || [],
       totals: error ? null : data?.totals,
+      truncated: !error && !!data?.next_cursor,
       movementsLoading: isLoading,
       movementsError: error,
       movementsValidating: isValidating,

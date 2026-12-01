@@ -139,7 +139,8 @@ def club(extra_banks=(), extra_movements=(), extra_expenses=(), extra_payments=(
               "opening_balance_date": "2026-09-01"},  # legacy row without is_active: active
              {"id": "bx", "account_id": "acc2", "name": "Otro club", "opening_balance": D(10 ** 6),
               "opening_balance_date": "2026-01-01"}, *extra_banks]
-    charges = [charge("c1", 300, "paid", "2026-12-05", paid=300, group="ws1"),
+    charges = [{**charge("c1", 300, "paid", "2026-12-05", paid=300, group="ws1"), "concept": "Mensualidad diciembre",
+                "payment_request_to": {"name": "Ana Pérez", "email": "ana@example.test"}, "category": "monthly"},
                charge("c2", 200, "partial", "2026-12-07", paid=100, user="u2", group="ws2"),
                charge("c3", 100, "overdue", "2026-11-05", paid=0, user="u3", group="ws1"),
                charge("c4", 400, "paid", "2026-11-10", paid=400, group="ws1"),
@@ -312,6 +313,11 @@ def test_http_permissions(finance_db):
     assert client("admin").get("/finance/summary", params={"date_from": "x", "date_to": "y"}).status_code == 422
     assert client("user").get("/finance/summary").status_code == 403
     assert client("admin", is_club=False).get("/finance/summary").status_code == 403
+    moves = client("admin").get("/finance/movements", params={"kind": "charge,income"})
+    assert moves.status_code == 200 and moves.json()["totals"]["in"] == 350
+    assert client("admin").get("/finance/movements", params={"kind": "nope"}).status_code == 422
+    assert client("user").get("/finance/movements").status_code == 403
+    assert client("admin", is_club=False).get("/finance/movements").status_code == 403
 
 
 # ── phase 2: charts ──────────────────────────────────────────────────────────
@@ -421,7 +427,11 @@ def test_movements_are_the_rows_the_summary_adds_up():
     assert [(r["kind"], r["date"], r["amount"]) for r in page["items"]] == [
         ("income", "2026-12-08", 50), ("charge", "2026-12-06", 300), ("expense", "2026-12-03", 150)]
     charge_row = page["items"][1]
-    assert charge_row["detail"] == "" and charge_row["bank_name"] == "Davivienda" and charge_row["type"] == "other"
+    assert charge_row["detail"] == "Mensualidad diciembre" and charge_row["person"] == "Ana Pérez"  # never the e-mail
+    assert charge_row["bank_name"] == "Davivienda" and charge_row["type"] == "monthly"
+    assert charge_row["workspace_id"] == "ws1" and charge_row["payment_request_id"] == "c1"
+    expense_row = page["items"][2]
+    assert expense_row["kind"] == "expense" and expense_row["expense_id"] == "e1" and expense_row["type"] == "Otros"
     t = page["totals"]
     assert t["charge"] == summary["income"]["payment_income"] and t["income"] == summary["income"]["other_income"]
     assert t["in"] == summary["income"]["total_income"] and t["out"] == summary["income"]["expenses_paid"]
@@ -442,7 +452,17 @@ def test_movements_filters_and_pages():
     second = svc.movements("acc1", limit=2, cursor=first["next_cursor"])
     assert len(first["items"]) == 2 and [r["id"] for r in second["items"]] == ["p1"]
     assert second["next_cursor"] is None and second["totals"]["count"] == 3
-    for kwargs in ({"kinds": ["nope"]}, {"limit": 0}, {"cursor": "bad"}):
+    for kwargs in ({"kinds": ["nope"]}, {"limit": 0}, {"limit": fs.MAX_MOVEMENTS_PAGE + 1}, {"cursor": "bad"}):
         with pytest.raises(FinanceError) as err:
             svc.movements("acc1", **kwargs)
         assert err.value.status_code == 422
+
+
+def test_movements_answer_the_screen_in_one_capped_response():
+    """One request: up to the cap, the totals of everything, and a cursor only when there is more."""
+    many = [{"id": f"inc_{i:04d}", "account_id": "acc1", "bank_account_id": "b2", "source": "income",
+             "amount": D(1), "date": "2026-12-10", "created_at": f"2026-12-10T00:00:{i % 60:02d}"} for i in range(30)]
+    full = club(extra_movements=many).movements("acc1")
+    assert full["next_cursor"] is None and len(full["items"]) == 33 and full["totals"]["count"] == 33
+    capped = club(extra_movements=many).movements("acc1", limit=10)
+    assert len(capped["items"]) == 10 and capped["next_cursor"] and capped["totals"]["count"] == 33
