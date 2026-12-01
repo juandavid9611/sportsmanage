@@ -1,0 +1,205 @@
+"""Incomes (ingresos): money that enters a bank account outside of the payment requests. Stored as movements of type
+"income" of the bank account, so the balance includes them; voided incomes stay stored but stop counting."""
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from api.schemas.incomes import CreateIncome, UpdateIncome, VoidIncome
+from repositories.ddb_session import bank_adjustment_table
+from services.bank_account_service import FinanceError
+from services.income_service import IncomeService, incomes_total
+from tests.finance.test_expenses_support import (ACC, FOREIGN_WS, OTHER_WS, WS, FakeWorkspaces, build_env,
+                                                 make_adjustment, make_bank)
+
+
+@pytest.fixture
+def env(finance_db):
+    env = build_env()
+    env.incomes = IncomeService(env.adjustment_repo, env.bank_repo, FakeWorkspaces())
+    return env
+
+
+def income(env, bank_id, amount=500000, *, acct=ACC, **overrides):
+    data = dict(date="2026-11-20", amount=amount, bank_account_id=bank_id, category="Patrocinio",
+                detail="Patrocinio Tienda Deportiva")
+    data.update(overrides)
+    return env.incomes.create_income(CreateIncome(**data), acct, "u1")
+
+
+def balance(env, bank_id):
+    return env.banks.get(bank_id, None, ACC)["balance"]
+
+
+# ── create ───────────────────────────────────────────────────────────────────
+
+def test_create_income_counts_in_the_account_balance(env):
+    bank = make_bank(env, opening=1000000)
+    out = income(env, bank["id"], 500000.5, workspace_id=OTHER_WS)
+    assert out["id"].startswith("inc_") and out["amount"] == 500000.5 and out["currency"] == "COP"
+    assert out["category"] == "Patrocinio" and out["detail"] == "Patrocinio Tienda Deportiva"
+    assert out["workspace_id"] == OTHER_WS and out["voided"] is False
+    stored = bank_adjustment_table().get_item(Key={"id": out["id"]})["Item"]
+    assert stored["source"] == "income" and stored["amount"] == Decimal("500000.50")
+    assert stored["bank_account_id"] == bank["id"] and stored["note"] == "Patrocinio Tienda Deportiva"
+    assert balance(env, bank["id"]) == 1500000.5
+
+
+@pytest.mark.parametrize("overrides, status", [
+    ({"amount": 0}, 422),
+    ({"amount": -10}, 422),
+    ({"amount": "10.555"}, 422),
+    ({"category": "Mensualidad"}, 422),
+    ({"detail": "   "}, 422),
+    ({"date": "20/11/2026"}, 422),
+    ({"date": (date.today() + timedelta(days=5)).isoformat()}, 422),
+    ({"workspace_id": FOREIGN_WS}, 422),  # a category of another club
+    ({"bank_account_id": "bac_missing"}, 422),
+])
+def test_create_validations_write_nothing(env, overrides, status):
+    bank = make_bank(env)
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"], **overrides)
+    assert err.value.status_code == status
+    assert env.incomes.list_incomes(ACC) == []
+
+
+def test_cannot_use_another_clubs_or_an_inactive_account(env):
+    foreign = make_bank(env, acct="acc2")
+    with pytest.raises(FinanceError) as err:
+        income(env, foreign["id"])
+    assert err.value.status_code == 422
+    bank = make_bank(env)
+    env.banks.deactivate(bank["id"], None, ACC, "u1")
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"])
+    assert err.value.status_code == 409
+
+
+# ── list ─────────────────────────────────────────────────────────────────────
+
+def test_list_only_incomes_of_the_club_with_filters(env):
+    caja, banco = make_bank(env, name="Caja"), make_bank(env, name="Banco", type="club_bank")
+    a = income(env, caja["id"], 100, date="2026-10-05", category="Donación")
+    b = income(env, banco["id"], 200, date="2026-11-10")
+    make_adjustment(env, caja["id"], 999)  # a manual balance adjustment is not an income
+    foreign_bank = make_bank(env, acct="acc2")
+    income(env, foreign_bank["id"], 300, acct="acc2")
+    assert [i["id"] for i in env.incomes.list_incomes(ACC)] == [b["id"], a["id"]]  # newest first
+    assert [i["id"] for i in env.incomes.list_incomes(ACC, bank_account_id=caja["id"])] == [a["id"]]
+    assert [i["id"] for i in env.incomes.list_incomes(ACC, category="Donación")] == [a["id"]]
+    assert [i["id"] for i in env.incomes.list_incomes(ACC, date_from="2026-11-01", date_to="2026-11-30")] == [b["id"]]
+    assert incomes_total(env.incomes.list_incomes(ACC)) == Decimal("300")
+
+
+def test_list_follows_pagination(env):
+    bank = make_bank(env)
+    for i in range(7):
+        income(env, bank["id"], 10 + i)
+    env.adjustment_repo.page_limit = 2
+    assert len(env.incomes.list_incomes(ACC)) == 7
+
+
+# ── update ───────────────────────────────────────────────────────────────────
+
+def test_update_amount_and_account_moves_the_balance(env):
+    caja, banco = make_bank(env, opening=0, name="Caja"), make_bank(env, opening=0, name="Banco")
+    out = income(env, caja["id"], 100)
+    edited = env.incomes.update_income(out["id"], UpdateIncome(amount=150, bank_account_id=banco["id"],
+                                                               detail="Rifa de noviembre", category="Rifa"),
+                                       ACC, "u2")
+    assert edited["amount"] == 150 and edited["bank_account_id"] == banco["id"] and edited["category"] == "Rifa"
+    assert balance(env, caja["id"]) == 0 and balance(env, banco["id"]) == 150
+    assert env.incomes.get_income(out["id"], ACC)["updated_by"] == "u2"
+
+
+def test_update_clears_the_club_category_and_validates(env):
+    bank = make_bank(env)
+    out = income(env, bank["id"], workspace_id=WS)
+    assert env.incomes.update_income(out["id"], UpdateIncome(workspace_id=None), ACC, "u1")["workspace_id"] is None
+    for body in (UpdateIncome(amount=0), UpdateIncome(category="X"), UpdateIncome(detail=" ")):
+        with pytest.raises(FinanceError) as err:
+            env.incomes.update_income(out["id"], body, ACC, "u1")
+        assert err.value.status_code == 422
+
+
+def test_only_incomes_of_the_club_can_be_edited(env):
+    bank = make_bank(env)
+    manual = make_adjustment(env, bank["id"], 50)
+    foreign_bank = make_bank(env, acct="acc2")
+    foreign = income(env, foreign_bank["id"], acct="acc2")
+    for income_id in (manual["id"], foreign["id"], "inc_missing"):
+        with pytest.raises(FinanceError) as err:
+            env.incomes.update_income(income_id, UpdateIncome(amount=1), ACC, "u1")
+        assert err.value.status_code == 404
+
+
+# ── void ─────────────────────────────────────────────────────────────────────
+
+def test_void_keeps_the_record_but_stops_counting(env):
+    bank = make_bank(env, opening=1000)
+    out = income(env, bank["id"], 500)
+    voided = env.incomes.void_income(out["id"], VoidIncome(reason="Duplicado"), ACC, "u1")
+    assert voided["voided"] is True and voided["void_reason"] == "Duplicado"
+    assert balance(env, bank["id"]) == 1000
+    assert env.incomes.list_incomes(ACC) == []
+    assert [i["id"] for i in env.incomes.list_incomes(ACC, include_voided=True)] == [out["id"]]
+    assert env.banks.list_adjustments(bank["id"], None, ACC) == []  # nor in the account movements
+    # voiding again is a no-op; editing a voided income is not allowed
+    assert env.incomes.void_income(out["id"], VoidIncome(), ACC, "u1")["voided"] is True
+    with pytest.raises(FinanceError) as err:
+        env.incomes.update_income(out["id"], UpdateIncome(amount=1), ACC, "u1")
+    assert err.value.status_code == 409
+
+
+# ── HTTP: permissions ────────────────────────────────────────────────────────
+
+def build_client(env, *, workspace_roles, club=True):
+    import os
+    from unittest import mock
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from tests.finance.test_expenses_support import FakeMembership
+
+    os.environ.setdefault("USER_POOL_ID", "test-pool")
+    os.environ.setdefault("USER_POOL_API_CLIENT_ID", "test-client")
+    with mock.patch("requests.get") as fake_get:  # auth.py downloads the JWKS at import time
+        fake_get.return_value.json.return_value = {"keys": []}
+        import auth
+    import di
+    from api.incomes import router
+
+    app = FastAPI()
+    app.include_router(router)
+
+    class ClubSvc:
+        def get(self, account_id):
+            return {"id": account_id, "settings": {"account_type": "club" if club else "tournament"}}
+
+    app.dependency_overrides[auth.get_account_id] = lambda: ACC
+    app.dependency_overrides[di.get_membership_service] = lambda: FakeMembership(
+        {("u1", ws): role for ws, role in workspace_roles.items()})
+    app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "u1"}
+    app.dependency_overrides[di.get_account_service] = lambda: ClubSvc()
+    app.dependency_overrides[di.get_income_service] = lambda: env.incomes
+    return TestClient(app)
+
+
+def test_http_roundtrip_and_permissions(env):
+    bank = make_bank(env)
+    admin = build_client(env, workspace_roles={OTHER_WS: "admin"})  # admin of any category of the club
+    created = admin.post("/incomes", json={"date": "2026-11-20", "amount": 120000, "bank_account_id": bank["id"],
+                                           "category": "Evento", "detail": "Bingo"})
+    assert created.status_code == 201
+    income_id = created.json()["id"]
+    assert admin.get("/incomes").json()[0]["detail"] == "Bingo"
+    assert admin.put(f"/incomes/{income_id}", json={"amount": 130000}).json()["amount"] == 130000
+    assert admin.post(f"/incomes/{income_id}/void", json={"reason": "error"}).json()["voided"] is True
+
+    player = build_client(env, workspace_roles={WS: "user"})
+    assert player.get("/incomes").status_code == 403
+    assert player.post("/incomes", json={"date": "2026-11-20", "amount": 1, "bank_account_id": bank["id"],
+                                         "category": "Evento", "detail": "x"}).status_code == 403
+    assert build_client(env, workspace_roles={WS: "admin"}, club=False).get("/incomes").status_code == 403

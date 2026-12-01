@@ -17,6 +17,19 @@ EXPENSE_CATEGORIES = (
     "Otros",
 )
 
+# Money that enters a bank account outside of the payment requests (Daniel, 2026-12-01: "ingresos extras").
+INCOME_CATEGORIES = (
+    "Patrocinio",
+    "Donación",
+    "Evento",
+    "Rifa",
+    "Venta",
+    "Alquiler",
+    "Intereses",
+    "Reembolso",
+    "Otros",
+)
+
 BANK_ACCOUNT_TYPES = ("personal_bank", "club_bank", "cash", "other")
 
 EXPENSE_STATUSES = ("pendiente", "aprobado", "rechazado", "pagado")
@@ -30,6 +43,7 @@ ID_PREFIXES = {
     "budget_item": "bgi",
     "budget_quantity": "bgq",
     "payment_submission": "sub",
+    "income": "inc",
     "finance_tournament": "ftn",
     "finance_tournament_line": "ftl",
 }

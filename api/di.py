@@ -454,3 +454,11 @@ def get_finance_tournament_service() -> FinanceTournamentService:
         users=UserRepo(),
         membership=get_membership_service(),
     )
+
+
+def get_income_service():
+    """Incomes (ingresos) of the club: movements of type "income" of its bank accounts."""
+    from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
+    from services.income_service import IncomeService
+
+    return IncomeService(BankAdjustmentRepo(), BankAccountRepo(), WorkspaceRepo())
