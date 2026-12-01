@@ -28,6 +28,7 @@ from api.budgets_unified import router as budgets_unified_router
 from api.bank_accounts import router as bank_accounts_router
 from api.expenses import router as expenses_router
 from api.incomes import router as incomes_router
+from api.finance_summary import router as finance_summary_router
 from api.invitations import router as invitations_router
 from api.public_invitations import router as public_invitations_router
 from api.admin_invitations import router as admin_invitations_router
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
     app.include_router(bank_accounts_router)
     app.include_router(expenses_router)
     app.include_router(incomes_router)
+    app.include_router(finance_summary_router)
     app.include_router(finance_tournaments_router)
     logger.info("product enforcement mode: %s", product_enforcement())
     # locale.setlocale(locale.LC_ALL, 'en_US.utf-8')
