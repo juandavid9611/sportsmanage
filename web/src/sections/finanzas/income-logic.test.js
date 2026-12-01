@@ -8,6 +8,7 @@ import {
   incomeMonths,
   filterIncomes,
   incomePayload,
+  isEditConflict,
   emptyIncomeForm,
   incomeFormError,
   incomeVsExpense,
@@ -159,4 +160,17 @@ test('income vs expense: paid charges + other incomes - paid expenses', () => {
 test('today is the club day (Bogotá)', () => {
   assert.equal(clubToday(new Date('2026-12-02T03:00:00Z')), '2026-12-01');
   assert.equal(clubToday(new Date('2026-12-02T06:00:00Z')), '2026-12-02');
+});
+
+test('only edit conflicts reload the form', () => {
+  const err = (status, message) => ({ status, message });
+  assert.equal(isEditConflict(err(409, 'The income was changed by someone else; reload it')), true);
+  assert.equal(
+    isEditConflict(err(409, 'The income was changed or voided meanwhile; reload it')),
+    true
+  );
+  assert.equal(isEditConflict(err(409, 'The income is voided')), true);
+  assert.equal(isEditConflict(err(409, 'Bank account is inactive')), false);
+  assert.equal(isEditConflict(err(422, 'date cannot be in the future')), false);
+  assert.equal(isEditConflict(undefined), false);
 });

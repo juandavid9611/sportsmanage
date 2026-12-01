@@ -12,7 +12,8 @@ balance adjustments (`source = "manual"`) are not incomes and are never listed o
   label fall back to it too (`income_category`).
 - Every income id starts with `inc_`: the list queries the account GSI with `begins_with(id, "inc_")`, so it reads
   only incomes, and answers pages (`limit` + `next_cursor`, newest first).
-- `idempotency_key` (one per form) derives the id: a replay of the same request returns the stored income (200);
+- `idempotency_key` (one per form) derives the id and the request fingerprint is stored (`request_hash`): a replay of
+  the same request returns the stored income (200), even after it was edited or its account deactivated;
   the same key with different data, or for an income voided since, answers 409.
 - Edits are conditioned on the `updated_at` read (and on the client's `expected_version`): a concurrent edit answers
   409 instead of being silently overwritten. Voiding stays stored (`voided_at`) and stops counting.
@@ -192,20 +193,22 @@ class IncomeService:
 
     # ------------------------------------------------------------------ writes
     @staticmethod
-    def _replay(existing: dict[str, Any] | None, wanted: dict[str, Any]) -> dict[str, Any]:
-        """The income a previous request with the same idempotency_key stored: only when it is the same request
-        (every field) and still counts. Different data or a voided income: 409, never a silent success."""
+    def _request_hash(request: dict[str, Any]) -> str:
+        """Fingerprint of a create request as the client sent it (normalized): a replay is recognized by it even
+        after the income was edited or its account deactivated."""
+        raw = json.dumps([str(request["amount"]), request["bank_account_id"], request["date"], request["category"],
+                          request["note"], request["workspace_id"] or ""], ensure_ascii=False)
+        return hashlib.sha256(raw.encode()).hexdigest()
+
+    @staticmethod
+    def _replay(existing: dict[str, Any] | None, request_hash: str) -> dict[str, Any]:
+        """The income a previous request with the same idempotency_key stored: only when it is the same request and
+        it still counts. Different data or a voided income: 409, never a silent success."""
         if not is_income(existing):
             raise FinanceError(409, "This idempotency_key was already used")
         if is_voided(existing):
             raise FinanceError(409, "The income of this idempotency_key was voided")
-        same = (Decimal(existing["amount"]) == wanted["amount"]
-                and existing.get("bank_account_id") == wanted["bank_account_id"]
-                and existing.get("date") == wanted["date"]
-                and existing.get("category") == wanted["category"]
-                and existing.get("note") == wanted["note"]
-                and income_category(existing) == wanted["category_workspace_id"])
-        if not same:
+        if existing.get("request_hash") != request_hash:
             raise FinanceError(409, "This idempotency_key was already used with different data")
         return wire_income(existing)
 
@@ -213,30 +216,41 @@ class IncomeService:
         return self.create_income_with_status(body, account_id, user_id)[0]
 
     def create_income_with_status(self, body, account_id: str, user_id: str) -> tuple[dict[str, Any], bool]:
-        """(income, replayed): `replayed` = the same request was already stored (the route answers 200, not 201)."""
+        """(income, replayed): `replayed` = the same request was already stored (the route answers 200, not 201).
+
+        The key is looked up before the account and the date are validated: a late retry of a create that already
+        succeeded answers the stored income even if the account was deactivated or the day changed meanwhile."""
         key = body.idempotency_key
         if key is not None and not valid_idempotency_key(key):
             raise FinanceError(422, "idempotency_key must be 8-64 characters of [A-Za-z0-9_-]")
-        bank = self._bank(body.bank_account_id, account_id)
-        wanted = {
+        request = {
             "amount": money(body.amount),  # > 0
-            "bank_account_id": bank["id"],
-            "date": _income_date(body.date),
+            "bank_account_id": body.bank_account_id,
+            "date": iso_date(body.date, field="date"),
             "category": _category(body.category),
             "note": _detail(body.detail),
-            "category_workspace_id": (require_club_workspace(self.workspaces, body.workspace_id, account_id)
-                                      if body.workspace_id else bank["workspace_id"]),
+            "workspace_id": body.workspace_id,
         }
+        request_hash = self._request_hash(request)
         income_id = income_id_for_key(account_id, key) if key else new_id(ID_PREFIXES["income"])
         if key:
             existing = self.adjustments.get(income_id, account_id)
             if existing:
-                return self._replay(existing, wanted), True
+                return self._replay(existing, request_hash), True
+        # A new income: now the account must be active and the date at most tomorrow.
+        bank = self._bank(body.bank_account_id, account_id)
         item = {
             "id": income_id,
             "account_id": account_id,
             "workspace_id": bank["workspace_id"],  # a movement lives with its bank account
-            **wanted,
+            "bank_account_id": bank["id"],
+            "amount": request["amount"],
+            "date": _income_date(request["date"]),
+            "category": request["category"],
+            "note": request["note"],
+            "category_workspace_id": (require_club_workspace(self.workspaces, body.workspace_id, account_id)
+                                      if body.workspace_id else bank["workspace_id"]),
+            "request_hash": request_hash if key else None,
             "source": INCOME_SOURCE,
             "payment_request_id": None,
             "submission_id": None,
@@ -247,7 +261,7 @@ class IncomeService:
         try:
             self.adjustments.create(item)
         except AdjustmentExists:  # a concurrent retry with the same key won the insert
-            return self._replay(self.adjustments.get(income_id, account_id), wanted), True
+            return self._replay(self.adjustments.get(income_id, account_id), request_hash), True
         return wire_income(item), False
 
     def update_income(self, income_id: str, body, account_id: str, user_id: str) -> dict[str, Any]:

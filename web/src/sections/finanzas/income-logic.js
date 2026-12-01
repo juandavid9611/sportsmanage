@@ -58,6 +58,12 @@ function addDays(isoDate, days) {
   return d.toISOString().slice(0, 10);
 }
 
+// ¿El error de guardar es un conflicto de edición (otro admin lo cambió o lo anuló)? Solo entonces se recarga el
+// formulario; otros 409 (p. ej. "Bank account is inactive") se muestran sin perder lo que el admin escribió.
+export function isEditConflict(error) {
+  return error?.status === 409 && /changed|voided/i.test(error?.message || '');
+}
+
 // Cuerpo de POST /incomes. Al editar se manda igual (la API deja como está lo que no cambia).
 export function incomePayload(form) {
   return {
