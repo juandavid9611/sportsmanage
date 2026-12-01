@@ -44,6 +44,7 @@ import { Lightbox, useLightBox } from 'src/components/lightbox';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
 import { useInvoiceReview } from './use-invoice-review';
+import { getReviewAccountError } from './installment-amounts';
 import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
 import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
@@ -178,6 +179,17 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     // otro guardado en vez de mandar un string vacío.
     data.accountId = data.status === 'paid' ? data.accountId || undefined : undefined;
     data.maxInstallments = data.allowInstallments ? data.maxInstallments : undefined;
+
+    // Marcar pagado a mano en un club con cuentas activas exige elegir la cuenta (igual que la API, 2026-12-01).
+    const markingPaid =
+      currentInvoice && data.status === 'paid' && currentInvoice.status !== 'paid';
+    const accountError =
+      markingPaid && usesAccounts ? getReviewAccountError(bankAccounts, data.accountId) : '';
+    if (accountError) {
+      methods.setError('accountId', { type: 'required', message: t(accountError) });
+      toast.error(t(accountError));
+      return;
+    }
 
     try {
       if (currentInvoice) {

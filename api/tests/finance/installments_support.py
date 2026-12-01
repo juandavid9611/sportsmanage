@@ -78,6 +78,9 @@ class BankLookup:
         item = self.table.get_item(Key={"id": bank_account_id}).get("Item")
         return item if item and item.get("account_id") == account_id else None
 
+    def list_by_account(self, account_id):
+        return [i for i in self.table.scan()["Items"] if i.get("account_id") == account_id]
+
 
 def put_bank(db, bank_id="bac_1", *, workspace_id=WS, active=True, account_id=ACC):
     from repositories.ddb_session import bank_account_table

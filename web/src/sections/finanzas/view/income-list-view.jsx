@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -43,9 +44,9 @@ import {
   TablePaginationCustom,
 } from 'src/components/table';
 
-import { ALL_CATEGORIES } from '../club-finance';
 import { useClubFinance } from '../use-club-finance';
 import { IncomeNewEditDialog } from '../income-new-edit-dialog';
+import { parseIncomeListParams } from '../finance-summary-params';
 import { FinanceCategoryFilter } from '../finance-category-filter';
 import { incomeMonths, filterIncomes, summarizeIncomes, INCOME_CATEGORIES } from '../income-logic';
 
@@ -69,11 +70,18 @@ export function IncomeListView() {
   const table = useTable({ defaultRowsPerPage: 25 });
   const { categories, categoryNameOf } = useClubFinance();
 
+  // Filtros iniciales desde la URL (?desde=&hasta=&tipo=&cuenta=&categoria=), p. ej. desde el Resumen financiero.
+  const [searchParams] = useSearchParams();
+  const [initial] = useState(() => parseIncomeListParams(searchParams, INCOME_CATEGORIES));
+
   const [showVoided, setShowVoided] = useState(false);
   const [month, setMonth] = useState('all');
-  const [category, setCategory] = useState('all');
-  const [bankAccountId, setBankAccountId] = useState('all');
-  const [workspaceId, setWorkspaceId] = useState(ALL_CATEGORIES);
+  const [dateRange, setDateRange] = useState(
+    initial.from ? { from: initial.from, to: initial.to } : null
+  );
+  const [category, setCategory] = useState(initial.category);
+  const [bankAccountId, setBankAccountId] = useState(initial.bankAccountId);
+  const [workspaceId, setWorkspaceId] = useState(initial.workspaceId);
   const [dialog, setDialog] = useState(null); // { income } | { income: null } (nuevo)
   const [voidTarget, setVoidTarget] = useState(null);
 
@@ -97,8 +105,16 @@ export function IncomeListView() {
 
   const months = useMemo(() => incomeMonths(incomes), [incomes]);
   const rows = useMemo(
-    () => filterIncomes(incomes, { month, category, bankAccountId, workspaceId }),
-    [incomes, month, category, bankAccountId, workspaceId]
+    () =>
+      filterIncomes(incomes, {
+        month,
+        category,
+        bankAccountId,
+        workspaceId,
+        from: dateRange?.from,
+        to: dateRange?.to,
+      }),
+    [incomes, month, category, bankAccountId, workspaceId, dateRange]
   );
   const summary = useMemo(() => summarizeIncomes(rows), [rows]);
 
@@ -244,6 +260,15 @@ export function IncomeListView() {
             onChange={handleChangeFilter(setWorkspaceId)}
             categories={categories}
           />
+
+          {dateRange && (
+            <Chip
+              variant="soft"
+              color="info"
+              label={`${t('label_income_date')}: ${fDate(dateRange.from)} – ${fDate(dateRange.to)}`}
+              onDelete={() => handleChangeFilter(setDateRange)(null)}
+            />
+          )}
 
           <Box sx={{ flexGrow: 1 }} />
 

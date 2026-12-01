@@ -193,6 +193,7 @@ export function getNavData(t, language) {
             { title: t('label_bank_accounts'), path: paths.dashboard.finanzas.accounts },
             { title: t('label_budget'), path: paths.dashboard.finanzas.budget },
             { title: t('label_finanzas_tournaments'), path: paths.dashboard.finanzas.tournaments },
+            { title: t('label_movements'), path: paths.dashboard.finanzas.movements },
             { title: t('label_finanzas_summary'), path: paths.dashboard.finanzas.summary },
           ],
         },

@@ -462,3 +462,12 @@ def get_income_service():
     from services.income_service import IncomeService
 
     return IncomeService(BankAdjustmentRepo(), BankAccountRepo(), WorkspaceRepo())
+
+
+def get_finance_summary_service():
+    """Resumen financiero del club: charges, expenses, bank accounts, their movements and expense payments."""
+    from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
+    from services.finance_summary_service import FinanceSummaryService
+
+    return FinanceSummaryService(PaymentRequestsRepo(), ExpenseRepo(), BankAccountRepo(), BankAdjustmentRepo(),
+                                 ExpensePaymentRepo(), WorkspaceRepo())

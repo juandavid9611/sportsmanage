@@ -11,6 +11,7 @@ TOURNAMENT_GUARDED = {"/tournaments"}
 # Club prefixes that already carry hard per-route guards (ClubAccountChecker / ClubFinanceAdminChecker).
 CLUB_HARD_GUARDED = {
     "/bank-accounts", "/budget-items", "/budget-quantities", "/budgets", "/expenses", "/finance-tournaments", "/incomes",
+    "/finance",
     "/training-sessions", "/club-tournaments",
 }
 # Shared by both products or mixed (guarded per route), and unauthenticated routes.
