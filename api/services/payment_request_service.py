@@ -922,7 +922,8 @@ class PaymentRequestService:
             return
         if not is_club(self.accounts.get(account_id)):
             return
-        if any(b.get("is_active", False) for b in self.bank_accounts.list_by_account(account_id)):
+        # `is not False`: a legacy row without the field is active, as in the bank-account and summary services.
+        if any(b.get("is_active") is not False for b in self.bank_accounts.list_by_account(account_id)):
             raise _http(422, "Choose the bank account the money went into.")
 
     def _load_bank_account(self, account_id: str, bank_account_id: str) -> dict[str, Any]:
@@ -932,7 +933,7 @@ class PaymentRequestService:
         bank = self.bank_accounts.get(bank_account_id, account_id) if self.bank_accounts else None
         if not bank:
             raise _http(422, f"Bank account {bank_account_id} not found.")
-        if not bank.get("is_active", False):
+        if bank.get("is_active") is False:  # a legacy row without the field is active (same rule everywhere)
             raise _http(422, f"Bank account {bank_account_id} is not active.")
         return bank
 

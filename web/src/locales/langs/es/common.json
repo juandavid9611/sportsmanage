@@ -2550,7 +2550,6 @@
   "label_kpi_operating_margin": "Margen operativo",
   "label_kpi_no_comparison": "Sin comparación",
   "label_kpi_not_by_account": "No depende de la cuenta",
-  "label_kpi_collected_of": "{{collected}} de {{billed}}",
   "label_kpi_debtors_one": "{{count}} deudor · {{charges}} cobros",
   "label_kpi_debtors_other": "{{count}} deudores · {{charges}} cobros",
   "label_kpi_club_cash": "Caja de todo el club",
@@ -2572,7 +2571,6 @@
   "label_summary_empty": "Aún no hay movimientos en este periodo. Cuando registres cobros, ingresos o egresos aparecerán aquí.",
   "label_summary_cash_at": "Saldo al {{date}}",
   "label_summary_no_accounts": "Todavía no hay cuentas. Créalas en Finanzas > Cuentas.",
-  "label_summary_expenses_by_status": "Egresos del periodo por estado",
   "label_charges_scope_club": "Cobros de todas las categorías del club (desde el Resumen financiero).",
   "label_charges_scope_category": "Cobros de la categoría {{name}} (desde el Resumen financiero).",
   "label_charges_scope_due_date": "Las fechas filtran por vencimiento.",
@@ -2605,5 +2603,7 @@
   "label_summary_funnel_approved": "Aprobados",
   "label_summary_funnel_paid": "Pagados",
   "label_summary_funnel_rejected": "Rechazados",
-  "label_summary_expense_type": "Tipo de gasto"
+  "label_summary_expense_type": "Tipo de gasto",
+  "label_kpi_billed_in_period": "{{collected}} de {{billed}} que vence en el periodo",
+  "label_summary_inactive_account": "inactiva"
 }

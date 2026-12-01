@@ -1,8 +1,11 @@
 """Resumen financiero del club (`GET /finance/summary`): pure functions, no I/O.
 
 Rows are stored items (snake_case, Decimal). The money rules are the existing ones, reused:
-- a charge belongs to the day of its due date, else its creation date (`financial_insights.charge_month`, by day);
-  collected = `finance_debt.paid_amount`, debt = `finance_debt.outstanding`; canceled charges never count;
+- the money of the charges ("Cobros pagados") counts on the day it was credited to a bank account (the
+  `payment_request` movement), like the expenses (paid_at) and the cash: the net of a period is the change of the cash
+  it explains (review of #116). The due date (else the creation date) of a charge only says what was billed in a
+  period: billed, the collection rate and the reconciliation. Debt = `finance_debt.outstanding`; canceled charges
+  never count;
 - other incomes = bank-account movements with `source = "income"` that are not voided (`income_service`);
 - paid expenses = expense payments by their `paid_at` (cash basis: the money that left in the period);
 - the balance of an account on a day = opening balance (from its opening date) + movements dated up to that day -
@@ -10,9 +13,10 @@ Rows are stored items (snake_case, Decimal). The money rules are the existing on
 
 Filters: `workspace_id` (the club category) applies to charges (`user_group`), expenses and their payments
 (`workspace_id` of the expense) and incomes (`category_workspace_id`); the cash in the accounts is the club's, never
-narrowed by category. `bank_account_id` narrows incomes, expense payments, the cash and the collected money (then the
-charge payments credited to that account by their date); the collection rate and the receivables are about charges,
-not accounts, so they ignore it (the response says so in `scope`).
+narrowed by category. `bank_account_id` narrows incomes, expense payments, the cash, the collected money (the charge
+payments credited to that account) and the expenses of the funnel; the collection rate and the receivables are about
+charges, not accounts, so they ignore it (the response says so in `scope`). The cash includes inactive accounts, like
+the bank-account screen.
 
 Daniel, 2026-12-01: the history of charges paid without a bank account makes the result and the cash disagree; the
 `reconciliation` block counts the collected money that never reached an account.
@@ -134,8 +138,14 @@ def expenses_paid_in(payments: Iterable[dict[str, Any]], start: date, end: date)
 
 
 def balance_at(bank: dict[str, Any], movements: Iterable[dict[str, Any]], payments: Iterable[dict[str, Any]],
-               day: date) -> Decimal:
-    """The balance of one account at the end of `day` (0 before its opening date)."""
+               day: date | None) -> Decimal:
+    """The balance of one account at the end of `day` (0 before its opening date). `day=None` = every movement and
+    payment, exactly `BankAccountService.balance_of` (the "today" balance of the bank screen, rows dated tomorrow
+    included)."""
+    if day is None:
+        return (_dec(bank.get("opening_balance"))
+                + sum((_dec(m.get("amount")) for m in movements if not m.get("voided_at")), ZERO)
+                - sum((_dec(p.get("amount")) for p in payments), ZERO))
     opening_day = _day(bank.get("opening_balance_date"))
     if opening_day and day.isoformat() < opening_day:
         return ZERO
@@ -152,6 +162,11 @@ def ratio_pct(part: Decimal, whole: Decimal) -> Decimal | None:
     if not whole:
         return None
     return (part * 100 / whole).quantize(Decimal("0.1"))
+
+
+def cash_cut(end: date, today: date) -> date | None:
+    """The day the cash of a period is read at: its end, or no cut at all when the period reaches today."""
+    return end if end < today else None
 
 
 def cash_months(cash: Decimal, monthly_expenses: list[Decimal]) -> Decimal | None:
@@ -233,18 +248,15 @@ def _ranked(groups: dict[str, Decimal], source: str) -> list[dict[str, Any]]:
     return [{"source": source, "key": k, "amount": v} for k, v in groups.items()]
 
 
-def income_composition(charges: list[dict[str, Any]], credited: list[dict[str, Any]], start: date, end: date, *,
-                       by_account: bool) -> dict[str, Any]:
-    """Where the money of the period came from: charges by their type (`category`: monthly, order, Torneos...) and
-    other incomes by their income category. `concentration` = the single biggest source when it is over 60%."""
-    if by_account:  # the charge payments credited to the account in the period, by the type of their charge
-        type_of = {c.get("id"): (c.get("category") or "").strip() or "other" for c in charges}
-        charge_groups = _group((type_of.get(m.get("payment_request_id"), "other"), _dec(m.get("amount")))
-                               for m in credited if m.get("source") == "payment_request" and not m.get("voided_at")
-                               and _between(_day(m.get("date")), start, end))
-    else:
-        charge_groups = _group(((c.get("category") or "").strip() or "other", paid_amount(c))
-                               for c in charges_in(charges, start, end))
+def income_composition(charges: list[dict[str, Any]], credited: list[dict[str, Any]], start: date,
+                       end: date) -> dict[str, Any]:
+    """Where the money of the period came from: the charge payments credited in the period by the type of their
+    charge (`category`: monthly, order, Torneos...) and other incomes by their income category. `concentration` = the
+    single biggest source when it is over 60%."""
+    type_of = {c.get("id"): (c.get("category") or "").strip() or "other" for c in charges}
+    charge_groups = _group((type_of.get(m.get("payment_request_id"), "other"), _dec(m.get("amount")))
+                           for m in credited if m.get("source") == "payment_request" and not m.get("voided_at")
+                           and _between(_day(m.get("date")), start, end))
     income_groups = _group(((m.get("category") or "Otros"), _dec(m.get("amount")))
                            for m in credited if m.get("source") == "income" and not m.get("voided_at")
                            and _between(_day(m.get("date")), start, end))
@@ -332,34 +344,35 @@ class SummaryInput:
     """Everything already read and narrowed to the club (the service filters by category and account)."""
 
     def __init__(self, *, charges, expenses, expense_payments, movements_by_bank, payments_by_bank, banks,
-                 credited_movements):
+                 credited_movements, listed_expenses=None):
         self.charges = list(charges)                    # charges of the category (any account)
-        self.expenses = list(expenses)                  # expenses of the category
+        self.expenses = list(expenses)                  # expenses of the category (category of each payment)
+        # expenses of the funnel and of the status counts: also narrowed by the account when one is asked
+        self.listed_expenses = list(self.expenses if listed_expenses is None else listed_expenses)
         self.expense_payments = list(expense_payments)  # payments of those expenses (and of the account, if any)
         self.movements_by_bank = movements_by_bank      # {bank_id: [movements]} of the banks in scope (cash)
         self.payments_by_bank = payments_by_bank        # {bank_id: [expense payments]} of the banks in scope (cash)
-        self.banks = list(banks)                        # banks in scope (all active, or the one asked)
+        self.banks = list(banks)                        # banks in scope (all of the club, or the one asked)
         # income movements of the category (and account) + charge credits of the account (when one is asked)
         self.credited_movements = list(credited_movements)
 
 
-def _cash(data: SummaryInput, day: date) -> Decimal:
+def _cash(data: SummaryInput, day: date | None) -> Decimal:
     return sum((balance_at(b, data.movements_by_bank.get(b["id"], []), data.payments_by_bank.get(b["id"], []), day)
                 for b in data.banks), ZERO)
 
 
-def _period_values(data: SummaryInput, start: date, end: date, today: date, *, by_account: bool) -> dict[str, Any]:
-    charges = charges_in(data.charges, start, end)
-    payment_income = (movements_in(data.credited_movements, start, end, source="payment_request") if by_account
-                      else collected(charges))
+def _period_values(data: SummaryInput, start: date, end: date, today: date) -> dict[str, Any]:
+    charges = charges_in(data.charges, start, end)  # billed in the period (by due date)
+    # The money that entered: charge payments and other incomes by the day they were credited to an account.
+    payment_income = movements_in(data.credited_movements, start, end, source="payment_request")
     other_income = movements_in(data.credited_movements, start, end, source="income")
     total_income = payment_income + other_income
     expenses_paid = expenses_paid_in(data.expense_payments, start, end)
     net = total_income - expenses_paid
-    cash_day = min(end, today)
-    cash = _cash(data, cash_day)
+    cash = _cash(data, cash_cut(end, today))
     window = [expenses_paid_in(data.expense_payments, s, e)
-              for s, e in series_months(add_months(cash_day.replace(day=1), -1), CASH_MONTHS_WINDOW)]
+              for s, e in series_months(add_months(min(end, today).replace(day=1), -1), CASH_MONTHS_WINDOW)]
     return {
         "payment_income": payment_income, "other_income": other_income, "total_income": total_income,
         "expenses_paid": expenses_paid, "net_balance": net, "cash_balance": cash,
@@ -384,10 +397,10 @@ KPIS = {
 
 def build_summary(data: SummaryInput, start: date, end: date, today: date, *, by_account: bool) -> dict[str, Any]:
     prev_start, prev_end = previous_period(start, end)
-    current = _period_values(data, start, end, today, by_account=by_account)
-    previous = _period_values(data, prev_start, prev_end, today, by_account=by_account)
+    current = _period_values(data, start, end, today)
+    previous = _period_values(data, prev_start, prev_end, today)
     months = series_months(min(end, today))
-    series = [_period_values(data, s, e, today, by_account=by_account) for s, e in months]
+    series = [_period_values(data, s, e, today) for s, e in months]
     owed = receivables(data.charges)
 
     def kpi(key: str, value, prev, history) -> dict[str, Any]:
@@ -407,7 +420,7 @@ def build_summary(data: SummaryInput, start: date, end: date, today: date, *, by
 
     credited: dict[str, Decimal] = {}
     for m in data.credited_movements:
-        if m.get("source") == "payment_request" and m.get("payment_request_id"):
+        if m.get("source") == "payment_request" and m.get("payment_request_id") and not m.get("voided_at"):
             credited[m["payment_request_id"]] = credited.get(m["payment_request_id"], ZERO) + _dec(m.get("amount"))
     return {
         "period": {"from": start.isoformat(), "to": end.isoformat(),
@@ -416,16 +429,15 @@ def build_summary(data: SummaryInput, start: date, end: date, today: date, *, by
         "income": {"payment_income": current["payment_income"], "other_income": current["other_income"],
                    "total_income": current["total_income"], "expenses_paid": current["expenses_paid"],
                    "net_balance": current["net_balance"]},
-        "expenses_by_status": expenses_by_status(data.expenses, start, end),
+        "expenses_by_status": expenses_by_status(data.listed_expenses, start, end),
         "reconciliation": reconciliation(charges_in(data.charges, start, end), credited) if not by_account else None,
         "months": [s.strftime("%Y-%m") for s, _ in months],
         "charts": {
             "monthly": monthly_chart(months, series),
-            "income_composition": income_composition(data.charges, data.credited_movements, start, end,
-                                                     by_account=by_account),
+            "income_composition": income_composition(data.charges, data.credited_movements, start, end),
             "expense_composition": expense_composition(data.expenses, data.expense_payments, start, end,
                                                        current["total_income"]),
             "aging": receivables_aging(data.charges, today),
-            "expense_funnel": expense_funnel(data.expenses, start, end),
+            "expense_funnel": expense_funnel(data.listed_expenses, start, end),
         },
     }

@@ -37,16 +37,17 @@ class FinanceSummaryService:
             start, end = fs.resolve_period(date_from, date_to, today)
         except fs.PeriodError as exc:
             raise FinanceError(422, str(exc)) from None
+        # Another club's category or account: 404, like BankAccountService (nothing of it is ever read).
         if workspace_id and not self.workspaces.get(workspace_id, account_id):
-            raise FinanceError(422, "workspace_id is not a category of this club")
+            raise FinanceError(404, "Category not found")
 
         all_banks = [b for b in self.banks.list_by_account(account_id) if b.get("account_id") == account_id]
         if bank_account_id:
             banks = [b for b in all_banks if b["id"] == bank_account_id]
             if not banks:
-                raise FinanceError(422, "bank_account_id is not an account of this club")
+                raise FinanceError(404, "Bank account not found")
         else:
-            banks = [b for b in all_banks if b.get("is_active") is not False]
+            banks = all_banks  # inactive accounts still hold money: the bank screen counts them too
 
         charges = [c for c in self.charges.list_all(account_id) if c.get("account_id") == account_id]
         group_of = {c["id"]: c.get("user_group") for c in charges if c.get("id")}
@@ -80,23 +81,27 @@ class FinanceSummaryService:
         expense_payments = [p for bank_id in scope_bank_ids for p in payments_by_bank.get(bank_id, [])
                             if p.get("expense_id") in expense_ids]
 
+        listed_expenses = ([e for e in expenses if e.get("bank_account_id") == bank_account_id] if bank_account_id
+                           else expenses)
         data = fs.SummaryInput(
-            charges=charges, expenses=expenses, expense_payments=expense_payments,
+            charges=charges, expenses=expenses, expense_payments=expense_payments, listed_expenses=listed_expenses,
             movements_by_bank={b["id"]: movements_by_bank.get(b["id"], []) for b in banks},
             payments_by_bank={b["id"]: payments_by_bank.get(b["id"], []) for b in banks},
             banks=banks, credited_movements=credited,
         )
         summary = fs.build_summary(data, start, end, today, by_account=bool(bank_account_id))
-        cash_day = min(end, today)
+        cut = fs.cash_cut(end, today)
+        accounts = [{"id": b["id"], "name": b.get("name") or "", "is_active": b.get("is_active") is not False,
+                     "balance": fs.balance_at(b, movements_by_bank[b["id"]], payments_by_bank[b["id"]], cut)}
+                    for b in all_banks]
+        # Active accounts, plus inactive ones that still hold money (they are part of the cash).
         summary["accounts"] = sorted(
-            ({"id": b["id"], "name": b.get("name") or "", "is_active": b.get("is_active") is not False,
-              "balance": fs.balance_at(b, movements_by_bank[b["id"]], payments_by_bank[b["id"]], cash_day)}
-             for b in all_banks if b.get("is_active") is not False or b["id"] == bank_account_id),
-            key=lambda a: (a["name"].casefold(), a["id"]))
+            (a for a in accounts if a["is_active"] or a["balance"] or a["id"] == bank_account_id),
+            key=lambda a: (not a["is_active"], a["name"].casefold(), a["id"]))
         summary["filters"] = {"workspace_id": workspace_id, "bank_account_id": bank_account_id}
         # What each filter narrows (the web shows it next to the cards it does not apply to).
         summary["scope"] = {"cash_by_category": False, "charges_by_account": False,
-                            "payment_income_basis": "credited" if bank_account_id else "charge_date"}
+                            "payment_income_basis": "credited", "cash_includes_inactive": True}
         summary["currency"] = next((b.get("currency") for b in all_banks if b.get("currency")), "COP")
         summary["generated_at"] = self.clock().isoformat()
         return to_plain(summary)

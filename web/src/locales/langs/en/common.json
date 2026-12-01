@@ -2550,7 +2550,6 @@
   "label_kpi_operating_margin": "Operating margin",
   "label_kpi_no_comparison": "No comparison",
   "label_kpi_not_by_account": "Not account based",
-  "label_kpi_collected_of": "{{collected}} of {{billed}}",
   "label_kpi_debtors_one": "{{count}} debtor · {{charges}} charges",
   "label_kpi_debtors_other": "{{count}} debtors · {{charges}} charges",
   "label_kpi_club_cash": "Cash of the whole club",
@@ -2572,7 +2571,6 @@
   "label_summary_empty": "No movements in this period yet. Charges, incomes and expenses will show up here.",
   "label_summary_cash_at": "Balance on {{date}}",
   "label_summary_no_accounts": "No accounts yet. Create them in Finance > Accounts.",
-  "label_summary_expenses_by_status": "Expenses of the period by status",
   "label_charges_scope_club": "Charges of every category of the club (from the Financial summary).",
   "label_charges_scope_category": "Charges of the {{name}} category (from the Financial summary).",
   "label_charges_scope_due_date": "Dates filter by due date.",
@@ -2605,5 +2603,7 @@
   "label_summary_funnel_approved": "Approved",
   "label_summary_funnel_paid": "Paid",
   "label_summary_funnel_rejected": "Rejected",
-  "label_summary_expense_type": "Expense type"
+  "label_summary_expense_type": "Expense type",
+  "label_kpi_billed_in_period": "{{collected}} of {{billed}} due in the period",
+  "label_summary_inactive_account": "inactive"
 }

@@ -11,8 +11,6 @@ import { useWorkspace } from 'src/workspace/workspace-provider';
 
 import { Field } from 'src/components/hook-form';
 
-import { getDefaultReviewAccountId } from './installment-amounts';
-
 // ----------------------------------------------------------------------
 
 export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) {
@@ -27,9 +25,15 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
     (account) => account.is_active || account.id === values.accountId
   );
 
-  // Al pasar a pagado la cuenta es obligatoria (club con cuentas activas): se preselecciona la primera activa.
-  const needsDefault = values.status === 'paid' && !accountAlreadyPaid && !values.accountId;
-  const defaultAccountId = getDefaultReviewAccountId(bankAccounts, values.accountId);
+  // Al pasar a pagado la cuenta es obligatoria (club con cuentas activas). Solo se preselecciona si el club tiene
+  // UNA cuenta activa; con varias queda vacía para que el admin elija a conciencia (revisión de #116).
+  const activeAccounts = bankAccounts.filter((account) => account.is_active !== false);
+  const needsDefault =
+    values.status === 'paid' &&
+    !accountAlreadyPaid &&
+    !values.accountId &&
+    activeAccounts.length === 1;
+  const defaultAccountId = needsDefault ? activeAccounts[0].id : '';
   useEffect(() => {
     if (needsDefault && defaultAccountId) {
       setValue('accountId', defaultAccountId, { shouldValidate: true });

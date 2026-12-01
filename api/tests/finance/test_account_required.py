@@ -73,3 +73,18 @@ def test_rejecting_or_editing_other_fields_never_needs_one(finance_db):
     assert get_pr()["payment_status"] == "pending"
     svc.update("pr1", ACC, body(concept="Otro concepto", status="pending"), updated_by=ADMIN)
     assert get_pr()["concept"] == "Otro concepto"
+
+
+def test_a_legacy_account_without_is_active_counts_as_active(finance_db):
+    """Review of #116: same rule as the bank-account and summary services (`is_active is not False`)."""
+    from repositories.ddb_session import bank_account_table
+
+    bank_account_table().put_item(Item={"id": "bac_legacy", "account_id": ACC, "workspace_id": "ws1",
+                                        "name": "Caja", "currency": "COP"})
+    put_pr("pr1", total="100000")
+    svc = make_service()
+    with pytest.raises(HTTPException) as err:
+        svc.update("pr1", ACC, body(status="paid"), updated_by=ADMIN)
+    assert err.value.status_code == 422
+    svc.update("pr1", ACC, body(status="paid", account_id="bac_legacy"), updated_by=ADMIN)  # and it can be used
+    assert get_pr("pr1")["payment_status"] == "paid" and len(adjustments()) == 1

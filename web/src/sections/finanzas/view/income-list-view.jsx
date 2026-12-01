@@ -44,7 +44,6 @@ import {
   TablePaginationCustom,
 } from 'src/components/table';
 
-import { ALL_CATEGORIES } from '../club-finance';
 import { useClubFinance } from '../use-club-finance';
 import { IncomeNewEditDialog } from '../income-new-edit-dialog';
 import { FinanceCategoryFilter } from '../finance-category-filter';

@@ -27,6 +27,11 @@ const pad = (n) => String(n).padStart(2, '0');
 const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
+// 'YYYY-MM-DD' de hoy en Bogotá (la API calcula los periodos con esa hora, no con la del navegador).
+export function clubToday(now = new Date()) {
+  return now.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+}
+
 // { from, to } de un preset; `today` = 'YYYY-MM-DD' (hora del club).
 export function presetRange(preset, today) {
   const [y, m] = today.split('-').map(Number);

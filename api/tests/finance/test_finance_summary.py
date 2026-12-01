@@ -132,37 +132,39 @@ def build(charges=(), expenses=(), banks=(), movements=(), payments=()):
                                  clock=lambda: datetime(2026, 12, 15, 17, tzinfo=timezone.utc))
 
 
-def club():
+def club(extra_banks=(), extra_movements=(), extra_expenses=(), extra_payments=()):
     banks = [{"id": "b1", "account_id": "acc1", "name": "Davivienda", "opening_balance": D(500),
-              "opening_balance_date": "2026-09-01", "currency": "COP"},
+              "opening_balance_date": "2026-09-01", "currency": "COP", "is_active": True},
              {"id": "b2", "account_id": "acc1", "name": "Caja", "opening_balance": D(100),
-              "opening_balance_date": "2026-09-01"},
+              "opening_balance_date": "2026-09-01"},  # legacy row without is_active: active
              {"id": "bx", "account_id": "acc2", "name": "Otro club", "opening_balance": D(10 ** 6),
-              "opening_balance_date": "2026-01-01"}]
+              "opening_balance_date": "2026-01-01"}, *extra_banks]
     charges = [charge("c1", 300, "paid", "2026-12-05", paid=300, group="ws1"),
                charge("c2", 200, "partial", "2026-12-07", paid=100, user="u2", group="ws2"),
                charge("c3", 100, "overdue", "2026-11-05", paid=0, user="u3", group="ws1"),
                charge("c4", 400, "paid", "2026-11-10", paid=400, group="ws1"),
                {**charge("cx", 9999, "paid", "2026-12-05", paid=9999), "account_id": "acc2"}]
-    movements = [  # c1 credited to b1; c2 not credited; an income in b2; a voided income
+    movements = [  # c1 credited to b1 in Dec, c4 in Nov; c2 never credited; an income in b2; a voided income
         {"id": "adj_pr_c1_s", "account_id": "acc1", "bank_account_id": "b1", "source": "payment_request",
          "payment_request_id": "c1", "amount": D(300), "date": "2026-12-06"},
+        {"id": "adj_pr_c4_s", "account_id": "acc1", "bank_account_id": "b1", "source": "payment_request",
+         "payment_request_id": "c4", "amount": D(400), "date": "2026-11-12"},
         {"id": "inc_1", "account_id": "acc1", "bank_account_id": "b2", "source": "income", "amount": D(50),
          "date": "2026-12-08", "category_workspace_id": "ws2"},
         {"id": "inc_2", "account_id": "acc1", "bank_account_id": "b2", "source": "income", "amount": D(70),
          "date": "2026-12-09", "voided_at": "2026-12-10"},
         {"id": "inc_x", "account_id": "acc2", "bank_account_id": "bx", "source": "income", "amount": D(5),
-         "date": "2026-12-09"}]
+         "date": "2026-12-09"}, *extra_movements]
     expenses = [{"id": "e1", "account_id": "acc1", "workspace_id": "ws1", "status": "pagado",
-                 "total_amount": D(150), "expense_date": "2026-12-02"},
+                 "total_amount": D(150), "expense_date": "2026-12-02", "bank_account_id": "b1"},
                 {"id": "e2", "account_id": "acc1", "workspace_id": "ws2", "status": "pendiente",
                  "total_amount": D(80), "expense_date": "2026-12-03"},
                 {"id": "e0", "account_id": "acc1", "workspace_id": "ws1", "status": "pagado",
-                 "total_amount": D(90), "expense_date": "2026-10-03"}]
+                 "total_amount": D(90), "expense_date": "2026-10-03", "bank_account_id": "b1"}, *extra_expenses]
     payments = [{"id": "p1", "account_id": "acc1", "bank_account_id": "b1", "expense_id": "e1", "amount": D(150),
                  "paid_at": "2026-12-03"},
                 {"id": "p0", "account_id": "acc1", "bank_account_id": "b1", "expense_id": "e0", "amount": D(90),
-                 "paid_at": "2026-10-04"}]
+                 "paid_at": "2026-10-04"}, *extra_payments]
     return build(charges, expenses, banks, movements, payments)
 
 
@@ -171,22 +173,24 @@ def test_summary_of_the_month():
     assert out["period"] == {"from": "2026-12-01", "to": "2026-12-31", "previous_from": "2026-11-01",
                              "previous_to": "2026-11-30"}
     k = out["kpis"]
-    assert out["income"] == {"payment_income": 400, "other_income": 50, "total_income": 450, "expenses_paid": 150,
-                             "net_balance": 300}
-    assert k["total_income"]["value"] == 450 and k["total_income"]["previous"] == 400
-    assert k["total_income"]["change"] == 12.5 and k["total_income"]["change_unit"] == "pct"
+    # the charge money counts when it reached an account: c1 (Dec), not c2 (never credited) nor c4 (Nov)
+    assert out["income"] == {"payment_income": 300, "other_income": 50, "total_income": 350, "expenses_paid": 150,
+                             "net_balance": 200}
+    assert k["total_income"]["value"] == 350 and k["total_income"]["previous"] == 400
+    assert k["total_income"]["change"] == -12.5 and k["total_income"]["change_unit"] == "pct"
     assert k["expenses_paid"]["up_is_good"] is False and k["expenses_paid"]["previous"] == 0
-    # cash today: b1 500 + 300 - 150 - 90 = 560; b2 100 + 50 = 150 (the voided income does not count)
-    assert k["cash_balance"]["value"] == 710
-    assert [a["balance"] for a in out["accounts"]] == [150, 560]  # sorted by name: Caja, Davivienda
+    # cash today: b1 500 + 300 + 400 - 150 - 90 = 960; b2 100 + 50 = 150 (the voided income does not count)
+    assert k["cash_balance"]["value"] == 1110
+    assert [(a["name"], a["balance"]) for a in out["accounts"]] == [("Caja", 150), ("Davivienda", 960)]
+    # billed by due date: Dec c1 300 (paid 300) + c2 200 (paid 100)
     assert k["collection_rate"]["value"] == 80.0 and k["collection_rate"]["billed"] == 500
     assert k["collection_rate"]["previous"] == 80.0 and k["collection_rate"]["change"] == 0.0
     assert k["receivables"]["value"] == 200 and k["receivables"]["debtors"] == 2
     assert k["receivables"]["change"] is None  # a snapshot: nothing to compare with
-    # last 3 full months of expense payments (Sep 0, Oct 90, Nov 0) -> average 30 -> 710 / 30
-    assert k["cash_months"]["value"] == 23.7 and k["cash_months"]["level"] == "success"
-    assert k["operating_margin"]["value"] == 66.7
-    assert len(k["total_income"]["series"]) == 12 and k["total_income"]["series"][-2:] == [400, 450]
+    # last 3 full months of expense payments (Sep 0, Oct 90, Nov 0) -> average 30 -> 1110 / 30
+    assert k["cash_months"]["value"] == 37.0 and k["cash_months"]["level"] == "success"
+    assert k["operating_margin"]["value"] == 57.1
+    assert len(k["total_income"]["series"]) == 12 and k["total_income"]["series"][-2:] == [400, 350]
     assert out["months"][-1] == "2026-12"
     # c2 collected 100 but no account got it
     assert out["reconciliation"] == {"charges": 1, "amount": 100}
@@ -194,24 +198,72 @@ def test_summary_of_the_month():
     assert out["expenses_by_status"]["pendiente"] == {"count": 1, "amount": 80}
 
 
+def test_a_charge_paid_in_another_month_than_its_due_date():
+    """Review of #116: due 10 Nov, credited 5 Dec -> December income, not November; the net equals the cash change."""
+    late = {"id": "adj_pr_c3_s", "account_id": "acc1", "bank_account_id": "b2", "source": "payment_request",
+            "payment_request_id": "c3", "amount": D(100), "date": "2026-12-05"}
+    nov = club(extra_movements=[late]).get("acc1", date_from="2026-11-01", date_to="2026-11-30")
+    dec = club(extra_movements=[late]).get("acc1")
+    assert nov["income"]["payment_income"] == 400 and dec["income"]["payment_income"] == 400  # c1 300 + c3 100
+    # December: net 400 + 50 - 150 = 300 = the change of the cash from 30 Nov (810) to today (1110 + 100)
+    assert dec["income"]["net_balance"] == 300
+    assert dec["kpis"]["cash_balance"]["value"] - nov["kpis"]["cash_balance"]["value"] == 300
+
+
+def test_the_cash_matches_the_bank_screen():
+    """Inactive accounts and rows dated tomorrow are in the bank screen's balance, so they are in the cash."""
+    from services.bank_account_service import BankAccountService
+
+    inactive = {"id": "b3", "account_id": "acc1", "name": "Vieja", "opening_balance": D(1000),
+                "opening_balance_date": "2026-01-01", "is_active": False}
+    tomorrow = {"id": "p2", "account_id": "acc1", "bank_account_id": "b1", "expense_id": "e1", "amount": D(10),
+                "paid_at": "2026-12-16"}
+    svc = club(extra_banks=[inactive], extra_payments=[tomorrow])
+    out = svc.get("acc1")
+    banks = BankAccountService(svc.banks, svc.adjustments, svc.expense_payments, None, None)
+    screen = sum(banks.balance_of(b, "acc1") for b in svc.banks.list_by_account("acc1"))
+    assert out["kpis"]["cash_balance"]["value"] == screen == 960 - 10 + 150 + 1000
+    assert ("Vieja", False, 1000) in [(a["name"], a["is_active"], a["balance"]) for a in out["accounts"]]
+    # a closed month is still read at its end (the payment dated tomorrow is not in November)
+    nov = svc.get("acc1", date_from="2026-11-01", date_to="2026-11-30")
+    assert nov["kpis"]["cash_balance"]["value"] == 500 + 400 - 90 + 100 + 1000
+
+
 def test_summary_by_category_and_by_account():
     by_cat = club().get("acc1", workspace_id="ws2")
-    assert by_cat["income"] == {"payment_income": 100, "other_income": 50, "total_income": 150, "expenses_paid": 0,
-                                "net_balance": 150}
-    assert by_cat["kpis"]["cash_balance"]["value"] == 710  # the cash is the club's
+    assert by_cat["income"] == {"payment_income": 0, "other_income": 50, "total_income": 50, "expenses_paid": 0,
+                                "net_balance": 50}
+    assert by_cat["kpis"]["cash_balance"]["value"] == 1110  # the cash is the club's
     by_bank = club().get("acc1", bank_account_id="b1")
     assert by_bank["income"]["payment_income"] == 300  # what was credited to Davivienda in the month
     assert by_bank["income"]["other_income"] == 0 and by_bank["income"]["expenses_paid"] == 150
-    assert by_bank["kpis"]["cash_balance"]["value"] == 560
+    assert by_bank["kpis"]["cash_balance"]["value"] == 960
     assert by_bank["scope"]["payment_income_basis"] == "credited" and by_bank["reconciliation"] is None
+
+
+def test_the_account_filter_narrows_the_funnel_and_the_status_counts():
+    other = {"id": "e3", "account_id": "acc1", "workspace_id": "ws1", "status": "aprobado",
+             "total_amount": D(70), "expense_date": "2026-12-04", "bank_account_id": "b2"}
+    all_banks = club(extra_expenses=[other]).get("acc1")
+    by_bank = club(extra_expenses=[other]).get("acc1", bank_account_id="b1")
+    assert all_banks["expenses_by_status"]["aprobado"]["count"] == 1
+    assert by_bank["expenses_by_status"]["aprobado"]["count"] == 0
+    assert [s["count"] for s in by_bank["charts"]["expense_funnel"]] == [1, 1, 1, 0]  # only e1 is on b1
+
+
+def test_the_reconciliation_ignores_voided_credits():
+    voided = {"id": "adj_pr_c2_s", "account_id": "acc1", "bank_account_id": "b1", "source": "payment_request",
+              "payment_request_id": "c2", "amount": D(100), "date": "2026-12-08", "voided_at": "2026-12-09"}
+    assert club(extra_movements=[voided]).get("acc1")["reconciliation"] == {"charges": 1, "amount": 100}
 
 
 def test_summary_validations():
     svc = club()
-    for kwargs in ({"workspace_id": "ws-foreign"}, {"bank_account_id": "bx"}, {"date_from": "2026-12-01"}):
+    for kwargs, status in (({"workspace_id": "ws-foreign"}, 404), ({"bank_account_id": "bx"}, 404),
+                           ({"date_from": "2026-12-01"}, 422)):
         with pytest.raises(FinanceError) as err:
             svc.get("acc1", **kwargs)
-        assert err.value.status_code == 422
+        assert err.value.status_code == status
 
 
 def test_an_empty_club():
@@ -256,7 +308,7 @@ def test_http_permissions(finance_db):
         return TestClient(app)
 
     ok = client("admin").get("/finance/summary", params={"date_from": "2026-12-01", "date_to": "2026-12-31"})
-    assert ok.status_code == 200 and ok.json()["income"]["total_income"] == 450
+    assert ok.status_code == 200 and ok.json()["income"]["total_income"] == 350
     assert client("admin").get("/finance/summary", params={"date_from": "x", "date_to": "y"}).status_code == 422
     assert client("user").get("/finance/summary").status_code == 403
     assert client("admin", is_club=False).get("/finance/summary").status_code == 403
@@ -286,16 +338,23 @@ def test_receivables_aging_buckets():
 def test_income_composition_and_concentration():
     rows = [{**charge("a", 700, "paid", "2026-12-01", paid=700), "category": "monthly"},
             {**charge("b", 100, "paid", "2026-12-02", paid=100), "category": "order"},
-            {**charge("c", 100, "partial", "2026-12-03", paid=50), "category": " monthly "}]
-    credited = [{"source": "income", "category": "Patrocinio", "amount": D(150), "date": "2026-12-05"},
+            {**charge("c", 100, "partial", "2026-11-03", paid=50), "category": " monthly "}]
+
+    def credit(cid, amount, day="2026-12-05", **extra):
+        return {"source": "payment_request", "payment_request_id": cid, "amount": D(amount), "date": day, **extra}
+
+    credited = [credit("a", 700), credit("b", 100), credit("c", 50),   # c is due in Nov, credited in Dec: counts
+                credit("b", 999, voided_at="x"), credit("a", 1, day="2026-11-30"),  # voided / another month
+                {"source": "income", "category": "Patrocinio", "amount": D(150), "date": "2026-12-05"},
                 {"source": "income", "category": "Rifa", "amount": D(99), "date": "2026-12-05", "voided_at": "x"}]
-    out = fs.income_composition(rows, credited, date(2026, 12, 1), date(2026, 12, 31), by_account=False)
+    out = fs.income_composition(rows, credited, date(2026, 12, 1), date(2026, 12, 31))
     assert out["total"] == 1000
     assert [(i["source"], i["key"], i["amount"], i["share"]) for i in out["items"]] == [
         ("charge", "monthly", 750, D("75.0")), ("income", "Patrocinio", 150, D("15.0")),
         ("charge", "order", 100, D("10.0"))]
     assert out["concentration"] == {"source": "charge", "key": "monthly", "share": D("75.0")}
-    even = fs.income_composition(rows[1:], credited, date(2026, 12, 1), date(2026, 12, 31), by_account=False)
+    even = fs.income_composition(rows, [credit("b", 100), credit("c", 50), credited[5]], date(2026, 12, 1),
+                                 date(2026, 12, 31))
     assert even["concentration"] is None  # 50 / 33 / 17
 
 
@@ -325,10 +384,10 @@ def test_summary_carries_the_charts():
     charts = club().get("acc1")["charts"]
     monthly = charts["monthly"]
     assert len(monthly) == 12 and monthly[-1]["month"] == "2026-12"
-    assert monthly[-2]["income"] == 400 and monthly[-1]["income"] == 450 and monthly[-1]["expenses"] == 150
-    assert monthly[-1]["cumulative_net"] == sum(m["net"] for m in monthly) == 400 - 90 + 300
-    assert monthly[-1]["cash"] == 710
-    assert charts["income_composition"]["total"] == 450
+    assert monthly[-2]["income"] == 400 and monthly[-1]["income"] == 350 and monthly[-1]["expenses"] == 150
+    assert monthly[-1]["cumulative_net"] == sum(m["net"] for m in monthly) == -90 + 400 + 200
+    assert monthly[-1]["cash"] == 1110
+    assert charts["income_composition"]["total"] == 350
     assert charts["expense_composition"]["items"] == [{"key": "Otros", "amount": 150, "share": 100.0}]
     assert [b["key"] for b in charts["aging"]] == ["current", "d1_30", "d31_60", "d61_90", "d90_plus"]
     assert charts["expense_funnel"][0] == {"key": "registered", "count": 2, "amount": 230}

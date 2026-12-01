@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 /* eslint-disable import/extensions */
 import {
   isIsoDate,
+  clubToday,
   chargesLink,
   accountLink,
   presetRange,
@@ -145,4 +146,9 @@ test('destination views read their params', () => {
   assert.equal(chargeRangeDate({ dueDate: 'D', createDate: 'C' }, true), 'D');
   assert.equal(chargeRangeDate({ createDate: 'C' }, true), 'C');
   assert.equal(chargeRangeDate({ dueDate: 'D', createDate: 'C' }, false), 'C');
+});
+
+test('today is the club day (Bogotá), not the browser one', () => {
+  assert.equal(clubToday(new Date('2026-12-02T03:00:00Z')), '2026-12-01'); // 10 pm in Bogotá
+  assert.equal(clubToday(new Date('2026-12-02T06:00:00Z')), '2026-12-02');
 });

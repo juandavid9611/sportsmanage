@@ -46,6 +46,7 @@ import {
 } from '../finance-summary-charts';
 import {
   ALL,
+  clubToday,
   presetRange,
   chargesLink,
   incomesLink,
@@ -68,7 +69,8 @@ export function FinanzasSummaryView() {
   const { bankAccounts } = useGetBankAccounts();
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const today = dayjs().format('YYYY-MM-DD');
+  // Hoy en Bogotá, como la API (no el reloj del navegador).
+  const today = clubToday();
   const filters = useMemo(() => parseSummaryParams(searchParams, today), [searchParams, today]);
 
   const setFilters = useCallback(
@@ -93,9 +95,14 @@ export function FinanzasSummaryView() {
     setFilters({ preset: 'personalizado', ...range });
   };
 
-  const { summary, summaryLoading, summaryError, summaryValidating } = useGetFinanceSummary(
-    summaryQuery(filters)
-  );
+  const {
+    summary: lastSummary,
+    summaryLoading,
+    summaryError,
+    summaryValidating,
+  } = useGetFinanceSummary(summaryQuery(filters));
+  // Con un error (p. ej. un rango de más de 3 años) no se dejan en pantalla los números del filtro anterior.
+  const summary = summaryError ? null : lastSummary;
 
   const byCategory = filters.categoryId !== ALL;
   const byAccount = filters.bankAccountId !== ALL;
@@ -106,7 +113,7 @@ export function FinanzasSummaryView() {
     if (key === 'collection_rate') {
       if (byAccount) return t('label_kpi_not_by_account');
       const { collected, billed } = kpis.collection_rate;
-      return t('label_kpi_collected_of', {
+      return t('label_kpi_billed_in_period', {
         collected: formatMoney(collected),
         billed: formatMoney(billed),
       });
@@ -234,7 +241,7 @@ export function FinanzasSummaryView() {
         </Stack>
       </Card>
 
-      {summaryError && !summary && (
+      {summaryError && (
         <EmptyContent
           filled
           title={t('label_finanzas_load_error')}
@@ -349,7 +356,11 @@ export function FinanzasSummaryView() {
                   {summary.accounts.map((account) => (
                     <SummaryRow
                       key={account.id}
-                      label={account.name}
+                      label={
+                        account.is_active
+                          ? account.name
+                          : `${account.name} (${t('label_summary_inactive_account')})`
+                      }
                       value={account.balance}
                       href={accountLink(account.id)}
                       color={account.balance < 0 ? 'error.main' : 'text.primary'}
