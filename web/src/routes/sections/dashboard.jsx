@@ -78,6 +78,8 @@ const FinanzasNewPage = lazy(() => import('src/pages/dashboard/finanzas/new'));
 const FinanzasEditPage = lazy(() => import('src/pages/dashboard/finanzas/edit'));
 const FinanzasDetailsPage = lazy(() => import('src/pages/dashboard/finanzas/details'));
 const FinanzasAccountsPage = lazy(() => import('src/pages/dashboard/finanzas/accounts'));
+const FinanzasIncomesPage = lazy(() => import('src/pages/dashboard/finanzas/incomes'));
+const FinanzasMovementsPage = lazy(() => import('src/pages/dashboard/finanzas/movements'));
 const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summary'));
 const FinanzasBudgetPage = lazy(() => import('src/pages/dashboard/finanzas/budget'));
 const FinanzasTournamentsPage = lazy(() => import('src/pages/dashboard/finanzas/tournaments'));
@@ -265,6 +267,8 @@ export const dashboardRoutes = [
           { element: <FinanzasListPage />, index: true },
           { path: 'new', element: <FinanzasNewPage /> },
           { path: 'accounts', element: <FinanzasAccountsPage /> },
+          { path: 'ingresos', element: <FinanzasIncomesPage /> },
+          { path: 'movimientos', element: <FinanzasMovementsPage /> },
           { path: 'summary', element: <FinanzasSummaryPage /> },
           { path: 'budget', element: <FinanzasBudgetPage /> },
           { path: 'torneos', element: <FinanzasTournamentsPage /> },

@@ -94,6 +94,8 @@ class BankAccountService:
     def balance_of(self, bank: dict[str, Any], account_id: str) -> Decimal:
         total = Decimal(bank.get("opening_balance", 0))
         for adj in self.adjustments.list_by_bank_account(bank["id"], account_id):
+            if adj.get("voided_at"):  # a voided income stays stored but no longer counts
+                continue
             total += Decimal(adj["amount"])
         for pay in self.payments.list_by_bank_account(bank["id"], account_id):
             total -= Decimal(pay["amount"])
@@ -190,7 +192,8 @@ class BankAccountService:
     # ------------------------------------------------------------------ adjustments
     def list_adjustments(self, bank_account_id: str, workspace_id: str | None, account_id: str) -> list[dict[str, Any]]:
         self._get_or_404(bank_account_id, account_id)
-        items = self.adjustments.list_by_bank_account(bank_account_id, account_id)
+        items = [i for i in self.adjustments.list_by_bank_account(bank_account_id, account_id)
+                 if not i.get("voided_at")]
         items.sort(key=lambda i: (i.get("date", ""), i.get("created_at", ""), i["id"]), reverse=True)
         return [self._wire_adjustment(i) for i in items]
 

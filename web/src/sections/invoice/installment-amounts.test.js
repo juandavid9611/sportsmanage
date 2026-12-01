@@ -205,4 +205,9 @@ test('getReviewAccountError requires an active account only when the club has so
   assert.equal(getReviewAccountError([], ''), '');
   assert.equal(getReviewAccountError([accounts[2]], ''), '');
   assert.equal(getReviewAccountError(undefined, undefined), '');
+  // a legacy account without is_active is active (same rule as the API)
+  const legacy = [{ id: 'old', name: 'Caja' }];
+  assert.equal(getReviewAccountError(legacy, ''), 'label_installment_account_required');
+  assert.equal(getReviewAccountError(legacy, 'old'), '');
+  assert.equal(getDefaultReviewAccountId(legacy, null), 'old');
 });

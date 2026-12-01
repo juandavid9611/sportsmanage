@@ -1,5 +1,6 @@
-import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
 import Table from '@mui/material/Table';
@@ -50,6 +51,24 @@ export function BankAccountListView() {
   const [currentAccount, setCurrentAccount] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [adjustTarget, setAdjustTarget] = useState(null);
+
+  // ?cuenta=<id> (p. ej. desde el Resumen financiero) abre los movimientos de esa cuenta una vez cargadas.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedAccountId = searchParams.get('cuenta');
+  useEffect(() => {
+    if (!linkedAccountId || bankAccountsLoading) return;
+    const account = bankAccounts.find((item) => item.id === linkedAccountId);
+    if (account) setAdjustTarget(account);
+  }, [linkedAccountId, bankAccounts, bankAccountsLoading]);
+
+  const handleCloseAdjustments = useCallback(() => {
+    setAdjustTarget(null);
+    if (searchParams.has('cuenta')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('cuenta');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const handleOpenCreate = useCallback(() => {
     setCurrentAccount(null);
@@ -154,7 +173,7 @@ export function BankAccountListView() {
         <BankAccountAdjustmentsDialog
           open={!!adjustTarget}
           account={adjustTarget}
-          onClose={() => setAdjustTarget(null)}
+          onClose={handleCloseAdjustments}
         />
       )}
 

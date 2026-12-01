@@ -371,6 +371,7 @@ class PaymentRequestService:
                 remaining = max(Decimal("0"), new_total - paid)
                 updates["paid_amount"] = new_total
                 if remaining > 0 and self.submissions is not None:
+                    self._require_bank_account_choice(account_id, item.accountId)
                     manual = self._manual_submission(raw, remaining, updated_by)
                     extra_items.append(self.submissions.tx_create(manual))
                     if item.accountId:
@@ -597,6 +598,7 @@ class PaymentRequestService:
                 new_status = "overdue" if self._was_overdue(raw, status_before) else "partial"
             updates = {"payment_status": new_status, "paid_amount": new_paid}
             target = bank_account_id or sub.get("bank_account_id")
+            self._require_bank_account_choice(account_id, target)
             if target or raw.get("allow_installments"):
                 # Money that is tracked (credited to a bank account or paid in installments): such a request
                 # cannot be reverted or repriced by hand. A plain full payment stays as editable as before.
@@ -912,6 +914,18 @@ class PaymentRequestService:
         if missing:
             raise _http(422, f"Files were not uploaded: {', '.join(missing)}.")
 
+    def _require_bank_account_choice(self, account_id: str, bank_account_id: str | None) -> None:
+        """In a club with bank accounts, money that is collected must say which account it entered (otherwise the
+        result and the cash never match). Tournament accounts and clubs without an active account
+        keep working as before."""
+        if bank_account_id or self.accounts is None or self.bank_accounts is None:
+            return
+        if not is_club(self.accounts.get(account_id)):
+            return
+        # `is not False`: a legacy row without the field is active, as in the bank-account and summary services.
+        if any(b.get("is_active") is not False for b in self.bank_accounts.list_by_account(account_id)):
+            raise _http(422, "Choose the bank account the money went into.")
+
     def _load_bank_account(self, account_id: str, bank_account_id: str) -> dict[str, Any]:
         """The bank account must exist in this tenant, be active and belong to a club account."""
         if self.accounts is not None and not is_club(self.accounts.get(account_id)):
@@ -919,7 +933,7 @@ class PaymentRequestService:
         bank = self.bank_accounts.get(bank_account_id, account_id) if self.bank_accounts else None
         if not bank:
             raise _http(422, f"Bank account {bank_account_id} not found.")
-        if not bank.get("is_active", False):
+        if bank.get("is_active") is False:  # a legacy row without the field is active (same rule everywhere)
             raise _http(422, f"Bank account {bank_account_id} is not active.")
         return bank
 

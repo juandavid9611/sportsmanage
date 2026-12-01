@@ -124,6 +124,8 @@ export const paths = {
       details: (id) => `${ROOTS.DASHBOARD}/finanzas/${id}`,
       edit: (id) => `${ROOTS.DASHBOARD}/finanzas/${id}/edit`,
       accounts: `${ROOTS.DASHBOARD}/finanzas/accounts`,
+      incomes: `${ROOTS.DASHBOARD}/finanzas/ingresos`,
+      movements: `${ROOTS.DASHBOARD}/finanzas/movimientos`,
       summary: `${ROOTS.DASHBOARD}/finanzas/summary`,
       budget: `${ROOTS.DASHBOARD}/finanzas/budget`,
       tournaments: `${ROOTS.DASHBOARD}/finanzas/torneos`,
