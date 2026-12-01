@@ -415,3 +415,28 @@ def test_http_replay_answers_200_and_list_pages(env):
     page = admin.get("/incomes", params={"limit": 1}).json()
     assert len(page["items"]) == 1 and page["next_cursor"] is None
     assert admin.get("/incomes", params={"limit": 0}).status_code == 422
+
+
+def test_a_late_retry_answers_the_stored_income(env, monkeypatch):
+    """The key is looked up first: a retry of a create that already succeeded answers the stored income even after
+    the income was edited, its account deactivated or the day changed (a date that was 'tomorrow')."""
+    import services.income_service as module
+
+    bank = make_bank(env)
+    monkeypatch.setattr(module, "club_today", lambda: date(2026, 11, 20))
+    key = "form-late-retry-1"
+    first = income(env, bank["id"], 100, idempotency_key=key, date="2026-11-21")  # tomorrow, allowed
+    env.incomes.update_income(first["id"], UpdateIncome(detail="Editado"), ACC, "u2")
+    env.banks.deactivate(bank["id"], None, ACC, "u1")
+    monkeypatch.setattr(module, "club_today", lambda: date(2026, 11, 25))
+    again, replayed = env.incomes.create_income_with_status(
+        CreateIncome(date="2026-11-21", amount=100, bank_account_id=bank["id"], category="Patrocinio",
+                     detail="Patrocinio Tienda Deportiva", idempotency_key=key), ACC, "u1")
+    assert replayed is True and again["id"] == first["id"] and again["detail"] == "Editado"  # the current income
+    # a different request with the same key is still 409, and a new key on the inactive account is still refused
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"], 101, idempotency_key=key, date="2026-11-21")
+    assert err.value.status_code == 409
+    with pytest.raises(FinanceError) as err:
+        income(env, bank["id"], 100, idempotency_key="form-late-retry-2", date="2026-11-21")
+    assert err.value.status_code == 409 and "inactive" in err.value.detail

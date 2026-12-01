@@ -22,6 +22,7 @@ import {
   clubToday,
   incomeToForm,
   incomePayload,
+  isEditConflict,
   emptyIncomeForm,
   incomeFormError,
   INCOME_CATEGORIES,
@@ -94,7 +95,7 @@ export function IncomeNewEditDialog({ open, onClose, currentIncome, bankAccounts
       toast.success(t(currentIncome ? 'update_success' : 'create_success'));
       onClose();
     } catch (error) {
-      if (currentIncome && error?.status === 409) {
+      if (currentIncome && isEditConflict(error)) {
         await reloadAfterConflict();
         return;
       }
