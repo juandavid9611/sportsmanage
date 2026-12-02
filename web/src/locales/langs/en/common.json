@@ -2413,7 +2413,7 @@
   "label_combo_max_installments": "Maximum installments",
   "label_combo_max_installments_help": "Between 2 and {{max}}.",
   "label_combo_payment_due_date": "Payment deadline (optional)",
-  "label_combo_payment_due_date_help": "Without it, the charge is due 7 days after the purchase.",
+  "label_combo_payment_due_date_help": "Without it, the charge is due 40 days after the purchase.",
   "label_combo_error_no_items": "Add at least one item to the combo.",
   "label_combo_error_too_many": "A combo can have at most {{max}} items.",
   "label_combo_error_item_name": "Type the name of item {{n}} of the combo.",
