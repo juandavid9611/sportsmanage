@@ -123,7 +123,6 @@ export function OrderDetailsView({ order, loading, error }) {
           <Stack spacing={3} direction={{ xs: 'column-reverse', md: 'column' }}>
             <OrderDetailsItems
               items={order?.items}
-              taxes={order?.taxes}
               shipping={order?.shipping}
               discount={order?.discount}
               subtotal={order?.subtotal}
