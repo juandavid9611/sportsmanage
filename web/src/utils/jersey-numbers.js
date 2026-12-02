@@ -60,11 +60,6 @@ export function jerseyChoiceFor(choice, workspaceId) {
   return choice?.workspaceId === workspaceId ? choice : { number: null, workspaceId };
 }
 
-// The cart line built on the combo page, with its number.
-export function withJerseyNumber(line, choice) {
-  return isJerseyNumber(choice?.number) ? { ...line, jerseyNumber: choice.number } : line;
-}
-
 // i18n key of a cell's accessible label ("7, libre", "7, ocupado"...).
 export function jerseyStatusKey(status) {
   return `label_jersey_status_${JERSEY_STATUSES.includes(status) ? status : 'unknown'}`;
@@ -91,12 +86,8 @@ export function cartJerseyProblems(items, board) {
   return { missing, blocked, ok: !missing.length && !blocked.length };
 }
 
-// The cart with `number` on the combo line `key` (other lines untouched).
-export function setJerseyNumber(items, key, number) {
-  return (items || []).map((item) =>
-    keyOf(item) === key && needsJerseyNumber(item) ? { ...item, jerseyNumber: number } : item
-  );
-}
+// Changing a cart line's number also rebuilds its key (it includes the number): changeLineJerseyNumber in
+// src/sections/product/combo-logic.js.
 
 // The numbers of an order (its combo lines), without repeats, in order.
 export function orderJerseyNumbers(order) {

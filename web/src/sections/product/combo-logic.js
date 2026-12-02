@@ -332,6 +332,52 @@ export function cartKey(item) {
   return item?.lineId || item?.id;
 }
 
+// ¿Ya hay en el carrito una línea con la misma clave? (mismo combo, mismas selecciones y mismo número)
+export function isLineInCart(items, line) {
+  return (items || []).some((item) => cartKey(item) === cartKey(line));
+}
+
+const isShirtNumber = (n) => Number.isInteger(n) && n >= 0 && n <= 99;
+
+// La línea del carrito de un combo configurado en su página, o { errorKey } (llave i18n) si falta algo:
+// las selecciones (`label_combo_fill_all`) o el número de camiseta (`jerseyErrorKey` del tablero, o
+// `label_combo_jersey_required` sin número).
+export function comboCartLine({ productId, data, combo, selections, jerseyNumber, jerseyErrorKey }) {
+  if (Object.keys(selectionErrors(combo, selections)).length) return { errorKey: 'label_combo_fill_all' };
+  if (jerseyErrorKey || !isShirtNumber(jerseyNumber))
+    return { errorKey: jerseyErrorKey || 'label_combo_jersey_required' };
+  const payload = selectionsPayload(combo, selections);
+  return {
+    line: {
+      ...data,
+      quantity: 1,
+      colors: [],
+      size: '',
+      subtotal: data.price,
+      lineId: comboLineId(productId, payload, jerseyNumber),
+      comboSelections: payload,
+      comboSummary: selectionSummary(combo, payload),
+      jerseyNumber,
+    },
+  };
+}
+
+// Cambia el número de la línea `key` del carrito y rehace su clave (que incluye el número). Si con el número nuevo
+// la línea queda igual a OTRA del carrito, el cambio se rechaza ({ items sin cambios, errorKey }): nunca se juntan
+// dos líneas en silencio. Devuelve también la clave nueva.
+export function changeLineJerseyNumber(items, key, number) {
+  const line = (items || []).find((item) => cartKey(item) === key && item.lineId);
+  if (!line || !isShirtNumber(number)) return { items, key, errorKey: null };
+  const lineId = comboLineId(line.id, line.comboSelections, number);
+  if ((items || []).some((item) => item !== line && cartKey(item) === lineId))
+    return { items, key, errorKey: 'label_jersey_number_duplicate_line' };
+  return {
+    items: items.map((item) => (item === line ? { ...item, jerseyNumber: number, lineId } : item)),
+    key: lineId,
+    errorKey: null,
+  };
+}
+
 function withoutPrintedNumber(selections) {
   return Object.fromEntries(
     Object.entries(selections).map(([key, sel]) => {

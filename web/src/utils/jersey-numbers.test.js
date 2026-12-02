@@ -9,8 +9,6 @@ import {
   isJerseyNumber,
   jerseyChoiceFor,
   jerseyStatusKey,
-  setJerseyNumber,
-  withJerseyNumber,
   isJerseyConflict,
   jerseyNumberError,
   needsJerseyNumber,
@@ -76,15 +74,12 @@ test('cart: combo lines need a number, simple products never', () => {
     blocked: [],
     ok: false,
   });
-  const chosen = setJerseyNumber(CART, 'full::a', 0);
-  assert.equal(chosen[0].jerseyNumber, 0);
-  assert.equal(chosen[1].jerseyNumber, 7);
-  assert.equal(setJerseyNumber(CART, 'gorra', 5)[2].jerseyNumber, undefined);
+  const chosen = [{ ...CART[0], jerseyNumber: 0 }, CART[1], CART[2]];
   assert.equal(cartJerseyProblems(chosen, board()).ok, true);
 });
 
 test('cart: a number someone else got meanwhile is blocked', () => {
-  const chosen = setJerseyNumber(CART, 'full::a', 9);
+  const chosen = [{ ...CART[0], jerseyNumber: 9 }, CART[1], CART[2]];
   assert.deepEqual(cartJerseyProblems(chosen, board({ 7: 'taken' })).blocked, ['full::b']);
   assert.deepEqual(cartJerseyProblems(chosen, board({ 9: 'reserved' })).blocked, ['full::a']);
   assert.equal(cartJerseyProblems(chosen, board({ 7: 'mine' })).ok, true);
@@ -119,16 +114,11 @@ test('combo page: the number is cleared when the category changes', () => {
   assert.deepEqual(jerseyChoiceFor(null, 'male'), { number: null, workspaceId: 'male' });
 });
 
-test('combo page: the number goes into the cart line, which the cart then validates', () => {
-  const line = { id: 'full', lineId: 'full::x', quantity: 1 };
-  const withNumber = withJerseyNumber(line, { number: 7, workspaceId: 'male' });
-  assert.equal(withNumber.jerseyNumber, 7);
-  assert.equal('jerseyNumber' in withJerseyNumber(line, { number: null }), false);
+test('cart: a line from the combo page is validated again there', () => {
+  const withNumber = { id: 'full', lineId: 'full::x#7', quantity: 1, jerseyNumber: 7 };
   assert.equal(cartJerseyProblems([withNumber], board()).ok, true);
   // taken between the combo page and the cart: flagged, "Generar orden" blocked
-  assert.deepEqual(cartJerseyProblems([withNumber], board({ 7: 'taken' })).blocked, ['full::x']);
-  // an old line without a number can still be fixed in the cart
-  assert.equal(setJerseyNumber([line], 'full::x', 3)[0].jerseyNumber, 3);
+  assert.deepEqual(cartJerseyProblems([withNumber], board({ 7: 'taken' })).blocked, ['full::x#7']);
 });
 
 test('order numbers and the conflict error', () => {

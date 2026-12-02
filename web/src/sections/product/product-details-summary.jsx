@@ -17,12 +17,7 @@ import { useRouter } from 'src/routes/hooks';
 import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
-import {
-  jerseyChoiceFor,
-  withJerseyNumber,
-  jerseyNumberError,
-  chooseJerseyNumber,
-} from 'src/utils/jersey-numbers';
+import { jerseyChoiceFor, jerseyNumberError, chooseJerseyNumber } from 'src/utils/jersey-numbers';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import { useGetJerseyNumbers } from 'src/actions/jersey-numbers';
@@ -34,14 +29,7 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { IncrementerButton } from './components/incrementer-button';
 import { ComboIncludes, ProductComboForm } from './product-combo-form';
-import {
-  isCombo,
-  comboLineId,
-  emptySelections,
-  selectionErrors,
-  selectionSummary,
-  selectionsPayload,
-} from './combo-logic';
+import { isCombo, isLineInCart, comboCartLine, emptySelections, selectionErrors } from './combo-logic';
 
 // ----------------------------------------------------------------------
 
@@ -105,6 +93,7 @@ export function ProductDetailsSummary({
     loading: jerseyNumbersLoading,
     error: jerseyNumbersError,
     workspaceName: selectedWorkspace?.name,
+    noWorkspace: !workspaceId,
     errorKey: jerseyErrorKey,
     onChange: (number) =>
       setJerseyChoice(chooseJerseyNumber(currentChoice, jerseyNumbers, number, workspaceId)),
@@ -146,34 +135,34 @@ export function ProductDetailsSummary({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
 
-  // Combo line for the cart, or null when something is missing (errors are then shown).
+  // Combo line for the cart (with its jersey number), or null when something is missing (errors are then shown).
   const buildComboLine = (data) => {
-    if (Object.keys(comboErrors).length || jerseyErrorKey) {
+    const { line, errorKey } = comboCartLine({
+      productId: id,
+      data,
+      combo,
+      selections,
+      jerseyNumber: currentChoice.number,
+      jerseyErrorKey,
+    });
+    if (errorKey) {
       setShowComboErrors(true);
-      toast.error(t(Object.keys(comboErrors).length ? 'label_combo_fill_all' : jerseyErrorKey));
+      toast.error(t(errorKey));
       return null;
     }
-    const payload = selectionsPayload(combo, selections);
-    return withJerseyNumber(
-      {
-        ...data,
-        quantity: 1,
-        colors: [],
-        size: '',
-        subtotal: data.price,
-        lineId: comboLineId(id, payload, currentChoice.number),
-        comboSelections: payload,
-        comboSummary: selectionSummary(combo, payload),
-      },
-      currentChoice
-    );
+    return line;
   };
 
   const onSubmit = handleSubmit(async (data) => {
     if (combo) {
       const line = buildComboLine(data);
       if (!line) return;
-      if (!(items || []).some((item) => item.lineId === line.lineId)) onAddCart?.(line);
+      // The same combo with the same choices and number is already in the cart: say so, add nothing.
+      if (isLineInCart(items, line)) {
+        toast.info(t('label_combo_already_in_cart'));
+        return;
+      }
+      onAddCart?.(line);
       onGotoStep?.(0);
       router.push(paths.dashboard.shop.checkout);
       return;
@@ -197,7 +186,7 @@ export function ProductDetailsSummary({
     if (combo) {
       const line = buildComboLine(values);
       if (!line) return;
-      if ((items || []).some((item) => item.lineId === line.lineId)) {
+      if (isLineInCart(items, line)) {
         toast.info(t('label_combo_already_in_cart'));
         return;
       }

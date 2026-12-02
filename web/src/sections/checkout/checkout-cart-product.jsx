@@ -11,9 +11,9 @@ import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
-import { isJerseyNumber } from 'src/utils/jersey-numbers';
 
 import { Label } from 'src/components/label';
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
 import { lineSavings } from './checkout-savings';
@@ -75,18 +75,20 @@ export function CheckoutCartProduct({
               <ComboSelectionsSummary summary={row.comboSummary} jerseyNumber={null} />
             )}
 
+            {/* A missing number is announced once, by the cart's alert; the line only flags a blocked one. */}
             {!!row.lineId && jersey && (
               <JerseyNumberPicker
                 value={row.jerseyNumber}
                 blocked={jersey.blocked}
-                errorText={
-                  isJerseyNumber(row.jerseyNumber) ? null : t('label_combo_jersey_required')
-                }
                 board={jersey.board}
                 loading={jersey.loading}
                 error={jersey.error}
                 workspaceName={jersey.workspaceName}
-                onChange={onChangeJerseyNumber}
+                noWorkspace={jersey.noWorkspace}
+                onChange={(number) => {
+                  const errorKey = onChangeJerseyNumber?.(number);
+                  if (errorKey) toast.error(t(errorKey, { number }));
+                }}
               />
             )}
           </Stack>
