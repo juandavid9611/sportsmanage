@@ -148,7 +148,7 @@ class OrderService:
             lost = [n for n in numbers if not can_claim(held.get(n), user_id)]
             if lost:
                 raise ShopError("jersey_conflict", conflict_message(lost))
-        totals = compute_totals(priced, payload.shipping, payload.discount)
+        totals = compute_totals(priced, payload.shipping)
         # Combos may allow installments and a fixed due date (pretemporada); a normal product keeps the shop default.
         payment_settings = installment_settings([products[l["product_id"]].get("combo") or None for l in lines])
 

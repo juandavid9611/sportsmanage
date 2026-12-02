@@ -17,12 +17,11 @@ export function cartSavings(items) {
   return (items || []).reduce((sum, item) => sum + cents(lineSavings(item)), 0) / 100;
 }
 
-// Resumen del pedido: subtotal a precio normal, descuento (ofertas + descuento del pedido) y total. El total es
-// el mismo que cobra la API: subtotal con descuento - descuento del pedido + envío.
-export function summaryWithSavings({ items, subtotal, discount = 0, shipping = 0 }) {
+// Resumen del pedido: subtotal a precio normal, ahorro de las ofertas y total. No hay descuento a nivel de pedido:
+// el total es el mismo que cobra la API (subtotal con los precios de oferta + envío).
+export function summaryWithSavings({ items, subtotal, shipping = 0 }) {
   const savings = cartSavings(items);
   const fullSubtotal = (cents(subtotal) + cents(savings)) / 100;
-  const totalDiscount = (cents(discount) + cents(savings)) / 100;
-  const total = (cents(fullSubtotal) - cents(totalDiscount) + cents(shipping)) / 100;
-  return { subtotal: fullSubtotal, discount: totalDiscount, total, savings };
+  const total = (cents(fullSubtotal) - cents(savings) + cents(shipping)) / 100;
+  return { subtotal: fullSubtotal, total, savings };
 }

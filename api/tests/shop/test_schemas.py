@@ -92,9 +92,15 @@ class TestOrderSchemas(unittest.TestCase):
                 OrderCreate.model_validate(body)
 
     def test_negative_shipping_discount_and_empty_items(self):
-        for patch in ({"shipping": -1}, {"discount": -1}, {"items": []}):
+        for patch in ({"shipping": -1}, {"items": []}):
             with self.assertRaises(ValidationError):
                 OrderCreate.model_validate({**self.BODY, **patch})
+
+    def test_there_is_no_order_level_discount(self):
+        # A discount sent by the client (an older client sends 0) is ignored, never read: it cannot lower a total.
+        for value in (0, 5, 18005, 1_000_000):
+            o = OrderCreate.model_validate({**self.BODY, "discount": value})
+            self.assertFalse(hasattr(o, "discount"))
 
     def test_update_status_enum(self):
         OrderUpdate.model_validate({"status": "paid"})
