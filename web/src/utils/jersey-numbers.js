@@ -76,8 +76,19 @@ export function orderJerseyNumbers(order) {
   return out;
 }
 
-// POST /orders answered 409 because a jersey number is no longer available (the stock 409 says "Stock").
+// The API starts some 409 details with a stable code ("JERSEY_TAKEN: El número..."); null when there is none.
+export function shopErrorCode(error) {
+  const text = typeof error?.detail === 'string' ? error.detail : error?.message || '';
+  const match = /^([A-Z][A-Z_]+):\s/.exec(text);
+  return match ? match[1] : null;
+}
+
+// POST /orders answered 409 because a jersey number is no longer available.
 export function isJerseyConflict(error) {
-  const text = `${error?.message || ''} ${typeof error?.detail === 'string' ? error.detail : ''}`;
-  return error?.status === 409 && /camiseta/i.test(text);
+  return error?.status === 409 && shopErrorCode(error) === 'JERSEY_TAKEN';
+}
+
+// 409 under a burst of orders (nothing was written): just try again.
+export function isShopBusy(error) {
+  return error?.status === 409 && shopErrorCode(error) === 'SHOP_BUSY';
 }

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 /* eslint-disable import/extensions */
 import {
   jerseyGrid,
+  isShopBusy,
+  shopErrorCode,
   isJerseyNumber,
   jerseyStatusKey,
   setJerseyNumber,
@@ -89,10 +91,15 @@ test('order numbers and the conflict error', () => {
   const order = { items: [{ jerseyNumber: 7 }, { jerseyNumber: 7 }, { jerseyNumber: 0 }, {}] };
   assert.deepEqual(orderJerseyNumbers(order), [7, 0]);
   assert.deepEqual(orderJerseyNumbers(null), []);
-  assert.equal(
-    isJerseyConflict({ status: 409, message: 'El número de camiseta 7 ya no está disponible' }),
-    true
-  );
+  const taken = { status: 409, detail: 'JERSEY_TAKEN: El número de camiseta 7 ya no está disponible' };
+  assert.equal(shopErrorCode(taken), 'JERSEY_TAKEN');
+  assert.equal(isJerseyConflict(taken), true);
+  assert.equal(isShopBusy(taken), false);
+  // the text alone no longer decides: only the marker
+  assert.equal(isJerseyConflict({ status: 409, message: 'El número de camiseta 7' }), false);
   assert.equal(isJerseyConflict({ status: 409, message: 'Stock insuficiente' }), false);
-  assert.equal(isJerseyConflict({ status: 400, message: 'número de camiseta' }), false);
+  assert.equal(isJerseyConflict({ ...taken, status: 400 }), false);
+  const busy = { status: 409, message: 'SHOP_BUSY: Hay mucha demanda en este momento' };
+  assert.equal(isShopBusy(busy), true);
+  assert.equal(shopErrorCode({ status: 409, detail: 'Stock insuficiente: otro pedido' }), null);
 });

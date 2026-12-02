@@ -14,6 +14,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { jerseyGrid, isJerseyNumber, jerseyStatusKey } from 'src/utils/jersey-numbers';
 
+import { refreshJerseyNumbers } from 'src/actions/jersey-numbers';
+
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
@@ -91,7 +93,18 @@ function JerseyNumberDialog({ value, board, loading, error, workspaceName, onClo
             <Label color="default">{t('label_jersey_legend_blocked')}</Label>
           </Stack>
 
-          {error && <Alert severity="error">{t('label_jersey_numbers_load_error')}</Alert>}
+          {error && (
+            <Alert
+              severity="error"
+              action={
+                <Button color="inherit" size="small" onClick={() => refreshJerseyNumbers()}>
+                  {t('label_jersey_numbers_retry')}
+                </Button>
+              }
+            >
+              {t('label_jersey_numbers_load_error')}
+            </Alert>
+          )}
 
           {loading && !board ? (
             <Box sx={{ py: 5, display: 'flex', justifyContent: 'center' }}>

@@ -8,7 +8,12 @@ import Button from '@mui/material/Button';
 import Grid from '@mui/material/Unstable_Grid2';
 import LoadingButton from '@mui/lab/LoadingButton';
 
-import { isJerseyConflict, cartJerseyProblems, orderJerseyNumbers } from 'src/utils/jersey-numbers';
+import {
+  isShopBusy,
+  isJerseyConflict,
+  cartJerseyProblems,
+  orderJerseyNumbers,
+} from 'src/utils/jersey-numbers';
 
 import { createOrder } from 'src/actions/order';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -149,6 +154,11 @@ export function CheckoutPayment() {
         toast.error(t('label_order_error_jersey'));
         refreshJerseyNumbers();
         checkout.onGotoStep(0);
+        return;
+      }
+      if (isShopBusy(error)) {
+        // Many orders at the same moment: nothing was written, the buyer just tries again.
+        toast.error(t('label_order_error_busy'));
         return;
       }
       toast.error(t(getOrderErrorKey(error)));
