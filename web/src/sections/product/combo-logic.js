@@ -8,8 +8,8 @@
 // en cada ítem `products: [{ id, name, sizes, colors, personalization, coverUrl }]` (`colors` = manga corta /
 // larga en esta tienda). Al comprar, por ítem se envía { productId?, size?, color?, name? }: el producto si hay
 // varios, la talla si el producto tiene tallas, y el nombre si el producto lo lleva (`personalization`, p. ej. el
-// uniforme). El número del uniforme es el número de camiseta de la línea (`jerseyNumber`, se elige en el carrito,
-// src/utils/jersey-numbers.js): la API lo imprime en el uniforme. La API valida lo mismo (services/combo_rules.py).
+// uniforme). El número del uniforme es el número de camiseta de la línea (`jerseyNumber`, se elige en la página
+// del combo y se puede cambiar en el carrito, src/utils/jersey-numbers.js): la API lo imprime en el uniforme. La API valida lo mismo (services/combo_rules.py).
 // Los textos se devuelven como llaves i18n (`label_combo_*`).
 
 export const MAX_COMBO_ITEMS = 20;
@@ -311,8 +311,10 @@ export function orderComboSummary(orderItem) {
 }
 
 // Cada combo es su propia línea del carrito (cantidad 1): la clave une producto y selecciones.
-export function comboLineId(productId, selections) {
-  return `${productId}::${JSON.stringify(sortKeys(selections || {}))}`;
+// With the jersey number chosen on the combo page, two combos that differ only in the number are two lines.
+export function comboLineId(productId, selections, jerseyNumber) {
+  const id = `${productId}::${JSON.stringify(sortKeys(selections || {}))}`;
+  return Number.isInteger(jerseyNumber) ? `${id}#${jerseyNumber}` : id;
 }
 
 function sortKeys(value) {

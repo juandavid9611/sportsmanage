@@ -7,10 +7,14 @@ import {
   isShopBusy,
   shopErrorCode,
   isJerseyNumber,
+  jerseyChoiceFor,
   jerseyStatusKey,
   setJerseyNumber,
+  withJerseyNumber,
   isJerseyConflict,
+  jerseyNumberError,
   needsJerseyNumber,
+  chooseJerseyNumber,
   cartJerseyProblems,
   isSelectableStatus,
   orderJerseyNumbers,
@@ -85,6 +89,46 @@ test('cart: a number someone else got meanwhile is blocked', () => {
   assert.deepEqual(cartJerseyProblems(chosen, board({ 9: 'reserved' })).blocked, ['full::a']);
   assert.equal(cartJerseyProblems(chosen, board({ 7: 'mine' })).ok, true);
   assert.equal(cartJerseyProblems(chosen, null).ok, true); // board not loaded: the server decides
+});
+
+test('combo page: the number is required and must be available', () => {
+  assert.equal(jerseyNumberError(null, board()), 'label_combo_jersey_required');
+  assert.equal(jerseyNumberError(undefined, null), 'label_combo_jersey_required');
+  assert.equal(jerseyNumberError(7, board({ 7: 'taken' })), 'label_jersey_number_unavailable');
+  assert.equal(jerseyNumberError(9, board({ 9: 'reserved' })), 'label_jersey_number_unavailable');
+  assert.equal(jerseyNumberError(10, board({ 10: 'mine' })), null);
+  assert.equal(jerseyNumberError(0, board()), null);
+  assert.equal(jerseyNumberError(7, null), null); // board not loaded: the server decides
+});
+
+test('combo page: blocked numbers cannot be selected', () => {
+  const empty = { number: null, workspaceId: 'male' };
+  const b = board({ 7: 'taken', 9: 'reserved', 10: 'mine' });
+  assert.deepEqual(chooseJerseyNumber(empty, b, 7, 'male'), empty);
+  assert.deepEqual(chooseJerseyNumber(empty, b, 9, 'male'), empty);
+  assert.deepEqual(chooseJerseyNumber(empty, null, 3, 'male'), empty); // nothing known yet
+  assert.deepEqual(chooseJerseyNumber(empty, b, 100, 'male'), empty);
+  assert.deepEqual(chooseJerseyNumber(empty, b, 10, 'male'), { number: 10, workspaceId: 'male' });
+  assert.deepEqual(chooseJerseyNumber(empty, b, 0, 'male'), { number: 0, workspaceId: 'male' });
+});
+
+test('combo page: the number is cleared when the category changes', () => {
+  const choice = { number: 7, workspaceId: 'male' };
+  assert.equal(jerseyChoiceFor(choice, 'male'), choice);
+  assert.deepEqual(jerseyChoiceFor(choice, 'master'), { number: null, workspaceId: 'master' });
+  assert.deepEqual(jerseyChoiceFor(null, 'male'), { number: null, workspaceId: 'male' });
+});
+
+test('combo page: the number goes into the cart line, which the cart then validates', () => {
+  const line = { id: 'full', lineId: 'full::x', quantity: 1 };
+  const withNumber = withJerseyNumber(line, { number: 7, workspaceId: 'male' });
+  assert.equal(withNumber.jerseyNumber, 7);
+  assert.equal('jerseyNumber' in withJerseyNumber(line, { number: null }), false);
+  assert.equal(cartJerseyProblems([withNumber], board()).ok, true);
+  // taken between the combo page and the cart: flagged, "Generar orden" blocked
+  assert.deepEqual(cartJerseyProblems([withNumber], board({ 7: 'taken' })).blocked, ['full::x']);
+  // an old line without a number can still be fixed in the cart
+  assert.equal(setJerseyNumber([line], 'full::x', 3)[0].jerseyNumber, 3);
 });
 
 test('order numbers and the conflict error', () => {

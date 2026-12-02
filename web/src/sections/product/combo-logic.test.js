@@ -185,6 +185,10 @@ test('cart: each combo is its own line; order lines carry the selections', () =>
   const b = { uniforme: { name: 'Dani', number: 10 } };
   assert.equal(comboLineId('full', a), comboLineId('full', b));
   assert.notEqual(comboLineId('full', a), comboLineId('full', { uniforme: { number: 7 } }));
+  // the jersey number chosen on the combo page: same choices, another number = another line
+  assert.notEqual(comboLineId('full', a, 7), comboLineId('full', a, 9));
+  assert.equal(comboLineId('full', a, 7), comboLineId('full', b, 7));
+  assert.equal(comboLineId('full', a, null), comboLineId('full', a));
   const comboItem = { id: 'full', lineId: 'full::x', quantity: 1, comboSelections: a };
   assert.equal(cartKey(comboItem), 'full::x');
   assert.equal(cartKey({ id: 'gorra' }), 'gorra');
