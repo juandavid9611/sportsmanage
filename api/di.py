@@ -235,6 +235,12 @@ def get_order_service() -> OrderService:
         s3=S3Adapter(),
     )
 
+
+def get_jersey_number_service():
+    from repositories.jersey_claims_ddb import JerseyClaimRepo
+    from services.jersey_number_service import JerseyNumberService
+    return JerseyNumberService(JerseyClaimRepo(), get_membership_service())
+
 def get_bulk_user_status_service():
     from services.bulk_user_status_service import BulkUserStatusService
     return BulkUserStatusService(get_user_service(), get_membership_service())

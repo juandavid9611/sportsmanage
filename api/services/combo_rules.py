@@ -184,10 +184,14 @@ def wire_combo(stored: Optional[dict], lookup: Callable[[str], Optional[dict]],
 
 
 def validate_selections(combo: dict, selections: Any, lookup: Callable[[str], Optional[dict]],
-                        combo_name: str) -> list[dict]:
+                        combo_name: str, jersey_number: Optional[int] = None) -> list[dict]:
     """Check what the buyer chose against the combo and its products; return what the order item stores:
     `[{item_key, item_name, product_id, product_name, values: [{field_key, label, value}]}]` in combo order
-    (an item with nothing to choose, e.g. the registration, has no values)."""
+    (an item with nothing to choose, e.g. the registration, has no values).
+
+    `jersey_number` (the line's validated shirt number, core/jersey_numbers.py) is the number printed on a
+    personalized product: when the item does not send one it is used, and a different one is refused, so the
+    uniform never carries another number than the one the player holds."""
     where = f"Combo {combo_name}"
     if selections is None:
         selections = {}
@@ -246,10 +250,14 @@ def validate_selections(combo: dict, selections: Any, lookup: Callable[[str], Op
         if product.get("personalization"):
             name = _text(name, f"{label} – nombre", PRINT_NAME_MAX)
             if number is None or (isinstance(number, str) and not number.strip()):
-                raise ComboError(f"{label} – número: es obligatorio")
+                if jersey_number is None:
+                    raise ComboError(f"{label} – número: es obligatorio")
+                number = jersey_number
             number = _int(number, f"{label} – número")
             if not PRINT_NUMBER_MIN <= number <= PRINT_NUMBER_MAX:
                 raise ComboError(f"{label} – número: debe estar entre {PRINT_NUMBER_MIN} y {PRINT_NUMBER_MAX}")
+            if jersey_number is not None and number != jersey_number:
+                raise ComboError(f"{label} – número: debe ser el número de camiseta elegido ({jersey_number})")
             values += [{"field_key": "name", "label": "Nombre", "value": name},
                        {"field_key": "number", "label": "Número", "value": number}]
         elif name not in (None, "") or number not in (None, ""):

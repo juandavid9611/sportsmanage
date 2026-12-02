@@ -13,8 +13,10 @@ def batch_get_items(
     chunk_size: int = BATCH_GET_LIMIT,
     max_retries: int = 6,
     sleep: Callable[[float], None] = time.sleep,
+    consistent_read: bool = False,
 ) -> list[dict[str, Any]]:
-    """Fetch `keys` via `batch_get(RequestItems)` in chunks, retrying UnprocessedKeys with backoff."""
+    """Fetch `keys` via `batch_get(RequestItems)` in chunks, retrying UnprocessedKeys with backoff
+    (`consistent_read` asks for strongly consistent reads)."""
     unique: list[dict[str, Any]] = []
     seen = set()
     for key in keys:
@@ -25,7 +27,8 @@ def batch_get_items(
 
     items: list[dict[str, Any]] = []
     for start in range(0, len(unique), chunk_size):
-        pending = {table_name: {"Keys": unique[start:start + chunk_size]}}
+        pending = {table_name: {"Keys": unique[start:start + chunk_size],
+                                **({"ConsistentRead": True} if consistent_read else {})}}
         attempt = 0
         while pending:
             resp = batch_get(pending)

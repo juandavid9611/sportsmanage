@@ -323,7 +323,7 @@ def body(items):
 
 
 def combo_line(**kw):
-    return {"productId": "full", "quantity": 1, "comboSelections": full_selections(), **kw}
+    return {"productId": "full", "quantity": 1, "comboSelections": full_selections(), "jerseyNumber": 10, **kw}
 
 
 class TestOrderWithCombos(unittest.TestCase):
@@ -347,8 +347,11 @@ class TestOrderWithCombos(unittest.TestCase):
         svc, repo, _ = make()
         second = full_selections(uniforme={"size": "S", "color": "Manga corta", "name": "Ana", "number": 7},
                                  chaqueta_saco={"productId": "chaq", "size": "XL"})
-        order = svc.create_order(body([combo_line(), combo_line(comboSelections=second)]), "acc", "sub-1")
+        order = svc.create_order(body([combo_line(), combo_line(comboSelections=second, jerseyNumber=7)]),
+                                 "acc", "sub-1")
         self.assertEqual(order.total_quantity, 2)
+        self.assertEqual([i.jersey_number for i in order.items], [10, 7])
+        self.assertEqual(repo.jersey[0], {"workspace_id": "w1", "user_id": "sub-1", "numbers": [7, 10]})
         self.assertEqual(repo.created[0][1], {"full": 2})
         self.assertEqual(order.items[1].combo[3].product_name, "Chaqueta")
 
@@ -387,10 +390,77 @@ class TestOrderWithCombos(unittest.TestCase):
         self.assertNotEqual(pr.created[0].dueDate, "2020-01-01T23:59:59")
 
     def test_normal_orders_are_unchanged(self):
-        svc, _, pr = make()
+        svc, repo, pr = make()
         order = svc.create_order(body([{"productId": "chaq", "quantity": 2, "size": "M"}]), "acc", "sub-1")
         self.assertIsNone(order.items[0].combo)
+        self.assertIsNone(order.items[0].jersey_number)
         self.assertFalse(pr.created[0].allowInstallments)
+        self.assertEqual(repo.jersey, [None])  # no claim for an order without combos
+
+
+class TestJerseyNumberOnOrderLines(unittest.TestCase):
+    """Validation of the line's number before anything is written (the claims themselves: test_jersey_claims)."""
+
+    def test_a_combo_without_a_number_is_refused(self):
+        svc, repo, pr = make()
+        line = combo_line()
+        del line["jerseyNumber"]
+        with self.assertRaises(ShopError) as cm:
+            svc.create_order(body([line]), "acc", "sub-1")
+        self.assertEqual(cm.exception.kind, "invalid")
+        self.assertIn("número de camiseta", cm.exception.message)
+        self.assertEqual((repo.created, pr.created), ([], []))
+
+    def test_a_number_on_a_simple_product_is_refused(self):
+        svc, repo, _ = make()
+        with self.assertRaises(ShopError) as cm:
+            svc.create_order(body([{"productId": "chaq", "quantity": 1, "size": "M", "jerseyNumber": 7}]),
+                             "acc", "sub-1")
+        self.assertEqual(cm.exception.kind, "invalid")
+        self.assertEqual(repo.created, [])
+
+    def test_bounds_and_types(self):
+        for ok in (0, 99):
+            with self.subTest(ok=ok):
+                svc, *_ = make()
+                selections = full_selections(uniforme={"size": "M", "color": "Manga larga", "name": "Dani"})
+                order = svc.create_order(body([combo_line(jerseyNumber=ok, comboSelections=selections)]),
+                                         "acc", "sub-1")
+                self.assertEqual(order.items[0].jersey_number, ok)
+        for bad in (-1, 100, 3.5, 7.0, "7", True, False, [7], {"n": 7}):
+            with self.subTest(bad=bad):
+                svc, repo, _ = make()
+                with self.assertRaises(ShopError) as cm:
+                    svc.create_order(body([combo_line(jerseyNumber=bad)]), "acc", "sub-1")
+                self.assertEqual(cm.exception.kind, "invalid")
+                self.assertEqual(repo.created, [])
+
+    def test_the_uniform_takes_the_jersey_number_and_refuses_another(self):
+        svc, _, _ = make()
+        selections = full_selections(uniforme={"size": "M", "color": "Manga larga", "name": "Dani"})
+        order = svc.create_order(body([combo_line(jerseyNumber=23, comboSelections=selections)]), "acc", "sub-1")
+        self.assertEqual({v.field_key: v.value for v in order.items[0].combo[1].values}["number"], 23)
+        with self.assertRaises(ShopError) as cm:
+            svc.create_order(body([combo_line(jerseyNumber=23)]), "acc", "sub-1")  # the uniform says 10
+        self.assertIn("número de camiseta", cm.exception.message)
+
+    def test_a_buyer_who_is_not_an_active_member_of_the_workspace_is_refused(self):
+        svc, repo, _ = make()
+        with self.assertRaises(ShopError) as cm:
+            svc.create_order(OrderCreate.model_validate({**BODY, "workspaceId": "w2", "items": [combo_line()]}),
+                             "acc", "sub-1")
+        self.assertEqual(cm.exception.kind, "forbidden")
+        self.assertEqual(repo.created, [])
+
+    def test_a_number_held_by_someone_else_is_refused_before_spending_an_order_code(self):
+        svc, repo, _ = make()
+        repo.jersey_held = {10: {"owner_user_ids": ["other"], "state": "taken", "order_ids": {"o9"}}}
+        repo.new_order_number = lambda account_id: self.fail("no order code for a refused number")
+        with self.assertRaises(ShopError) as cm:
+            svc.create_order(body([combo_line()]), "acc", "sub-1")
+        self.assertEqual(cm.exception.kind, "jersey_conflict")
+        self.assertIn("10", cm.exception.message)
+        self.assertEqual(repo.created, [])
 
 
 if __name__ == "__main__":

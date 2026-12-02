@@ -128,9 +128,9 @@ test('buyer: what each item asks for, and preselection of the only option', () =
     'chaqueta_saco.product',
     'uniforme.color',
     'uniforme.name',
-    'uniforme.number',
     'uniforme.size',
-  ]);
+  ]); // no uniform number: the jersey number of the cart line is printed
+  assert.equal('number' in empty.uniforme, false);
 });
 
 test('buyer: changing the product keeps the size only when it exists in the new one', () => {
@@ -144,8 +144,8 @@ test('buyer: changing the product keeps the size only when it exists in the new 
 test('buyer: validation like the API, payload and summary', () => {
   const filled = {
     ...emptySelections(FULL),
-    uniforme: { productId: 'unif', size: 'M', color: 'Manga larga', name: ' Dani ', number: '10' },
-    chaqueta_saco: { productId: 'saco', size: 'L', name: '', number: '' },
+    uniforme: { productId: 'unif', size: 'M', color: 'Manga larga', name: ' Dani ' },
+    chaqueta_saco: { productId: 'saco', size: 'L', name: '' },
   };
   assert.deepEqual(selectionErrors(FULL, filled), {});
   const bad = (uniforme) => selectionErrors(FULL, { ...filled, uniforme });
@@ -153,18 +153,10 @@ test('buyer: validation like the API, payload and summary', () => {
     bad({ ...filled.uniforme, name: 'X'.repeat(16) })['uniforme.name'],
     'label_combo_field_too_long'
   );
-  assert.equal(
-    bad({ ...filled.uniforme, number: '100' })['uniforme.number'],
-    'label_combo_field_range'
-  );
-  assert.equal(
-    bad({ ...filled.uniforme, number: '7.5' })['uniforme.number'],
-    'label_combo_field_range'
-  );
 
   const payload = selectionsPayload(FULL, filled);
   assert.deepEqual(payload, {
-    uniforme: { size: 'M', color: 'Manga larga', name: 'Dani', number: 10 },
+    uniforme: { size: 'M', color: 'Manga larga', name: 'Dani' },
     medias: { size: 'Única' },
     chaqueta_saco: { productId: 'saco', size: 'L' },
   });
@@ -184,7 +176,7 @@ test('buyer: validation like the API, payload and summary', () => {
   );
   assert.deepEqual(
     summary[1].values.map((v) => v.value),
-    ['M', 'Manga larga', 'Dani', 10]
+    ['M', 'Manga larga', 'Dani']
   );
 });
 
@@ -196,11 +188,15 @@ test('cart: each combo is its own line; order lines carry the selections', () =>
   const comboItem = { id: 'full', lineId: 'full::x', quantity: 1, comboSelections: a };
   assert.equal(cartKey(comboItem), 'full::x');
   assert.equal(cartKey({ id: 'gorra' }), 'gorra');
-  assert.deepEqual(orderLine({ ...comboItem, quantity: 3 }), {
+  // a cart saved before the jersey numbers: the old uniform number is dropped, the line's number is sent
+  assert.deepEqual(orderLine({ ...comboItem, quantity: 3, jerseyNumber: 0 }), {
     productId: 'full',
     quantity: 1,
-    comboSelections: a,
+    comboSelections: { uniforme: { name: 'Dani' } },
+    jerseyNumber: 0,
   });
+  assert.equal('jerseyNumber' in orderLine(comboItem), false); // none chosen: the API refuses it
+  assert.equal('jerseyNumber' in orderLine({ id: 'gorra', quantity: 1, jerseyNumber: 7 }), false);
   assert.deepEqual(orderLine({ id: 'gorra', quantity: 2, colors: ['Local'], size: 'M' }), {
     productId: 'gorra',
     quantity: 2,
@@ -232,6 +228,22 @@ test('order: stored combo choices render like the cart summary', () => {
     values: [{ fieldKey: 'size', label: 'Talla', value: 'L' }],
   });
   assert.deepEqual(orderComboSummary({}), []);
+  // with a jersey number on the line the uniform's printed number is shown once, apart
+  const uniform = {
+    itemName: 'Uniforme',
+    values: [
+      { fieldKey: 'name', label: 'Nombre', value: 'Dani' },
+      { fieldKey: 'number', label: 'Número', value: 7 },
+    ],
+  };
+  assert.deepEqual(
+    orderComboSummary({ combo: [uniform], jerseyNumber: 7 })[0].values.map((v) => v.fieldKey),
+    ['name']
+  );
+  assert.deepEqual(
+    orderComboSummary({ combo: [uniform] })[0].values.map((v) => v.fieldKey),
+    ['name', 'number']
+  ); // an order from before the jersey numbers keeps its number
 });
 
 test('shop: only published products (drafts stay in Productos)', () => {

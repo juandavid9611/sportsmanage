@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import { getStorage, useLocalStorage } from 'src/hooks/use-local-storage';
 
+import { setJerseyNumber } from 'src/utils/jersey-numbers';
+
 import { PRODUCT_CHECKOUT_STEPS } from 'src/_mock/_product';
 
 import { SplashScreen } from 'src/components/loading-screen';
@@ -98,7 +100,7 @@ function Container({ children }) {
   );
 
   // Lines are keyed by cartKey: a normal product by its id (repeated adds add quantity), a combo
-  // by its lineId (each combo has its own sizes, name and number, quantity 1).
+  // by its lineId (each combo has its own sizes, name and jersey number, quantity 1).
   const onAddToCart = useCallback(
     (newItem) => {
       const key = cartKey(newItem);
@@ -139,6 +141,14 @@ function Container({ children }) {
       const updatedItems = state.items.filter((item) => cartKey(item) !== itemId);
 
       setField('items', updatedItems);
+    },
+    [setField, state.items]
+  );
+
+  // The shirt number of a combo line (the API checks it again when the order is created).
+  const onSetJerseyNumber = useCallback(
+    (itemId, number) => {
+      setField('items', setJerseyNumber(state.items, itemId, number));
     },
     [setField, state.items]
   );
@@ -207,6 +217,7 @@ function Container({ children }) {
       //
       onAddToCart,
       onDeleteCart,
+      onSetJerseyNumber,
       //
       onIncreaseQuantity,
       onDecreaseQuantity,
@@ -234,6 +245,7 @@ function Container({ children }) {
       initialStep,
       onAddToCart,
       onDeleteCart,
+      onSetJerseyNumber,
       onApplyShipping,
       onCreateBilling,
       onDecreaseQuantity,

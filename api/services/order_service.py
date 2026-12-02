@@ -3,7 +3,10 @@ import uuid
 from decimal import Decimal
 from typing import List, Optional
 from datetime import datetime, timedelta, timezone
-from repositories.order_repo_ddb import OrderRepo, StatusConflictError, StockConflictError
+from core.jersey_numbers import JerseyNumberError, can_claim, conflict_message, parse_number
+from repositories.order_repo_ddb import (
+    MAX_TRANSACTION_ITEMS, BusyError, JerseyConflictError, OrderRepo, StatusConflictError, StockConflictError,
+)
 from repositories.product_repo_ddb import ProductRepo
 from repositories.s3_adapter import S3Adapter
 from services.membership_service import MembershipService
@@ -20,6 +23,7 @@ from api.schemas.payments import BulkPutPaymentRequest
 logger = logging.getLogger(__name__)
 
 PAYMENT_DUE_DAYS_DEFAULT = 7
+BUSY_MESSAGE = "Hay mucha demanda en este momento, intenta de nuevo"
 
 
 ORDER_EVENT_TITLES = {
@@ -117,7 +121,8 @@ class OrderService:
     def create_order(
         self, payload: OrderCreate, account_id: str, user_id: str, token_email: Optional[str] = None
     ) -> Order:
-        if payload.workspace_id not in self.membership_svc.get_user_workspaces(user_id, account_id):
+        # Only an ACTIVE member of the workspace buys there (it decides which jersey numbers are blocked).
+        if not self.membership_svc.is_active_member(user_id, account_id, payload.workspace_id):
             raise ShopError("forbidden", "No tienes acceso a este workspace")
 
         lines = [l.model_dump() for l in payload.items]
@@ -133,6 +138,16 @@ class OrderService:
                 raise ShopError("out_of_stock", f"Stock insuficiente para {products[pid]['name']}")
 
         order_items, priced = self._build_items(lines, products, account_id)
+        numbers = sorted({i["jersey_number"] for i in order_items if "jersey_number" in i})
+        if 1 + len(quantities) + len(numbers) > MAX_TRANSACTION_ITEMS:
+            raise ShopError("invalid", "La orden tiene demasiados productos y números; divídela en dos")
+        if numbers:
+            # Early answer for a number already held by someone else (no order code spent). Only a courtesy: the
+            # conditional claim in the create transaction below is what prevents two buyers from both getting it.
+            held = self.repo.jersey_claims(account_id, payload.workspace_id, numbers)
+            lost = [n for n in numbers if not can_claim(held.get(n), user_id)]
+            if lost:
+                raise ShopError("jersey_conflict", conflict_message(lost))
         totals = compute_totals(priced, payload.shipping, payload.discount)
         # Combos may allow installments and a fixed due date (pretemporada); a normal product keeps the shop default.
         payment_settings = installment_settings([products[l["product_id"]].get("combo") or None for l in lines])
@@ -172,10 +187,16 @@ class OrderService:
             "provider_check": None,
             "delivery_check": None,
         }
+        # The jersey claims are written in the same transaction as the order and the stock: all or nothing.
+        jersey = {"workspace_id": payload.workspace_id, "user_id": user_id, "numbers": numbers} if numbers else None
         try:
-            self.repo.create_with_stock(item, account_id, dict(quantities))
+            self.repo.create_with_stock(item, account_id, dict(quantities), jersey)
+        except JerseyConflictError as exc:
+            raise ShopError("jersey_conflict", conflict_message(exc.numbers))
         except StockConflictError:
             raise ShopError("out_of_stock", "Stock insuficiente: otro pedido se llevo las ultimas unidades")
+        except BusyError:
+            raise ShopError("busy", BUSY_MESSAGE)
 
         try:
             payment_request_id = self._create_payment_request_for_order(item, account_id, payment_settings)
@@ -218,7 +239,8 @@ class OrderService:
         for line in lines:
             p = products[line["product_id"]]
             color, size = line.get("color"), line.get("size")
-            combo = self._combo_line(p, line, lookup)
+            jersey_number = self._jersey_number(p, line)
+            combo = self._combo_line(p, line, lookup, jersey_number)
             if p.get("colors") and color not in p["colors"]:
                 raise ShopError("invalid", f"Color invalido para {p['name']}")
             if p.get("sizes") and size not in p["sizes"]:
@@ -238,12 +260,28 @@ class OrderService:
                 "colors": [color] if color else [],
                 "size": size or "",
                 **({"combo": combo} if combo is not None else {}),
+                **({"jersey_number": jersey_number} if jersey_number is not None else {}),
             })
             priced.append((unit, line["quantity"]))
         return order_items, priced
 
     @staticmethod
-    def _combo_line(product: dict, line: dict, lookup):
+    def _jersey_number(product: dict, line: dict) -> Optional[int]:
+        """The shirt number of a combo line (required, 0..99); a normal product never takes one."""
+        raw = line.get("jersey_number")
+        if not product.get("combo"):
+            if raw is not None:
+                raise ShopError("invalid", f"{product['name']} no lleva número de camiseta")
+            return None
+        if raw is None:
+            raise ShopError("invalid", f"Combo {product['name']}: elige tu número de camiseta")
+        try:
+            return parse_number(raw)
+        except JerseyNumberError as exc:
+            raise ShopError("invalid", f"Combo {product['name']}: {exc}") from None
+
+    @staticmethod
+    def _combo_line(product: dict, line: dict, lookup, jersey_number: Optional[int] = None):
         """What the buyer chose for a combo (validated against its products), None for a normal product. A combo
         line is one combo: each one carries its own sizes, name and number, so buying two means two lines."""
         selections = line.get("combo_selections")
@@ -255,7 +293,7 @@ class OrderService:
         if int(line["quantity"]) != 1:
             raise ShopError("invalid", f"Cada combo {product['name']} se compra por separado (cantidad 1)")
         try:
-            return validate_selections(combo, selections, lookup, product["name"])
+            return validate_selections(combo, selections, lookup, product["name"], jersey_number)
         except ComboError as exc:
             raise ShopError("invalid", str(exc)) from None
 
@@ -289,10 +327,23 @@ class OrderService:
             meta["reason"] = reason
         event = build_event("order_status_changed", title=f"Orden: {new}", meta=meta)
         restock = self._restock_map(order, account_id) if new in RESTOCK_STATUSES else None
+        # A cancelled or refunded order gives its jersey numbers back, in the same transaction as the status.
+        release = self._jersey_release(order) if new in RESTOCK_STATUSES else None
         try:
-            self.repo.transition_status(order["id"], account_id, old, new, event, restock)
+            self.repo.transition_status(order["id"], account_id, old, new, event, restock, release=release)
         except StatusConflictError:
             raise ShopError("conflict", "La orden cambio de estado; recarga e intenta de nuevo")
+        except BusyError:
+            raise ShopError("busy", BUSY_MESSAGE)
+
+    @staticmethod
+    def _jersey_release(order: dict) -> Optional[dict]:
+        """The numbers this order holds (its combo lines; an order from before the numbers holds none)."""
+        numbers = sorted({int(i["jersey_number"]) for i in (order.get("items") or [])
+                          if i.get("jersey_number") is not None})
+        if not numbers or not order.get("workspace_id"):
+            return None
+        return {"workspace_id": order["workspace_id"], "numbers": numbers}
 
     def update_order(self, order_id: str, account_id: str, payload: OrderUpdate) -> Optional[Order]:
         existing = self.repo.get_by_id(order_id, account_id)

@@ -52,6 +52,7 @@ class OrderItem(CamelModel):
     colors: List[str]
     size: str
     combo: Optional[List[ComboSelectionOut]] = None  # only for combo products
+    jersey_number: Optional[int] = None  # combo lines of orders created since the jersey numbers (0..99)
 
 
 class OrderEvent(CamelModel):
@@ -122,6 +123,9 @@ class OrderLineIn(CamelModel):
     # Combos only: {item_key: {productId?, size?, color?, name?, number?}} (which product when the item offers several,
     # its size, and the name and number printed on a personalized product such as the uniform).
     combo_selections: Optional[Dict[str, Dict[str, Any]]] = None
+    # Combos only, required there: the shirt number 0..99 the buyer plays with (unique per workspace). Typed Any on
+    # purpose: core/jersey_numbers.parse_number refuses "7", 7.0 and true with a clear message (no coercion).
+    jersey_number: Optional[Any] = None
 
 
 class CustomerIn(CamelModel):
