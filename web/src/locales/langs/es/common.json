@@ -2644,5 +2644,6 @@
   "label_jersey_cart_missing": "Elige el número de camiseta de cada combo (categoría {{category}}).",
   "label_jersey_cart_blocked": "Uno de tus números ya no está disponible. Elige otro para continuar.",
   "label_order_error_jersey": "Otro jugador acaba de tomar uno de tus números de camiseta. Elige otro número en el carrito.",
-  "label_combo_number_in_cart": "El número de camiseta se elige en el carrito"
+  "label_combo_jersey_required": "Elige tu número de camiseta",
+  "label_jersey_number_unavailable": "Ese número ya no está disponible en tu categoría: elige otro."
 }

@@ -17,6 +17,15 @@ import { useRouter } from 'src/routes/hooks';
 import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
+import {
+  jerseyChoiceFor,
+  withJerseyNumber,
+  jerseyNumberError,
+  chooseJerseyNumber,
+} from 'src/utils/jersey-numbers';
+
+import { useWorkspace } from 'src/workspace/workspace-provider';
+import { useGetJerseyNumbers } from 'src/actions/jersey-numbers';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -80,6 +89,27 @@ export function ProductDetailsSummary({
   const [showComboErrors, setShowComboErrors] = useState(false);
   const comboErrors = combo ? selectionErrors(combo, selections) : {};
 
+  // The combo's jersey number, chosen here in the category the player is shopping in (the active workspace);
+  // one chosen in another category is cleared. The cart can still change it and the API checks it again.
+  const { selectedWorkspace } = useWorkspace();
+  const workspaceId = selectedWorkspace?.id ?? null;
+  const { jerseyNumbers, jerseyNumbersLoading, jerseyNumbersError } = useGetJerseyNumbers(
+    combo ? workspaceId : null
+  );
+  const [jerseyChoice, setJerseyChoice] = useState(() => jerseyChoiceFor(null, workspaceId));
+  const currentChoice = jerseyChoiceFor(jerseyChoice, workspaceId);
+  const jerseyErrorKey = combo ? jerseyNumberError(currentChoice.number, jerseyNumbers) : null;
+  const jersey = combo && {
+    number: currentChoice.number,
+    board: jerseyNumbers,
+    loading: jerseyNumbersLoading,
+    error: jerseyNumbersError,
+    workspaceName: selectedWorkspace?.name,
+    errorKey: jerseyErrorKey,
+    onChange: (number) =>
+      setJerseyChoice(chooseJerseyNumber(currentChoice, jerseyNumbers, number, workspaceId)),
+  };
+
   const existProduct = !!items?.length && items.map((item) => item.id).includes(id);
 
   const inCart = (items || []).filter((item) => item.id === id);
@@ -110,6 +140,7 @@ export function ProductDetailsSummary({
     if (product) {
       reset(defaultValues);
       setSelections(emptySelections(isCombo(product) ? product.combo : null));
+      setJerseyChoice(jerseyChoiceFor(null, workspaceId));
       setShowComboErrors(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,22 +148,25 @@ export function ProductDetailsSummary({
 
   // Combo line for the cart, or null when something is missing (errors are then shown).
   const buildComboLine = (data) => {
-    if (Object.keys(comboErrors).length) {
+    if (Object.keys(comboErrors).length || jerseyErrorKey) {
       setShowComboErrors(true);
-      toast.error(t('label_combo_fill_all'));
+      toast.error(t(Object.keys(comboErrors).length ? 'label_combo_fill_all' : jerseyErrorKey));
       return null;
     }
     const payload = selectionsPayload(combo, selections);
-    return {
-      ...data,
-      quantity: 1,
-      colors: [],
-      size: '',
-      subtotal: data.price,
-      lineId: comboLineId(id, payload),
-      comboSelections: payload,
-      comboSummary: selectionSummary(combo, payload),
-    };
+    return withJerseyNumber(
+      {
+        ...data,
+        quantity: 1,
+        colors: [],
+        size: '',
+        subtotal: data.price,
+        lineId: comboLineId(id, payload, currentChoice.number),
+        comboSelections: payload,
+        comboSummary: selectionSummary(combo, payload),
+      },
+      currentChoice
+    );
   };
 
   const onSubmit = handleSubmit(async (data) => {
@@ -170,6 +204,7 @@ export function ProductDetailsSummary({
       onAddCart?.(line);
       toast.success(t('label_combo_added'));
       setSelections(emptySelections(combo));
+      setJerseyChoice(jerseyChoiceFor(null, workspaceId));
       setShowComboErrors(false);
       return;
     }
@@ -183,7 +218,7 @@ export function ProductDetailsSummary({
       console.error(error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onAddCart, values, combo, selections, comboErrors, items]);
+  }, [onAddCart, values, combo, selections, comboErrors, items, jerseyChoice, jerseyNumbers, workspaceId]);
 
   const renderPrice = (
     <Box sx={{ typography: 'h5' }}>
@@ -344,6 +379,7 @@ export function ProductDetailsSummary({
             onChange={setSelections}
             errors={comboErrors}
             showErrors={showComboErrors}
+            jersey={jersey}
           />
         )}
 

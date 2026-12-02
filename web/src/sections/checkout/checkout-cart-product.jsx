@@ -11,12 +11,13 @@ import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
+import { isJerseyNumber } from 'src/utils/jersey-numbers';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
 import { lineSavings } from './checkout-savings';
-import { CheckoutJerseyNumber } from './checkout-jersey-number';
+import { JerseyNumberPicker } from '../product/jersey-number-picker';
 import { ComboSelectionsSummary } from '../product/product-combo-form';
 import { IncrementerButton } from '../product/components/incrementer-button';
 
@@ -75,9 +76,12 @@ export function CheckoutCartProduct({
             )}
 
             {!!row.lineId && jersey && (
-              <CheckoutJerseyNumber
+              <JerseyNumberPicker
                 value={row.jerseyNumber}
                 blocked={jersey.blocked}
+                errorText={
+                  isJerseyNumber(row.jerseyNumber) ? null : t('label_combo_jersey_required')
+                }
                 board={jersey.board}
                 loading={jersey.loading}
                 error={jersey.error}

@@ -20,17 +20,30 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
-// The shirt number of one combo line of the cart: the chosen number (or a call to choose it) and a dialog with
-// the 0..99 grid of the active category. Taken and reserved-for-someone-else numbers are disabled and greyed,
-// the caller's own (held or reserved for them) are highlighted. The API checks the choice again on the order.
+// The shirt number of one combo: the chosen number (or a call to choose it) and a dialog with the 0..99 grid of
+// the active category. Taken and reserved-for-someone-else numbers are disabled and greyed, the caller's own
+// (held or reserved for them) are highlighted. Used on the combo page (before adding to the cart) and on each
+// combo line of the cart (to change it, and to flag a number someone else got meanwhile). The API checks the
+// choice again on the order.
+//
+// `blocked`: the chosen number is no longer available. `errorText`: a form error to show (e.g. not chosen yet).
 
-export function CheckoutJerseyNumber({ value, blocked, board, loading, error, workspaceName, onChange }) {
+export function JerseyNumberPicker({
+  value,
+  blocked,
+  errorText,
+  board,
+  loading,
+  error,
+  workspaceName,
+  onChange,
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const chosen = isJerseyNumber(value);
 
   return (
-    <>
+    <Stack spacing={0.5} alignItems="flex-start">
       <Stack direction="row" alignItems="center" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
         {chosen && (
           <Label color={blocked ? 'error' : 'info'} startIcon={<Iconify icon="mdi:tshirt-crew" />}>
@@ -46,9 +59,9 @@ export function CheckoutJerseyNumber({ value, blocked, board, loading, error, wo
           {chosen ? t('label_jersey_number_change') : t('label_jersey_number_choose')}
         </Button>
       </Stack>
-      {blocked && (
+      {(blocked || errorText) && (
         <Typography variant="caption" sx={{ color: 'error.main' }}>
-          {t('label_jersey_number_blocked', { number: value })}
+          {blocked ? t('label_jersey_number_blocked', { number: value }) : errorText}
         </Typography>
       )}
 
@@ -66,7 +79,7 @@ export function CheckoutJerseyNumber({ value, blocked, board, loading, error, wo
           }}
         />
       )}
-    </>
+    </Stack>
   );
 }
 
