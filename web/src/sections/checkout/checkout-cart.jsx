@@ -95,7 +95,6 @@ export function CheckoutCart() {
         <CheckoutSummary
           items={checkout.items}
           total={checkout.total}
-          discount={checkout.discount}
           subtotal={checkout.subtotal}
         />
 

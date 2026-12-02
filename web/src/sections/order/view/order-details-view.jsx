@@ -124,7 +124,6 @@ export function OrderDetailsView({ order, loading, error }) {
             <OrderDetailsItems
               items={order?.items}
               shipping={order?.shipping}
-              discount={order?.discount}
               subtotal={order?.subtotal}
               totalAmount={order?.totalAmount}
             />

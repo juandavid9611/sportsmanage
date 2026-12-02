@@ -51,20 +51,16 @@ def aggregate_quantities(lines: Iterable[dict]) -> "OrderedDict[str, int]":
 def compute_totals(
     unit_prices_and_qty: Iterable[tuple[Decimal, int]],
     shipping: Any = 0,
-    discount: Any = 0,
 ) -> dict:
-    """Server-side totals. shipping/discount are validated, non-negative client inputs
-    (there is no server-side source for them yet); discount is capped by the subtotal."""
+    """Server-side totals: the subtotal from the live prices plus `shipping` (a validated, non-negative client input:
+    there is no server-side source for it yet). There is NO order-level discount: price reductions come from the
+    product's sale price, which is already in the unit prices."""
     subtotal = money(sum((Decimal(p) * int(q) for p, q in unit_prices_and_qty), Decimal("0")))
     shipping_d = money(shipping or 0)
-    discount_d = money(discount or 0)
-    if shipping_d < 0 or discount_d < 0:
-        raise ShopError("invalid", "shipping and discount must be >= 0")
-    if discount_d > subtotal:
-        raise ShopError("invalid", "discount cannot exceed the subtotal")
+    if shipping_d < 0:
+        raise ShopError("invalid", "shipping must be >= 0")
     return {
         "subtotal": subtotal,
         "shipping": shipping_d,
-        "discount": discount_d,
-        "total_amount": money(subtotal - discount_d + shipping_d),
+        "total_amount": money(subtotal + shipping_d),
     }

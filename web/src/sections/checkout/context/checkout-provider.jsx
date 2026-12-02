@@ -23,7 +23,6 @@ const initialState = {
   items: [],
   subtotal: 0,
   total: 0,
-  discount: 0,
   shipping: 0,
   billing: null,
   totalItems: 0,
@@ -62,8 +61,8 @@ function Container({ children }) {
 
     setField('subtotal', subtotal);
     setField('totalItems', totalItems);
-    setField('total', state.subtotal - state.discount + state.shipping);
-  }, [setField, state.discount, state.items, state.shipping, state.subtotal]);
+    setField('total', state.subtotal + state.shipping);
+  }, [setField, state.items, state.shipping, state.subtotal]);
 
   useEffect(() => {
     const restoredValue = getStorage(STORAGE_KEY);
