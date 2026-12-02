@@ -2413,7 +2413,7 @@
   "label_combo_max_installments": "Máximo de cuotas",
   "label_combo_max_installments_help": "Entre 2 y {{max}}.",
   "label_combo_payment_due_date": "Fecha límite de pago (opcional)",
-  "label_combo_payment_due_date_help": "Si no la pones, el cobro vence a los 7 días de la compra.",
+  "label_combo_payment_due_date_help": "Si no la pones, el cobro vence a los 40 días de la compra.",
   "label_combo_error_no_items": "Agrega al menos un ítem al combo.",
   "label_combo_error_too_many": "Un combo puede tener máximo {{max}} ítems.",
   "label_combo_error_item_name": "Escribe el nombre del ítem {{n}} del combo.",

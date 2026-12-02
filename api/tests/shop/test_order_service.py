@@ -206,6 +206,14 @@ def body(**kw):
 
 
 class TestCreateOrder(unittest.TestCase):
+    def test_the_charge_is_due_40_days_after_the_purchase(self):
+        from datetime import datetime, timedelta
+        svc, repo, pr, _ = make()
+        order = svc.create_order(body(), "acc", "sub-1")
+        created = order.created_at
+        due = datetime.fromisoformat(pr.created[0].dueDate)
+        self.assertEqual(due - created.replace(tzinfo=due.tzinfo), timedelta(days=40))
+
     def test_server_computes_totals_and_binds_customer(self):
         svc, repo, pr, _ = make()
         order = svc.create_order(body(), "acc", "sub-1")

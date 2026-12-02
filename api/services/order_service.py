@@ -22,7 +22,8 @@ from api.schemas.payments import BulkPutPaymentRequest
 
 logger = logging.getLogger(__name__)
 
-PAYMENT_DUE_DAYS_DEFAULT = 7
+# The charge of an order is due this many days after the purchase unless a combo sets a fixed date (owner, 2026-12-02: 40).
+PAYMENT_DUE_DAYS_DEFAULT = 40
 BUSY_MESSAGE = "Hay mucha demanda en este momento, intenta de nuevo"
 
 
