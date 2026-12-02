@@ -75,6 +75,7 @@ export const endpoints = {
   memberships: '/memberships',
   products: '/products',
   orders: '/orders',
+  shopJerseyNumbers: '/shop/jersey-numbers',
   tournaments: '/tournaments',
   notifications: '/notifications',
   votations: '/votations',

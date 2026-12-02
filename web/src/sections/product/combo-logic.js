@@ -6,9 +6,11 @@
 // Un ítem sin productos existe solo en el combo (p. ej. la inscripción, que no se vende sola); con uno se
 // incluye; con varios, quien compra elige uno (p. ej. Chaqueta o saco). La API devuelve
 // en cada ítem `products: [{ id, name, sizes, colors, personalization, coverUrl }]` (`colors` = manga corta /
-// larga en esta tienda). Al comprar, por ítem se envía { productId?, size?, color?, name?, number? }: el producto si hay varios, la talla si el producto tiene tallas, y nombre y
-// número si el producto los lleva (`personalization`, p. ej. el uniforme). La API valida lo mismo
-// (services/combo_rules.py). Los textos se devuelven como llaves i18n (`label_combo_*`).
+// larga en esta tienda). Al comprar, por ítem se envía { productId?, size?, color?, name? }: el producto si hay
+// varios, la talla si el producto tiene tallas, y el nombre si el producto lo lleva (`personalization`, p. ej. el
+// uniforme). El número del uniforme es el número de camiseta de la línea (`jerseyNumber`, se elige en el carrito,
+// src/utils/jersey-numbers.js): la API lo imprime en el uniforme. La API valida lo mismo (services/combo_rules.py).
+// Los textos se devuelven como llaves i18n (`label_combo_*`).
 
 export const MAX_COMBO_ITEMS = 20;
 export const MAX_PRODUCTS_PER_ITEM = 5;
@@ -196,7 +198,7 @@ export function itemNeedsInput(item) {
   );
 }
 
-// Selecciones vacías {itemKey: {productId, size, name, number}}; lo único posible se preselecciona.
+// Selecciones vacías {itemKey: {productId, size, color, name}}; lo único posible se preselecciona.
 export function emptySelections(combo) {
   const out = {};
   (combo?.items || []).forEach((item) => {
@@ -209,7 +211,6 @@ export function emptySelections(combo) {
       size: sizes.length === 1 ? sizes[0] : '',
       color: colors.length === 1 ? colors[0] : '',
       name: '',
-      number: '',
     };
   });
   return out;
@@ -234,7 +235,7 @@ export function chooseProduct(selections, item, productId) {
   };
 }
 
-// Errores por campo {`${itemKey}.product|size|name|number`: llave i18n} (vacío = todo bien).
+// Errores por campo {`${itemKey}.product|size|color|name`: llave i18n} (vacío = todo bien).
 export function selectionErrors(combo, selections) {
   const errors = {};
   (combo?.items || []).forEach((item) => {
@@ -256,11 +257,6 @@ export function selectionErrors(combo, selections) {
       if (!name) errors[`${item.key}.name`] = 'label_combo_field_required';
       else if (name.length > PRINT_NAME_MAX)
         errors[`${item.key}.name`] = 'label_combo_field_too_long';
-      const raw = String(sel.number ?? '').trim();
-      const number = Number(raw);
-      if (!raw) errors[`${item.key}.number`] = 'label_combo_field_required';
-      else if (!Number.isInteger(number) || number < PRINT_NUMBER_MIN || number > PRINT_NUMBER_MAX)
-        errors[`${item.key}.number`] = 'label_combo_field_range';
     }
   });
   return errors;
@@ -276,10 +272,7 @@ export function selectionsPayload(combo, selections) {
     if ((item.products || []).length > 1 && product) entry.productId = product.id;
     if ((product?.sizes || []).length) entry.size = sel.size;
     if ((product?.colors || []).length) entry.color = sel.color;
-    if (product?.personalization) {
-      entry.name = String(sel.name ?? '').trim();
-      entry.number = Number(String(sel.number ?? '').trim());
-    }
+    if (product?.personalization) entry.name = String(sel.name ?? '').trim();
     if (Object.keys(entry).length) out[item.key] = entry;
   });
   return out;
@@ -295,24 +288,25 @@ export function selectionSummary(combo, payload) {
       values.push({ fieldKey: 'product', label: 'Prenda', value: product.name });
     if (sel.size) values.push({ fieldKey: 'size', label: 'Talla', value: sel.size });
     if (sel.color) values.push({ fieldKey: 'sleeve', label: 'Manga', value: sel.color });
-    if (product?.personalization) {
-      values.push({ fieldKey: 'name', label: 'Nombre', value: sel.name });
-      values.push({ fieldKey: 'number', label: 'Número', value: sel.number });
-    }
+    if (product?.personalization) values.push({ fieldKey: 'name', label: 'Nombre', value: sel.name });
     return { itemName: item.name, productName: product?.name || '', values };
   });
 }
 
-// La orden guardada trae `combo: [{itemName, productName, values: [{fieldKey, label, value}]}]`.
+// La orden guardada trae `combo: [{itemName, productName, values: [{fieldKey, label, value}]}]`. Con número de
+// camiseta en la línea (`jerseyNumber`) el número del uniforme es el mismo: se muestra una sola vez, aparte.
 export function orderComboSummary(orderItem) {
+  const hasJersey = orderItem?.jerseyNumber !== null && orderItem?.jerseyNumber !== undefined;
   return (orderItem?.combo || []).map((item) => ({
     itemName: item.itemName,
     productName: item.productName || '',
-    values: (item.values || []).map((v) => ({
-      fieldKey: v.fieldKey,
-      label: v.label,
-      value: v.value,
-    })),
+    values: (item.values || [])
+      .filter((v) => !(hasJersey && v.fieldKey === 'number'))
+      .map((v) => ({
+        fieldKey: v.fieldKey,
+        label: v.label,
+        value: v.value,
+      })),
   }));
 }
 
@@ -336,6 +330,17 @@ export function cartKey(item) {
   return item?.lineId || item?.id;
 }
 
+function withoutPrintedNumber(selections) {
+  return Object.fromEntries(
+    Object.entries(selections).map(([key, sel]) => {
+      if (!sel || typeof sel !== 'object' || !('number' in sel)) return [key, sel];
+      const rest = { ...sel };
+      delete rest.number;
+      return [key, rest];
+    })
+  );
+}
+
 // Línea de la orden (POST /orders) a partir de una línea del carrito.
 export function orderLine(item) {
   return {
@@ -343,6 +348,9 @@ export function orderLine(item) {
     quantity: item.lineId ? 1 : item.quantity,
     ...(item.colors?.[0] && { color: item.colors[0] }),
     ...(item.size && { size: item.size }),
-    ...(item.comboSelections && { comboSelections: item.comboSelections }),
+    // A cart saved before the jersey numbers may still carry the uniform `number`: the jersey number replaces it.
+    ...(item.comboSelections && { comboSelections: withoutPrintedNumber(item.comboSelections) }),
+    // A combo line carries its shirt number (required by the API); a simple product never does.
+    ...(item.lineId && Number.isInteger(item.jerseyNumber) && { jerseyNumber: item.jerseyNumber }),
   };
 }
