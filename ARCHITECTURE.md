@@ -522,6 +522,17 @@ club's tournament is 404). The mapping is pure (`api/core/budget_model.py`) and
 the read service is `api/services/budget_read_service.py`. Writes stay on
 `/budget-items`, `/budget-quantities` and `/finance-tournaments`.
 
+### Shop jersey numbers
+
+Every combo line of a shop order carries `jersey_number` (0..99), unique per workspace (category). A claim is one
+item per (account, workspace, number) in the Order table, id `jersey#<account>#<workspace>#<n>`, without
+`account_id` (never in order lists, never through `get_by_id`); rules in `api/core/jersey_numbers.py`, transaction
+items in `api/repositories/jersey_claims_ddb.py`. Claims are conditional updates inside the order's create
+transaction (free, or the buyer is an owner); cancel, delete and refund release them in the status transaction (a
+reserved number goes back to `reserved`). `GET /shop/jersey-numbers?workspace_id=` answers free / taken / reserved /
+mine from one BatchGetItem of the 100 keys. Reserved numbers are loaded by
+`api/migrations/load_reserved_jersey_numbers.py`. Design: `docs/superpowers/plans/2026-12-02-shop-jersey-numbers.md`.
+
 ### How the frontend selects the account
 
 `AuthProvider` (`src/auth/context/amplify/auth-provider.jsx`):
