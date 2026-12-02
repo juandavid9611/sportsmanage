@@ -83,6 +83,9 @@ export const endpoints = {
   financeTournaments: '/finance-tournaments',
   bankAccounts: '/bank-accounts',
   expenses: '/expenses',
+  incomes: '/incomes',
+  financeSummary: '/finance/summary',
+  financeMovements: '/finance/movements',
   budgetItems: '/budget-items',
   budgetQuantities: '/budget-quantities',
 };
