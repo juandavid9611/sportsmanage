@@ -14,13 +14,19 @@ _STATUS_BY_KIND = {
     "not_found": 404,
     "conflict": 409,
     "out_of_stock": 409,
-    "jersey_conflict": 409,  # the message names the number(s) and says "camiseta" (the web refreshes the grid)
+    "jersey_conflict": 409,  # the web refreshes the grid and sends the buyer back to the cart
+    "busy": 409,  # only TransactionConflict, still after retries: nothing written, try again (not a 5xx alert)
     "payment_failed": 502,
 }
 
+# Stable machine-readable markers the web matches on (the Spanish text after them may change).
+_DETAIL_CODES = {"jersey_conflict": "JERSEY_TAKEN", "busy": "SHOP_BUSY"}
+
 
 def _http_error(e: ShopError) -> HTTPException:
-    return HTTPException(status_code=_STATUS_BY_KIND.get(e.kind, 400), detail=e.message)
+    code = _DETAIL_CODES.get(e.kind)
+    detail = f"{code}: {e.message}" if code else e.message
+    return HTTPException(status_code=_STATUS_BY_KIND.get(e.kind, 400), detail=detail)
 
 @router.get("", response_model=List[Order], dependencies=[Depends(PermissionChecker(required_permissions=["admin", "user"]))])
 async def list_orders(

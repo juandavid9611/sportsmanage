@@ -5,7 +5,7 @@ from typing import List, Optional
 from datetime import datetime, timedelta, timezone
 from core.jersey_numbers import JerseyNumberError, can_claim, conflict_message, parse_number
 from repositories.order_repo_ddb import (
-    MAX_TRANSACTION_ITEMS, JerseyConflictError, OrderRepo, StatusConflictError, StockConflictError,
+    MAX_TRANSACTION_ITEMS, BusyError, JerseyConflictError, OrderRepo, StatusConflictError, StockConflictError,
 )
 from repositories.product_repo_ddb import ProductRepo
 from repositories.s3_adapter import S3Adapter
@@ -23,6 +23,7 @@ from api.schemas.payments import BulkPutPaymentRequest
 logger = logging.getLogger(__name__)
 
 PAYMENT_DUE_DAYS_DEFAULT = 7
+BUSY_MESSAGE = "Hay mucha demanda en este momento, intenta de nuevo"
 
 
 ORDER_EVENT_TITLES = {
@@ -194,6 +195,8 @@ class OrderService:
             raise ShopError("jersey_conflict", conflict_message(exc.numbers))
         except StockConflictError:
             raise ShopError("out_of_stock", "Stock insuficiente: otro pedido se llevo las ultimas unidades")
+        except BusyError:
+            raise ShopError("busy", BUSY_MESSAGE)
 
         try:
             payment_request_id = self._create_payment_request_for_order(item, account_id, payment_settings)
@@ -330,6 +333,8 @@ class OrderService:
             self.repo.transition_status(order["id"], account_id, old, new, event, restock, release=release)
         except StatusConflictError:
             raise ShopError("conflict", "La orden cambio de estado; recarga e intenta de nuevo")
+        except BusyError:
+            raise ShopError("busy", BUSY_MESSAGE)
 
     @staticmethod
     def _jersey_release(order: dict) -> Optional[dict]:
