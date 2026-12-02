@@ -654,7 +654,6 @@
   "label_subtotal": "Subtotal",
   "label_shipping": "Envío",
   "label_discount": "Descuento",
-  "label_taxes": "Impuestos",
   "label_ordered_from_provider": "Pedido a proveedor",
   "label_check_provider_order_done": "Marca cuando el pedido al proveedor esté hecho",
   "label_delivered": "Entregado",
