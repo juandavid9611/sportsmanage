@@ -3,6 +3,7 @@ import { downloadExcel } from 'src/utils/excel-download';
 
 import { PRODUCT_SIZE_OPTIONS } from 'src/_mock';
 
+import { lineGarments } from './order-supplier-garments';
 import { getOrderPaymentStatus } from './order-payment-status';
 
 // Orders that will never be produced.
@@ -31,43 +32,6 @@ const sizeRank = (size) => {
 
 const byText = (a, b) => `${a ?? ''}`.localeCompare(`${b ?? ''}`, 'es', { sensitivity: 'base' });
 
-const numberOrEmpty = (value) => {
-  if (value === null || value === undefined || value === '') return '';
-  const n = Number(value);
-  return Number.isNaN(n) ? value : n;
-};
-
-// Garments of one order line. A combo expands into one garment per chosen item (uniform,
-// jacket...); items with nothing chosen (e.g. the registration) are not garments.
-function lineGarments(item) {
-  if (item.combo?.length) {
-    return item.combo
-      .filter((sel) => sel.values?.length)
-      .map((sel) => {
-        const v = Object.fromEntries(sel.values.map((x) => [x.fieldKey, x.value]));
-        return {
-          combo: item.name || '',
-          product: v.product || sel.productName || sel.itemName || '',
-          size: v.size ?? '',
-          sleeve: v.sleeve ?? '',
-          jerseyName: v.name ?? '',
-          jerseyNumber: numberOrEmpty(v.number),
-          quantity: item.quantity || 1,
-        };
-      });
-  }
-  return [
-    {
-      combo: '',
-      product: item.name || '',
-      size: item.size || '',
-      sleeve: item.colors?.[0] || '',
-      jerseyName: '',
-      jerseyNumber: '',
-      quantity: item.quantity || 0,
-    },
-  ];
-}
 
 // One row per garment: what the supplier needs to make and label each piece.
 export function buildSupplierRows(orders, workspaceNames = {}, scope = 'all') {

@@ -10,14 +10,7 @@ import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
-import {
-  itemProduct,
-  chooseProduct,
-  itemNeedsInput,
-  PRINT_NAME_MAX,
-  PRINT_NUMBER_MAX,
-  PRINT_NUMBER_MIN,
-} from './combo-logic';
+import { itemProduct, chooseProduct, itemNeedsInput, PRINT_NAME_MAX } from './combo-logic';
 
 // ----------------------------------------------------------------------
 // Qué incluye el combo (chips, como en el afiche de la pretemporada).
@@ -58,8 +51,9 @@ export function ComboIncludes({ combo, size = 'small' }) {
 
 // ----------------------------------------------------------------------
 // Lo que elige quien compra, por ítem del combo: el producto (si hay varios, p. ej. chaqueta o saco),
-// su talla, y nombre y número si el producto los lleva (uniforme). Controlado: `selections`
-// {itemKey: {productId, size, name, number}}, `errors` {`item.campo`: llave i18n} de selectionErrors,
+// su talla, y el nombre si el producto lo lleva (uniforme; el número es el de camiseta, se elige en el carrito).
+// Controlado: `selections` {itemKey: {productId, size, color, name}}, `errors` {`item.campo`: llave i18n} de
+// selectionErrors,
 // visibles solo cuando `showErrors`.
 
 export function ProductComboForm({ combo, selections, onChange, errors = {}, showErrors = false }) {
@@ -68,8 +62,7 @@ export function ProductComboForm({ combo, selections, onChange, errors = {}, sho
   const setField = (itemKey, field, value) =>
     onChange({ ...selections, [itemKey]: { ...(selections?.[itemKey] || {}), [field]: value } });
   const errorOf = (itemKey, field) => showErrors && errors[`${itemKey}.${field}`];
-  const message = (key) =>
-    t(key, { max: PRINT_NAME_MAX, min: PRINT_NUMBER_MIN, maxNumber: PRINT_NUMBER_MAX });
+  const message = (key) => t(key, { max: PRINT_NAME_MAX });
 
   return (
     <Stack spacing={2.5}>
@@ -168,24 +161,10 @@ export function ProductComboForm({ combo, selections, onChange, errors = {}, sho
                     }
                     onChange={(event) => setField(item.key, 'name', event.target.value)}
                   />
-                  <TextField
-                    size="small"
-                    fullWidth
-                    type="number"
-                    label={t('label_combo_field_number')}
-                    value={sel.number ?? ''}
-                    inputProps={{ min: PRINT_NUMBER_MIN, max: PRINT_NUMBER_MAX, step: 1 }}
-                    error={!!errorOf(item.key, 'number')}
-                    helperText={
-                      errorOf(item.key, 'number')
-                        ? message(errorOf(item.key, 'number'))
-                        : t('label_combo_number_hint', {
-                            min: PRINT_NUMBER_MIN,
-                            max: PRINT_NUMBER_MAX,
-                          })
-                    }
-                    onChange={(event) => setField(item.key, 'number', event.target.value)}
-                  />
+                  {/* The printed number is the jersey number chosen for this combo in the cart. */}
+                  <Typography variant="caption" sx={{ color: 'text.secondary', alignSelf: 'center' }}>
+                    {t('label_combo_number_in_cart')}
+                  </Typography>
                 </>
               )}
             </Box>
@@ -199,12 +178,27 @@ export function ProductComboForm({ combo, selections, onChange, errors = {}, sho
 // ----------------------------------------------------------------------
 // Resumen de lo elegido (carrito y órdenes): "Chaqueta o saco: Prenda Saco · Talla L".
 
-export function ComboSelectionsSummary({ summary }) {
+// `jerseyNumber` (a combo line's shirt number) goes first; when it is given (even null: not chosen yet) the
+// uniform's own number is not repeated.
+export function ComboSelectionsSummary({ summary, jerseyNumber }) {
   const { t } = useTranslation();
   const label = (v) => (v.fieldKey ? t(`label_combo_field_${v.fieldKey}`) : v.label);
+  const withJersey = jerseyNumber !== undefined;
   return (
     <Stack component="span" spacing={0.25} sx={{ display: 'flex' }}>
+      {withJersey && jerseyNumber !== null && (
+        <Typography
+          component="span"
+          variant="caption"
+          sx={{ fontWeight: 'fontWeightSemiBold', color: 'text.primary' }}
+        >
+          {t('label_jersey_number_chosen', { number: jerseyNumber })}
+        </Typography>
+      )}
       {(summary || [])
+        .map((item) =>
+          withJersey ? { ...item, values: item.values.filter((v) => v.fieldKey !== 'number') } : item
+        )
         .filter((item) => item.values.length)
         .map((item) => (
           <Typography

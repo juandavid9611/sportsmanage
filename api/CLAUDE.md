@@ -65,6 +65,14 @@ reads and writes in `services/event_service.py` (`EventService`), routes in `api
   allowlists and history in `docs/NAMING.md`) and `tests/test_no_retired_switches.py` (no code or stack env reads the
   retired event switches or the old table env vars).
 
+### Shop jersey numbers
+
+Combo order lines need `jersey_number` (0..99, unique per workspace). Claims are `jersey#<account>#<workspace>#<n>`
+items in the Order table (no `account_id`), written in the order's create transaction and released in the status
+transaction of a cancel, delete or refund (`core/jersey_numbers.py`, `repositories/jersey_claims_ddb.py`). Read:
+`GET /shop/jersey-numbers` (`api/shop.py`). Reserved numbers: `migrations/load_reserved_jersey_numbers.py`. Tests:
+`tests/shop/test_jersey_claims.py` (moto). Design: `docs/superpowers/plans/2026-12-02-shop-jersey-numbers.md`.
+
 ### API response format
 
 Pydantic models use camelCase aliases via `camel_alias` from `core/casing.py` so the API speaks camelCase to the frontend while Python code stays snake_case internally.

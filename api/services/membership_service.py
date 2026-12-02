@@ -63,6 +63,13 @@ class MembershipService:
         memberships = self.repo.get_user_account_memberships(user_id, account_id)
         return [m["workspace_id"] for m in memberships if m.get("workspace_id")]
     
+    def is_active_member(self, user_id: str, account_id: str, workspace_id: str) -> bool:
+        """True only for an ACTIVE membership of the user in that workspace of the account (a disabled one is
+        not enough: `get_user_workspaces` lists every membership regardless of status)."""
+        memberships = self.repo.get_user_account_memberships(user_id, account_id)
+        return any(m.get("workspace_id") == workspace_id and (m.get("status") or "active") == "active"
+                   for m in memberships)
+
     def get_user_role_in_workspace(self, user_id: str, account_id: str, workspace_id: str) -> str | None:
         """Get user's role in a specific workspace"""
         memberships = self.repo.get_user_account_memberships(user_id, account_id)

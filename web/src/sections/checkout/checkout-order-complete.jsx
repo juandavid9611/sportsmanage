@@ -14,7 +14,13 @@ import { Iconify } from 'src/components/iconify';
 export const CLUB_PAYMENT_KEY = '@DAVINRM029';
 
 // "Orden generada": the Sports Management shield with a check, the order code (001, 002...) and how to pay.
-export function CheckoutOrderComplete({ open, orderNumber, onReset, onGoToPayments }) {
+export function CheckoutOrderComplete({
+  open,
+  orderNumber,
+  jerseyNumbers = [],
+  onReset,
+  onGoToPayments,
+}) {
   const { t } = useTranslation();
   return (
     <Dialog
@@ -79,6 +85,22 @@ export function CheckoutOrderComplete({ open, orderNumber, onReset, onGoToPaymen
               {t('label_order_code')}
             </Typography>
             <Typography variant="h4">{orderNumber}</Typography>
+          </Box>
+        )}
+
+        {!!jerseyNumbers?.length && (
+          <Box
+            sx={{
+              px: 3,
+              py: 1.5,
+              borderRadius: 1.5,
+              bgcolor: (theme) => theme.palette.background.neutral,
+            }}
+          >
+            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
+              {t('label_jersey_number')}
+            </Typography>
+            <Typography variant="h4">{jerseyNumbers.join(', ')}</Typography>
           </Box>
         )}
 

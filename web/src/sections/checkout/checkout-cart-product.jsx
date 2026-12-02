@@ -16,12 +16,21 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
 import { lineSavings } from './checkout-savings';
+import { CheckoutJerseyNumber } from './checkout-jersey-number';
 import { ComboSelectionsSummary } from '../product/product-combo-form';
 import { IncrementerButton } from '../product/components/incrementer-button';
 
 // ----------------------------------------------------------------------
 
-export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
+// `jersey` = { board, loading, error, blocked, workspaceName } for a combo line (its shirt number).
+export function CheckoutCartProduct({
+  row,
+  jersey,
+  onDelete,
+  onDecrease,
+  onIncrease,
+  onChangeJerseyNumber,
+}) {
   const { t } = useTranslation();
   return (
     <TableRow>
@@ -60,7 +69,22 @@ export function CheckoutCartProduct({ row, onDelete, onDecrease, onIncrease }) {
               )}
             </Stack>
 
-            {!!row.comboSummary && <ComboSelectionsSummary summary={row.comboSummary} />}
+            {/* The selector shows the number; an old cart's typed uniform number is not repeated. */}
+            {!!row.comboSummary && (
+              <ComboSelectionsSummary summary={row.comboSummary} jerseyNumber={null} />
+            )}
+
+            {!!row.lineId && jersey && (
+              <CheckoutJerseyNumber
+                value={row.jerseyNumber}
+                blocked={jersey.blocked}
+                board={jersey.board}
+                loading={jersey.loading}
+                error={jersey.error}
+                workspaceName={jersey.workspaceName}
+                onChange={onChangeJerseyNumber}
+              />
+            )}
           </Stack>
         </Stack>
       </TableCell>

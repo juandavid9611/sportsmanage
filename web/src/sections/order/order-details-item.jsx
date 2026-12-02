@@ -90,7 +90,10 @@ export function OrderDetailsItems({
               primary={item.name}
               secondary={
                 item.combo?.length ? (
-                  <ComboSelectionsSummary summary={orderComboSummary(item)} />
+                  <ComboSelectionsSummary
+                    summary={orderComboSummary(item)}
+                    jerseyNumber={item.jerseyNumber ?? undefined}
+                  />
                 ) : (
                   item.sku
                 )

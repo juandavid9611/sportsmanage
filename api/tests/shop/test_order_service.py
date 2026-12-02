@@ -65,6 +65,9 @@ class FakeOrderRepo:
         self.created = []
         self.transitions = []
         self.events = []
+        self.jersey = []
+        self.jersey_held = {}  # number -> claim, per instance
+        self.releases = []
         self.fail_stock = False
         self.alive = {"p1"}
 
@@ -72,11 +75,15 @@ class FakeOrderRepo:
     def new_order_number(account_id):
         return "001"
 
-    def create_with_stock(self, item, account_id, quantities):
+    def create_with_stock(self, item, account_id, quantities, jersey=None):
         if self.fail_stock:
             raise StockConflictError("x")
         self.created.append((item, quantities))
+        self.jersey.append(jersey)
         self.orders[item["id"]] = dict(item)
+
+    def jersey_claims(self, account_id, workspace_id, numbers):
+        return {n: self.jersey_held[n] for n in numbers if n in self.jersey_held}
 
     def get_by_id(self, oid, account_id):
         o = self.orders.get(oid)
@@ -85,12 +92,13 @@ class FakeOrderRepo:
     def existing_product_ids(self, account_id, ids):
         return {i for i in ids if i in self.alive}
 
-    def transition_status(self, oid, account_id, old, new, event, restock=None):
+    def transition_status(self, oid, account_id, old, new, event, restock=None, release=None):
         o = self.orders[oid]
         if o["status"] != old:
             raise StatusConflictError()
         o["status"] = new
         self.transitions.append((old, new, restock))
+        self.releases.append(release)
 
     def set_payment_request_id(self, oid, account_id, prid):
         self.orders[oid]["payment_request_id"] = prid
@@ -157,6 +165,9 @@ class FakeNotifier:
 class FakeMembership:
     def get_user_workspaces(self, user_id, account_id):
         return ["w1"]
+
+    def is_active_member(self, user_id, account_id, workspace_id):
+        return workspace_id == "w1"
 
 
 class FakeS3:
