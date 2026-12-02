@@ -654,7 +654,6 @@
   "label_subtotal": "Subtotal",
   "label_shipping": "Shipping",
   "label_discount": "Discount",
-  "label_taxes": "Taxes",
   "label_ordered_from_provider": "Ordered from provider",
   "label_check_provider_order_done": "Check when the order to the provider is done",
   "label_delivered": "Delivered",

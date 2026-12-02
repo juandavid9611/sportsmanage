@@ -19,7 +19,6 @@ import { ComboSelectionsSummary } from 'src/sections/product/product-combo-form'
 // ----------------------------------------------------------------------
 
 export function OrderDetailsItems({
-  taxes,
   shipping,
   discount,
   subtotal,
@@ -46,11 +45,6 @@ export function OrderDetailsItems({
         <Box sx={{ width: 160, ...(discount && { color: 'error.main' }) }}>
           {discount ? `- ${fCurrency(discount)}` : '-'}
         </Box>
-      </Stack>
-
-      <Stack direction="row">
-        <Box sx={{ color: 'text.secondary' }}>{t('label_taxes')}</Box>
-        <Box sx={{ width: 160 }}>{taxes ? fCurrency(taxes) : '-'}</Box>
       </Stack>
 
       <Stack direction="row" sx={{ typography: 'subtitle1' }}>
