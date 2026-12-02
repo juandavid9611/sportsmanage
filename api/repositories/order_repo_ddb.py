@@ -6,8 +6,14 @@ from boto3.dynamodb.conditions import Attr, Key
 
 from decimal import Decimal
 from .ddb_session import order_table, product_table
+from .jersey_claims_ddb import JerseyClaimRepo, build_claim_update, build_release
 
 logger = logging.getLogger(__name__)
+
+# DynamoDB limit of items in one TransactWriteItems.
+MAX_TRANSACTION_ITEMS = 100
+# A release that loses a race with another order of the same owner is re-read and retried this many times.
+RELEASE_ATTEMPTS = 3
 
 
 class StockConflictError(Exception):
@@ -16,6 +22,19 @@ class StockConflictError(Exception):
 
 class StatusConflictError(Exception):
     """The order status changed concurrently; the transition was not applied."""
+
+
+class JerseyConflictError(Exception):
+    """A jersey number of the order is held by (or reserved for) another user; nothing was written."""
+
+    def __init__(self, numbers: List[int]):
+        super().__init__(f"jersey numbers not available: {numbers}")
+        self.numbers = numbers
+
+
+def _cancellation_codes(exc: Exception) -> List[str]:
+    reasons = getattr(exc, "response", {}).get("CancellationReasons") or []
+    return [(r or {}).get("Code", "None") for r in reasons]
 
 
 def to_decimal(value: Any) -> Decimal:
@@ -93,9 +112,16 @@ def build_create_transaction(
     order_item: Dict[str, Any],
     account_id: str,
     quantities: Dict[str, int],
+    jersey: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
+    """Order put, one stock decrement per product, then one claim per distinct jersey number
+    (`jersey` = {workspace_id, user_id, numbers}); the claims come last so their index is known."""
     items = [build_order_put(order_table_name, order_item)]
     items += [build_stock_decrement(product_table_name, pid, account_id, q) for pid, q in quantities.items()]
+    for number in sorted(set((jersey or {}).get("numbers") or [])):
+        items.append(build_claim_update(
+            order_table_name, account_id, jersey["workspace_id"], number, jersey["user_id"], order_item["id"],
+        ))
     return items
 
 
@@ -108,9 +134,12 @@ def build_status_transaction(
     new: str,
     event: Dict[str, Any],
     restock: Dict[str, int],
+    releases: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
+    """Status change first (index 0), then the stock restores, then the jersey claim releases."""
     items = [{"Update": build_status_update(order_table_name, order_id, account_id, old, new, event)}]
     items += [build_stock_restore(product_table_name, pid, account_id, q) for pid, q in restock.items()]
+    items += list(releases or [])
     return items
 
 
@@ -153,16 +182,27 @@ class OrderRepo:
         return getattr(exc, "response", {}).get("Error", {}).get("Code") == "TransactionCanceledException"
 
     def create_with_stock(
-        self, order_item: Dict[str, Any], account_id: str, quantities: Dict[str, int]
+        self, order_item: Dict[str, Any], account_id: str, quantities: Dict[str, int],
+        jersey: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Write the order and decrement stock atomically. Raises StockConflictError."""
+        """Write the order, decrement stock and claim its jersey numbers in ONE transaction.
+        Raises JerseyConflictError (a number held by someone else) or StockConflictError."""
         tx = build_create_transaction(
-            self.table.name, self._product_table.name, order_item, account_id, quantities
+            self.table.name, self._product_table.name, order_item, account_id, quantities, jersey
         )
+        if len(tx) > MAX_TRANSACTION_ITEMS:
+            raise ValueError(f"an order writes at most {MAX_TRANSACTION_ITEMS} items in one transaction")
+        first_claim = 1 + len(quantities)
+        claimed = sorted(set((jersey or {}).get("numbers") or []))
         try:
             self._transact(tx)
         except Exception as e:
             if self._is_cancel(e):
+                codes = _cancellation_codes(e)
+                lost = [claimed[i - first_claim] for i, code in enumerate(codes)
+                        if i >= first_claim and code == "ConditionalCheckFailed"]
+                if lost:
+                    raise JerseyConflictError(lost) from e
                 raise StockConflictError(str(e)) from e
             raise
         return order_item
@@ -175,13 +215,45 @@ class OrderRepo:
         new: str,
         event: Dict[str, Any],
         restock: Optional[Dict[str, int]] = None,
+        release: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Move old -> new only if the order is still in `old`; restores stock in the same
-        transaction when `restock` is given. Raises StatusConflictError."""
+        """Move old -> new only if the order is still in `old`; restores stock and releases the order's jersey
+        numbers (`release` = {workspace_id, numbers}) in the same transaction. Raises StatusConflictError.
+
+        A release is built from the claims as read; if another order of the same owner changes one of them between
+        the read and the write, the transaction is cancelled on that claim's condition and is re-read and retried
+        (the status condition failing is a real conflict and is never retried)."""
+        numbers = sorted(set((release or {}).get("numbers") or []))
+        for attempt in range(RELEASE_ATTEMPTS):
+            releases = self._releases(account_id, release.get("workspace_id"), numbers, order_id) if numbers else []
+            try:
+                self._apply_transition(order_id, account_id, old, new, event, restock, releases)
+                return
+            except StatusConflictError as e:
+                codes = _cancellation_codes(e.__cause__)
+                release_lost = codes and codes[0] != "ConditionalCheckFailed" and any(
+                    c == "ConditionalCheckFailed" for c in codes[1 + len(restock or {}):])
+                if not release_lost or attempt == RELEASE_ATTEMPTS - 1:
+                    raise
+
+    def jersey_claims(self, account_id: str, workspace_id: str, numbers: List[int]) -> Dict[int, Dict[str, Any]]:
+        """The stored claims of these numbers in the workspace, by number (a free number is absent)."""
+        return JerseyClaimRepo(self.table).get_many(account_id, workspace_id, numbers)
+
+    def _releases(self, account_id: str, workspace_id: Optional[str], numbers: List[int],
+                  order_id: str) -> List[Dict[str, Any]]:
+        if not workspace_id:
+            return []
+        claims = self.jersey_claims(account_id, workspace_id, numbers)
+        ops = [build_release(self.table.name, claims.get(n), order_id) for n in numbers]
+        return [op for op in ops if op]
+
+    def _apply_transition(self, order_id, account_id, old, new, event, restock, releases) -> None:
         try:
-            if restock:
+            if restock or releases:
                 self._transact(build_status_transaction(
-                    self.table.name, self._product_table.name, order_id, account_id, old, new, event, restock
+                    self.table.name, self._product_table.name, order_id, account_id, old, new, event,
+                    restock or {}, releases,
                 ))
             else:
                 upd = build_status_update(self.table.name, order_id, account_id, old, new, event)

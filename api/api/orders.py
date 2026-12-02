@@ -14,6 +14,7 @@ _STATUS_BY_KIND = {
     "not_found": 404,
     "conflict": 409,
     "out_of_stock": 409,
+    "jersey_conflict": 409,  # the message names the number(s) and says "camiseta" (the web refreshes the grid)
     "payment_failed": 502,
 }
 
