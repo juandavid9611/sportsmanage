@@ -19,11 +19,11 @@ import { summaryWithSavings } from './checkout-savings';
 
 export function CheckoutSummary({ total, onEdit, subtotal, shipping, items }) {
   const { t } = useTranslation();
-  // With the cart lines, the sale prices of products/combos show as a discount (display only: the total is the
-  // same the API charges). There is no order-level discount: the shop has no coupons and the API refuses one.
+  // With the cart lines, the sale prices of products/combos show as savings (display only: the total is the
+  // same the API charges). There is no order-level discount.
   const shown = items
     ? summaryWithSavings({ items, subtotal, shipping: shipping || 0 })
-    : { subtotal, discount: 0, total };
+    : { subtotal, savings: 0, total };
   const jerseyNumbers = orderJerseyNumbers({ items });
 
   return (
@@ -77,9 +77,9 @@ export function CheckoutSummary({ total, onEdit, subtotal, shipping, items }) {
             {t('label_discount')}
           </Typography>
           <Typography component="span" variant="subtitle2">
-            {shown.discount ? (
+            {shown.savings ? (
               <Box component="span" sx={{ color: 'success.main' }}>
-                {fCurrency(-shown.discount)}
+                {fCurrency(-shown.savings)}
               </Box>
             ) : (
               '-'

@@ -98,7 +98,6 @@ class Order(CamelModel):
     history: List[OrderEvent] = []
     subtotal: float
     shipping: float
-    discount: float
     customer: Customer
     delivery: Delivery
     total_amount: float
@@ -146,9 +145,6 @@ class OrderCreate(CamelModel):
     workspace_id: str = Field(min_length=1)
     items: List[OrderLineIn] = Field(min_length=1, max_length=MAX_ORDER_LINES)
     shipping: float = Field(default=0, ge=0)
-    # No client-controlled discounts: the shop has no coupons and price reductions come from the product sale
-    # price. Only 0 is accepted (older clients send 0); a bigger value would let anyone lower their own total.
-    discount: float = Field(default=0, ge=0, le=0)
     customer: CustomerIn = CustomerIn()
     delivery: DeliveryIn = DeliveryIn()
     shipping_address: ShippingAddress

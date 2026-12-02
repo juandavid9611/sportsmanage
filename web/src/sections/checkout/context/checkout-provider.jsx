@@ -23,7 +23,6 @@ const initialState = {
   items: [],
   subtotal: 0,
   total: 0,
-  discount: 0,
   shipping: 0,
   billing: null,
   totalItems: 0,
@@ -68,12 +67,9 @@ function Container({ children }) {
   useEffect(() => {
     const restoredValue = getStorage(STORAGE_KEY);
     if (restoredValue) {
-      // There is no order-level discount (no coupons, the API refuses one): a value saved by an older version of
-      // the cart in this browser must never reach the summary or the order.
-      if (restoredValue.discount) setField('discount', 0);
       updateTotalField();
     }
-  }, [setField, updateTotalField]);
+  }, [updateTotalField]);
 
   const initialStep = useCallback(() => {
     if (!activeStep) {

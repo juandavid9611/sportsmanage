@@ -34,17 +34,19 @@ class TestPricing(unittest.TestCase):
 
 class TestTotals(unittest.TestCase):
     def test_totals_keep_cents(self):
-        t = compute_totals([(Decimal("10.25"), 3), (Decimal("0.99"), 1)], shipping=5, discount="2.50")
+        t = compute_totals([(Decimal("10.25"), 3), (Decimal("0.99"), 1)], shipping=5)
         self.assertEqual(t["subtotal"], Decimal("31.74"))
-        self.assertEqual(t["total_amount"], Decimal("34.24"))
+        self.assertEqual(t["total_amount"], Decimal("36.74"))
+        self.assertNotIn("discount", t)  # there is no order-level discount
 
     def test_negative_rejected(self):
         with self.assertRaises(ShopError):
             compute_totals([(Decimal(1), 1)], shipping=-1)
 
-    def test_discount_cannot_exceed_subtotal(self):
-        with self.assertRaises(ShopError):
-            compute_totals([(Decimal(10), 1)], discount=11)
+    def test_there_is_no_discount_parameter(self):
+        # Price reductions come from the product sale price, never from an order-level discount.
+        with self.assertRaises(TypeError):
+            compute_totals([(Decimal(10), 1)], discount=5)
 
     def test_money_rounds_half_up(self):
         self.assertEqual(money("1.005"), Decimal("1.01"))

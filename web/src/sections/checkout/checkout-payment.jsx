@@ -109,15 +109,14 @@ export function CheckoutPayment() {
       const deliveryOption = DELIVERY_OPTIONS.find((option) => option.value === data.delivery);
 
       // Items carry only what the user chose; the server loads the products and recomputes
-      // subtotal/total itself. `shipping` is one of the fixed DELIVERY_OPTIONS values and
-      // `discount` is always 0.
+      // subtotal/total itself. `shipping` is one of the fixed DELIVERY_OPTIONS values. There is no order-level
+      // discount: price reductions come from product.priceSale.
       const orderData = {
         workspaceId: selectedWorkspace?.id,
         // A combo line also carries what the buyer filled in (sizes, name) and its jersey number; quantity 1.
         // The active workspace decides which numbers are blocked (the API checks the buyer is a member).
         items: checkout.items.map(orderLine),
         shipping: deliveryOption?.value ?? 0,
-        discount: 0, // no client-controlled discounts: price reductions come from product.priceSale
         customer: {
           name: user?.displayName || user?.name,
           email: user?.email,

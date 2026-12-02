@@ -125,7 +125,6 @@ export function OrderDetailsView({ order, loading, error }) {
               items={order?.items}
               taxes={order?.taxes}
               shipping={order?.shipping}
-              discount={order?.discount}
               subtotal={order?.subtotal}
               totalAmount={order?.totalAmount}
             />

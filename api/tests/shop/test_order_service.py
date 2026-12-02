@@ -185,7 +185,7 @@ def product(**kw):
 BODY = {
     "workspaceId": "w1",
     "items": [{"productId": "p1", "quantity": 2, "color": "red", "size": "M"}],
-    "shipping": 10, "discount": 0,
+    "shipping": 10, "discount": 99999,  # a client discount is ignored: it must never reach the total
     "customer": {"id": "someone-else", "name": "Ana", "email": "ana@x.test", "phoneNumber": "1"},
     "shippingAddress": {"fullAddress": "x", "addressType": "Home", "company": ""},
     "payment": {"payment": "cash"},
@@ -210,7 +210,8 @@ class TestCreateOrder(unittest.TestCase):
         svc, repo, pr, _ = make()
         order = svc.create_order(body(), "acc", "sub-1")
         self.assertEqual(order.subtotal, 160.5)  # 80.25 live price * 2, client value ignored
-        self.assertEqual(order.total_amount, 170.5)
+        self.assertEqual(order.total_amount, 170.5)  # 160.5 + 10 shipping: the client discount of 99999 is ignored
+        self.assertNotIn("discount", repo.created[0][0])  # nothing called discount is stored on the order
         self.assertEqual(order.total_quantity, 2)
         self.assertEqual(order.customer.id, "sub-1")
         self.assertEqual(order.items[0].price, 80.25)
