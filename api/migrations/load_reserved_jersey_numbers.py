@@ -11,8 +11,11 @@ account to its reserved numbers:
 Everything is validated before any write: the workspace belongs to the account, every number is an integer 0..99
 and appears once per workspace, every user has 1 or 2 distinct ids that exist and are ACTIVE members of that
 workspace, and a user holds at most one reserved number per workspace. Writes are create-only
-(`attribute_not_exists(id)`): an existing claim is never overwritten; a rerun reports it as already loaded (same
-owners) or as a CONFLICT to resolve by hand (another holder). Dry run by default.
+(`attribute_not_exists(id)`). An existing claim held by (or reserved for) one of the file's users is UPGRADED: it
+gets `reserved = true` and the file's owners (the current holder is never removed), keeping its state and orders,
+so cancelling that order gives the number back to its owner; this also applies a second id added to the file later.
+A claim of another player is a CONFLICT to resolve by hand, never overwritten. A rerun reports "already loaded".
+Dry run by default.
 
 Usage:
     python migrations/load_reserved_jersey_numbers.py --account-id vittoriacd --file ~/sportsmanage-exports/r.json
@@ -108,14 +111,24 @@ def check_people(plan, account_id: str, get_workspace, get_user, memberships_of)
     return errors
 
 
-def describe_existing(existing: dict, user_ids: list[str]) -> tuple[str, bool]:
-    """(label, is_conflict) for a claim that already exists where a reservation should go."""
-    if existing.get("reserved") and owners(existing) == set(user_ids):
-        return "already loaded", False
-    if owners(existing) & set(user_ids):
-        return (f"exists ({existing.get('state')}) held by the reserved player; not overwritten "
-                f"(owners kept: {sorted(owners(existing))})", False)
-    return f"CONFLICT: exists ({existing.get('state')}) for another player; not overwritten, resolve by hand", True
+def plan_existing(existing: dict, user_ids: list[str]) -> tuple[str, list[str]]:
+    """What to do with a claim that already exists where a reservation goes: ("already", owners),
+    ("upgrade", new owners) or ("conflict", []).
+
+    The file is the source of truth for the reserved owners, but a current holder is never removed. A claim with no owner in the file (another player holds it) is a conflict, never overwritten."""
+    if not owners(existing) & set(user_ids):
+        return "conflict", []
+    new_owners = list(user_ids)
+    # While orders hold the number, any current owner may be the buyer (owner_user_id is only the first owner):
+    # none is removed. Without orders only `owner_user_id` is kept besides the file's ids.
+    keep = list(existing.get("owner_user_ids") or []) if existing.get("order_ids") else []
+    keep.append(existing.get("owner_user_id"))
+    for user_id in keep:
+        if user_id and user_id not in new_owners:
+            new_owners.append(user_id)
+    if existing.get("reserved") and list(existing.get("owner_user_ids") or []) == new_owners:
+        return "already", new_owners
+    return "upgrade", new_owners
 
 
 def check_environment(allow_prod: bool) -> list[str]:
@@ -141,7 +154,7 @@ def check_file_location(path: str) -> Path:
 
 def run(args) -> int:
     from repositories import ddb_session
-    from repositories.jersey_claims_ddb import build_reserved_put
+    from repositories.jersey_claims_ddb import build_reservation_upgrade, build_reserved_put
     from repositories.membership_repo_ddb import MembershipRepo
 
     try:
@@ -168,16 +181,35 @@ def run(args) -> int:
         print(f"{len(errors)} error(s): nothing written.")
         return 1
 
-    stats = {"to_write": 0, "written": 0, "already": 0, "kept": 0, "conflicts": 0}
+    stats = {"to_write": 0, "written": 0, "to_upgrade": 0, "upgraded": 0, "already": 0, "conflicts": 0}
     for workspace_id, entries in plan.items():
         for number, user_ids in sorted(entries):
             key = claim_id(args.account_id, workspace_id, number)
             label = f"{workspace_id} #{number} -> {', '.join(user_ids)}"
             existing = order.get_item(Key={"id": key}, ConsistentRead=True).get("Item")
             if existing:
-                text, is_conflict = describe_existing(existing, user_ids)
-                stats["conflicts" if is_conflict else ("already" if text == "already loaded" else "kept")] += 1
-                print(f"{label}: {text}")
+                action, new_owners = plan_existing(existing, user_ids)
+                if action == "already":
+                    stats["already"] += 1
+                    print(f"{label}: already loaded")
+                elif action == "conflict":
+                    stats["conflicts"] += 1
+                    print(f"{label}: CONFLICT: exists ({existing.get('state')}) for another player; "
+                          f"not overwritten, resolve by hand")
+                elif not args.execute:
+                    stats["to_upgrade"] += 1
+                    print(f"[dry-run] would upgrade {label} ({existing.get('state')}, owners {new_owners})")
+                else:
+                    op = build_reservation_upgrade(order.name, existing, new_owners)
+                    try:
+                        order.update_item(**{k: v for k, v in op.items() if k != "TableName"})
+                        stats["upgraded"] += 1
+                        print(f"UPGRADED {label} ({existing.get('state')}, owners {new_owners}, orders kept)")
+                    except ClientError as exc:
+                        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                            raise
+                        stats["conflicts"] += 1
+                        print(f"{label}: CONFLICT: the claim changed meanwhile; not written, run again")
                 continue
             if not args.execute:
                 stats["to_write"] += 1

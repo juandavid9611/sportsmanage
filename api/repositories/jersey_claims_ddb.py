@@ -107,6 +107,29 @@ def build_reserved_put(table_name: str, account_id: str, workspace_id: str, numb
     }
 
 
+def build_reservation_upgrade(table_name: str, claim: Dict[str, Any], new_owners: List[str],
+                              now: Optional[str] = None) -> Dict[str, Any]:
+    """Make an existing claim (held by, or reserved for, one of the reserved player's ids) a reserved number with
+    `new_owners`, keeping its state and orders (the load script). Conditioned on the claim being exactly as read
+    (`updated_at`) and still having its holder, so a concurrent order or release is never overwritten."""
+    values: Dict[str, Any] = {":yes": True, ":owners": list(new_owners), ":now": now or _now_iso()}
+    if claim.get("updated_at"):
+        condition = "attribute_exists(id) AND updated_at = :seen"
+        values[":seen"] = claim["updated_at"]
+    else:
+        condition = "attribute_exists(id) AND attribute_not_exists(updated_at)"
+    if claim.get("owner_user_id"):
+        condition += " AND contains(owner_user_ids, :holder)"
+        values[":holder"] = claim["owner_user_id"]
+    return {
+        "TableName": table_name,
+        "Key": {"id": claim["id"]},
+        "UpdateExpression": "SET reserved = :yes, owner_user_ids = :owners, updated_at = :now",
+        "ConditionExpression": condition,
+        "ExpressionAttributeValues": values,
+    }
+
+
 class JerseyClaimRepo:
     def __init__(self, table=None):
         self.table = table or order_table()

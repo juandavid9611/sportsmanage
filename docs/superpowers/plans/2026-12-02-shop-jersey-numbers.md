@@ -75,5 +75,8 @@ default, `--execute` writes, `--i-have-owner-ok` needed for non-dev tables). Fil
 (`ORDER_TABLE_NAME`, `USER_TABLE_NAME`, `MEMBERSHIPS_TABLE_NAME`, `WORKSPACE_TABLE_NAME`), refuses a dev/prod mix
 and a file inside the repo, validates everything before writing (number 0..99 once per workspace, 1 or 2 distinct
 user ids, each existing and an active member of that workspace, one reserved number per user and workspace, the
-workspace in the account) and writes create-only (`attribute_not_exists(id)`). A rerun reports "already loaded"; a
-number already held by another player is a CONFLICT (exit 1), never overwritten.
+workspace in the account) and writes create-only (`attribute_not_exists(id)`). A claim already held by (or reserved
+for) one of the file's ids is UPGRADED: `reserved = true` and the file's owners (a current holder is never removed),
+state and orders kept, conditioned on the claim being as read; cancelling that order then gives the number back to
+its owner. A second id added to the file later is applied the same way. A rerun reports "already loaded"; a number
+held by another player is a CONFLICT (exit 1), never overwritten.

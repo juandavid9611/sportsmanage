@@ -104,14 +104,70 @@ def test_an_existing_claim_of_another_player_is_never_overwritten(script, db, tm
     assert claim(db, "male", 2)["owner_user_id"] == "ub"
 
 
-def test_a_number_already_bought_by_its_reserved_player_is_kept(script, db, tmp_path, capsys):
-    table = db.Table(ENV["ORDER_TABLE_NAME"])
-    table.put_item(Item={"id": claim_id(ACC, "male", 2), "claim_for": "shop-jersey", "account": ACC,
-                         "workspace": "male", "number": 2, "state": "taken", "owner_user_id": "ua",
-                         "owner_user_ids": ["ua"], "order_ids": {"o1"}})
+def held(db, number, user, ws="male", orders=("o1",)):
+    db.Table(ENV["ORDER_TABLE_NAME"]).put_item(Item={
+        "id": claim_id(ACC, ws, number), "claim_for": "shop-jersey", "account": ACC, "workspace": ws,
+        "number": number, "state": "taken", "owner_user_id": user, "owner_user_ids": [user],
+        "order_ids": set(orders), "created_at": "2026-12-01T00:00:00", "updated_at": "2026-12-01T00:00:00"})
+
+
+def release(db, number, order_id, ws="male"):
+    """Cancel `order_id` the way OrderRepo does: the release item built from the claim as read."""
+    from repositories.jersey_claims_ddb import build_release
+
+    op = build_release(ENV["ORDER_TABLE_NAME"], claim(db, ws, number), order_id)
+    db.meta.client.transact_write_items(TransactItems=[op])
+
+
+def test_a_number_already_bought_by_its_reserved_player_is_upgraded(script, db, tmp_path, capsys):
+    held(db, 2, "ua")
+    assert run(script, "--file", write(tmp_path, {"male": [{"number": 2, "user_ids": ["ua"]}]})) == 0
+    assert "would upgrade" in capsys.readouterr().out and "reserved" not in claim(db, "male", 2)  # dry run
     assert run(script, "--file", write(tmp_path, {"male": [{"number": 2, "user_ids": ["ua"]}]}), "--execute") == 0
-    assert "held by the reserved player" in capsys.readouterr().out
-    assert claim(db, "male", 2)["state"] == "taken"
+    assert "UPGRADED" in capsys.readouterr().out
+    item = claim(db, "male", 2)
+    assert (item["state"], item["reserved"], item["owner_user_ids"], item["order_ids"]) == (
+        "taken", True, ["ua"], {"o1"})  # state and orders kept
+    release(db, 2, "o1")  # the order is cancelled: the number goes back to its owner, not free
+    item = claim(db, "male", 2)
+    assert (item["state"], item.get("order_ids")) == ("reserved", None)
+
+
+def test_a_second_id_added_later_is_applied_and_reruns_are_idempotent(script, db, tmp_path, capsys):
+    run(script, "--file", write(tmp_path, {"master": [{"number": 9, "user_ids": ["cm"]}]}), "--execute")
+    held_reserved = claim(db, "master", 9)
+    assert held_reserved["owner_user_ids"] == ["cm"]
+    path = write(tmp_path, {"master": [{"number": 9, "user_ids": ["cm", "cm2"]}]})
+    capsys.readouterr()
+    assert run(script, "--file", path, "--execute") == 0
+    assert "UPGRADED" in capsys.readouterr().out
+    assert claim(db, "master", 9)["owner_user_ids"] == ["cm", "cm2"]
+    assert run(script, "--file", path, "--execute") == 0
+    assert "already loaded" in capsys.readouterr().out
+
+
+def test_a_holder_missing_from_the_file_is_never_removed(script, db, tmp_path):
+    held(db, 3, "ub")
+    db.Table(ENV["ORDER_TABLE_NAME"]).update_item(
+        Key={"id": claim_id(ACC, "male", 3)}, UpdateExpression="SET owner_user_ids = :o",
+        ExpressionAttributeValues={":o": ["ub", "ua"]})
+    assert run(script, "--file", write(tmp_path, {"male": [{"number": 3, "user_ids": ["ua"]}]}), "--execute") == 0
+    assert claim(db, "male", 3)["owner_user_ids"] == ["ua", "ub"]
+
+
+def test_an_upgrade_never_overwrites_a_claim_that_changed_meanwhile(script, db):
+    from repositories.jersey_claims_ddb import build_reservation_upgrade
+
+    held(db, 2, "ua")
+    stale = claim(db, "male", 2)
+    db.Table(ENV["ORDER_TABLE_NAME"]).update_item(
+        Key={"id": stale["id"]}, UpdateExpression="SET updated_at = :n ADD order_ids :o",
+        ExpressionAttributeValues={":n": "2026-12-02T00:00:00", ":o": {"o2"}})
+    op = build_reservation_upgrade(ENV["ORDER_TABLE_NAME"], stale, ["ua"])
+    with pytest.raises(Exception) as exc:
+        db.Table(ENV["ORDER_TABLE_NAME"]).update_item(**{k: v for k, v in op.items() if k != "TableName"})
+    assert "ConditionalCheckFailed" in str(exc.value)
+    assert "reserved" not in claim(db, "male", 2)
 
 
 @pytest.mark.parametrize("data, needle", [
