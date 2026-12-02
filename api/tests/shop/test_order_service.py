@@ -66,6 +66,7 @@ class FakeOrderRepo:
         self.transitions = []
         self.events = []
         self.jersey = []
+        self.jersey_held = {}  # number -> claim, per instance
         self.releases = []
         self.fail_stock = False
         self.alive = {"p1"}
@@ -80,8 +81,6 @@ class FakeOrderRepo:
         self.created.append((item, quantities))
         self.jersey.append(jersey)
         self.orders[item["id"]] = dict(item)
-
-    jersey_held: dict = {}
 
     def jersey_claims(self, account_id, workspace_id, numbers):
         return {n: self.jersey_held[n] for n in numbers if n in self.jersey_held}

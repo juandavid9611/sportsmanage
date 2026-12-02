@@ -145,10 +145,28 @@ def check_environment(allow_prod: bool) -> list[str]:
     return names
 
 
-def check_file_location(path: str) -> Path:
+def protected_roots(repo_root: Path = REPO_ROOT) -> list[Path]:
+    """This checkout and, when it is a git worktree (`.git` is a file `gitdir: <main>/.git/worktrees/<name>`), the
+    main checkout too: personal data goes in neither."""
+    roots = [repo_root]
+    dot_git = repo_root / ".git"
+    if dot_git.is_file():
+        text = dot_git.read_text(encoding="utf-8").strip()
+        if text.startswith("gitdir:"):
+            gitdir = Path(text[len("gitdir:"):].strip())
+            if not gitdir.is_absolute():
+                gitdir = (repo_root / gitdir)
+            gitdir = gitdir.resolve()
+            if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+                roots.append(gitdir.parent.parent.parent)
+    return roots
+
+
+def check_file_location(path: str, roots: list[Path] | None = None) -> Path:
     resolved = Path(path).expanduser().resolve()
-    if resolved == REPO_ROOT or REPO_ROOT in resolved.parents:
-        raise SystemExit(f"ABORT: {resolved} is inside the repo; keep personal data outside it.")
+    for root in roots or protected_roots():
+        if resolved == root or root in resolved.parents:
+            raise SystemExit(f"ABORT: {resolved} is inside the repo ({root}); keep personal data outside it.")
     return resolved
 
 

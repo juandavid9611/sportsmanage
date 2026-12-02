@@ -211,6 +211,22 @@ def test_refuses_mixed_environments_prod_without_ok_and_a_file_inside_the_repo(s
     assert "inside the repo" in capsys.readouterr().out
 
 
+def test_from_a_worktree_a_file_in_the_main_checkout_is_refused_too(script, tmp_path):
+    main = tmp_path / "sportsmanage"
+    (main / ".git" / "worktrees" / "jersey").mkdir(parents=True)
+    worktree = main / ".claude" / "worktrees" / "jersey"
+    worktree.mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'jersey'}\n", encoding="utf-8")
+    roots = script.protected_roots(worktree)
+    assert roots == [worktree, main.resolve()]
+    for inside in (main / "api" / "reserved.json", worktree / "reserved.json"):
+        with pytest.raises(SystemExit):
+            script.check_file_location(str(inside), roots)
+    outside = tmp_path / "exports" / "reserved.json"
+    assert script.check_file_location(str(outside), roots) == outside.resolve()
+    assert script.protected_roots(main) == [main]  # the main checkout itself: .git is a directory
+
+
 def test_prod_tables_pass_the_guard_with_the_owner_ok(script, db, tmp_path, monkeypatch, capsys):
     path = write(tmp_path, GOOD)
     for key, value in ENV.items():
