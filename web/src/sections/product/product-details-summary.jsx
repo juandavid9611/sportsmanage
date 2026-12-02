@@ -17,6 +17,10 @@ import { useRouter } from 'src/routes/hooks';
 import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
 import { getLivePrice, hasSalePrice } from 'src/utils/product-price';
+import { jerseyChoiceFor, jerseyNumberError, chooseJerseyNumber } from 'src/utils/jersey-numbers';
+
+import { useWorkspace } from 'src/workspace/workspace-provider';
+import { useGetJerseyNumbers } from 'src/actions/jersey-numbers';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -25,14 +29,7 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { IncrementerButton } from './components/incrementer-button';
 import { ComboIncludes, ProductComboForm } from './product-combo-form';
-import {
-  isCombo,
-  comboLineId,
-  emptySelections,
-  selectionErrors,
-  selectionSummary,
-  selectionsPayload,
-} from './combo-logic';
+import { isCombo, isLineInCart, comboCartLine, emptySelections, selectionErrors } from './combo-logic';
 
 // ----------------------------------------------------------------------
 
@@ -80,6 +77,28 @@ export function ProductDetailsSummary({
   const [showComboErrors, setShowComboErrors] = useState(false);
   const comboErrors = combo ? selectionErrors(combo, selections) : {};
 
+  // The combo's jersey number, chosen here in the category the player is shopping in (the active workspace);
+  // one chosen in another category is cleared. The cart can still change it and the API checks it again.
+  const { selectedWorkspace } = useWorkspace();
+  const workspaceId = selectedWorkspace?.id ?? null;
+  const { jerseyNumbers, jerseyNumbersLoading, jerseyNumbersError } = useGetJerseyNumbers(
+    combo ? workspaceId : null
+  );
+  const [jerseyChoice, setJerseyChoice] = useState(() => jerseyChoiceFor(null, workspaceId));
+  const currentChoice = jerseyChoiceFor(jerseyChoice, workspaceId);
+  const jerseyErrorKey = combo ? jerseyNumberError(currentChoice.number, jerseyNumbers) : null;
+  const jersey = combo && {
+    number: currentChoice.number,
+    board: jerseyNumbers,
+    loading: jerseyNumbersLoading,
+    error: jerseyNumbersError,
+    workspaceName: selectedWorkspace?.name,
+    noWorkspace: !workspaceId,
+    errorKey: jerseyErrorKey,
+    onChange: (number) =>
+      setJerseyChoice(chooseJerseyNumber(currentChoice, jerseyNumbers, number, workspaceId)),
+  };
+
   const existProduct = !!items?.length && items.map((item) => item.id).includes(id);
 
   const inCart = (items || []).filter((item) => item.id === id);
@@ -110,36 +129,40 @@ export function ProductDetailsSummary({
     if (product) {
       reset(defaultValues);
       setSelections(emptySelections(isCombo(product) ? product.combo : null));
+      setJerseyChoice(jerseyChoiceFor(null, workspaceId));
       setShowComboErrors(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
 
-  // Combo line for the cart, or null when something is missing (errors are then shown).
+  // Combo line for the cart (with its jersey number), or null when something is missing (errors are then shown).
   const buildComboLine = (data) => {
-    if (Object.keys(comboErrors).length) {
+    const { line, errorKey } = comboCartLine({
+      productId: id,
+      data,
+      combo,
+      selections,
+      jerseyNumber: currentChoice.number,
+      jerseyErrorKey,
+    });
+    if (errorKey) {
       setShowComboErrors(true);
-      toast.error(t('label_combo_fill_all'));
+      toast.error(t(errorKey));
       return null;
     }
-    const payload = selectionsPayload(combo, selections);
-    return {
-      ...data,
-      quantity: 1,
-      colors: [],
-      size: '',
-      subtotal: data.price,
-      lineId: comboLineId(id, payload),
-      comboSelections: payload,
-      comboSummary: selectionSummary(combo, payload),
-    };
+    return line;
   };
 
   const onSubmit = handleSubmit(async (data) => {
     if (combo) {
       const line = buildComboLine(data);
       if (!line) return;
-      if (!(items || []).some((item) => item.lineId === line.lineId)) onAddCart?.(line);
+      // The same combo with the same choices and number is already in the cart: say so, add nothing.
+      if (isLineInCart(items, line)) {
+        toast.info(t('label_combo_already_in_cart'));
+        return;
+      }
+      onAddCart?.(line);
       onGotoStep?.(0);
       router.push(paths.dashboard.shop.checkout);
       return;
@@ -163,13 +186,14 @@ export function ProductDetailsSummary({
     if (combo) {
       const line = buildComboLine(values);
       if (!line) return;
-      if ((items || []).some((item) => item.lineId === line.lineId)) {
+      if (isLineInCart(items, line)) {
         toast.info(t('label_combo_already_in_cart'));
         return;
       }
       onAddCart?.(line);
       toast.success(t('label_combo_added'));
       setSelections(emptySelections(combo));
+      setJerseyChoice(jerseyChoiceFor(null, workspaceId));
       setShowComboErrors(false);
       return;
     }
@@ -183,7 +207,7 @@ export function ProductDetailsSummary({
       console.error(error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onAddCart, values, combo, selections, comboErrors, items]);
+  }, [onAddCart, values, combo, selections, comboErrors, items, jerseyChoice, jerseyNumbers, workspaceId]);
 
   const renderPrice = (
     <Box sx={{ typography: 'h5' }}>
@@ -344,6 +368,7 @@ export function ProductDetailsSummary({
             onChange={setSelections}
             errors={comboErrors}
             showErrors={showComboErrors}
+            jersey={jersey}
           />
         )}
 

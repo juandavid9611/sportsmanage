@@ -8,8 +8,8 @@
 // en cada ítem `products: [{ id, name, sizes, colors, personalization, coverUrl }]` (`colors` = manga corta /
 // larga en esta tienda). Al comprar, por ítem se envía { productId?, size?, color?, name? }: el producto si hay
 // varios, la talla si el producto tiene tallas, y el nombre si el producto lo lleva (`personalization`, p. ej. el
-// uniforme). El número del uniforme es el número de camiseta de la línea (`jerseyNumber`, se elige en el carrito,
-// src/utils/jersey-numbers.js): la API lo imprime en el uniforme. La API valida lo mismo (services/combo_rules.py).
+// uniforme). El número del uniforme es el número de camiseta de la línea (`jerseyNumber`, se elige en la página
+// del combo y se puede cambiar en el carrito, src/utils/jersey-numbers.js): la API lo imprime en el uniforme. La API valida lo mismo (services/combo_rules.py).
 // Los textos se devuelven como llaves i18n (`label_combo_*`).
 
 export const MAX_COMBO_ITEMS = 20;
@@ -311,8 +311,10 @@ export function orderComboSummary(orderItem) {
 }
 
 // Cada combo es su propia línea del carrito (cantidad 1): la clave une producto y selecciones.
-export function comboLineId(productId, selections) {
-  return `${productId}::${JSON.stringify(sortKeys(selections || {}))}`;
+// With the jersey number chosen on the combo page, two combos that differ only in the number are two lines.
+export function comboLineId(productId, selections, jerseyNumber) {
+  const id = `${productId}::${JSON.stringify(sortKeys(selections || {}))}`;
+  return Number.isInteger(jerseyNumber) ? `${id}#${jerseyNumber}` : id;
 }
 
 function sortKeys(value) {
@@ -328,6 +330,52 @@ function sortKeys(value) {
 // Clave de una línea del carrito: combos por `lineId`, productos normales por id (como antes).
 export function cartKey(item) {
   return item?.lineId || item?.id;
+}
+
+// ¿Ya hay en el carrito una línea con la misma clave? (mismo combo, mismas selecciones y mismo número)
+export function isLineInCart(items, line) {
+  return (items || []).some((item) => cartKey(item) === cartKey(line));
+}
+
+const isShirtNumber = (n) => Number.isInteger(n) && n >= 0 && n <= 99;
+
+// La línea del carrito de un combo configurado en su página, o { errorKey } (llave i18n) si falta algo:
+// las selecciones (`label_combo_fill_all`) o el número de camiseta (`jerseyErrorKey` del tablero, o
+// `label_combo_jersey_required` sin número).
+export function comboCartLine({ productId, data, combo, selections, jerseyNumber, jerseyErrorKey }) {
+  if (Object.keys(selectionErrors(combo, selections)).length) return { errorKey: 'label_combo_fill_all' };
+  if (jerseyErrorKey || !isShirtNumber(jerseyNumber))
+    return { errorKey: jerseyErrorKey || 'label_combo_jersey_required' };
+  const payload = selectionsPayload(combo, selections);
+  return {
+    line: {
+      ...data,
+      quantity: 1,
+      colors: [],
+      size: '',
+      subtotal: data.price,
+      lineId: comboLineId(productId, payload, jerseyNumber),
+      comboSelections: payload,
+      comboSummary: selectionSummary(combo, payload),
+      jerseyNumber,
+    },
+  };
+}
+
+// Cambia el número de la línea `key` del carrito y rehace su clave (que incluye el número). Si con el número nuevo
+// la línea queda igual a OTRA del carrito, el cambio se rechaza ({ items sin cambios, errorKey }): nunca se juntan
+// dos líneas en silencio. Devuelve también la clave nueva.
+export function changeLineJerseyNumber(items, key, number) {
+  const line = (items || []).find((item) => cartKey(item) === key && item.lineId);
+  if (!line || !isShirtNumber(number)) return { items, key, errorKey: null };
+  const lineId = comboLineId(line.id, line.comboSelections, number);
+  if ((items || []).some((item) => item !== line && cartKey(item) === lineId))
+    return { items, key, errorKey: 'label_jersey_number_duplicate_line' };
+  return {
+    items: items.map((item) => (item === line ? { ...item, jerseyNumber: number, lineId } : item)),
+    key: lineId,
+    errorKey: null,
+  };
 }
 
 function withoutPrintedNumber(selections) {

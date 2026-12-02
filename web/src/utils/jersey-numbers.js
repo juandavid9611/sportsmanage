@@ -1,5 +1,6 @@
 // Shop jersey numbers (pure, no React; `node --test`). A player plays with one shirt number 0..99, unique inside
-// a category (workspace). Every combo line of the cart needs one; the API keeps the numbers of each workspace
+// a category (workspace). It is chosen on the combo page and every combo line of the cart carries it (the cart
+// can change it and flags one that got taken meanwhile); the API keeps the numbers of each workspace
 // (GET /shop/jersey-numbers?workspace_id= answers [{ number, status }] with status free | taken | reserved |
 // mine) and checks them again when the order is created (409 when someone else got it first).
 
@@ -33,6 +34,32 @@ export function jerseyGrid(board, selected) {
   return cells;
 }
 
+const statusOf = (board, number) =>
+  (board || []).find((row) => row.number === number)?.status;
+
+// ----------------------------------------------------------------------
+// Combo page: the number is chosen while configuring the combo, as `{ number, workspaceId }` (the category it
+// was chosen in), and travels into the cart line as its `jerseyNumber`.
+
+// i18n key of the form error, or null: required, and not taken / reserved for someone else on the loaded board
+// (without the board the server decides).
+export function jerseyNumberError(number, board) {
+  if (!isJerseyNumber(number)) return 'label_combo_jersey_required';
+  if (board && !isSelectableStatus(statusOf(board, number))) return 'label_jersey_number_unavailable';
+  return null;
+}
+
+// The choice after picking `number` on the grid; a blocked (or unknown) number is never selected.
+export function chooseJerseyNumber(choice, board, number, workspaceId) {
+  if (!isJerseyNumber(number) || !board || !isSelectableStatus(statusOf(board, number))) return choice;
+  return { number, workspaceId };
+}
+
+// The choice for the workspace the player is shopping in now: one chosen in another category is cleared.
+export function jerseyChoiceFor(choice, workspaceId) {
+  return choice?.workspaceId === workspaceId ? choice : { number: null, workspaceId };
+}
+
 // i18n key of a cell's accessible label ("7, libre", "7, ocupado"...).
 export function jerseyStatusKey(status) {
   return `label_jersey_status_${JERSEY_STATUSES.includes(status) ? status : 'unknown'}`;
@@ -59,12 +86,8 @@ export function cartJerseyProblems(items, board) {
   return { missing, blocked, ok: !missing.length && !blocked.length };
 }
 
-// The cart with `number` on the combo line `key` (other lines untouched).
-export function setJerseyNumber(items, key, number) {
-  return (items || []).map((item) =>
-    keyOf(item) === key && needsJerseyNumber(item) ? { ...item, jerseyNumber: number } : item
-  );
-}
+// Changing a cart line's number also rebuilds its key (it includes the number): changeLineJerseyNumber in
+// src/sections/product/combo-logic.js.
 
 // The numbers of an order (its combo lines), without repeats, in order.
 export function orderJerseyNumbers(order) {

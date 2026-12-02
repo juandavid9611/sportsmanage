@@ -5,13 +5,11 @@ import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import { getStorage, useLocalStorage } from 'src/hooks/use-local-storage';
 
-import { setJerseyNumber } from 'src/utils/jersey-numbers';
-
 import { PRODUCT_CHECKOUT_STEPS } from 'src/_mock/_product';
 
 import { SplashScreen } from 'src/components/loading-screen';
 
-import { cartKey } from 'src/sections/product/combo-logic';
+import { cartKey, changeLineJerseyNumber } from 'src/sections/product/combo-logic';
 
 // ----------------------------------------------------------------------
 
@@ -145,10 +143,14 @@ function Container({ children }) {
     [setField, state.items]
   );
 
-  // The shirt number of a combo line (the API checks it again when the order is created).
+  // The shirt number of a combo line (the API checks it again when the order is created). The line key includes
+  // the number, so it is rebuilt; a change that would make the line equal to another one is refused and returns
+  // its i18n error key (the caller shows it), never merged.
   const onSetJerseyNumber = useCallback(
     (itemId, number) => {
-      setField('items', setJerseyNumber(state.items, itemId, number));
+      const { items, errorKey } = changeLineJerseyNumber(state.items, itemId, number);
+      if (!errorKey) setField('items', items);
+      return errorKey;
     },
     [setField, state.items]
   );
