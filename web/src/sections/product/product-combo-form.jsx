@@ -79,11 +79,14 @@ export function ProductComboForm({
   const jerseyItemKey = (combo?.items || []).find(
     (item) => itemNeedsInput(item) && itemProduct(item, selections?.[item.key])?.personalization
   )?.key;
-  const renderJersey = jersey && (
+  // `withCaption`: next to the uniform the field needs its label; the standalone block has its own title.
+  const renderJersey = (withCaption) => (
     <Stack spacing={0.75}>
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-        {t('label_jersey_number')}
-      </Typography>
+      {withCaption && (
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          {t('label_jersey_number')}
+        </Typography>
+      )}
       <JerseyNumberPicker
         value={jersey.number}
         blocked={jersey.errorKey === 'label_jersey_number_unavailable'}
@@ -94,6 +97,7 @@ export function ProductComboForm({
         loading={jersey.loading}
         error={jersey.error}
         workspaceName={jersey.workspaceName}
+        noWorkspace={jersey.noWorkspace}
         onChange={jersey.onChange}
       />
     </Stack>
@@ -197,7 +201,7 @@ export function ProductComboForm({
                     onChange={(event) => setField(item.key, 'name', event.target.value)}
                   />
                   {/* The printed number is the combo's jersey number. */}
-                  {item.key === jerseyItemKey && renderJersey}
+                  {jersey && item.key === jerseyItemKey && renderJersey(true)}
                 </>
               )}
             </Box>
@@ -205,12 +209,12 @@ export function ProductComboForm({
         );
       })}
 
-      {!jerseyItemKey && renderJersey && (
+      {jersey && !jerseyItemKey && (
         <Box>
           <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
             {t('label_jersey_number')}
           </Typography>
-          {renderJersey}
+          {renderJersey(false)}
         </Box>
       )}
     </Stack>

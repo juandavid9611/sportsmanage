@@ -27,6 +27,8 @@ import { Iconify } from 'src/components/iconify';
 // choice again on the order.
 //
 // `blocked`: the chosen number is no longer available. `errorText`: a form error to show (e.g. not chosen yet).
+// `error`: the numbers could not be read (inline message with Reintentar). `noWorkspace`: the player has no
+// category, so there are no numbers to choose from.
 
 export function JerseyNumberPicker({
   value,
@@ -36,6 +38,7 @@ export function JerseyNumberPicker({
   loading,
   error,
   workspaceName,
+  noWorkspace,
   onChange,
 }) {
   const { t } = useTranslation();
@@ -64,6 +67,21 @@ export function JerseyNumberPicker({
           {blocked ? t('label_jersey_number_blocked', { number: value }) : errorText}
         </Typography>
       )}
+      {noWorkspace && (
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          {t('label_jersey_needs_category')}
+        </Typography>
+      )}
+      {!noWorkspace && error && (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Typography variant="caption" sx={{ color: 'error.main' }}>
+            {t('label_jersey_numbers_load_error')}
+          </Typography>
+          <Button size="small" variant="soft" onClick={() => refreshJerseyNumbers()}>
+            {t('label_jersey_numbers_retry')}
+          </Button>
+        </Stack>
+      )}
 
       {open && (
         <JerseyNumberDialog
@@ -72,6 +90,7 @@ export function JerseyNumberPicker({
           loading={loading}
           error={error}
           workspaceName={workspaceName}
+          noWorkspace={noWorkspace}
           onClose={() => setOpen(false)}
           onConfirm={(number) => {
             onChange(number);
@@ -85,7 +104,16 @@ export function JerseyNumberPicker({
 
 // ----------------------------------------------------------------------
 
-function JerseyNumberDialog({ value, board, loading, error, workspaceName, onClose, onConfirm }) {
+function JerseyNumberDialog({
+  value,
+  board,
+  loading,
+  error,
+  workspaceName,
+  noWorkspace,
+  onClose,
+  onConfirm,
+}) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState(value);
   const cells = jerseyGrid(board, selected);
@@ -106,7 +134,9 @@ function JerseyNumberDialog({ value, board, loading, error, workspaceName, onClo
             <Label color="default">{t('label_jersey_legend_blocked')}</Label>
           </Stack>
 
-          {error && (
+          {noWorkspace && <Alert severity="info">{t('label_jersey_needs_category')}</Alert>}
+
+          {!noWorkspace && error && (
             <Alert
               severity="error"
               action={
