@@ -96,6 +96,13 @@ class TestOrderSchemas(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 OrderCreate.model_validate({**self.BODY, **patch})
 
+    def test_no_client_discount_only_zero_is_accepted(self):
+        # A discount sent by the client would let anyone lower their own total: only 0 (older clients) passes.
+        OrderCreate.model_validate({**self.BODY, "discount": 0})
+        for value in (0.01, 5, 18005, 1_000_000):
+            with self.assertRaises(ValidationError):
+                OrderCreate.model_validate({**self.BODY, "discount": value})
+
     def test_update_status_enum(self):
         OrderUpdate.model_validate({"status": "paid"})
         with self.assertRaises(ValidationError):

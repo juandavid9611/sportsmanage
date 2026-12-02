@@ -172,9 +172,8 @@ export function CheckoutPayment() {
         <Grid xs={12} md={6}>
           <CheckoutSummary
             items={checkout.items}
-            total={checkout.subtotal - checkout.discount}
+            total={checkout.subtotal}
             subtotal={checkout.subtotal}
-            discount={checkout.discount}
             shipping={0}
             onEdit={() => checkout.onGotoStep(0)}
           />

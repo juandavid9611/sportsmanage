@@ -28,3 +28,14 @@ test('order summary: full subtotal, total discount and the same total the API ch
   });
   assert.equal(summaryWithSavings({ items: [], subtotal: 1000, shipping: 500 }).total, 1500);
 });
+
+test('one combo with a sale price: the summary shows exactly the savings and the total the API charges', () => {
+  // Combo Base 230.000 normal, 212.000 sale (the cart the owner opened): no extra order-level discount exists.
+  const items = [{ originalPrice: 230000, price: 212000, quantity: 1 }];
+  assert.deepEqual(summaryWithSavings({ items, subtotal: 212000, shipping: 0 }), {
+    subtotal: 230000,
+    discount: 18000,
+    total: 212000,
+    savings: 18000,
+  });
+});

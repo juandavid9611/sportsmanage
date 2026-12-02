@@ -68,7 +68,6 @@ export function CheckoutBillingAddress() {
             items={checkout.items}
             total={checkout.total}
             subtotal={checkout.subtotal}
-            discount={checkout.discount}
           />
         </Grid>
       </Grid>

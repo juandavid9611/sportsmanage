@@ -62,15 +62,18 @@ function Container({ children }) {
 
     setField('subtotal', subtotal);
     setField('totalItems', totalItems);
-    setField('total', state.subtotal - state.discount + state.shipping);
-  }, [setField, state.discount, state.items, state.shipping, state.subtotal]);
+    setField('total', state.subtotal + state.shipping);
+  }, [setField, state.items, state.shipping, state.subtotal]);
 
   useEffect(() => {
     const restoredValue = getStorage(STORAGE_KEY);
     if (restoredValue) {
+      // There is no order-level discount (no coupons, the API refuses one): a value saved by an older version of
+      // the cart in this browser must never reach the summary or the order.
+      if (restoredValue.discount) setField('discount', 0);
       updateTotalField();
     }
-  }, [updateTotalField]);
+  }, [setField, updateTotalField]);
 
   const initialStep = useCallback(() => {
     if (!activeStep) {
