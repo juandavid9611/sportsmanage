@@ -38,8 +38,11 @@ const numberOrEmpty = (value) => {
 };
 
 // Garments of one order line. A combo expands into one garment per chosen item (uniform,
-// jacket...); items with nothing chosen (e.g. the registration) are not garments.
+// jacket...); items with nothing chosen (e.g. the registration) are not garments. The jersey
+// number of the combo line goes on every garment of that player (orders from before the jersey
+// numbers keep the number typed on the uniform only).
 function lineGarments(item) {
+  const hasJersey = item.jerseyNumber !== null && item.jerseyNumber !== undefined;
   if (item.combo?.length) {
     return item.combo
       .filter((sel) => sel.values?.length)
@@ -51,7 +54,7 @@ function lineGarments(item) {
           size: v.size ?? '',
           sleeve: v.sleeve ?? '',
           jerseyName: v.name ?? '',
-          jerseyNumber: numberOrEmpty(v.number),
+          jerseyNumber: numberOrEmpty(hasJersey ? item.jerseyNumber : v.number),
           quantity: item.quantity || 1,
         };
       });

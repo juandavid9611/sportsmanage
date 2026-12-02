@@ -9,6 +9,7 @@ import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
+import { orderJerseyNumbers } from 'src/utils/jersey-numbers';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -23,6 +24,7 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping, i
   const shown = items
     ? summaryWithSavings({ items, subtotal, discount, shipping: shipping || 0 })
     : { subtotal, discount, total };
+  const jerseyNumbers = orderJerseyNumbers({ items });
 
   return (
     <Card sx={{ mb: 3 }}>
@@ -38,6 +40,21 @@ export function CheckoutSummary({ total, onEdit, discount, subtotal, shipping, i
       />
 
       <Stack spacing={2} sx={{ p: 3 }}>
+        {!!jerseyNumbers.length && (
+          <Box display="flex">
+            <Typography
+              component="span"
+              variant="body2"
+              sx={{ flexGrow: 1, color: 'text.secondary' }}
+            >
+              {t('label_jersey_number')}
+            </Typography>
+            <Typography component="span" variant="subtitle2">
+              {jerseyNumbers.join(', ')}
+            </Typography>
+          </Box>
+        )}
+
         <Box display="flex">
           <Typography
             component="span"

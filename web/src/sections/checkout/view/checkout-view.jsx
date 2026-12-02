@@ -50,6 +50,7 @@ export function CheckoutView() {
           <CheckoutOrderComplete
             open
             orderNumber={checkout.lastOrderNumber}
+            jerseyNumbers={checkout.lastJerseyNumbers}
             onReset={checkout.onReset}
             onGoToPayments={() => {
               const chargeId = checkout.lastPaymentRequestId;

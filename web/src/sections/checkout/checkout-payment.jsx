@@ -8,8 +8,11 @@ import Button from '@mui/material/Button';
 import Grid from '@mui/material/Unstable_Grid2';
 import LoadingButton from '@mui/lab/LoadingButton';
 
+import { isJerseyConflict, cartJerseyProblems, orderJerseyNumbers } from 'src/utils/jersey-numbers';
+
 import { createOrder } from 'src/actions/order';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { refreshJerseyNumbers } from 'src/actions/jersey-numbers';
 
 import { toast } from 'src/components/snackbar';
 import { Form } from 'src/components/hook-form';
@@ -91,6 +94,12 @@ export function CheckoutPayment() {
   } = methods;
 
   const onSubmit = handleSubmit(async (data) => {
+    // Every combo line needs its jersey number (chosen in the cart, step 0).
+    if (!cartJerseyProblems(checkout.items, null).ok) {
+      toast.error(t('label_jersey_cart_missing', { category: selectedWorkspace?.name || '' }));
+      checkout.onGotoStep(0);
+      return;
+    }
     try {
       const deliveryOption = DELIVERY_OPTIONS.find((option) => option.value === data.delivery);
 
@@ -99,7 +108,8 @@ export function CheckoutPayment() {
       // `discount` is always 0.
       const orderData = {
         workspaceId: selectedWorkspace?.id,
-        // A combo line also carries what the buyer filled in (sizes, name, number); quantity 1.
+        // A combo line also carries what the buyer filled in (sizes, name) and its jersey number; quantity 1.
+        // The active workspace decides which numbers are blocked (the API checks the buyer is a member).
         items: checkout.items.map(orderLine),
         shipping: deliveryOption?.value ?? 0,
         discount: 0, // no client-controlled discounts: price reductions come from product.priceSale
@@ -127,10 +137,20 @@ export function CheckoutPayment() {
       checkout.onUpdateField('lastOrderNumber', order?.orderNumber || '');
       // "Ir a pagar" opens the charge of this order, where the buyer uploads the receipt.
       checkout.onUpdateField('lastPaymentRequestId', order?.paymentRequestId || '');
+      // ... and the jersey numbers the order holds now.
+      checkout.onUpdateField('lastJerseyNumbers', orderJerseyNumbers(order));
+      refreshJerseyNumbers();
       checkout.onNextStep();
       checkout.onReset();
     } catch (error) {
       console.error(error);
+      if (isJerseyConflict(error)) {
+        // Someone else got a number first: keep the cart, refresh the grid and go back to choose another.
+        toast.error(t('label_order_error_jersey'));
+        refreshJerseyNumbers();
+        checkout.onGotoStep(0);
+        return;
+      }
       toast.error(t(getOrderErrorKey(error)));
     }
   });

@@ -24,11 +24,14 @@ const TABLE_HEAD = [
 
 // ----------------------------------------------------------------------
 
+// `jersey` = { board, loading, error, blocked: [cart keys], workspaceName } for the combo lines' numbers.
 export function CheckoutCartProductList({
   products,
+  jersey,
   onDelete,
   onIncreaseQuantity,
   onDecreaseQuantity,
+  onChangeJerseyNumber,
 }) {
   const { t } = useTranslation();
   return (
@@ -46,6 +49,8 @@ export function CheckoutCartProductList({
             <CheckoutCartProduct
               key={cartKey(row)}
               row={row}
+              jersey={jersey && { ...jersey, blocked: jersey.blocked.includes(cartKey(row)) }}
+              onChangeJerseyNumber={(number) => onChangeJerseyNumber?.(cartKey(row), number)}
               onDelete={() => onDelete(cartKey(row))}
               onDecrease={() => onDecreaseQuantity(cartKey(row))}
               onIncrease={() => onIncreaseQuantity(cartKey(row))}

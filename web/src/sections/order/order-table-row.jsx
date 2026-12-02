@@ -170,7 +170,10 @@ export function OrderTableRow({ row, selected, onViewRow, onSelectRow, onDeleteR
                   primary={item.name}
                   secondary={
                     item.combo?.length ? (
-                      <ComboSelectionsSummary summary={orderComboSummary(item)} />
+                      <ComboSelectionsSummary
+                        summary={orderComboSummary(item)}
+                        jerseyNumber={item.jerseyNumber ?? undefined}
+                      />
                     ) : (
                       item.sku
                     )
