@@ -13,10 +13,11 @@ import { fCurrency } from 'src/utils/format-number';
 import { showsStock } from 'src/utils/product-stock';
 
 import { Label } from 'src/components/label';
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
 import { lineSavings } from './checkout-savings';
-import { CheckoutJerseyNumber } from './checkout-jersey-number';
+import { JerseyNumberPicker } from '../product/jersey-number-picker';
 import { ComboSelectionsSummary } from '../product/product-combo-form';
 import { IncrementerButton } from '../product/components/incrementer-button';
 
@@ -74,15 +75,20 @@ export function CheckoutCartProduct({
               <ComboSelectionsSummary summary={row.comboSummary} jerseyNumber={null} />
             )}
 
+            {/* A missing number is announced once, by the cart's alert; the line only flags a blocked one. */}
             {!!row.lineId && jersey && (
-              <CheckoutJerseyNumber
+              <JerseyNumberPicker
                 value={row.jerseyNumber}
                 blocked={jersey.blocked}
                 board={jersey.board}
                 loading={jersey.loading}
                 error={jersey.error}
                 workspaceName={jersey.workspaceName}
-                onChange={onChangeJerseyNumber}
+                noWorkspace={jersey.noWorkspace}
+                onChange={(number) => {
+                  const errorKey = onChangeJerseyNumber?.(number);
+                  if (errorKey) toast.error(t(errorKey, { number }));
+                }}
               />
             )}
           </Stack>

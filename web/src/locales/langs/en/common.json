@@ -2644,5 +2644,8 @@
   "label_jersey_cart_missing": "Choose the jersey number of each combo ({{category}} category).",
   "label_jersey_cart_blocked": "One of your numbers is no longer available. Choose another one to continue.",
   "label_order_error_jersey": "Another player just took one of your jersey numbers. Choose another number in the cart.",
-  "label_combo_number_in_cart": "The jersey number is chosen in the cart"
+  "label_combo_jersey_required": "Choose your jersey number",
+  "label_jersey_number_unavailable": "That number is no longer available in your category: choose another one.",
+  "label_jersey_number_duplicate_line": "This same combo with number {{number}} is already in your cart. The number was not changed.",
+  "label_jersey_needs_category": "You need a category to choose your jersey number."
 }

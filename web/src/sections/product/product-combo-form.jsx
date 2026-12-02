@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
+import { JerseyNumberPicker } from './jersey-number-picker';
 import { itemProduct, chooseProduct, itemNeedsInput, PRINT_NAME_MAX } from './combo-logic';
 
 // ----------------------------------------------------------------------
@@ -51,18 +52,56 @@ export function ComboIncludes({ combo, size = 'small' }) {
 
 // ----------------------------------------------------------------------
 // Lo que elige quien compra, por ítem del combo: el producto (si hay varios, p. ej. chaqueta o saco),
-// su talla, y el nombre si el producto lo lleva (uniforme; el número es el de camiseta, se elige en el carrito).
+// su talla, y el nombre si el producto lo lleva (uniforme; su número es el de camiseta del combo, elegido aquí).
 // Controlado: `selections` {itemKey: {productId, size, color, name}}, `errors` {`item.campo`: llave i18n} de
 // selectionErrors,
 // visibles solo cuando `showErrors`.
 
-export function ProductComboForm({ combo, selections, onChange, errors = {}, showErrors = false }) {
+//
+// `jersey` = { number, board, loading, error, workspaceName, onChange, errorKey }: the combo's shirt number (one
+// per combo, required). It sits next to the uniform's name (the personalized product); a combo without one shows
+// it in its own block.
+export function ProductComboForm({
+  combo,
+  selections,
+  onChange,
+  errors = {},
+  showErrors = false,
+  jersey,
+}) {
   const { t } = useTranslation();
 
   const setField = (itemKey, field, value) =>
     onChange({ ...selections, [itemKey]: { ...(selections?.[itemKey] || {}), [field]: value } });
   const errorOf = (itemKey, field) => showErrors && errors[`${itemKey}.${field}`];
   const message = (key) => t(key, { max: PRINT_NAME_MAX });
+
+  const jerseyItemKey = (combo?.items || []).find(
+    (item) => itemNeedsInput(item) && itemProduct(item, selections?.[item.key])?.personalization
+  )?.key;
+  // `withCaption`: next to the uniform the field needs its label; the standalone block has its own title.
+  const renderJersey = (withCaption) => (
+    <Stack spacing={0.75}>
+      {withCaption && (
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          {t('label_jersey_number')}
+        </Typography>
+      )}
+      <JerseyNumberPicker
+        value={jersey.number}
+        blocked={jersey.errorKey === 'label_jersey_number_unavailable'}
+        errorText={
+          showErrors && jersey.errorKey === 'label_combo_jersey_required' ? t(jersey.errorKey) : null
+        }
+        board={jersey.board}
+        loading={jersey.loading}
+        error={jersey.error}
+        workspaceName={jersey.workspaceName}
+        noWorkspace={jersey.noWorkspace}
+        onChange={jersey.onChange}
+      />
+    </Stack>
+  );
 
   return (
     <Stack spacing={2.5}>
@@ -161,16 +200,23 @@ export function ProductComboForm({ combo, selections, onChange, errors = {}, sho
                     }
                     onChange={(event) => setField(item.key, 'name', event.target.value)}
                   />
-                  {/* The printed number is the jersey number chosen for this combo in the cart. */}
-                  <Typography variant="caption" sx={{ color: 'text.secondary', alignSelf: 'center' }}>
-                    {t('label_combo_number_in_cart')}
-                  </Typography>
+                  {/* The printed number is the combo's jersey number. */}
+                  {jersey && item.key === jerseyItemKey && renderJersey(true)}
                 </>
               )}
             </Box>
           </Box>
         );
       })}
+
+      {jersey && !jerseyItemKey && (
+        <Box>
+          <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
+            {t('label_jersey_number')}
+          </Typography>
+          {renderJersey(false)}
+        </Box>
+      )}
     </Stack>
   );
 }

@@ -43,6 +43,7 @@ export function CheckoutCart() {
     error: jerseyNumbersError,
     blocked: problems.blocked,
     workspaceName: selectedWorkspace?.name,
+    noWorkspace: !selectedWorkspace?.id,
   };
 
   return (

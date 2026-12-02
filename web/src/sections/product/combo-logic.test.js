@@ -10,6 +10,8 @@ import {
   orderLine,
   comboLineId,
   itemProduct,
+  isLineInCart,
+  comboCartLine,
   publishedOnly,
   chooseProduct,
   comboToEditor,
@@ -25,6 +27,7 @@ import {
   orderComboSummary,
   selectionsPayload,
   addProductsAsItems,
+  changeLineJerseyNumber,
 } from './combo-logic.js';
 /* eslint-enable import/extensions */
 
@@ -185,6 +188,10 @@ test('cart: each combo is its own line; order lines carry the selections', () =>
   const b = { uniforme: { name: 'Dani', number: 10 } };
   assert.equal(comboLineId('full', a), comboLineId('full', b));
   assert.notEqual(comboLineId('full', a), comboLineId('full', { uniforme: { number: 7 } }));
+  // the jersey number chosen on the combo page: same choices, another number = another line
+  assert.notEqual(comboLineId('full', a, 7), comboLineId('full', a, 9));
+  assert.equal(comboLineId('full', a, 7), comboLineId('full', b, 7));
+  assert.equal(comboLineId('full', a, null), comboLineId('full', a));
   const comboItem = { id: 'full', lineId: 'full::x', quantity: 1, comboSelections: a };
   assert.equal(cartKey(comboItem), 'full::x');
   assert.equal(cartKey({ id: 'gorra' }), 'gorra');
@@ -203,6 +210,72 @@ test('cart: each combo is its own line; order lines carry the selections', () =>
     color: 'Local',
     size: 'M',
   });
+});
+
+const FILLED = {
+  ...emptySelections(FULL),
+  uniforme: { productId: 'unif', size: 'M', color: 'Manga larga', name: 'Dani' },
+  chaqueta_saco: { productId: 'saco', size: 'L' },
+};
+const DATA = { id: 'full', name: 'FULL', price: 100 };
+const build = (jerseyNumber, extra = {}) =>
+  comboCartLine({
+    productId: 'full',
+    data: DATA,
+    combo: FULL,
+    selections: FILLED,
+    jerseyNumber,
+    ...extra,
+  });
+
+test('combo page: the cart line needs the choices and the jersey number', () => {
+  assert.deepEqual(build(null), { errorKey: 'label_combo_jersey_required' });
+  assert.deepEqual(build(undefined), { errorKey: 'label_combo_jersey_required' });
+  assert.deepEqual(build(100), { errorKey: 'label_combo_jersey_required' });
+  assert.deepEqual(build(7, { jerseyErrorKey: 'label_jersey_number_unavailable' }), {
+    errorKey: 'label_jersey_number_unavailable',
+  });
+  assert.deepEqual(build(7, { selections: emptySelections(FULL) }), {
+    errorKey: 'label_combo_fill_all',
+  });
+  const { line } = build(7);
+  assert.equal(line.jerseyNumber, 7);
+  assert.equal(line.quantity, 1);
+  assert.equal(line.lineId, comboLineId('full', line.comboSelections, 7));
+});
+
+test('cart: changing the number rebuilds the line key; a later add is checked against the new key', () => {
+  const seven = build(7).line;
+  let cart = [seven, { id: 'gorra', quantity: 1 }];
+  const changed = changeLineJerseyNumber(cart, cartKey(seven), 9);
+  assert.equal(changed.errorKey, null);
+  cart = changed.items;
+  assert.equal(cart[0].jerseyNumber, 9);
+  assert.equal(cart[0].lineId, comboLineId('full', seven.comboSelections, 9));
+  assert.equal(changed.key, cart[0].lineId);
+  assert.equal(cart[1].id, 'gorra'); // other lines untouched
+  // the same combo with 7 is a new line now; with 9 it is a duplicate
+  assert.equal(isLineInCart(cart, build(7).line), false);
+  assert.equal(isLineInCart(cart, build(9).line), true);
+});
+
+test('cart: a number change that makes the line equal to another is refused', () => {
+  const cart = [build(7).line, build(9).line];
+  const refused = changeLineJerseyNumber(cart, cartKey(cart[0]), 9);
+  assert.equal(refused.errorKey, 'label_jersey_number_duplicate_line');
+  assert.equal(refused.items, cart); // unchanged, nothing merged
+  assert.equal(refused.key, cartKey(cart[0]));
+});
+
+test('cart: an old line without a number (old key) can still get one', () => {
+  const old = { id: 'full', lineId: 'full::{}', quantity: 1, comboSelections: {} };
+  const { items, key, errorKey } = changeLineJerseyNumber([old], 'full::{}', 3);
+  assert.equal(errorKey, null);
+  assert.equal(items[0].jerseyNumber, 3);
+  assert.equal(key, 'full::{}#3');
+  // a simple product never takes one
+  const simple = [{ id: 'gorra', quantity: 1 }];
+  assert.equal(changeLineJerseyNumber(simple, 'gorra', 3).items, simple);
 });
 
 test('order: stored combo choices render like the cart summary', () => {
