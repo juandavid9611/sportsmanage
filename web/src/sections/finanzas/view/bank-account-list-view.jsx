@@ -11,7 +11,7 @@ import TableContainer from '@mui/material/TableContainer';
 import { paths } from 'src/routes/paths';
 
 import { DashboardContent } from 'src/layouts/dashboard';
-import { deleteBankAccount, useGetBankAccounts } from 'src/actions/bankAccounts';
+import { deleteBankAccount, updateBankAccount, useGetBankAccounts } from 'src/actions/bankAccounts';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -50,6 +50,7 @@ export function BankAccountListView() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [currentAccount, setCurrentAccount] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [reactivateTarget, setReactivateTarget] = useState(null);
   const [adjustTarget, setAdjustTarget] = useState(null);
 
   // ?cuenta=<id> (p. ej. desde el Resumen financiero) abre los movimientos de esa cuenta una vez cargadas.
@@ -90,6 +91,18 @@ export function BankAccountListView() {
       setDeactivateTarget(null);
     }
   }, [deactivateTarget, t]);
+
+  // Reactivar una cuenta desactivada: vuelve a aparecer para registrar pagos, ingresos y egresos.
+  const handleReactivate = useCallback(async () => {
+    try {
+      await updateBankAccount(reactivateTarget.id, { is_active: true });
+      toast.success(t('label_account_reactivated'));
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setReactivateTarget(null);
+    }
+  }, [reactivateTarget, t]);
 
   if (bankAccountsLoading) return <LoadingScreen />;
 
@@ -142,6 +155,7 @@ export function BankAccountListView() {
                     account={account}
                     onEdit={() => handleOpenEdit(account)}
                     onDeactivate={() => setDeactivateTarget(account)}
+                    onReactivate={() => setReactivateTarget(account)}
                     onAdjust={() => setAdjustTarget(account)}
                   />
                 ))}
@@ -185,6 +199,18 @@ export function BankAccountListView() {
         action={
           <Button variant="contained" color="error" onClick={handleDeactivate}>
             {t('label_deactivate_account')}
+          </Button>
+        }
+      />
+
+      <ConfirmDialog
+        open={!!reactivateTarget}
+        onClose={() => setReactivateTarget(null)}
+        title={t('label_reactivate_account')}
+        content={t('label_reactivate_account_confirm', { name: reactivateTarget?.name || '' })}
+        action={
+          <Button variant="contained" color="success" onClick={handleReactivate}>
+            {t('label_reactivate_account')}
           </Button>
         }
       />
