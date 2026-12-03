@@ -2,6 +2,7 @@ import logging
 import traceback
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from core.request_context import redact_path
 from utils.slack_alerts import alert_with_stack
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -22,7 +23,7 @@ def install_error_handlers(app: FastAPI):
                 "user_id": user_id,
                 "account_id": account_id,
                 "method": request.method,
-                "path": request.url.path,
+                "path": redact_path(request.url.path),
                 "status_code": exc.status_code,
                 "error_type": "HTTPException",
             },
@@ -36,7 +37,7 @@ def install_error_handlers(app: FastAPI):
                     "user_id": user_id,
                     "account_id": account_id,
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": redact_path(request.url.path),
                 },
                 stack=stack,
                 level="error",
@@ -93,7 +94,7 @@ def install_error_handlers(app: FastAPI):
                 "user_id": user_id,
                 "account_id": account_id,
                 "method": request.method,
-                "path": request.url.path,
+                "path": redact_path(request.url.path),
                 "status_code": 422,
                 "error_type": "ValidationError",
                 "validation_errors": validation_errors,
@@ -106,7 +107,7 @@ def install_error_handlers(app: FastAPI):
             "user_id": user_id,
             "account_id": account_id,
             "method": request.method,
-            "path": request.url.path,
+            "path": redact_path(request.url.path),
             "validation_errors": errors_text,
         }
         
@@ -145,7 +146,7 @@ def install_error_handlers(app: FastAPI):
                 "user_id": user_id,
                 "account_id": account_id,
                 "method": request.method,
-                "path": request.url.path,
+                "path": redact_path(request.url.path),
                 "status_code": 500,
                 "error_type": type(exc).__name__,
                 "error_stack": stack,
@@ -158,7 +159,7 @@ def install_error_handlers(app: FastAPI):
                 "user_id": user_id,
                 "account_id": account_id,
                 "method": request.method,
-                "path": request.url.path,
+                "path": redact_path(request.url.path),
             },
             stack=stack,
             level="critical",

@@ -2676,5 +2676,9 @@
   "player_card_verify_invalid": "Carnet no válido",
   "player_card_verify_invalid_hint": "Este código no corresponde a un carnet vigente. Pide al jugador que abra su carnet actualizado en la app.",
   "player_card_verify_checked_at": "Verificado:",
-  "player_card_no_category": "Sin categoría"
+  "player_card_no_category": "Sin categoría",
+  "player_card_verify_unavailable": "No se pudo verificar",
+  "player_card_verify_unavailable_hint": "Parece un problema de conexión, no del carnet. Revisa la señal e inténtalo de nuevo.",
+  "player_card_verify_retry": "Reintentar",
+  "player_card_verify_now": "Hora actual:"
 }

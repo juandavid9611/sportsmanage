@@ -4,10 +4,13 @@
 - POST /player-cards/me/rotate   new QR token; every previous QR stops verifying.
 - GET  /public/player-cards/{account_id}/{user_id}/{token}
       unauthenticated check a sponsor runs after scanning the QR. Every reason not to
-      answer is the same 404, and the body is an allowlist (see PlayerCardService).
+      answer is the same 404, and the body is an allowlist (see PlayerCardService). Both carry
+      `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; the token is redacted from the
+      request logs (core.request_context.redact_path).
 """
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 
 from auth import PermissionChecker, get_account_id, get_current_user
 from di import get_player_card_service
@@ -17,6 +20,10 @@ router = APIRouter(prefix="/player-cards", tags=["player-cards"])
 public_router = APIRouter(prefix="/public/player-cards", tags=["public"])
 
 MEMBER = Depends(PermissionChecker(required_permissions=["admin", "user"]))
+
+# A check is a point-in-time "active" claim: never cached, never leaking the URL (the token) as a Referer.
+PUBLIC_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+NOT_FOUND = {"detail": "Not found"}
 
 
 @router.get("/me", dependencies=[MEMBER])
@@ -52,5 +59,5 @@ async def verify_player_card(
 ):
     card = svc.verify(account_id, user_id, token)
     if card is None:
-        raise HTTPException(status_code=404, detail="Not found")
-    return card
+        return JSONResponse(status_code=404, content=NOT_FOUND, headers=PUBLIC_HEADERS)
+    return JSONResponse(content=card, headers=PUBLIC_HEADERS)

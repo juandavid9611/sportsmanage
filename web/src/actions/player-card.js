@@ -38,13 +38,21 @@ export function useVerifyPlayerCard(accountId, userId, token) {
     accountId && userId && token
       ? `${endpoints.publicPlayerCards}/${encodeURIComponent(accountId)}/${encodeURIComponent(userId)}/${encodeURIComponent(token)}`
       : null;
-  const { data, isLoading, error } = useSWR(key, publicFetcher, {
+  const { data, isLoading, isValidating, error, mutate: retry } = useSWR(key, publicFetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   });
 
+  // Only a 404 means "not a valid card"; a network drop or a 5xx is "could not verify", never a rejection.
   return useMemo(
-    () => ({ verified: data, verifyLoading: isLoading, verifyError: error }),
-    [data, error, isLoading]
+    () => ({
+      verified: data,
+      verifyLoading: isLoading,
+      verifyRetrying: isValidating,
+      verifyInvalid: error?.status === 404,
+      verifyUnavailable: !!error && error?.status !== 404,
+      verifyRetry: () => retry(),
+    }),
+    [data, error, isLoading, isValidating, retry]
   );
 }

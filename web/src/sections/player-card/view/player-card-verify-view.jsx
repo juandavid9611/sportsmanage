@@ -6,6 +6,7 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
+import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
@@ -53,13 +54,37 @@ export function PlayerCardVerifyView({ accountId, userId, token }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const now = useNow();
-  const { verified, verifyLoading, verifyError } = useVerifyPlayerCard(accountId, userId, token);
+  const { verified, verifyLoading, verifyRetrying, verifyUnavailable, verifyRetry } =
+    useVerifyPlayerCard(accountId, userId, token);
 
   if (verifyLoading) {
     return <Skeleton variant="rounded" sx={{ width: 1, height: 420 }} />;
   }
 
-  if (verifyError || !verified) {
+  if (verifyUnavailable) {
+    return (
+      <Card sx={{ p: 3 }}>
+        <Stack spacing={2}>
+          <StatusBanner
+            color="info"
+            icon="solar:cloud-cross-bold"
+            title={t('player_card_verify_unavailable')}
+            subtitle={t('player_card_verify_unavailable_hint')}
+          />
+          <Button
+            variant="contained"
+            onClick={verifyRetry}
+            disabled={verifyRetrying}
+            startIcon={<Iconify icon="solar:restart-bold" />}
+          >
+            {t('player_card_verify_retry')}
+          </Button>
+        </Stack>
+      </Card>
+    );
+  }
+
+  if (!verified) {
     return (
       <Card sx={{ p: 3 }}>
         <StatusBanner
@@ -99,11 +124,6 @@ export function PlayerCardVerifyView({ accountId, userId, token }) {
           <Typography variant="h5" sx={{ textAlign: 'center', fontWeight: 800 }}>
             {verified.name}
           </Typography>
-          {verified.identityCardNumber && (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {t('identity_card')}: {verified.identityCardNumber}
-            </Typography>
-          )}
         </Stack>
 
         <Divider sx={{ borderStyle: 'dashed' }} />
@@ -129,16 +149,27 @@ export function PlayerCardVerifyView({ accountId, userId, token }) {
         </Stack>
 
         <Stack
-          direction="row"
           alignItems="center"
-          justifyContent="center"
-          spacing={1}
+          spacing={0.5}
           sx={{ p: 1.5, borderRadius: 1.5, bgcolor: (th) => th.palette.background.neutral }}
         >
-          <Iconify icon="solar:clock-circle-bold" sx={{ color: 'text.secondary' }} />
-          <Typography variant="subtitle2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            {t('player_card_verify_checked_at')} {now.format('DD/MM/YYYY HH:mm:ss')}
-          </Typography>
+          {/* The server's time of this check is the proof; the ticking clock tells a live screen from a screenshot. */}
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <Iconify icon="solar:verified-check-bold" sx={{ color: 'text.secondary' }} />
+            <Typography variant="subtitle2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {t('player_card_verify_checked_at')}{' '}
+              {verified.verifiedAt ? dayjs(verified.verifiedAt).format('DD/MM/YYYY HH:mm:ss') : '-'}
+            </Typography>
+          </Stack>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <Iconify icon="solar:clock-circle-bold" width={16} sx={{ color: 'text.disabled' }} />
+            <Typography
+              variant="caption"
+              sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
+            >
+              {t('player_card_verify_now')} {now.format('HH:mm:ss')}
+            </Typography>
+          </Stack>
         </Stack>
       </Stack>
     </Card>

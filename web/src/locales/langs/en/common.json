@@ -2676,5 +2676,9 @@
   "player_card_verify_invalid": "Invalid card",
   "player_card_verify_invalid_hint": "This code does not match a current card. Ask the player to open their up-to-date card in the app.",
   "player_card_verify_checked_at": "Checked:",
-  "player_card_no_category": "No category"
+  "player_card_no_category": "No category",
+  "player_card_verify_unavailable": "Could not verify",
+  "player_card_verify_unavailable_hint": "This looks like a connection problem, not the card. Check the signal and try again.",
+  "player_card_verify_retry": "Try again",
+  "player_card_verify_now": "Current time:"
 }
