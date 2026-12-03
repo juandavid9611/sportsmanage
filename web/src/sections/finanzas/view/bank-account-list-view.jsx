@@ -6,12 +6,13 @@ import Card from '@mui/material/Card';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import TableBody from '@mui/material/TableBody';
+import LoadingButton from '@mui/lab/LoadingButton';
 import TableContainer from '@mui/material/TableContainer';
 
 import { paths } from 'src/routes/paths';
 
 import { DashboardContent } from 'src/layouts/dashboard';
-import { deleteBankAccount, useGetBankAccounts } from 'src/actions/bankAccounts';
+import { deleteBankAccount, updateBankAccount, useGetBankAccounts } from 'src/actions/bankAccounts';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -49,7 +50,10 @@ export function BankAccountListView() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [currentAccount, setCurrentAccount] = useState(null);
-  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  // Confirmar desactivar o reactivar. `confirm.account` se conserva al cerrar para que el nombre no quede en blanco
+  // mientras el diálogo se desvanece; `busy` evita un segundo PUT por doble clic y no deja cerrar a mitad de la llamada.
+  const [confirm, setConfirm] = useState({ action: null, account: null, open: false });
+  const [busy, setBusy] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState(null);
 
   // ?cuenta=<id> (p. ej. desde el Resumen financiero) abre los movimientos de esa cuenta una vez cargadas.
@@ -80,16 +84,37 @@ export function BankAccountListView() {
     setDialogOpen(true);
   }, []);
 
-  const handleDeactivate = useCallback(async () => {
+  const openConfirm = useCallback((action, account) => {
+    setConfirm({ action, account, open: true });
+  }, []);
+
+  const closeConfirm = useCallback(() => {
+    if (busy) return;
+    setConfirm((prev) => ({ ...prev, open: false }));
+  }, [busy]);
+
+  // Desactivar es borrado lógico. Reactivar (PUT con solo is_active=true) la deja como estaba y vuelve a aparecer
+  // para registrar pagos, ingresos y egresos.
+  const handleConfirm = useCallback(async () => {
+    if (busy || !confirm.account) return;
+    const reactivate = confirm.action === 'reactivate';
+    setBusy(true);
     try {
-      await deleteBankAccount(deactivateTarget.id);
-      toast.success(t('label_account_deactivated'));
+      if (reactivate) {
+        await updateBankAccount(confirm.account.id, { is_active: true });
+      } else {
+        await deleteBankAccount(confirm.account.id);
+      }
+      toast.success(t(reactivate ? 'label_account_reactivated' : 'label_account_deactivated'));
     } catch (error) {
       toast.error(error.message);
     } finally {
-      setDeactivateTarget(null);
+      setBusy(false);
+      setConfirm((prev) => ({ ...prev, open: false }));
     }
-  }, [deactivateTarget, t]);
+  }, [busy, confirm, t]);
+
+  const reactivating = confirm.action === 'reactivate';
 
   if (bankAccountsLoading) return <LoadingScreen />;
 
@@ -141,7 +166,8 @@ export function BankAccountListView() {
                     key={account.id}
                     account={account}
                     onEdit={() => handleOpenEdit(account)}
-                    onDeactivate={() => setDeactivateTarget(account)}
+                    onDeactivate={() => openConfirm('deactivate', account)}
+                    onReactivate={() => openConfirm('reactivate', account)}
                     onAdjust={() => setAdjustTarget(account)}
                   />
                 ))}
@@ -178,14 +204,23 @@ export function BankAccountListView() {
       )}
 
       <ConfirmDialog
-        open={!!deactivateTarget}
-        onClose={() => setDeactivateTarget(null)}
-        title={t('label_deactivate_account')}
-        content={deactivateTarget?.name}
+        open={confirm.open}
+        onClose={closeConfirm}
+        title={t(reactivating ? 'label_reactivate_account' : 'label_deactivate_account')}
+        content={
+          reactivating
+            ? t('label_reactivate_account_confirm', { name: confirm.account?.name || '' })
+            : confirm.account?.name
+        }
         action={
-          <Button variant="contained" color="error" onClick={handleDeactivate}>
-            {t('label_deactivate_account')}
-          </Button>
+          <LoadingButton
+            variant="contained"
+            color={reactivating ? 'success' : 'error'}
+            loading={busy}
+            onClick={handleConfirm}
+          >
+            {t(reactivating ? 'label_reactivate_account' : 'label_deactivate_account')}
+          </LoadingButton>
         }
       />
     </DashboardContent>

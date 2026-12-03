@@ -24,6 +24,7 @@ import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { fDate } from 'src/utils/format-time';
+import { isAccountActive } from 'src/utils/bank-account';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
@@ -359,7 +360,7 @@ export function FinanzasSummaryView() {
                     <SummaryRow
                       key={account.id}
                       label={
-                        account.is_active
+                        isAccountActive(account)
                           ? account.name
                           : `${account.name} (${t('label_summary_inactive_account')})`
                       }

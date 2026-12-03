@@ -12,6 +12,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 
+import { isAccountActive } from 'src/utils/bank-account';
+
 import { getIncome, createIncome, updateIncome } from 'src/actions/incomes';
 
 import { toast } from 'src/components/snackbar';
@@ -57,7 +59,7 @@ export function IncomeNewEditDialog({ open, onClose, currentIncome, bankAccounts
 
   // Al editar se muestra también la cuenta actual aunque esté inactiva (la API solo la exige al cambiarla).
   const accountOptions = bankAccounts.filter(
-    (account) => account.is_active !== false || account.id === currentIncome?.bank_account_id
+    (account) => isAccountActive(account) || account.id === currentIncome?.bank_account_id
   );
 
   // Otro admin lo cambió mientras este formulario estaba abierto: se recarga con los datos actuales y su versión,

@@ -2645,5 +2645,10 @@
   "label_combo_jersey_required": "Elige tu número de camiseta",
   "label_jersey_number_unavailable": "Ese número ya no está disponible en tu categoría: elige otro.",
   "label_jersey_number_duplicate_line": "Ya tienes en el carrito este mismo combo con el número {{number}}. El número no se cambió.",
-  "label_jersey_needs_category": "Necesitas una categoría para elegir tu número de camiseta."
+  "label_jersey_needs_category": "Necesitas una categoría para elegir tu número de camiseta.",
+  "label_account_inactive": "Inactiva",
+  "label_account_movements": "Movimientos y ajustes",
+  "label_reactivate_account": "Reactivar cuenta",
+  "label_reactivate_account_confirm": "\"{{name}}\" vuelve a aparecer para registrar pagos, ingresos y egresos.",
+  "label_account_reactivated": "Cuenta reactivada"
 }

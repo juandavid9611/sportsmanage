@@ -24,6 +24,7 @@ import { paths } from 'src/routes/paths';
 
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
+import { isAccountActive } from 'src/utils/bank-account';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
@@ -144,7 +145,7 @@ export function IncomeListView() {
     );
   }
 
-  const noAccounts = !bankAccounts.some((account) => account.is_active !== false);
+  const noAccounts = !bankAccounts.some(isAccountActive);
 
   return (
     <DashboardContent maxWidth={settings.themeStretch ? false : 'lg'}>
