@@ -11,7 +11,7 @@ from repositories.budget_item_repo_ddb import BudgetItemRepo
 from repositories.budget_quantity_repo_ddb import BudgetQuantityRepo
 from repositories.ddb_session import budget_item_table, budget_quantity_table
 from services.budget_service import BudgetConflict, BudgetService, BudgetValidationError
-from services.finance_access import club_admin_ids, is_club_finance_admin
+from services.finance_access import is_club_finance_admin
 
 from .test_expenses_support import (ACC, FOREIGN_WS, OTHER_WS, WS, FakeMembership, FakeWorkspaces, build_client,
                                     build_env, make_bank, make_expense)
@@ -35,7 +35,6 @@ def test_club_finance_admin_is_an_active_admin_of_any_category_of_that_club():
     for user in ("coach", "member", "gone", "other_club", "nobody", ""):
         assert not is_club_finance_admin(ms, user, ACC), user
     assert is_club_finance_admin(ms, "other_club", "acc2")
-    assert club_admin_ids(ms, ACC) == {"fem_admin"}
 
 
 @pytest.fixture
@@ -145,25 +144,13 @@ def test_club_list_follows_pagination_across_categories(club):
     assert len(club.expenses.list_expenses(MASTER, ACC)) == 4
 
 
-# ------------------------------------------------------------------ "another admin must approve", club-wide
-def test_another_admin_rule_counts_the_admins_of_the_whole_club(finance_db):
-    # Femenino has ONE admin; before 2026-11-18 she could approve her own expense. The club has two admins now.
+# ------------------------------------------------------------------ approval: any admin, the requester included
+def test_the_requester_can_approve_their_own_expense_even_with_other_admins(finance_db):
+    # Until 2026-12-03 a club with two or more admins needed another admin to approve; now the requester may.
     env = build_env({("u_fem", FEM): "admin", ("u_master", MASTER): "admin"})
     exp = make_expense(env, ws=FEM, user="u_fem")
-    with pytest.raises(HTTPException) as exc:
-        env.expenses.approve(exp["id"], FEM, ACC, "u_fem")
-    assert status(exc) == 409
-    assert env.expenses.approve(exp["id"], FEM, ACC, "u_master")["status"] == "aprobado"
-
-
-@pytest.mark.parametrize("roles", [
-    {("solo", FEM): "admin", ("solo", MASTER): "admin"},       # one person admins every category
-    {("solo", FEM): "admin", ("old", MASTER): "admin:disabled", ("player", MASTER): "user"},
-])
-def test_a_club_with_a_single_active_admin_can_self_approve(finance_db, roles):
-    env = build_env(roles)
-    exp = make_expense(env, ws=FEM, user="solo")
-    assert env.expenses.approve(exp["id"], None, ACC, "solo")["approved_by"] == "solo"
+    approved = env.expenses.approve(exp["id"], FEM, ACC, "u_fem")
+    assert approved["status"] == "aprobado" and approved["approved_by"] == "u_fem"
 
 
 # ------------------------------------------------------------------ budget, club-wide

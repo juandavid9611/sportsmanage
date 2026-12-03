@@ -2250,7 +2250,6 @@
   "label_total_income": "Total ingresos",
   "label_total_expense": "Total egresos pagados",
   "label_net_balance": "Balance neto",
-  "label_expense_self_approval_hint": "Si el espacio de trabajo tiene más de un admin, otro admin debe aprobar este egreso porque lo solicitaste tú.",
   "label_expense_planned_account": "Cuenta de donde sale el dinero",
   "label_expense_planned_account_helper": "Opcional. Al marcar pagado se propone esta cuenta, y se puede cambiar.",
   "label_expense_account_reapproval": "Este egreso ya está aprobado: si cambias la cuenta volverá a pendiente y habrá que aprobarlo de nuevo.",
