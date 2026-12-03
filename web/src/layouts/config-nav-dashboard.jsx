@@ -85,6 +85,13 @@ export function getNavData(t, language) {
           roles: ['admin', 'user'],
         },
         {
+          title: t('player_card_nav'),
+          path: paths.dashboard.playerCard,
+          icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+        },
+        {
           title: t('nav_documents'),
           path: paths.dashboard.fileManager,
           icon: ICONS.folder,
@@ -128,6 +135,13 @@ export function getNavData(t, language) {
           title: t('label_club_tournaments'),
           path: paths.dashboard.clubTournaments,
           icon: ICONS.event,
+          roles: ['admin', 'coach', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('career_nav'),
+          path: paths.dashboard.career.root,
+          icon: <Iconify icon="solar:cup-star-bold-duotone" />,
           roles: ['admin', 'coach', 'user'],
           clubOnly: true,
         },

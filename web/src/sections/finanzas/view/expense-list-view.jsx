@@ -176,7 +176,7 @@ export function ExpenseListView() {
     [filters]
   );
 
-  // Misma acción que el detalle (approveExpense). El 409 "Necesita otro administrador" se explica claro.
+  // Misma acción que el detalle (approveExpense). Un 409 (otro admin ya lo decidió) se explica traducido.
   const handleApprove = useCallback(async () => {
     setApproving(true);
     try {

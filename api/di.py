@@ -55,6 +55,7 @@ from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from services.club_tournament_service import ClubTournamentService
 from services.public_club_service import PublicClubService
+from services.player_card_service import PlayerCardService
 from repositories.bank_account_repo_ddb import BankAccountRepo
 from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
 from repositories.expense_repo_ddb import ExpenseRepo
@@ -176,6 +177,20 @@ def get_insights_service():
         return InsightsService(get_event_repo(), ParticipationRepo(), get_user_service(), get_membership_service())
     except Exception:  # noqa: BLE001 - insights must never break a request
         logging.getLogger(__name__).warning("insights disabled: could not be built", exc_info=True)
+        return None
+
+
+def get_career_service():
+    """A person's sporting career over Participation, or None when the table is not configured or cannot be built."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    try:
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.career_service import CareerService
+        return CareerService(get_event_repo(), ParticipationRepo(), ClubRosterRepo(), ClubTournamentRepo(),
+                             WorkspaceRepo(), get_membership_service())
+    except Exception:  # noqa: BLE001 - a read model must never break a request
+        logging.getLogger(__name__).warning("career disabled: could not be built", exc_info=True)
         return None
 
 
@@ -420,6 +435,16 @@ def get_public_club_service() -> PublicClubService:
             participations=get_participation_service(),
         )
     return _public_club_service
+
+
+def get_player_card_service() -> PlayerCardService:
+    return PlayerCardService(
+        user_repo=UserRepo(),
+        membership_repo=MembershipRepo(),
+        account_repo=AccountRepo(),
+        workspace_repo=WorkspaceRepo(),
+        s3=S3Adapter(),
+    )
 
 
 # ── Finance: bank accounts + expenses ────────────────────────────────────────

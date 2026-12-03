@@ -134,8 +134,8 @@ export function createClubEventsApi({
   }
 
   // A match of a competition, all day on `date` ("YYYY-MM-DD"), exactly like the old match create: off the
-  // calendar, without details, no notice.
-  async function createCompetitionMatch({ competitionId, date, rival }, workspaceId) {
+  // calendar, without details, no notice. `staff`: the coaching staff (user ids), counted in the coach's career.
+  async function createCompetitionMatch({ competitionId, date, rival, staff }, workspaceId) {
     const name = rival.trim();
     return createClubEvent(
       {
@@ -145,6 +145,7 @@ export function createClubEventsApi({
         start_at: date,
         all_day: true,
         competition_id: competitionId,
+        ...(staff?.length ? { staff } : {}),
       },
       workspaceId,
       { competitionOnly: true }

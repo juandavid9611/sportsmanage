@@ -81,6 +81,7 @@ export const endpoints = {
   votations: '/votations',
   trainingSessions: '/training-sessions',
   clubTournaments: '/club-tournaments',
+  career: '/career',
   financeTournaments: '/finance-tournaments',
   bankAccounts: '/bank-accounts',
   expenses: '/expenses',
@@ -89,4 +90,6 @@ export const endpoints = {
   financeMovements: '/finance/movements',
   budgetItems: '/budget-items',
   budgetQuantities: '/budget-quantities',
+  playerCards: '/player-cards',
+  publicPlayerCards: '/public/player-cards',
 };

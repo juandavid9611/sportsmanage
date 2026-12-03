@@ -542,7 +542,13 @@ class UserService:
             users.append(user)
         return users
 
+    # Attributes stored on the user that must never leave in a user view (GET /users, GET /users/{id}, writes):
+    # the player card token is the whole proof of a public card check (card_token_<account_id> and its issue date).
+    PRIVATE_PREFIXES = ("card_token", "card_issued_at")
+
     def _map_user(self, item, get_presigned_url=True) -> dict[str, Any]:
+        for key in [k for k in item if k.startswith(self.PRIVATE_PREFIXES)]:
+            item.pop(key)
         item["name"] = item.pop("user_name", None)
         item["phoneNumber"] = item.pop("phone_number", None)
         item["avatarUrl"] = item.pop("avatar_url", None)

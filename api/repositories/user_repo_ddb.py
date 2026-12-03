@@ -2,6 +2,7 @@ import os
 from .ddb_session import user_table, dynamodb
 from .ddb_batch import batch_get_items
 from boto3.dynamodb.conditions import Attr
+from botocore.exceptions import ClientError
 from typing import Iterable, Any
 
 def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
@@ -92,6 +93,25 @@ class UserRepo:
             ExpressionAttributeNames=expr_attr_names,
             ReturnValues="ALL_NEW",
         )
+
+    def set_if_absent(self, user_id: str, field: str, value: Any, extra: dict[str, Any] | None = None) -> bool:
+        """SET `field` (and `extra`) only while `field` does not exist on an existing user. False when it already
+        exists (another request set it first) or the user is gone; other fields are never touched."""
+        values = {field: value, **(extra or {})}
+        names = {f"#f{i}": k for i, k in enumerate(values)}
+        try:
+            self._table.update_item(
+                Key={"id": user_id},
+                UpdateExpression="SET " + ", ".join(f"{n} = :v{i}" for i, n in enumerate(names)),
+                ExpressionAttributeNames={**names, "#id": "id"},
+                ExpressionAttributeValues={f":v{i}": v for i, v in enumerate(values.values())},
+                ConditionExpression="attribute_exists(#id) AND attribute_not_exists(#f0)",
+            )
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
 
     def delete(self, user_id: str, account_id: str) -> None:
         """Delete user
