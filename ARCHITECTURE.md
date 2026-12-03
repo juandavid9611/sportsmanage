@@ -364,8 +364,14 @@ played, call-ups, starts, subs, minutes, goals, assists, MVP, cards, and the W/D
 by competition (matches without one are grouped under `competitionId` null). Read-only and computed on read; nothing
 new is stored. `user_id` = `me` is the caller.
 
-**Access:** the person; an active admin of the account; an active coach of a workspace the person belongs (or
-belonged) to; anyone else gets 403. The route gate accepts `admin`, `coach` and `user`.
+**Access and scope:** the person and an active admin of the account see the whole history (every workspace). A
+coach sees only the workspaces where they are an ACTIVE coach today: a coach can coach one or several categories,
+and the scope follows the role and status of each membership (Usuarios > Gestionar membresías), while their own
+record as a coach keeps every match they directed (it comes from `staff`, not from memberships). A coach reads a
+person who has a membership row in one of those workspaces (active or not) or any record there, so deleting a
+membership does not hide shared history. Anyone else gets 403; the route gate accepts `admin`, `coach` and `user`
+(`team_owner` gets 401). The answer carries `scope` (`kind` `all` or `workspaces`, `workspaceIds`). An admin passes
+for any user id; for one outside the account the career is empty, because every repo filters by account.
 
 **Rules:** past events of type `match` (friendlies included), account-wide (every workspace). A player's row counts
 when `called_up` or `attended` is True, and the match counts as played when they attended, had minutes or started.
@@ -375,10 +381,13 @@ competition match created off the calendar has no result until it gets details. 
 roster entry of the person (a tournament they were registered in with no match yet).
 
 **Web:** `/dashboard/career` (own) and `/dashboard/career/:userId`, a summary card on the profile, a link from the
-users list and from the competition roster; PDF (lazy `@react-pdf/renderer`) and CSV export. New matches default
-their "Cuerpo técnico" to the workspace's coaches so the coach's count fills itself.
+users list and from the competition roster; PDF (lazy `@react-pdf/renderer`) and CSV export. A new match defaults
+its "Cuerpo técnico" to its creator when they are an active coach of that workspace (editable). The coach's numbers
+count only the staff listed on each event, so matches created before this release without staff do not count. The
+CSV neutralises cells that start with `= + - @`, a tab or a CR (formula injection).
 
-**Known limits:** same as the insights: it reads every event of the account and filters in memory.
+**Known limits:** same as the insights: it reads every event of the account and filters in memory, but only the
+fields it uses (`EventRepo.list_career_events`, a `ProjectionExpression`).
 
 #### Financial pillar
 

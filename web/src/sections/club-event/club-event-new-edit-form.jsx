@@ -19,7 +19,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { workspaceCoachIds } from 'src/utils/career-view';
+import { defaultStaff } from 'src/utils/career-view';
 import { fIsAfter, fTimestamp } from 'src/utils/format-time';
 import { toDetailsBody, eventListPath } from 'src/utils/club-event-view';
 
@@ -37,6 +37,8 @@ import {
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
+
+import { useAuthContext } from 'src/auth/hooks';
 
 import { EVENT_LIST_ROUTES } from './event-list-routes';
 import { IncrementerButton } from './components/incrementer-button';
@@ -136,11 +138,12 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
     }
   }, [currentClubEvent, defaultValues, reset]);
 
-  // A new event starts with the workspace's coaches as "Cuerpo técnico" (once, when the users load; the field stays
-  // editable): the coach's career ("Trayectoria") counts the matches they are staff of.
+  // A new event starts with its creator as "Cuerpo técnico" when they coach this workspace (once, when the users
+  // load; the field stays editable): the coach's career ("Trayectoria") counts the matches they are staff of.
+  const { user: authUser } = useAuthContext();
   const coachIds = useMemo(
-    () => workspaceCoachIds(users, selectedWorkspace?.id),
-    [users, selectedWorkspace?.id]
+    () => defaultStaff(users, selectedWorkspace?.id, authUser?.id),
+    [users, selectedWorkspace?.id, authUser?.id]
   );
   const staffDefaulted = useRef(false);
   useEffect(() => {

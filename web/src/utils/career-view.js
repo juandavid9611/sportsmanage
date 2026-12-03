@@ -55,28 +55,28 @@ export function seasonsLabel(totals) {
   return first === last ? String(first) : `${first} - ${last}`;
 }
 
-// The user ids of the active coaches of a workspace (default "Cuerpo técnico" of a new match). Users come from
-// useGetUsers; each carries `memberships: [{ workspace_id, role, status }]`.
-export function workspaceCoachIds(users, workspaceId) {
-  if (!workspaceId) return [];
-  return (users || [])
-    .filter((u) =>
-      (u.memberships || []).some(
-        (m) =>
-          m.workspace_id === workspaceId &&
-          m.role === 'coach' &&
-          (m.status || 'active') === 'active'
-      )
-    )
-    .map((u) => u.id);
+// Default "Cuerpo técnico" of a new match: the person creating it, when they are an active coach of that workspace
+// (the coach's career counts the matches where they are staff, so nobody is credited with matches they did not
+// direct). Users come from useGetUsers; each carries `memberships: [{ workspace_id, role, status }]`.
+export function defaultStaff(users, workspaceId, currentUserId) {
+  if (!workspaceId || !currentUserId) return [];
+  const me = (users || []).find((u) => u.id === currentUserId);
+  const coaches = (me?.memberships || []).some(
+    (m) =>
+      m.workspace_id === workspaceId && m.role === 'coach' && (m.status || 'active') === 'active'
+  );
+  return coaches ? [currentUserId] : [];
 }
 
 // ── CSV ──
 
+// A text cell that starts with = + - @ (or a tab / CR) would run as a formula in Excel: it gets a leading quote.
+// Numbers (minutes, goals) are left alone.
 function csvCell(value) {
   if (value == null) return '';
-  const text = String(value);
-  return /[",\n;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  let text = String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 function toCsv(rows) {

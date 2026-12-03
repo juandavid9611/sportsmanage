@@ -2,7 +2,9 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from core.career import build_career, can_view, match_result, past_matches, player_match
+from core.career import (
+    SCOPE_ALL, build_career, coach_may_view, is_empty, match_result, past_matches, player_match, viewer_scope,
+)
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 ACC = "acc1"
@@ -32,9 +34,9 @@ COMPS = [{"id": "c1", "name": "Liga Bogotá", "category": "Sub-15", "workspace_i
 WSS = [{"id": "ws1", "name": "Sub-15"}, {"id": "ws2", "name": "Sub-17"}]
 
 
-def career(events, rows=(), roster=(), memberships=()):
+def career(events, rows=(), roster=(), memberships=(), workspace_ids=SCOPE_ALL):
     return build_career("u1", events=events, rows=rows, roster_entries=roster, competitions=COMPS, workspaces=WSS,
-                        memberships=memberships, now=NOW)
+                        memberships=memberships, now=NOW, workspace_ids=workspace_ids)
 
 
 # ── what counts ──
@@ -133,20 +135,47 @@ def test_roles_and_json_safe_output():
     assert isinstance(out["player"]["totals"]["goals"], int)
 
 
-# ── access ──
+# ── access and scope ──
 
 def m(role, ws="ws1", status="active"):
     return {"role": role, "workspace_id": ws, "status": status, "account_id": ACC}
 
 
-def test_access_self_admin_and_coach_of_their_workspace():
-    assert can_view("u1", "u1", [], [], ACC)
-    assert can_view("a", "u1", [m("admin", "wsX")], [m("user", "ws1")], ACC)
-    assert can_view("c", "u1", [m("coach", "ws1")], [m("user", "ws1", status="inactive")], ACC)
+def test_scope_self_and_admin_see_everything():
+    assert viewer_scope("u1", "u1", [], ACC) is SCOPE_ALL
+    assert viewer_scope("a", "u1", [m("admin", "wsX")], ACC) is SCOPE_ALL
 
 
-def test_access_denied_to_other_players_foreign_coaches_and_inactive_admins():
-    assert not can_view("p", "u1", [m("user", "ws1")], [m("user", "ws1")], ACC)
-    assert not can_view("c", "u1", [m("coach", "ws2")], [m("user", "ws1")], ACC)
-    assert not can_view("a", "u1", [m("admin", status="inactive")], [m("user")], ACC)
-    assert not can_view("a", "u1", [{**m("admin"), "account_id": "other"}], [m("user")], ACC)
+def test_scope_coach_of_one_or_several_categories_follows_role_and_status():
+    # Santiago: coach of ws1 and ws2 now, was coach of ws3 (now a player there), inactive in ws4.
+    ms = [m("coach", "ws1"), m("coach", "ws2"), m("user", "ws3"), m("coach", "ws4", status="inactive")]
+    assert viewer_scope("c", "u1", ms, ACC) == frozenset({"ws1", "ws2"})
+
+
+def test_scope_denied_to_players_inactive_admins_and_other_accounts():
+    assert viewer_scope("p", "u1", [m("user")], ACC) is False
+    assert viewer_scope("a", "u1", [m("admin", status="inactive")], ACC) is False
+    assert viewer_scope("a", "u1", [{**m("admin"), "account_id": "other"}], ACC) is False
+
+
+def test_coach_view_keeps_only_their_categories():
+    events = [match("m1", 30, "c1", ws="ws1", staff=["u1"]), match("m2", 20, None, ws="ws2", staff=["u1"])]
+    rows = [row("m1", attended=True, goals=1), row("m2", attended=True, goals=5, red_card=True)]
+    roster = [{"tournament_id": "c1", "user_id": "u1", "workspace_id": "ws1"},
+              {"tournament_id": "c3", "user_id": "u1", "workspace_id": "ws2"}]
+    out = career(events, rows, roster, workspace_ids=frozenset({"ws1"}))
+    assert out["scope"] == {"kind": "workspaces", "workspaceIds": ["ws1"]}
+    assert [g["competitionId"] for g in out["player"]["competitions"]] == ["c1"]
+    assert (out["player"]["totals"]["goals"], out["player"]["totals"]["redCards"]) == (1, 0)
+    assert out["coach"]["totals"]["matches"] == 1
+    assert career(events, rows, roster)["scope"] == {"kind": "all", "workspaceIds": None}
+
+
+def test_coach_may_view_by_membership_or_by_shared_history():
+    empty = career([])
+    assert is_empty(empty)
+    assert coach_may_view(frozenset({"ws1"}), [m("user", "ws1", status="inactive")], empty)
+    assert not coach_may_view(frozenset({"ws1"}), [m("user", "ws2")], empty)
+    # Membership deleted, but they played together in ws1: still visible.
+    shared = career([match("m1", ws="ws1")], [row("m1", attended=True)], workspace_ids=frozenset({"ws1"}))
+    assert coach_may_view(frozenset({"ws1"}), [], shared)

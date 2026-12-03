@@ -192,10 +192,10 @@ export function CareerView({ userId }) {
 
   const showPlayer = hasPlayerCareer(career);
   const showCoach = hasCoachCareer(career);
-  const [tab, setTab] = useState('player');
-  useEffect(() => {
-    if (!showPlayer && showCoach) setTab('coach');
-  }, [showPlayer, showCoach]);
+  const [pickedTab, setTab] = useState('player');
+  useEffect(() => setTab('player'), [userId]); // a new person starts on the player tab
+  // Derived, so a tab the person does not have never stays selected (e.g. coming from someone with both).
+  const tab = (pickedTab === 'coach' && showCoach) || !showPlayer ? 'coach' : 'player';
 
   const [exporting, setExporting] = useState(false);
   const { player, coach } = careerSections(career);
@@ -290,6 +290,12 @@ export function CareerView({ userId }) {
             }
           />
 
+          {career?.scope?.kind === 'workspaces' && (
+            <Alert severity="info" sx={{ mb: 3 }}>
+              {t('career_scope_coach_note')}
+            </Alert>
+          )}
+
           {careerLoading && (
             <Stack spacing={2}>
               <Skeleton variant="rounded" height={160} />
@@ -342,7 +348,7 @@ export function CareerView({ userId }) {
                 </Stack>
               )}
 
-              {(tab === 'coach' || !showPlayer) && showCoach && (
+              {tab === 'coach' && showCoach && (
                 <Stack spacing={3}>
                   <CoachStats totals={coach.totals} />
                   <Typography variant="h6">{t('career_competitions_coached')}</Typography>

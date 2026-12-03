@@ -28,21 +28,35 @@ RESULTS = ("win", "draw", "loss")
 
 # ── access ──
 
-def can_view(viewer_id: str, target_id: str, viewer_memberships: Iterable[dict[str, Any]],
-             target_memberships: Iterable[dict[str, Any]], account_id: str) -> bool:
-    """Who may read a career: the person, an active admin of the account, or an active coach of a workspace the
-    person belongs (or belonged) to."""
+SCOPE_ALL = None  # every workspace of the account
+
+
+def viewer_scope(viewer_id: str, target_id: str, viewer_memberships: Iterable[dict[str, Any]],
+                 account_id: str) -> frozenset[str] | None | bool:
+    """What a viewer may see of a career: SCOPE_ALL (None) for the person and for an active admin of the account; the
+    workspaces where the viewer is an ACTIVE coach for a coach (a coach can be coach of one or several categories, and
+    it follows the role and status of each membership); False for anyone else."""
     if viewer_id and viewer_id == target_id:
-        return True
+        return SCOPE_ALL
     active = [m for m in viewer_memberships
               if m.get("status", "active") == "active" and m.get("account_id") in (None, account_id)]
     if any(m.get("role") == "admin" for m in active):
-        return True
-    coached = {m.get("workspace_id") for m in active if m.get("role") == "coach" and m.get("workspace_id")}
-    if not coached:
-        return False
-    theirs = {m.get("workspace_id") for m in target_memberships if m.get("account_id") in (None, account_id)}
-    return bool(coached & theirs)
+        return SCOPE_ALL
+    coached = frozenset(m["workspace_id"] for m in active if m.get("role") == "coach" and m.get("workspace_id"))
+    return coached or False
+
+
+def coach_may_view(scope: frozenset[str], target_memberships: Iterable[dict[str, Any]],
+                   career: dict[str, Any]) -> bool:
+    """A coach reads a person who is (or was) in one of the categories they coach: a membership row there (active or
+    not), or any record there (a match, a roster entry, a match they were staff of), so deleting a membership does not
+    hide the history the coach shared with them."""
+    theirs = {m.get("workspace_id") for m in target_memberships}
+    return bool(scope & theirs) or not is_empty(career)
+
+
+def is_empty(career: dict[str, Any]) -> bool:
+    return not career["player"]["competitions"] and not career["coach"]["competitions"]
 
 
 # ── helpers ──
@@ -294,15 +308,24 @@ def _coach_totals(matches: list[dict[str, Any]]) -> dict[str, Any]:
 def build_career(user_id: str, *, events: Iterable[dict[str, Any]], rows: Iterable[dict[str, Any]],
                  roster_entries: Iterable[dict[str, Any]], competitions: Iterable[dict[str, Any]],
                  workspaces: Iterable[dict[str, Any]], memberships: Iterable[dict[str, Any]],
-                 now: datetime) -> dict[str, Any]:
+                 now: datetime, workspace_ids: frozenset[str] | None = SCOPE_ALL) -> dict[str, Any]:
+    """The career; with `workspace_ids` only the matches and roster entries of those workspaces (a coach's view)."""
     comps = {c["id"]: c for c in competitions if c.get("id")}
     wss = {w["id"]: w for w in workspaces if w.get("id")}
     matches = past_matches(events, now)
+    roster = list(roster_entries)
+    if workspace_ids is not SCOPE_ALL:
+        matches = [m for m in matches if m.get("workspace_id") in workspace_ids]
+        roster = [e for e in roster
+                  if (e.get("workspace_id") or (comps.get(e.get("tournament_id")) or {}).get("workspace_id"))
+                  in workspace_ids]
     roles = sorted({m.get("role") for m in memberships if m.get("role")})
     return plain({
         "userId": user_id,
         "roles": roles,
+        "scope": {"kind": "all" if workspace_ids is SCOPE_ALL else "workspaces",
+                  "workspaceIds": None if workspace_ids is SCOPE_ALL else sorted(workspace_ids)},
         "generatedAt": now.isoformat(),
-        "player": player_career(user_id, matches, rows, roster_entries, comps, wss),
+        "player": player_career(user_id, matches, rows, roster, comps, wss),
         "coach": coach_career(user_id, matches, comps, wss),
     })

@@ -8,10 +8,10 @@ import {
   careerDate,
   scoreLabel,
   seasonsLabel,
+  defaultStaff,
   careerFileName,
   hasCoachCareer,
   hasPlayerCareer,
-  workspaceCoachIds,
 } from './career-view.js';
 /* eslint-enable import/extensions */
 
@@ -80,15 +80,44 @@ test('seasons label', () => {
   assert.equal(seasonsLabel({}), '');
 });
 
-test('workspace coaches: active coach memberships of that workspace only', () => {
+test('default staff: only the creator, when they coach that workspace', () => {
   const users = [
     { id: 'a', memberships: [{ workspace_id: 'ws1', role: 'coach' }] },
     { id: 'b', memberships: [{ workspace_id: 'ws1', role: 'coach', status: 'inactive' }] },
     { id: 'c', memberships: [{ workspace_id: 'ws2', role: 'coach' }] },
     { id: 'd', memberships: [{ workspace_id: 'ws1', role: 'user' }] },
   ];
-  assert.deepEqual(workspaceCoachIds(users, 'ws1'), ['a']);
-  assert.deepEqual(workspaceCoachIds(users, null), []);
+  assert.deepEqual(defaultStaff(users, 'ws1', 'a'), ['a']);
+  assert.deepEqual(defaultStaff(users, 'ws1', 'b'), []);
+  assert.deepEqual(defaultStaff(users, 'ws1', 'c'), []);
+  assert.deepEqual(defaultStaff(users, 'ws1', 'd'), []);
+  assert.deepEqual(defaultStaff(users, null, 'a'), []);
+});
+
+test('csv neutralises formulas in text cells, not in numbers', () => {
+  const evil = {
+    ...CAREER,
+    player: {
+      ...CAREER.player,
+      competitions: [
+        {
+          ...CAREER.player.competitions[0],
+          name: '@SUM(A1)',
+          matches: [{ ...CAREER.player.competitions[0].matches[0], opponent: '=1+1', minutes: -0 }],
+        },
+      ],
+    },
+  };
+  const line = careerCsv(evil, LABELS).split('\n')[1];
+  assert.ok(line.startsWith("'@SUM(A1),"));
+  assert.ok(line.includes(",'=1+1,"));
+  assert.ok(line.includes(',Titular,0,'));
+  const cr = careerCsv(
+    { player: { competitions: [{ name: '+cmd|x\r', matches: [{ opponent: '-2' }] }] } },
+    LABELS
+  ).split('\n')[1];
+  assert.ok(cr.startsWith(`"'+cmd|x\r",`));
+  assert.ok(cr.includes(",'-2,"));
 });
 
 test('csv quotes cells and skips the coach block when empty', () => {

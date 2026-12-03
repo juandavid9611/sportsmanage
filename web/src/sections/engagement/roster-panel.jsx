@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -47,6 +48,7 @@ const POSITION_LABELS = Object.fromEntries(POSITION_OPTIONS.map((p) => [p.value,
 // users: real workspace Usuarios (from useGetUsers) — the reusable identity.
 // roster: this tournament's joined roster rows (from useGetEngagementRoster).
 export function RosterPanel({ tournamentId, users, roster, workspaceId }) {
+  const { t: translate } = useTranslation();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const availableUsers = users.filter((u) => !roster.some((r) => r.user_id === u.id));
@@ -148,7 +150,7 @@ export function RosterPanel({ tournamentId, users, roster, workspaceId }) {
                     color="inherit"
                     underline="hover"
                     noWrap
-                    title="Ver trayectoria"
+                    title={translate('career_view_player')}
                     sx={{ minWidth: 0, flexShrink: 1 }}
                   >
                     {r.name}
