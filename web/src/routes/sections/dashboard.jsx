@@ -22,6 +22,8 @@ const TopAnalyticsPage = lazy(() => import('src/pages/dashboard/analytics/top'))
 const LateArrivesAnalyticsPage = lazy(() => import('src/pages/dashboard/analytics/late-arrives'));
 // Club Tournaments (Torneos del Club)
 const ClubTournamentsPage = lazy(() => import('src/pages/dashboard/club-tournaments'));
+const CareerPage = lazy(() => import('src/pages/dashboard/career'));
+const CareerUserPage = lazy(() => import('src/pages/dashboard/career/user'));
 // Invoice
 const InvoiceListPage = lazy(() => import('src/pages/dashboard/invoice/list'));
 const InvoiceCreatePage = lazy(() => import('src/pages/dashboard/invoice/new'));
@@ -115,6 +117,27 @@ export const dashboardRoutes = [
             <ClubTournamentsPage />
           </ClubOnlyGuard>
         ),
+      },
+      {
+        path: 'career',
+        children: [
+          {
+            index: true,
+            element: (
+              <ClubOnlyGuard>
+                <CareerPage />
+              </ClubOnlyGuard>
+            ),
+          },
+          {
+            path: ':userId',
+            element: (
+              <ClubOnlyGuard>
+                <CareerUserPage />
+              </ClubOnlyGuard>
+            ),
+          },
+        ],
       },
       { path: 'calendar', element: <CalendarPage /> },
       {

@@ -63,6 +63,18 @@ class EventRepo:
             kwargs["Limit"] = page_size
         return [r for r in query_all(self._table, **kwargs) if r.get("account_id") == account_id]
 
+    # The fields the sporting career reads (core/career.py); `type` is a DynamoDB reserved word, hence the names.
+    CAREER_FIELDS = ("id", "account_id", "workspace_id", "type", "category", "start_at", "scores", "has_details",
+                     "staff", "competition_id", "opponent", "title")
+
+    def list_career_events(self, account_id: str) -> list[dict[str, Any]]:
+        """Every event of the account with only CAREER_FIELDS (no images, content or services), all pages."""
+        names = {f"#f{i}": f for i, f in enumerate(self.CAREER_FIELDS)}
+        rows = query_all(self._table, IndexName="account_id_index",
+                         KeyConditionExpression=Key("account_id").eq(account_id),
+                         ProjectionExpression=", ".join(names), ExpressionAttributeNames=names)
+        return [r for r in rows if r.get("account_id") == account_id]
+
     def list_by_account_window(self, account_id: str, since: str, until: str) -> list[dict[str, Any]]:
         """Every event of the account whose `start_at` (ISO UTC) is in [since, until] (events without a start are
         not in this index), all pages."""

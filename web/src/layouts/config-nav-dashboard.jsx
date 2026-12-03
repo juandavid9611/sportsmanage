@@ -132,6 +132,13 @@ export function getNavData(t, language) {
           clubOnly: true,
         },
         {
+          title: t('career_nav'),
+          path: paths.dashboard.career.root,
+          icon: <Iconify icon="solar:cup-star-bold-duotone" />,
+          roles: ['admin', 'coach', 'user'],
+          clubOnly: true,
+        },
+        {
           title: t('tournaments'),
           path: paths.dashboard.tournament.root,
           icon: ICONS.event,
