@@ -135,8 +135,10 @@ def _rejected(env):
 
 def test_approve_rules(env):
     exp = make_expense(env)  # requested by u1; the workspace has two admins (u1, u2)
+    assert exp["self_approved"] is False  # not approved yet
     approved = env.expenses.approve(exp["id"], WS, ACC, "u2")
     assert approved["status"] == "aprobado" and approved["approved_by"] == "u2" and approved["approved_at"]
+    assert approved["self_approved"] is False
     fails(409, lambda: env.expenses.approve(exp["id"], WS, ACC, "u2"))  # only from pendiente
 
 
@@ -144,6 +146,8 @@ def test_requester_may_approve_own_expense_even_with_other_admins(env):
     exp = make_expense(env)  # requested by u1; u2 is also an admin
     approved = env.expenses.approve(exp["id"], WS, ACC, "u1")
     assert approved["status"] == "aprobado" and approved["approved_by"] == "u1"
+    assert approved["self_approved"] is True  # visible on the detail
+    assert env.expenses.get(exp["id"], WS, ACC)["self_approved"] is True
 
 
 def test_reject_rules(env):

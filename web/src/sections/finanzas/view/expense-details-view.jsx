@@ -24,6 +24,7 @@ import { useBoolean } from 'src/hooks/use-boolean';
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
+import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useGetExpense, rejectExpense, approveExpense } from 'src/actions/expenses';
@@ -64,7 +65,14 @@ export function ExpenseDetailsView() {
   const { expense, expenseLoading } = useGetExpense(id);
   const { bankAccounts } = useGetBankAccounts();
 
+  // Usuarios de todo el club, incluidos los deshabilitados: quien pidió o aprobó pudo dejar el club después.
+  const { users } = useGetUsers(null, true, true);
+
   const accountName = bankAccounts.find((account) => account.id === expense?.account_id)?.name;
+  const userNameOf = (userId) => {
+    const found = users.find((item) => item.id === userId);
+    return found?.name || found?.email || '';
+  };
 
   const approveConfirm = useBoolean();
   const rejectDialog = useBoolean();
@@ -176,6 +184,22 @@ export function ExpenseDetailsView() {
         <Row label={t('label_paid_amount')} value={fCurrency(expense.paid_amount || 0)} />
         <Row label={t('label_pending_balance')} value={fCurrency(pendingBalance)} />
         <Row label={t('label_account')} value={accountName} />
+        <Row label={t('label_expense_requested_by')} value={userNameOf(expense.requested_by)} />
+        {expense.approved_by && (
+          <Row
+            label={t('label_expense_approved_by')}
+            value={
+              <Stack direction="row" spacing={1} alignItems="center" component="span">
+                <span>{userNameOf(expense.approved_by) || '—'}</span>
+                {expense.self_approved && (
+                  <Label variant="soft" color="warning">
+                    {t('label_expense_self_approved')}
+                  </Label>
+                )}
+              </Stack>
+            }
+          />
+        )}
 
         {!!expense.proof_images?.length && (
           <>

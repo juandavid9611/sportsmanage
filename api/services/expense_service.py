@@ -84,6 +84,9 @@ class ExpenseService:
         out.setdefault("proof_images", [])
         out.setdefault("tournament_id", None)  # rows without a finance tournament (all of them before 2026-11-20)
         out.setdefault("tournament_line_id", None)
+        # Derived, never stored: the requester approved their own expense (allowed since 2026-12-03). Shown on the
+        # detail next to "Solicitado por / Aprobado por" so a self-approval is visible without reading DynamoDB.
+        out["self_approved"] = bool(out.get("approved_by")) and out.get("approved_by") == out.get("requested_by")
         return out
 
     @staticmethod
@@ -370,6 +373,9 @@ class ExpenseService:
             )
         except ConditionFailed:
             raise FinanceError(409, "Only pending expenses can be approved") from None
+        logger.info("expense approved", extra={"expense_id": expense_id, "account_id": account_id,
+                                               "user_id": user_id,
+                                               "self_approved": current.get("requested_by") == user_id})
         return self._detail(updated, account_id)
 
     def reject(self, expense_id: str, reason: str, workspace_id: str | None, account_id: str,

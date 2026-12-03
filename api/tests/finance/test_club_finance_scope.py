@@ -144,15 +144,6 @@ def test_club_list_follows_pagination_across_categories(club):
     assert len(club.expenses.list_expenses(MASTER, ACC)) == 4
 
 
-# ------------------------------------------------------------------ approval: any admin, the requester included
-def test_the_requester_can_approve_their_own_expense_even_with_other_admins(finance_db):
-    # Until 2026-12-03 a club with two or more admins needed another admin to approve; now the requester may.
-    env = build_env({("u_fem", FEM): "admin", ("u_master", MASTER): "admin"})
-    exp = make_expense(env, ws=FEM, user="u_fem")
-    approved = env.expenses.approve(exp["id"], FEM, ACC, "u_fem")
-    assert approved["status"] == "aprobado" and approved["approved_by"] == "u_fem"
-
-
 # ------------------------------------------------------------------ budget, club-wide
 @pytest.fixture
 def budget(finance_db):

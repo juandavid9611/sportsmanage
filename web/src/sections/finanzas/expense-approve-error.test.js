@@ -3,22 +3,19 @@ import assert from 'node:assert/strict';
 
 // Node ESM needs the explicit extension (this file runs with `node --test`, not through Vite).
 /* eslint-disable import/extensions */
-import { getApproveErrorMessage, isNeedsAnotherAdminError } from './expense-approve-error.js';
+import { getApproveErrorMessage } from './expense-approve-error.js';
 
 const t = (key) => `t:${key}`;
 
-test('detects the 409 "Needs another admin" answer of the API', () => {
-  const error = Object.assign(new Error('Needs another admin: the requester cannot approve their own expense'), {
+test('a 409 (already approved or rejected meanwhile) gets a translated message', () => {
+  const conflict = Object.assign(new Error('Only pending expenses can be approved'), {
     status: 409,
   });
-  assert.equal(isNeedsAnotherAdminError(error), true);
-  assert.equal(getApproveErrorMessage(error, t), 't:label_expense_needs_other_admin');
+  assert.equal(getApproveErrorMessage(conflict, t), 't:label_expense_already_decided');
 });
 
-test('other errors keep their own message', () => {
-  const conflict = Object.assign(new Error('Only pending expenses can be approved'), { status: 409 });
-  assert.equal(isNeedsAnotherAdminError(conflict), false);
-  assert.equal(getApproveErrorMessage(conflict, t), 'Only pending expenses can be approved');
-  assert.equal(isNeedsAnotherAdminError(new Error('Needs another admin')), false); // no 409
-  assert.equal(isNeedsAnotherAdminError(undefined), false);
+test('other errors keep their own message, or a generic one', () => {
+  const forbidden = Object.assign(new Error('Forbidden'), { status: 403 });
+  assert.equal(getApproveErrorMessage(forbidden, t), 'Forbidden');
+  assert.equal(getApproveErrorMessage(undefined, t), 't:label_finanzas_load_error');
 });
