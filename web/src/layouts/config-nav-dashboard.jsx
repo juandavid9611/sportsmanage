@@ -2,6 +2,7 @@ import { paths } from 'src/routes/paths';
 
 import { CONFIG } from 'src/config-global';
 
+import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { SvgColor } from 'src/components/svg-color';
 
@@ -40,6 +41,11 @@ const ICONS = {
 };
 
 // ----------------------------------------------------------------------
+
+// The "Nuevo" tag on the Tienda item hides itself after this day (YYYY-MM-DD), so nobody has to remove it by hand.
+const SHOP_NEW_TAG_UNTIL = '2027-01-15';
+
+const isShopNew = () => new Date().toISOString().slice(0, 10) <= SHOP_NEW_TAG_UNTIL;
 
 export function getNavData(t, language) {
   return [
@@ -102,8 +108,7 @@ export function getNavData(t, language) {
           icon: ICONS.product,
           roles: ['admin', 'user'],
           clubOnly: true,
-          // Visible para todos, pero solo los admins pueden entrar (ver filterNavByAccountType).
-          adminOnly: true,
+          info: isShopNew() ? <Label color="info">{t('new')}</Label> : undefined,
         },
         {
           title: t('label_club_tournaments'),
