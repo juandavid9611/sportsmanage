@@ -24,6 +24,7 @@ import { useBoolean } from 'src/hooks/use-boolean';
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
+import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useGetExpense, rejectExpense, approveExpense } from 'src/actions/expenses';
@@ -36,8 +37,6 @@ import { EmptyContent } from 'src/components/empty-content';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
-
-import { useAuthContext } from 'src/auth/hooks';
 
 import { useClubFinance } from '../use-club-finance';
 import { getApproveErrorMessage } from '../expense-approve-error';
@@ -61,13 +60,19 @@ function Row({ label, value }) {
 export function ExpenseDetailsView() {
   const { t } = useTranslation();
   const { id } = useParams();
-  const { user } = useAuthContext();
   // Finanzas del club: el detalle no depende de la categoría seleccionada.
   const { isFinanceAdmin: isAdmin, categoryNameOf } = useClubFinance();
   const { expense, expenseLoading } = useGetExpense(id);
   const { bankAccounts } = useGetBankAccounts();
 
+  // Usuarios de todo el club, incluidos los deshabilitados: quien pidió o aprobó pudo dejar el club después.
+  const { users } = useGetUsers(null, true, true);
+
   const accountName = bankAccounts.find((account) => account.id === expense?.account_id)?.name;
+  const userNameOf = (userId) => {
+    const found = users.find((item) => item.id === userId);
+    return found?.name || found?.email || '';
+  };
 
   const approveConfirm = useBoolean();
   const rejectDialog = useBoolean();
@@ -131,10 +136,6 @@ export function ExpenseDetailsView() {
   // The API rejects editing (409) once any payment exists; the edit screen
   // itself only opens for pendiente, so mirror both rules here.
   const canEdit = expense.status === 'pendiente' && !(expense.paid_amount > 0);
-  // The API answers 409 "Needs another admin" when the CLUB has more than
-  // one admin and the requester approves their own expense. The admin count
-  // isn't known here, so keep the button and explain instead of hiding it.
-  const isOwnRequest = !!user?.sub && expense.requested_by === user.sub;
 
   return (
     <DashboardContent>
@@ -183,6 +184,22 @@ export function ExpenseDetailsView() {
         <Row label={t('label_paid_amount')} value={fCurrency(expense.paid_amount || 0)} />
         <Row label={t('label_pending_balance')} value={fCurrency(pendingBalance)} />
         <Row label={t('label_account')} value={accountName} />
+        <Row label={t('label_expense_requested_by')} value={userNameOf(expense.requested_by)} />
+        {expense.approved_by && (
+          <Row
+            label={t('label_expense_approved_by')}
+            value={
+              <Stack direction="row" spacing={1} alignItems="center" component="span">
+                <span>{userNameOf(expense.approved_by) || '—'}</span>
+                {expense.self_approved && (
+                  <Label variant="soft" color="warning">
+                    {t('label_expense_self_approved')}
+                  </Label>
+                )}
+              </Stack>
+            }
+          />
+        )}
 
         {!!expense.proof_images?.length && (
           <>
@@ -211,14 +228,6 @@ export function ExpenseDetailsView() {
         {isAdmin && expense.status !== 'rechazado' && expense.status !== 'pagado' && (
           <>
             <Divider sx={{ my: 3 }} />
-            {expense.status === 'pendiente' && isOwnRequest && (
-              <Typography
-                variant="caption"
-                sx={{ display: 'block', mb: 1.5, textAlign: 'right', color: 'text.secondary' }}
-              >
-                {t('label_expense_self_approval_hint')}
-              </Typography>
-            )}
             <Stack direction="row" spacing={2} justifyContent="flex-end">
               <Button color="error" variant="outlined" onClick={rejectDialog.onTrue}>
                 {t('label_reject')}

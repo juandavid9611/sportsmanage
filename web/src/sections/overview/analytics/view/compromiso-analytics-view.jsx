@@ -180,6 +180,7 @@ export function CompromisoAnalyticsView() {
                       roster={roster}
                       matches={matches}
                       workspaceId={workspaceId}
+                      users={users}
                     />
                   )}
                   {tab === 'compromiso' && (

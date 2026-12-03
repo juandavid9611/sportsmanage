@@ -180,6 +180,20 @@ def get_insights_service():
         return None
 
 
+def get_career_service():
+    """A person's sporting career over Participation, or None when the table is not configured or cannot be built."""
+    if not os.environ.get("PARTICIPATION_TABLE_NAME"):
+        return None
+    try:
+        from repositories.participation_repo_ddb import ParticipationRepo
+        from services.career_service import CareerService
+        return CareerService(get_event_repo(), ParticipationRepo(), ClubRosterRepo(), ClubTournamentRepo(),
+                             WorkspaceRepo(), get_membership_service())
+    except Exception:  # noqa: BLE001 - a read model must never break a request
+        logging.getLogger(__name__).warning("career disabled: could not be built", exc_info=True)
+        return None
+
+
 def get_financial_insights_service():
     """The financial pillar (charges, expenses, budget, bank accounts; no Participation), or None when it cannot be
     built."""

@@ -25,6 +25,7 @@ from api.public_clubs import router as public_clubs_router
 from api.player_cards import router as player_cards_router, public_router as public_player_cards_router
 from api.votations import router as votations_router
 from api.insights import router as insights_router
+from api.career import router as career_router
 from api.budget import router as budget_router
 from api.budgets_unified import router as budgets_unified_router
 from api.bank_accounts import router as bank_accounts_router
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(public_player_cards_router)
     app.include_router(votations_router, dependencies=CLUB_ONLY)
     app.include_router(insights_router, dependencies=CLUB_ONLY)
+    app.include_router(career_router, dependencies=CLUB_ONLY)
     app.include_router(budget_router)
     app.include_router(budgets_unified_router)
     app.include_router(invitations_router, dependencies=TOURNAMENT_ONLY)

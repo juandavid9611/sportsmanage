@@ -17,7 +17,6 @@ def test_expense_flow_through_the_router(env):
 
     assert maker.get(f"/expenses/{eid}?workspace_id={WS}").json()["id"] == eid
     assert maker.put(f"/expenses/{eid}?workspace_id={WS}", json={"detail": "Cancha mayo"}).json()["detail"] == "Cancha mayo"
-    assert maker.post(f"/expenses/{eid}/approve?workspace_id={WS}", json={}).status_code == 409  # own expense, 2 admins
     assert approver.post(f"/expenses/{eid}/approve?workspace_id={WS}", json={}).json()["status"] == "aprobado"
 
     urls = maker.post(f"/expenses/{eid}/generate-presigned-urls?workspace_id={WS}&idempotency_key=key-router-01",
