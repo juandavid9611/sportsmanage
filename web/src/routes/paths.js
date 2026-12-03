@@ -40,6 +40,7 @@ export const paths = {
       lateArrives: `${ROOTS.DASHBOARD}/analytics/late-arrives`,
     },
     clubTournaments: `${ROOTS.DASHBOARD}/club-tournaments`,
+    playerCard: `${ROOTS.DASHBOARD}/carnet`,
     // Sporting career ("Trayectoria"): own, or a person's (admins and their coaches).
     career: {
       root: `${ROOTS.DASHBOARD}/career`,

@@ -90,4 +90,6 @@ export const endpoints = {
   financeMovements: '/finance/movements',
   budgetItems: '/budget-items',
   budgetQuantities: '/budget-quantities',
+  playerCards: '/player-cards',
+  publicPlayerCards: '/public/player-cards',
 };

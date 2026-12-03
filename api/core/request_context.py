@@ -9,6 +9,17 @@ from jose import jwt
 logger = logging.getLogger(__name__)
 REQUEST_ID_HEADER = "X-Request-ID"
 
+# Paths whose last segment is a credential (the player card token is the whole proof of a public check).
+_SECRET_TAIL_PREFIXES = ("/public/player-cards/",)
+
+
+def redact_path(path: str) -> str:
+    """The path as it may be logged: the token of `/public/player-cards/{account}/{user}/{token}` becomes `***`."""
+    for prefix in _SECRET_TAIL_PREFIXES:
+        if path.startswith(prefix) and path.count("/") > prefix.count("/"):
+            return path.rsplit("/", 1)[0] + "/***"
+    return path
+
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         request_id = request.headers.get(REQUEST_ID_HEADER, str(uuid.uuid4()))
@@ -37,7 +48,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         request.state.account_id = account_id
 
         method = request.method
-        path = request.url.path
+        path = redact_path(request.url.path)
         start = time.perf_counter()
 
         try:

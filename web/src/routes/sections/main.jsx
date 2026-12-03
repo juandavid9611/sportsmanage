@@ -16,6 +16,9 @@ const PublicMatchDetailPage = lazy(() => import('src/pages/tournament/public-mat
 // Invitation
 const InvitationAcceptPage = lazy(() => import('src/pages/invitation/accept'));
 
+// Player card check (a sponsor scans the QR)
+const PlayerCardVerifyPage = lazy(() => import('src/pages/player-card/verify'));
+
 
 // ----------------------------------------------------------------------
 
@@ -37,6 +40,7 @@ export const mainRoutes = [
         ],
       },
       { path: 'invite/:token', element: <InvitationAcceptPage /> },
+      { path: 'carnet/verificar/:accountId/:userId/:token', element: <PlayerCardVerifyPage /> },
     ],
   },
 ];
