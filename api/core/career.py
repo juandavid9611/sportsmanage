@@ -319,7 +319,9 @@ def build_career(user_id: str, *, events: Iterable[dict[str, Any]], rows: Iterab
         roster = [e for e in roster
                   if (e.get("workspace_id") or (comps.get(e.get("tournament_id")) or {}).get("workspace_id"))
                   in workspace_ids]
-    roles = sorted({m.get("role") for m in memberships if m.get("role")})
+    # In a coach's view only the roles of the categories they can see (no admin/coach of another category).
+    seen = [m for m in memberships if workspace_ids is SCOPE_ALL or m.get("workspace_id") in workspace_ids]
+    roles = sorted({m.get("role") for m in seen if m.get("role")})
     return plain({
         "userId": user_id,
         "roles": roles,
