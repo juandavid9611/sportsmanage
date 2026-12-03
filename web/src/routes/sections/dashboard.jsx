@@ -178,11 +178,6 @@ export const dashboardRoutes = [
       },
       {
         path: 'shop',
-        element: (
-          <AdminOnlyGuard>
-            <Outlet />
-          </AdminOnlyGuard>
-        ),
         children: [
           { element: <ProductShopListPage />, index: true },
           { path: 'list', element: <ProductShopListPage /> },
