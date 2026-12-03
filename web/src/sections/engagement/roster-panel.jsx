@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import Box from '@mui/material/Box';
+import Link from '@mui/material/Link';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -19,6 +20,9 @@ import ToggleButton from '@mui/material/ToggleButton';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+
+import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
 
 import {
   addToEngagementRoster,
@@ -136,9 +140,24 @@ export function RosterPanel({ tournamentId, users, roster, workspaceId }) {
                 <Avatar src={r.avatarUrl} sx={{ width: 32, height: 32, fontSize: 14 }}>
                   {r.name?.[0]}
                 </Avatar>
-                <Typography variant="body2" noWrap sx={{ minWidth: 0, flexShrink: 1 }}>
-                  {r.name}
-                </Typography>
+                {r.user_id ? (
+                  <Link
+                    component={RouterLink}
+                    href={paths.dashboard.career.user(r.user_id)}
+                    variant="body2"
+                    color="inherit"
+                    underline="hover"
+                    noWrap
+                    title="Ver trayectoria"
+                    sx={{ minWidth: 0, flexShrink: 1 }}
+                  >
+                    {r.name}
+                  </Link>
+                ) : (
+                  <Typography variant="body2" noWrap sx={{ minWidth: 0, flexShrink: 1 }}>
+                    {r.name}
+                  </Typography>
+                )}
                 {r.isGuest && (
                   <Chip label="Sin cuenta" size="small" variant="soft" color="warning" sx={{ flexShrink: 0 }} />
                 )}

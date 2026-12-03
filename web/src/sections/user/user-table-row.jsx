@@ -13,6 +13,9 @@ import Checkbox from '@mui/material/Checkbox';
 import TableCell from '@mui/material/TableCell';
 import IconButton from '@mui/material/IconButton';
 
+import { paths } from 'src/routes/paths';
+import { useRouter } from 'src/routes/hooks';
+
 import { useBoolean } from 'src/hooks/use-boolean';
 
 import { Label } from 'src/components/label';
@@ -47,6 +50,7 @@ export function UserTableRow({
   const popover = usePopover();
   const quickEdit = useBoolean();
   const membershipsDialog = useBoolean();
+  const router = useRouter();
 
   const { t } = useTranslation();
 
@@ -168,6 +172,18 @@ export function UserTableRow({
             <Iconify icon="solar:pen-bold" />
             {t('edit')}
           </MenuItem>
+
+          {!isTournamentAccount && (
+            <MenuItem
+              onClick={() => {
+                popover.onClose();
+                router.push(paths.dashboard.career.user(row.id));
+              }}
+            >
+              <Iconify icon="solar:cup-star-bold" />
+              {t('career_title')}
+            </MenuItem>
+          )}
 
           <MenuItem
             onClick={() => {

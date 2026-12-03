@@ -21,6 +21,7 @@ import DialogActions from '@mui/material/DialogActions';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker';
 
+import { workspaceCoachIds } from 'src/utils/career-view';
 import { competitionRemovalMessageKey } from 'src/utils/club-event-view';
 import { canEditStats, isForbiddenError } from 'src/utils/stat-permissions';
 
@@ -50,7 +51,7 @@ function fmtFecha(dateStr) {
   return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
+export function MatchesPanel({ tournamentId, roster, matches, workspaceId, users }) {
   const [newMatchDialog, setNewMatchDialog] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const { t } = useTranslation();
@@ -128,6 +129,7 @@ export function MatchesPanel({ tournamentId, roster, matches, workspaceId }) {
         onClose={() => setNewMatchDialog(false)}
         tournamentId={tournamentId}
         workspaceId={workspaceId}
+        staff={workspaceCoachIds(users, workspaceId)}
       />
     </Box>
   );
@@ -381,7 +383,8 @@ function LineupForm({ match, roster, workspaceId }) {
   );
 }
 
-function NewMatchDialog({ open, onClose, tournamentId, workspaceId }) {
+// `staff`: the workspace's coaches, saved as the match's coaching staff so it counts in their career.
+function NewMatchDialog({ open, onClose, tournamentId, workspaceId, staff }) {
   const [date, setDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [rival, setRival] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -399,7 +402,7 @@ function NewMatchDialog({ open, onClose, tournamentId, workspaceId }) {
     }
     try {
       setIsSubmitting(true);
-      await createCompetitionMatch({ competitionId: tournamentId, date, rival }, workspaceId);
+      await createCompetitionMatch({ competitionId: tournamentId, date, rival, staff }, workspaceId);
       toast.success('Partido creado');
       handleClose();
     } catch (error) {

@@ -355,6 +355,31 @@ Rankings include ex-members who still have rows in the matches, and the service
 **Consistency:** the numbers come from the Participation rows, the single copy the
 event screens also show, so the insights and the screens cannot drift apart.
 
+### Sporting career ("Trayectoria")
+
+`GET /career/{user_id}` (`api/api/career.py`, `CLUB_ONLY`; `CareerService` in `services/career_service.py`, pure
+rules in `core/career.py`) returns one person's whole history in the club: as a **player** (tournaments, matches
+played, call-ups, starts, subs, minutes, goals, assists, MVP, cards, and the W/D/L of the matches they played) and as a
+**coach** (matches where they are in the event's `staff`, W/D/L, goals for/against, win and points %), each grouped
+by competition (matches without one are grouped under `competitionId` null). Read-only and computed on read; nothing
+new is stored. `user_id` = `me` is the caller.
+
+**Access:** the person; an active admin of the account; an active coach of a workspace the person belongs (or
+belonged) to; anyone else gets 403. The route gate accepts `admin`, `coach` and `user`.
+
+**Rules:** past events of type `match` (friendlies included), account-wide (every workspace). A player's row counts
+when `called_up` or `attended` is True, and the match counts as played when they attended, had minutes or started.
+Unlike the insights (a window, attendance records only), the career also reads call-ups, because minutes and
+Titular/Suplente live there. A result is read only on events that `has_details` (`scores.home` is the club); a
+competition match created off the calendar has no result until it gets details. Competitions also include every
+roster entry of the person (a tournament they were registered in with no match yet).
+
+**Web:** `/dashboard/career` (own) and `/dashboard/career/:userId`, a summary card on the profile, a link from the
+users list and from the competition roster; PDF (lazy `@react-pdf/renderer`) and CSV export. New matches default
+their "Cuerpo técnico" to the workspace's coaches so the coach's count fills itself.
+
+**Known limits:** same as the insights: it reads every event of the account and filters in memory.
+
 #### Financial pillar
 
 `GET /insights/financial` is served by `FinancialInsightsService`

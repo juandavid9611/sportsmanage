@@ -2,7 +2,7 @@ import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMemo, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useEffect, useCallback } from 'react';
 
 import Chip from '@mui/material/Chip';
 import Card from '@mui/material/Card';
@@ -19,6 +19,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { workspaceCoachIds } from 'src/utils/career-view';
 import { fIsAfter, fTimestamp } from 'src/utils/format-time';
 import { toDetailsBody, eventListPath } from 'src/utils/club-event-view';
 
@@ -134,6 +135,19 @@ export function ClubEventNewEditForm({ currentClubEvent }) {
       reset(defaultValues);
     }
   }, [currentClubEvent, defaultValues, reset]);
+
+  // A new event starts with the workspace's coaches as "Cuerpo técnico" (once, when the users load; the field stays
+  // editable): the coach's career ("Trayectoria") counts the matches they are staff of.
+  const coachIds = useMemo(
+    () => workspaceCoachIds(users, selectedWorkspace?.id),
+    [users, selectedWorkspace?.id]
+  );
+  const staffDefaulted = useRef(false);
+  useEffect(() => {
+    if (isEdit || staffDefaulted.current || !coachIds.length) return;
+    staffDefaulted.current = true;
+    if (!methods.getValues('staff')?.length) setValue('staff', coachIds);
+  }, [isEdit, coachIds, methods, setValue]);
 
   const onSubmit = handleSubmit(async (data) => {
     try {

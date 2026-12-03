@@ -61,7 +61,7 @@ export function getNewUserSchema(t) {
   });
 }
 
-export function UserNewEditForm({ currentUser, isAdmin }) {
+export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
   const router = useRouter();
   const { t } = useTranslation();
 
@@ -213,6 +213,7 @@ export function UserNewEditForm({ currentUser, isAdmin }) {
               )}
             </Box>
           </Card>
+          {sidebar}
         </Grid>
 
         <Grid xs={12} md={8}>

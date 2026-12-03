@@ -2,9 +2,13 @@ import { useTranslation } from 'react-i18next';
 
 import { paths } from 'src/routes/paths';
 
+import { useAccountType } from 'src/hooks/use-account-type';
+
 import { DashboardContent } from 'src/layouts/dashboard';
 
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
+
+import { CareerSummaryCard } from 'src/sections/career/career-summary-card';
 
 import { UserNewEditForm } from '../user-new-edit-form';
 
@@ -12,6 +16,7 @@ import { UserNewEditForm } from '../user-new-edit-form';
 
 export function OwnUserEditView({ user: currentUser }) {
   const { t } = useTranslation();
+  const isClub = useAccountType() === 'club';
   return (
     <DashboardContent>
       <CustomBreadcrumbs
@@ -27,7 +32,14 @@ export function OwnUserEditView({ user: currentUser }) {
           mb: { xs: 3, md: 5 },
         }}
       />
-      <UserNewEditForm currentUser={currentUser} />
+      <UserNewEditForm
+        currentUser={currentUser}
+        sidebar={
+          isClub && currentUser?.id ? (
+            <CareerSummaryCard href={paths.dashboard.career.root} sx={{ mt: 3 }} />
+          ) : null
+        }
+      />
     </DashboardContent>
   );
 }
