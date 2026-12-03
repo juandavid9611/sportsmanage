@@ -85,6 +85,13 @@ export function getNavData(t, language) {
           roles: ['admin', 'user'],
         },
         {
+          title: t('player_card_nav'),
+          path: paths.dashboard.playerCard,
+          icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+        },
+        {
           title: t('nav_documents'),
           path: paths.dashboard.fileManager,
           icon: ICONS.folder,

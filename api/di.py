@@ -55,6 +55,7 @@ from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from services.club_tournament_service import ClubTournamentService
 from services.public_club_service import PublicClubService
+from services.player_card_service import PlayerCardService
 from repositories.bank_account_repo_ddb import BankAccountRepo
 from repositories.bank_adjustment_repo_ddb import BankAdjustmentRepo
 from repositories.expense_repo_ddb import ExpenseRepo
@@ -420,6 +421,16 @@ def get_public_club_service() -> PublicClubService:
             participations=get_participation_service(),
         )
     return _public_club_service
+
+
+def get_player_card_service() -> PlayerCardService:
+    return PlayerCardService(
+        user_repo=UserRepo(),
+        membership_repo=MembershipRepo(),
+        account_repo=AccountRepo(),
+        workspace_repo=WorkspaceRepo(),
+        s3=S3Adapter(),
+    )
 
 
 # ── Finance: bank accounts + expenses ────────────────────────────────────────

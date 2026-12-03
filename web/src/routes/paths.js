@@ -40,6 +40,7 @@ export const paths = {
       lateArrives: `${ROOTS.DASHBOARD}/analytics/late-arrives`,
     },
     clubTournaments: `${ROOTS.DASHBOARD}/club-tournaments`,
+    playerCard: `${ROOTS.DASHBOARD}/carnet`,
     calendar: `${ROOTS.DASHBOARD}/calendar`,
     // Club events (trainings, matches, other): the list shows the matches; details and edit any event.
     events: {
