@@ -9,18 +9,19 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 
 import { fCurrency } from 'src/utils/format-number';
+import { isAccountActive } from 'src/utils/bank-account';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 // Una cuenta del club. Desactivada se ve atenuada, con la etiqueta "Inactiva" y el botón para reactivarla (la API ya
-// lo permitía con PUT is_active=true; la pantalla no lo ofrecía). Una fila vieja sin `is_active` cuenta como activa,
-// igual que en la API.
+// lo permitía con PUT is_active=true; la pantalla no lo ofrecía). Una fila vieja sin `is_active` cuenta como activa
+// (`isAccountActive`), igual que en la API.
 
 export function BankAccountTableRow({ account, onEdit, onDeactivate, onReactivate, onAdjust }) {
   const { t } = useTranslation();
-  const active = account.is_active !== false;
+  const active = isAccountActive(account);
   const dim = { opacity: active ? 1 : 0.5 };
 
   return (
