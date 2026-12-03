@@ -16,8 +16,9 @@ an APPROVED expense sends it back to "pendiente" (new approval), like changing i
 
 Club scope (Daniel, 2026-11-18): expenses belong to the club. Any admin of a category of the club
 (`auth.ClubFinanceAdminChecker`) sees and manages all of them, can pay them from any bank account of the club, and
-"another admin must approve" counts the admins of the whole club. Each expense keeps the `workspace_id` (category)
-it was created in: a filter on the list, the target category on create (a workspace of the account, else 422) and
+any admin may approve an expense, including the one who requested it (Daniel, 2026-12-03: the club-wide "another
+admin must approve" rule was removed; `approved_by` still records who approved). Each expense keeps the
+`workspace_id` (category) it was created in: a filter on the list, the target category on create (a workspace of the account, else 422) and
 movable on update (body `workspace_id`). On single-expense calls the `workspace_id` argument is the caller's
 category and is NOT used for access; only the tenant (`account_id`) is checked (404 for another club).
 """
@@ -37,7 +38,7 @@ from repositories.bank_account_repo_ddb import ConditionFailed
 from repositories.ddb_transactions import TransactionConflict, transact_write
 from services.bank_account_service import (FinanceError, account_currency, iso_date, money, now_iso,
                                            require_club_workspace)
-from services.finance_access import club_admin_ids, require_club_finance_admin
+from services.finance_access import require_club_finance_admin
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,9 @@ class ExpenseService:
         out.setdefault("proof_images", [])
         out.setdefault("tournament_id", None)  # rows without a finance tournament (all of them before 2026-11-20)
         out.setdefault("tournament_line_id", None)
+        # Derived, never stored: the requester approved their own expense (allowed since 2026-12-03). Shown on the
+        # detail next to "Solicitado por / Aprobado por" so a self-approval is visible without reading DynamoDB.
+        out["self_approved"] = bool(out.get("approved_by")) and out.get("approved_by") == out.get("requested_by")
         return out
 
     @staticmethod
@@ -184,10 +188,6 @@ class ExpenseService:
             raise FinanceError(422, "Bank account currency differs from the expense currency")
         require_club_finance_admin(self.membership, user_id, account_id)  # any bank account of the club
         return bank
-
-    def _admin_ids(self, account_id: str) -> set[str]:
-        """Admins of the club: the union of the active admins of all its workspaces."""
-        return club_admin_ids(self.membership, account_id)
 
     # ------------------------------------------------------------------ reads
     def list_expenses(self, workspace_id: str | None, account_id: str, *, status=None, bank_account_id=None, team=None,
@@ -362,8 +362,6 @@ class ExpenseService:
         current = self._get_or_404(expense_id, account_id)
         if current["status"] != "pendiente":
             raise FinanceError(409, "Only pending expenses can be approved")
-        if current.get("requested_by") == user_id and len(self._admin_ids(account_id)) > 1:
-            raise FinanceError(409, "Needs another admin: the requester cannot approve their own expense")
         now = now_iso()
         try:
             updated = self.expenses.update_guarded(
@@ -375,6 +373,9 @@ class ExpenseService:
             )
         except ConditionFailed:
             raise FinanceError(409, "Only pending expenses can be approved") from None
+        logger.info("expense approved", extra={"expense_id": expense_id, "account_id": account_id,
+                                               "user_id": user_id,
+                                               "self_approved": current.get("requested_by") == user_id})
         return self._detail(updated, account_id)
 
     def reject(self, expense_id: str, reason: str, workspace_id: str | None, account_id: str,

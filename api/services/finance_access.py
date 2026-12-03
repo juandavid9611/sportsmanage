@@ -9,11 +9,8 @@ Each finance row still stores the `workspace_id` where it was created; it is onl
 from fastapi import HTTPException
 from starlette.status import HTTP_403_FORBIDDEN
 
-from core.capabilities import FINANCE_MANAGE, capabilities_for, is_active_workspace_admin
+from core.capabilities import FINANCE_MANAGE, capabilities_for
 from core.product import CLUB
-
-
-_active_admin = is_active_workspace_admin  # kept for club_admin_ids below
 
 
 def is_club_finance_admin(membership_service, user_id: str, account_id: str) -> bool:
@@ -30,15 +27,6 @@ def require_club_finance_admin(membership_service, user_id: str, account_id: str
             status_code=HTTP_403_FORBIDDEN,
             detail="Finance is only available to admins of at least one category of the club.",
         )
-
-
-def club_admin_ids(membership_service, account_id: str) -> set[str]:
-    """Union of the active admins of every workspace of the account (used by "another admin must approve")."""
-    return {
-        m["user_id"]
-        for m in membership_service.list_account_memberships(account_id)
-        if m.get("user_id") and _active_admin(m, account_id)
-    }
 
 
 def is_club_workspace(workspaces, workspace_id: str | None, account_id: str) -> bool:

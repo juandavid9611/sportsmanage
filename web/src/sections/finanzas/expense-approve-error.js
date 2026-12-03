@@ -1,12 +1,7 @@
-// La API responde 409 "Needs another admin: the requester cannot approve their own expense" cuando el
-// espacio tiene más de un admin y quien aprueba es quien pidió el egreso. Se detecta aquí (función pura,
-// sin React) para mostrar el mismo mensaje claro en el detalle y en la lista.
-export function isNeedsAnotherAdminError(error) {
-  return error?.status === 409 && /another admin/i.test(error?.message || '');
-}
-
+// Mensaje del error al aprobar un egreso (función pura, sin React, para el detalle y la lista).
+// El único 409 que queda es "Only pending expenses can be approved": otro admin ya lo aprobó o rechazó
+// mientras estaba en pantalla. Se explica traducido; los demás errores muestran su propio mensaje.
 export function getApproveErrorMessage(error, t) {
-  return isNeedsAnotherAdminError(error)
-    ? t('label_expense_needs_other_admin')
-    : error?.message || t('label_finanzas_load_error');
+  if (error?.status === 409) return t('label_expense_already_decided');
+  return error?.message || t('label_finanzas_load_error');
 }
