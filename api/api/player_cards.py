@@ -23,6 +23,8 @@ MEMBER = Depends(PermissionChecker(required_permissions=["admin", "user"]))
 
 # A check is a point-in-time "active" claim: never cached, never leaking the URL (the token) as a Referer.
 PUBLIC_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+# The member's own card carries the live token, RH and EPS: a shared phone or a proxy must not keep it.
+PRIVATE_HEADERS = {"Cache-Control": "no-store"}
 NOT_FOUND = {"detail": "Not found"}
 
 
@@ -33,7 +35,7 @@ async def get_my_player_card(
     svc: PlayerCardService = Depends(get_player_card_service),
 ):
     try:
-        return svc.get_my_card(user["sub"], account_id)
+        return JSONResponse(content=svc.get_my_card(user["sub"], account_id), headers=PRIVATE_HEADERS)
     except PlayerCardNotFound:
         raise HTTPException(status_code=404, detail="No tienes carnet en este club")
 
@@ -45,7 +47,7 @@ async def rotate_my_player_card(
     svc: PlayerCardService = Depends(get_player_card_service),
 ):
     try:
-        return svc.rotate_token(user["sub"], account_id)
+        return JSONResponse(content=svc.rotate_token(user["sub"], account_id), headers=PRIVATE_HEADERS)
     except PlayerCardNotFound:
         raise HTTPException(status_code=404, detail="No tienes carnet en este club")
 

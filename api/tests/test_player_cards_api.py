@@ -71,11 +71,14 @@ def test_rotated_token_is_404_and_the_new_one_verifies():
     assert client.get("/public/player-cards/club1/u1/" + "new_" + "n" * 20).status_code == 200
 
 
-def test_me_returns_only_the_callers_card():
+def test_me_returns_only_the_callers_card_uncached():
     svc, _ = service(users={"u1": player(), "u2": player(id="u2", user_name="Otro")},
                      rows=[membership(), membership(user="u2")])
-    res = build(svc, authenticated=True).get("/player-cards/me")
+    client = build(svc, authenticated=True)
+    res = client.get("/player-cards/me")
     assert res.status_code == 200 and res.json()["userId"] == "u1" and res.json()["rh"] == "O+"
+    assert res.headers["cache-control"] == "no-store"
+    assert client.post("/player-cards/me/rotate").headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize("method,path", [("get", "/player-cards/me"), ("post", "/player-cards/me/rotate")])
