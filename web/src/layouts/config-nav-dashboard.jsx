@@ -47,6 +47,16 @@ const SHOP_NEW_TAG_UNTIL = '2027-01-15';
 
 const isShopNew = () => new Date().toISOString().slice(0, 10) <= SHOP_NEW_TAG_UNTIL;
 
+// Amber with dark text: the highest contrast on the dark menu, also over the blue "selected" row.
+const NEW_TAG_SX = {
+  height: 20,
+  px: 1,
+  fontSize: 11,
+  fontWeight: 800,
+  letterSpacing: 0.4,
+  textTransform: 'uppercase',
+};
+
 export function getNavData(t, language) {
   return [
     /**
@@ -108,7 +118,11 @@ export function getNavData(t, language) {
           icon: ICONS.product,
           roles: ['admin', 'user'],
           clubOnly: true,
-          info: isShopNew() ? <Label color="info">{t('new')}</Label> : undefined,
+          info: isShopNew() ? (
+            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
+              {t('new')}
+            </Label>
+          ) : undefined,
         },
         {
           title: t('label_club_tournaments'),
