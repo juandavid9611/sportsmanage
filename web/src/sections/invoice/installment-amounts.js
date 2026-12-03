@@ -1,3 +1,7 @@
+// Ruta relativa con extensión: este archivo corre con `node --test`, sin Vite.
+// eslint-disable-next-line import/extensions
+import { isAccountActive } from '../../utils/bank-account.js';
+
 // Reglas puras de los abonos (cuotas). Sin React ni i18n para poder probarlas con `node --test`.
 //
 // El jugador NO elige montos: solo sube el comprobante y el abono queda con `amount: null`
@@ -77,7 +81,7 @@ export function sortSubmissionsByDate(submissions) {
 // Solo se ofrecen las cuentas activas. Por defecto: la última cuenta usada en este cobro si sigue
 // activa; si no, la primera cuenta activa; si el club no tiene ninguna, '' (se aprueba sin cuenta).
 export function getDefaultReviewAccountId(bankAccounts, lastAccountId) {
-  const active = (bankAccounts || []).filter((account) => account && account.is_active !== false);
+  const active = (bankAccounts || []).filter(isAccountActive);
   if (lastAccountId && active.some((account) => account.id === lastAccountId)) return lastAccountId;
   return active[0]?.id || '';
 }
@@ -85,7 +89,7 @@ export function getDefaultReviewAccountId(bankAccounts, lastAccountId) {
 // Clave de traducción del error de la cuenta, o '' si se puede aprobar. Con cuentas activas es
 // obligatorio elegir una; sin cuentas se aprueba sin cuenta (comportamiento anterior).
 export function getReviewAccountError(bankAccounts, selectedAccountId) {
-  const active = (bankAccounts || []).filter((account) => account && account.is_active !== false);
+  const active = (bankAccounts || []).filter(isAccountActive);
   if (active.length === 0) return '';
   return active.some((account) => account.id === selectedAccountId)
     ? ''

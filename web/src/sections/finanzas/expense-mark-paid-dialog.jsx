@@ -15,6 +15,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 
+import { isAccountActive } from 'src/utils/bank-account';
+
 import { markExpensePaid } from 'src/actions/expenses';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 
@@ -46,7 +48,7 @@ export function ExpenseMarkPaidDialog({ open, onClose, expense }) {
   const { t } = useTranslation();
   // Cualquier cuenta del club, sin importar la categoría del egreso ni la seleccionada.
   const { bankAccounts } = useGetBankAccounts();
-  const activeAccounts = bankAccounts.filter((account) => account.is_active);
+  const activeAccounts = bankAccounts.filter(isAccountActive);
 
   // Cuenta prevista del egreso (o la del último pago): se propone, pero se puede cambiar. Solo si sigue activa.
   const plannedAccountId = activeAccounts.find((account) => account.id === expense?.account_id)?.id || '';

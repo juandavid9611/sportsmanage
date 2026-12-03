@@ -20,6 +20,7 @@ import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
+import { isAccountActive } from 'src/utils/bank-account';
 
 import { useGetBudgetItems } from 'src/actions/budgets';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
@@ -181,7 +182,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
   // Cuentas activas del club. Si el egreso ya tiene una cuenta que se desactivó después se sigue
   // ofreciendo, para que editarlo no la borre en silencio (la API acepta reenviar la ya guardada).
   const accountOptions = bankAccounts.filter(
-    (account) => account.is_active || account.id === currentExpense?.account_id
+    (account) => isAccountActive(account) || account.id === currentExpense?.account_id
   );
   // Cambiar la cuenta de un egreso ya aprobado lo devuelve a pendiente (la API pide aprobarlo otra vez).
   const accountChangeNeedsReapproval =
@@ -425,7 +426,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
               {accountOptions.map((account) => (
                 <MenuItem key={account.id} value={account.id}>
                   {account.name}
-                  {account.is_active ? '' : ` (${t('inactive')})`}
+                  {isAccountActive(account) ? '' : ` (${t('inactive')})`}
                 </MenuItem>
               ))}
             </Field.Select>

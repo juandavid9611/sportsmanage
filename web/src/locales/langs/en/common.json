@@ -2645,5 +2645,10 @@
   "label_combo_jersey_required": "Choose your jersey number",
   "label_jersey_number_unavailable": "That number is no longer available in your category: choose another one.",
   "label_jersey_number_duplicate_line": "This same combo with number {{number}} is already in your cart. The number was not changed.",
-  "label_jersey_needs_category": "You need a category to choose your jersey number."
+  "label_jersey_needs_category": "You need a category to choose your jersey number.",
+  "label_account_inactive": "Inactive",
+  "label_account_movements": "Movements and adjustments",
+  "label_reactivate_account": "Reactivate account",
+  "label_reactivate_account_confirm": "\"{{name}}\" shows up again to record payments, income and expenses.",
+  "label_account_reactivated": "Account reactivated"
 }

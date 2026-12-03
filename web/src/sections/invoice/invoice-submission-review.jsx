@@ -16,6 +16,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
+import { isAccountActive } from 'src/utils/bank-account';
 
 import {
   getReviewAmountError,
@@ -51,7 +52,7 @@ export function InvoiceSubmissionReview({
   const [amount, setAmount] = useState(() => getInitialReviewAmount(submission, rules));
   const [touched, setTouched] = useState(false);
 
-  const activeAccounts = (bankAccounts || []).filter((account) => account.is_active !== false);
+  const activeAccounts = (bankAccounts || []).filter(isAccountActive);
   const [accountId, setAccountId] = useState(() =>
     getDefaultReviewAccountId(bankAccounts, lastAccountId)
   );

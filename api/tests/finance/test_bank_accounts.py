@@ -120,6 +120,19 @@ def test_update_and_soft_delete_semantics(env):
     assert exc.value.status_code == 409
 
 
+def test_reactivate_with_only_is_active_restores_the_account_unchanged(env):
+    bank = make_bank(env, opening=100)
+    env.banks.update(bank["id"], UpdateBankAccount(name="Caja menor"), WS, ACC, "u1")
+    make_adjustment(env, bank["id"], 20)
+    env.banks.deactivate(bank["id"], WS, ACC, "u1")
+    back = env.banks.update(bank["id"], UpdateBankAccount(is_active=True), WS, ACC, "u2")
+    assert back["is_active"] is True and back["updated_by"] == "u2"
+    assert back["name"] == "Caja menor" and back["balance"] == 120  # a partial update touches nothing else
+    assert back["type"] == "cash" and back["currency"] == "COP"
+    make_adjustment(env, bank["id"], 5)  # accepts money again (409 while inactive)
+    assert env.banks.get(bank["id"], WS, ACC)["balance"] == 125
+
+
 def test_adjustments_manual_only_sorted_and_visible_with_payment_request_ones(env):
     bank = make_bank(env)
     first = make_adjustment(env, bank["id"], -30, date="2026-02-01", note="  retiro ")

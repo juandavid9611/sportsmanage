@@ -6,6 +6,8 @@ import Stack from '@mui/material/Stack';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 
+import { isAccountActive } from 'src/utils/bank-account';
+
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
@@ -22,12 +24,12 @@ export function InvoiceNewEditStatusDate({ disableFields, accountAlreadyPaid }) 
 
   const values = watch();
   const selectableAccounts = bankAccounts.filter(
-    (account) => account.is_active !== false || account.id === values.accountId
+    (account) => isAccountActive(account) || account.id === values.accountId
   );
 
   // Al pasar a pagado la cuenta es obligatoria (club con cuentas activas). Solo se preselecciona si el club tiene
   // UNA cuenta activa; con varias queda vacía para que el admin elija a conciencia.
-  const activeAccounts = bankAccounts.filter((account) => account.is_active !== false);
+  const activeAccounts = bankAccounts.filter(isAccountActive);
   const needsDefault =
     values.status === 'paid' &&
     !accountAlreadyPaid &&
