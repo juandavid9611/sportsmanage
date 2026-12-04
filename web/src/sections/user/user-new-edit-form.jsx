@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Grid from '@mui/material/Unstable_Grid2';
 import Typography from '@mui/material/Typography';
@@ -16,6 +17,7 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
 import { fData } from 'src/utils/format-number';
+import { getMissingProfileFields } from 'src/utils/profile-completion';
 
 import { uploadFileToS3 } from 'src/actions/filesS3';
 import {
@@ -106,6 +108,9 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
 
   const values = watch();
 
+  // Fields still blank in the saved profile (not the live form): the same check that gates players out of the app.
+  const missingFields = useMemo(() => getMissingProfileFields(currentUser), [currentUser]);
+
   const onSubmit = handleSubmit(async (data) => {
     data.email = data.email.toLowerCase();
     try {
@@ -144,6 +149,13 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      {missingFields.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          {t(isAdmin ? 'label_profile_incomplete_admin' : 'label_profile_incomplete_own', {
+            fields: missingFields.map((field) => t(field.labelKey)).join(', '),
+          })}
+        </Alert>
+      )}
       <Grid container spacing={3}>
         <Grid xs={12} md={4}>
           <UserWorkspaceCard />
