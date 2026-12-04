@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 
@@ -14,9 +15,14 @@ import { useRouter, usePathname } from 'src/routes/hooks';
 
 import { useAccountType } from 'src/hooks/use-account-type';
 
-import { getMissingProfileFields, shouldAskProfileCompletion } from 'src/utils/profile-completion';
+import {
+  isProfileEditPath,
+  getMissingProfileFields,
+  shouldAskProfileCompletion,
+} from 'src/utils/profile-completion';
 
 import { useGetUser } from 'src/actions/user';
+import { useWorkspace } from 'src/workspace/workspace-provider';
 import { SignOutButton } from 'src/layouts/components/sign-out-button';
 
 import { Iconify } from 'src/components/iconify';
@@ -25,14 +31,23 @@ import { useAuthContext } from 'src/auth/hooks';
 
 // ----------------------------------------------------------------------
 
-// Blocks the dashboard for a player whose personal data is incomplete, until they fill it in on their own profile
-// page. It reads the profile with the same SWR key as that page, so saving the form (which revalidates /users)
-// closes it without a reload.
-export function ProfileCompletionGate() {
+// Whether the signed-in person is asked to complete their profile: a player (role `user` in every membership of
+// the active account, see isPlayerOnly) of a club account. The admin "Tu vista" preview is ignored on purpose: an
+// admin previewing as a player is still an admin.
+export function useProfileCompletionAsked() {
   const { user } = useAuthContext();
   const accountType = useAccountType();
-  const role = user?.accountsRoles?.[user?.activeAccountId];
-  const asked = !!user?.id && shouldAskProfileCompletion({ role, accountType });
+  const { workspaces } = useWorkspace();
+  const accountRole = user?.accountsRoles?.[user?.activeAccountId];
+  return !!user?.id && shouldAskProfileCompletion({ accountRole, workspaces, accountType });
+}
+
+// Blocks the dashboard for a player whose personal data is incomplete, until they fill it in on their own profile
+// page. It reads the profile with the same SWR key as that page, and the form refreshes that key before leaving
+// the page, so saving closes it without a reload.
+export function ProfileCompletionGate() {
+  const { user } = useAuthContext();
+  const asked = useProfileCompletionAsked();
 
   // useGetUser always fetches; outside the gate's audience we don't render this component at all.
   if (!asked) return null;
@@ -44,38 +59,50 @@ function ProfileCompletionDialog({ userId }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  // If this request fails or is slow, `profile` stays empty and the gate stays closed (fails open).
   const { user: profile } = useGetUser(userId);
   const missing = getMissingProfileFields(profile);
 
   const editPath = paths.dashboard.user.ownEdit(userId);
-  const onEditPage = pathname?.startsWith(editPath);
 
-  if (!missing.length || onEditPage) return null;
+  if (!missing.length || isProfileEditPath(pathname, editPath)) return null;
 
+  // No onClose: MUI then ignores Esc and clicks outside, and traps focus inside the dialog.
   return (
-    <Dialog open fullWidth maxWidth="xs" disableEscapeKeyDown>
-      <DialogContent sx={{ pt: 4, textAlign: 'center' }}>
-        <Box
-          sx={{
-            mx: 'auto',
-            mb: 2,
-            width: 64,
-            height: 64,
-            display: 'flex',
-            borderRadius: '50%',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'warning.main',
-            bgcolor: (theme) => theme.palette.background.neutral,
-          }}
-        >
-          <Iconify icon="solar:user-id-bold-duotone" width={36} />
-        </Box>
+    <Dialog
+      open
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby="profile-gate-title"
+      aria-describedby="profile-gate-body"
+    >
+      <Box
+        sx={{
+          mx: 'auto',
+          mt: 4,
+          width: 64,
+          height: 64,
+          display: 'flex',
+          borderRadius: '50%',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'warning.main',
+          bgcolor: (theme) => theme.palette.background.neutral,
+        }}
+      >
+        <Iconify icon="solar:user-id-bold-duotone" width={36} />
+      </Box>
 
-        <Typography variant="h6" sx={{ mb: 1 }}>
-          {t('label_profile_gate_title')}
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2.5 }}>
+      <DialogTitle id="profile-gate-title" sx={{ textAlign: 'center', pb: 1 }}>
+        {t('label_profile_gate_title')}
+      </DialogTitle>
+
+      <DialogContent sx={{ textAlign: 'center' }}>
+        <Typography
+          id="profile-gate-body"
+          variant="body2"
+          sx={{ color: 'text.secondary', mb: 2.5 }}
+        >
           {t('label_profile_gate_body')}
         </Typography>
 
@@ -93,6 +120,10 @@ function ProfileCompletionDialog({ userId }) {
             />
           ))}
         </Stack>
+
+        <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mt: 2 }}>
+          {t('label_profile_na_hint')}
+        </Typography>
       </DialogContent>
 
       <DialogActions sx={{ flexDirection: 'column', gap: 1, px: 3, pb: 3 }}>

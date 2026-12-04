@@ -2762,8 +2762,10 @@
   "label_profile_gate_body": "El club necesita tus datos personales y un contacto de emergencia por si algo pasa en un entrenamiento o partido. Te toma un minuto.",
   "label_profile_gate_missing": "Te falta",
   "label_profile_gate_cta": "Completar mi información",
+  "label_profile_incomplete_self": "A tu perfil le faltan datos: {{fields}}.",
+  "label_profile_na_hint": "Si un dato no aplica (por ejemplo, no tienes documento o EPS), escribe N/A.",
   "label_profile_incomplete_own": "Completa estos datos para seguir usando la app: {{fields}}.",
-  "label_profile_incomplete_admin": "A este jugador le faltan datos: {{fields}}.",
+  "label_profile_incomplete_admin": "A este perfil le faltan datos: {{fields}}.",
   "label_profile_emergency_contact_name": "Nombre del contacto de emergencia",
   "label_profile_emergency_contact_phone": "Teléfono del contacto de emergencia",
   "label_profile_emergency_contact_relationship": "Parentesco del contacto de emergencia"

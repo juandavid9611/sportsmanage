@@ -2762,8 +2762,10 @@
   "label_profile_gate_body": "The club needs your personal details and an emergency contact in case something happens at a training or match. It takes a minute.",
   "label_profile_gate_missing": "Missing",
   "label_profile_gate_cta": "Complete my information",
+  "label_profile_incomplete_self": "Your profile is missing: {{fields}}.",
+  "label_profile_na_hint": "If something does not apply (for example, you have no ID or health insurance), type N/A.",
   "label_profile_incomplete_own": "Fill in these details to keep using the app: {{fields}}.",
-  "label_profile_incomplete_admin": "This player is missing: {{fields}}.",
+  "label_profile_incomplete_admin": "This profile is missing: {{fields}}.",
   "label_profile_emergency_contact_name": "Emergency contact name",
   "label_profile_emergency_contact_phone": "Emergency contact phone",
   "label_profile_emergency_contact_relationship": "Emergency contact relationship"

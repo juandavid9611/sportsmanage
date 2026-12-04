@@ -16,14 +16,21 @@ import { Switch, FormControlLabel } from '@mui/material';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { useAccountType } from 'src/hooks/use-account-type';
+
 import { fData } from 'src/utils/format-number';
-import { getMissingProfileFields } from 'src/utils/profile-completion';
+import {
+  profileNoticeKind,
+  REQUIRED_PROFILE_FIELDS,
+  getMissingProfileFields,
+} from 'src/utils/profile-completion';
 
 import { uploadFileToS3 } from 'src/actions/filesS3';
 import {
   updateUser,
   enableUser,
   disableUser,
+  revalidateUser,
   updateAvatarUrl,
   generatePresignedUrl,
 } from 'src/actions/user';
@@ -32,32 +39,31 @@ import { toast } from 'src/components/snackbar';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
 import { UserWorkspaceCard } from './user-workspace-card';
+import { useProfileCompletionAsked } from './profile-completion-gate';
 
 // // ----------------------------------------------------------------------
 
 export function getNewUserSchema(t) {
   return zod.object({
-    name: zod.string().min(1, { message: t('name_required') }),
-    identityCardNumber: zod.string().min(1, { message: t('identity_card_required') }),
+    // The fields the profile gate checks, built from its own list so the two cannot drift apart. `trim()` makes
+    // whitespace-only text an error on the field instead of a save the gate still treats as blank.
+    ...Object.fromEntries(
+      REQUIRED_PROFILE_FIELDS.map(({ key, requiredKey }) => [
+        key,
+        zod
+          .string()
+          .trim()
+          .min(1, { message: t(requiredKey) }),
+      ])
+    ),
     email: zod
       .string()
       .min(1, { message: t('email_required') })
       .email({ message: t('email_invalid') }),
-    phoneNumber: zod.string().min(1, { message: t('phone_number_required') }),
     country: schemaHelper.objectOrNull({
       message: { required_error: t('country_required') },
     }),
     city: zod.string().min(1, { message: t('city_required') }),
-    address: zod.string().min(1, { message: t('address_required') }),
-    rh: zod.string().min(1, { message: t('rh_required') }),
-    emergencyContactName: zod.string().min(1, { message: t('emergency_contact_name_required') }),
-    emergencyContactPhoneNumber: zod
-      .string()
-      .min(1, { message: t('emergency_contact_phone_required') }),
-    emergencyContactRelationship: zod
-      .string()
-      .min(1, { message: t('emergency_contact_relationship_required') }),
-    eps: zod.string().min(1, { message: t('eps_required') }),
     avatarUrl: zod.string().nullable(),
     shirtNumber: zod.string().min(1, { message: t('shirt_number_required') }),
   });
@@ -87,7 +93,8 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
       status: currentUser?.status || 'pending',
       confirmationStatus: currentUser?.confirmationStatus || 'pending',
       avatarUrl: currentUser?.avatarUrl || null,
-      shirtNumber: currentUser?.shirtNumber || 0,
+      // A string, as the schema expects; profiles without one (older users, "") get "0" like new users do.
+      shirtNumber: String(currentUser?.shirtNumber || '0'),
     }),
     [currentUser]
   );
@@ -108,14 +115,29 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
 
   const values = watch();
 
+  const accountType = useAccountType();
+  const askedToComplete = useProfileCompletionAsked();
+
   // Fields still blank in the saved profile (not the live form): the same check that gates players out of the app.
   const missingFields = useMemo(() => getMissingProfileFields(currentUser), [currentUser]);
+  const noticeKind = profileNoticeKind({
+    missingCount: missingFields.length,
+    accountType,
+    ownEditBlocked: !isAdmin && askedToComplete,
+  });
+  const noticeKey = {
+    blocking: 'label_profile_incomplete_own',
+    neutral: isAdmin ? 'label_profile_incomplete_admin' : 'label_profile_incomplete_self',
+  }[noticeKind];
 
   const onSubmit = handleSubmit(async (data) => {
     data.email = data.email.toLowerCase();
     try {
       data.status = currentUser.status;
       await updateUser(currentUser.id, data);
+      // Wait for the saved profile before leaving, so the profile gate on the next page reads it and does not
+      // flash with the old, incomplete one.
+      await revalidateUser(currentUser.id);
       toast.success(t('update_success'));
       if (isAdmin) {
         router.push(paths.dashboard.admin.user.list);
@@ -149,11 +171,10 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
-      {missingFields.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 3 }}>
-          {t(isAdmin ? 'label_profile_incomplete_admin' : 'label_profile_incomplete_own', {
-            fields: missingFields.map((field) => t(field.labelKey)).join(', '),
-          })}
+      {noticeKind && (
+        <Alert severity={noticeKind === 'blocking' ? 'warning' : 'info'} sx={{ mb: 3 }}>
+          {t(noticeKey, { fields: missingFields.map((field) => t(field.labelKey)).join(', ') })}
+          {noticeKind === 'blocking' && ` ${t('label_profile_na_hint')}`}
         </Alert>
       )}
       <Grid container spacing={3}>
