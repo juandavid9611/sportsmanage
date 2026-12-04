@@ -179,3 +179,10 @@ def test_coach_may_view_by_membership_or_by_shared_history():
     # Membership deleted, but they played together in ws1: still visible.
     shared = career([match("m1", ws="ws1")], [row("m1", attended=True)], workspace_ids=frozenset({"ws1"}))
     assert coach_may_view(frozenset({"ws1"}), [], shared)
+
+
+def test_coach_view_lists_only_the_roles_of_visible_categories():
+    ms = [m("coach", "ws2"), m("admin", "ws3"), m("user", "ws1")]
+    scoped = career([], memberships=ms, workspace_ids=frozenset({"ws1"}))
+    assert scoped["roles"] == ["user"]
+    assert career([], memberships=ms)["roles"] == ["admin", "coach", "user"]
