@@ -51,7 +51,9 @@ class PutUser(BaseModel):
     emergencyContactPhoneNumber: str
     emergencyContactRelationship: str
     status: str
-    shirtNumber: str
+    # Optional: the profile form leaves it out when the player never had one, so a save does not store "0" as an
+    # assigned number. Left out (None) it is not written (UserService._get_needed_updates drops None).
+    shirtNumber: str | None = None
     
 
 from pydantic import ConfigDict, Field

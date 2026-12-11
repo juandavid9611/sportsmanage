@@ -15,6 +15,7 @@ import { bulletColor } from 'src/components/nav-section';
 import { useSettingsContext } from 'src/components/settings';
 
 import { useClubFinance } from 'src/sections/finanzas/use-club-finance';
+import { ProfileCompletionGate } from 'src/sections/user/profile-completion-gate';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -69,6 +70,8 @@ export function DashboardLayout({ sx, children, data }) {
 
   return (
     <>
+      <ProfileCompletionGate />
+
       <NavMobile
         data={navData}
         open={mobileNavOpen.value}
