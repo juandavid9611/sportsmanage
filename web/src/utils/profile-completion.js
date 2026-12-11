@@ -68,3 +68,33 @@ export function profileNoticeKind({ missingCount, accountType, ownEditBlocked })
   if (!missingCount || accountType !== 'club') return null;
   return ownEditBlocked ? 'blocking' : 'neutral';
 }
+
+// The hook behind the gate (useProfileCompletionAsked), without React: the role of the ACTIVE account comes from
+// `accountsRoles`, the categories' roles from `workspaces`. Nobody is asked before the user has loaded.
+export function isProfileCompletionAsked({ user, accountType, workspaces }) {
+  if (!user?.id) return false;
+  const accountRole = user.accountsRoles?.[user.activeAccountId];
+  return shouldAskProfileCompletion({ accountRole, workspaces, accountType });
+}
+
+// The default the form shows for a profile without a shirt number. It is only a placeholder: see
+// buildProfileUpdate.
+export const DEFAULT_SHIRT_NUMBER = '0';
+
+// The body the profile form PUTs. A player who never had a shirt number sees the default "0"; if they leave it
+// there, the number is not sent, so the profile keeps having none instead of looking assigned (the API leaves a
+// missing shirtNumber alone). Any number they type, or one the profile already had, is sent.
+export function buildProfileUpdate(data, currentUser) {
+  const update = { ...data, email: data.email.toLowerCase(), status: currentUser.status };
+  if (isBlankProfileValue(currentUser.shirtNumber) && update.shirtNumber === DEFAULT_SHIRT_NUMBER) {
+    delete update.shirtNumber;
+  }
+  return update;
+}
+
+// Saves the profile and waits for the profile cache (the SWR key the gate reads) to refresh before resolving, so
+// whatever the form does next (leave the page) already sees the complete profile and the gate does not flash.
+export async function saveProfile({ userId, update, updateUser, revalidateUser }) {
+  await updateUser(userId, update);
+  await revalidateUser(userId);
+}

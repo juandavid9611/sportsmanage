@@ -18,7 +18,7 @@ import { useAccountType } from 'src/hooks/use-account-type';
 import {
   isProfileEditPath,
   getMissingProfileFields,
-  shouldAskProfileCompletion,
+  isProfileCompletionAsked,
 } from 'src/utils/profile-completion';
 
 import { useGetUser } from 'src/actions/user';
@@ -38,8 +38,7 @@ export function useProfileCompletionAsked() {
   const { user } = useAuthContext();
   const accountType = useAccountType();
   const { workspaces } = useWorkspace();
-  const accountRole = user?.accountsRoles?.[user?.activeAccountId];
-  return !!user?.id && shouldAskProfileCompletion({ accountRole, workspaces, accountType });
+  return isProfileCompletionAsked({ user, accountType, workspaces });
 }
 
 // Blocks the dashboard for a player whose personal data is incomplete, until they fill it in on their own profile

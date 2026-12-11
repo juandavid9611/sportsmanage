@@ -4,12 +4,16 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 import {
+  saveProfile,
   isPlayerOnly,
   profileNoticeKind,
   isProfileEditPath,
+  buildProfileUpdate,
   isBlankProfileValue,
+  DEFAULT_SHIRT_NUMBER,
   REQUIRED_PROFILE_FIELDS,
   getMissingProfileFields,
+  isProfileCompletionAsked,
   shouldAskProfileCompletion,
 } from './profile-completion.js';
 
@@ -137,4 +141,96 @@ test('the form says "to keep using the app" only to the blocked player; tourname
     null
   );
   assert.equal(profileNoticeKind({ ...base, missingCount: 0, ownEditBlocked: true }), null);
+});
+
+test('the gate hook reads the active account role and the categories, and waits for the user', () => {
+  const user = { id: 'u1', activeAccountId: 'a1', accountsRoles: { a1: 'user', a2: 'admin' } };
+  assert.equal(isProfileCompletionAsked({ user, accountType: club, workspaces: ws('user') }), true);
+  // Admin in another account does not matter; coach in one category of this account does.
+  assert.equal(
+    isProfileCompletionAsked({
+      user,
+      accountType: club,
+      workspaces: [...ws('user'), ...ws('coach')],
+    }),
+    false
+  );
+  assert.equal(
+    isProfileCompletionAsked({
+      user: { ...user, activeAccountId: 'a2' },
+      accountType: club,
+      workspaces: ws('user'),
+    }),
+    false
+  );
+  assert.equal(
+    isProfileCompletionAsked({ user: null, accountType: club, workspaces: ws('user') }),
+    false
+  );
+  assert.equal(
+    isProfileCompletionAsked({
+      user: { ...user, id: '' },
+      accountType: club,
+      workspaces: ws('user'),
+    }),
+    false
+  );
+  assert.equal(isProfileCompletionAsked({ user, accountType: club, workspaces: [] }), false);
+});
+
+test('a player who never had a shirt number does not save the default "0"', () => {
+  const data = { email: 'Ana@Example.com', name: 'Ana', shirtNumber: DEFAULT_SHIRT_NUMBER };
+  ['', null, undefined].forEach((stored) => {
+    const update = buildProfileUpdate(data, { status: 'active', shirtNumber: stored });
+    assert.equal('shirtNumber' in update, false, String(stored));
+    assert.equal(update.email, 'ana@example.com');
+    assert.equal(update.status, 'active');
+  });
+  // A typed number, or one the profile already had (0 included), is sent.
+  assert.equal(
+    buildProfileUpdate({ ...data, shirtNumber: '10' }, { status: 'active', shirtNumber: '' })
+      .shirtNumber,
+    '10'
+  );
+  assert.equal(buildProfileUpdate(data, { status: 'active', shirtNumber: '0' }).shirtNumber, '0');
+  assert.equal(buildProfileUpdate(data, { status: 'active', shirtNumber: 0 }).shirtNumber, '0');
+  // The form data is not mutated.
+  assert.equal(data.email, 'Ana@Example.com');
+});
+
+test('saving waits for the profile cache before resolving, so the gate never reads the old profile', async () => {
+  const calls = [];
+  let revalidated = false;
+  await saveProfile({
+    userId: 'u1',
+    update: { name: 'Ana' },
+    updateUser: async (id, body) => calls.push(['update', id, body]),
+    revalidateUser: async (id) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      revalidated = true;
+      calls.push(['revalidate', id]);
+    },
+  });
+  assert.equal(revalidated, true);
+  assert.deepEqual(calls, [
+    ['update', 'u1', { name: 'Ana' }],
+    ['revalidate', 'u1'],
+  ]);
+
+  // A failed save does not refresh the cache and reaches the form's error toast.
+  let revalidatedAfterError = false;
+  await assert.rejects(
+    saveProfile({
+      userId: 'u1',
+      update: {},
+      updateUser: async () => {
+        throw new Error('boom');
+      },
+      revalidateUser: async () => {
+        revalidatedAfterError = true;
+      },
+    }),
+    /boom/
+  );
+  assert.equal(revalidatedAfterError, false);
 });

@@ -20,7 +20,10 @@ import { useAccountType } from 'src/hooks/use-account-type';
 
 import { fData } from 'src/utils/format-number';
 import {
+  saveProfile,
   profileNoticeKind,
+  buildProfileUpdate,
+  DEFAULT_SHIRT_NUMBER,
   REQUIRED_PROFILE_FIELDS,
   getMissingProfileFields,
 } from 'src/utils/profile-completion';
@@ -93,8 +96,9 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
       status: currentUser?.status || 'pending',
       confirmationStatus: currentUser?.confirmationStatus || 'pending',
       avatarUrl: currentUser?.avatarUrl || null,
-      // A string, as the schema expects; profiles without one (older users, "") get "0" like new users do.
-      shirtNumber: String(currentUser?.shirtNumber || '0'),
+      // A string, as the schema expects. Profiles without one (older users, "") show "0", which buildProfileUpdate
+      // does not send unless the player types a number.
+      shirtNumber: String(currentUser?.shirtNumber || DEFAULT_SHIRT_NUMBER),
     }),
     [currentUser]
   );
@@ -131,13 +135,15 @@ export function UserNewEditForm({ currentUser, isAdmin, sidebar }) {
   }[noticeKind];
 
   const onSubmit = handleSubmit(async (data) => {
-    data.email = data.email.toLowerCase();
     try {
-      data.status = currentUser.status;
-      await updateUser(currentUser.id, data);
-      // Wait for the saved profile before leaving, so the profile gate on the next page reads it and does not
+      // Waits for the saved profile before leaving, so the profile gate on the next page reads it and does not
       // flash with the old, incomplete one.
-      await revalidateUser(currentUser.id);
+      await saveProfile({
+        userId: currentUser.id,
+        update: buildProfileUpdate(data, currentUser),
+        updateUser,
+        revalidateUser,
+      });
       toast.success(t('update_success'));
       if (isAdmin) {
         router.push(paths.dashboard.admin.user.list);
