@@ -87,6 +87,11 @@ export async function createUser(userData) {
   }
 }
 
+// Refetches one user's profile and resolves once the fresh data is in the cache.
+export function revalidateUser(id) {
+  return mutate(`${URL}/${id}`);
+}
+
 export async function updateUser(id, userData) {
   userData.id = id;
   const res = await axiosInstance.put(`${URL}/${id}`, userData);
