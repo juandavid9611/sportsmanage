@@ -38,7 +38,8 @@ class FakeUsers:
     def get(self, user_id, account_id):
         if user_id in self.missing:
             return None
-        return {"id": user_id, "name": f"Jugador {user_id}", "email": f"{user_id}@example.com"}
+        # stored like the real table: the name lives in `user_name`, not `name`
+        return {"id": user_id, "user_name": f"Jugador {user_id}", "email": f"{user_id}@example.com"}
 
 
 def club_members(*user_ids, foreign=(), disabled=()):

@@ -306,6 +306,26 @@ def test_charges_create_one_request_per_user_with_the_tournament_link(svc, notif
     assert [n["concept"] for n in notifier.created] == ["Torneo Lichi Cup"] * 3
 
 
+def test_charges_store_the_players_name_not_the_email(svc):
+    """The users table keeps the name in `user_name`: reading `name` from the raw row filed every charge under
+    the player's email, so Pagos Totales showed name on some charges and email on others for the same person."""
+    put_tournament()
+    charges(svc, ["p0"])
+    payer = stored_charges()[0]["payment_request_to"]
+    assert payer == {"id": "p0", "name": "Jugador p0", "email": "p0@example.com"}
+
+
+def test_charges_fall_back_to_the_email_when_the_user_has_no_name(finance_db):
+    class NamelessUsers:
+        def get(self, user_id, account_id):
+            return {"id": user_id, "email": f"{user_id}@example.com"}
+
+    svc = make_tournament_service(users=NamelessUsers())
+    put_tournament()
+    charges(svc, ["p0"])
+    assert stored_charges()[0]["payment_request_to"]["name"] == "p0@example.com"
+
+
 def test_charges_are_idempotent_per_tournament_and_user(svc):
     put_tournament()
     charges(svc, ["p0", "p1"])
