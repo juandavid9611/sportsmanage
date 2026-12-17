@@ -18,6 +18,9 @@ from types import SimpleNamespace
 from typing import Any, Callable, Iterable
 from uuid import uuid4
 
+from core.event_media import (
+    MAX_FILES_PER_UPLOAD, MAX_MEDIA_PER_EVENT, MEDIA_FIELD, check_media_file, media_view,
+)
 from core.events import EventValidationError, has_details, new_event, public_view, to_utc_iso, update_fields
 from core.participation import summary as participation_summary, view as participation_view
 
@@ -98,7 +101,8 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
 class EventService:
     def __init__(self, repo, *, writes, s3, notifier=None, user_svc=None, competitions=None, roster=None,
                  participations=None, clock: Callable[[], str] = _utc_now,
-                 new_id: Callable[[], str] = _new_id) -> None:
+                 new_id: Callable[[], str] = _new_id,
+                 new_token: Callable[[], str] = lambda: uuid4().hex[:12]) -> None:
         self.repo = repo                    # EventRepo
         self.writes = writes                # EventWrites
         self.s3 = s3                        # S3Adapter
@@ -109,6 +113,7 @@ class EventService:
         self.participations = participations  # ParticipationService
         self._clock = clock
         self._new_id = new_id
+        self._new_token = new_token
 
     # ── reads ──
 
@@ -135,6 +140,8 @@ class EventService:
         out = public_view(item)
         if "images" in out:
             out["images"] = [self.s3.get_s3_public_url(key=image) for image in out["images"]]
+        if MEDIA_FIELD in out:
+            out[MEDIA_FIELD] = [media_view(key, self.s3.get_s3_public_url(key=key)) for key in out[MEDIA_FIELD]]
         rows = self.rows_of(item) if rows is None else rows
         out["participations"] = [participation_view(r) for r in sorted(rows, key=lambda r: str(r.get("id")))]
         out["participation_summary"] = participation_summary(rows)
@@ -314,6 +321,78 @@ class EventService:
         if after is None:
             return None
         return keys
+
+    # ── gallery (photos and videos of a match) ──
+
+    def _match_for_media(self, event_id: str, account_id: str) -> dict[str, Any] | None:
+        self.writes.check()
+        existing = self.repo.resolve(event_id, account_id)
+        if existing and existing.get("category") != "match":
+            raise EventValidationError("Only a match has a gallery.")
+        return existing
+
+    def presign_media(self, event_id: str, account_id: str, files: list[Any]) -> list[dict[str, str]] | None:
+        """Presigned PUTs for gallery files (photos or videos, type and size pinned), one per file in order, each
+        `{file_name, key, url}` under `{env}/accounts/{a}/events/{id}/media/`. None when the event is missing."""
+        existing = self._match_for_media(event_id, account_id)
+        if not existing:
+            return None
+        if not 0 < len(files) <= MAX_FILES_PER_UPLOAD:
+            raise EventValidationError(f"Send between 1 and {MAX_FILES_PER_UPLOAD} files.")
+        if len(existing.get(MEDIA_FIELD) or []) + len(files) > MAX_MEDIA_PER_EVENT:
+            raise EventValidationError(f"A match gallery holds at most {MAX_MEDIA_PER_EVENT} files.")
+        uploads = []
+        for file in files:
+            try:
+                check_media_file(file.file_name, file.content_type, file.size)
+            except ValueError as exc:
+                raise EventValidationError(f"{file.file_name}: {exc}") from exc
+            key = self.s3.event_media_key(account_id, existing["id"], self._new_token(), file.file_name)
+            url = self.s3.presign_event_media_put(key=key, content_type=file.content_type.lower(),
+                                                  content_length=file.size)["url"]
+            uploads.append({"file_name": file.file_name, "key": key, "url": url})
+        return uploads
+
+    def add_media(self, event_id: str, account_id: str, keys: list[str]) -> list[dict[str, Any]] | None:
+        """Append uploaded gallery files (keys from `presign_media`) to the match's gallery; a key already there is
+        skipped, so a replay changes nothing. Returns the gallery, None when the event is missing."""
+        existing = self._match_for_media(event_id, account_id)
+        if not existing:
+            return None
+        prefix = self.s3.event_media_prefix(account_id, existing["id"])
+        if any(not isinstance(k, str) or not k.startswith(prefix) or "/" in k[len(prefix):] for k in keys):
+            raise EventValidationError("Every key must be an upload of this match's gallery.")
+        current = list(existing.get(MEDIA_FIELD) or [])
+        new = [k for k in dict.fromkeys(keys) if k not in current]
+        after = existing
+        if new:
+            after = self.repo.append_media(existing["id"], account_id, new, now=self._clock(),
+                                           max_items=MAX_MEDIA_PER_EVENT)
+            if after is None:
+                if self.repo.get(existing["id"], account_id) is None:
+                    return None
+                raise EventConflict(f"A match gallery holds at most {MAX_MEDIA_PER_EVENT} files.")
+        return self._media_of(after)
+
+    def remove_media(self, event_id: str, account_id: str, key: str) -> list[dict[str, Any]] | None:
+        """Take one file out of the match's gallery and delete it from S3 (best effort: the gallery never points at
+        a deleted file, an orphan object is harmless). Returns the gallery, None when the event is missing."""
+        existing = self._match_for_media(event_id, account_id)
+        if not existing:
+            return None
+        had = key in (existing.get(MEDIA_FIELD) or [])
+        after = self.repo.remove_media(existing["id"], account_id, key, now=self._clock())
+        if after is None:
+            return None
+        if had:
+            try:
+                self.s3.delete_file(key)
+            except Exception:  # noqa: BLE001 - the gallery is already right; log and move on
+                logger.exception("Could not delete gallery file %s of event %s", key, existing["id"])
+        return self._media_of(after)
+
+    def _media_of(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        return [media_view(k, self.s3.get_s3_public_url(key=k)) for k in item.get(MEDIA_FIELD) or []]
 
     def save_lineup(self, event_id: str, account_id: str, entries: list[dict[str, Any]]) -> dict | None:
         """Save a match event's call-up against its competition roster (one transaction with `lineup_saved_at`);

@@ -23,7 +23,7 @@ ATTENDANCE_MAP = RETIRED_ATTRIBUTES[1]  # the stored name of the old attendance 
 def test_the_wire_is_d7_and_never_carries_internal_attributes():
     assert WIRE_FIELDS == (
         "id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
-        "description", "color", "scores", "images", "services", "content", "tags",
+        "description", "color", "scores", "images", "media", "services", "content", "tags",
         "publish", "staff", "opponent", "competition_id", "lineup_saved_at", "calendar_event_id", "club_match_id",
         "has_details", "created_at", "updated_at")
     assert set(EVENT_ATTRIBUTES) == set(WIRE_FIELDS) | set(INTERNAL_ATTRIBUTES)

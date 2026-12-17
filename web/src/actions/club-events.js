@@ -64,6 +64,9 @@ export const {
   patchParticipation, // (id, personId, fields, workspaceId): attendance/stat fields of one person -> the row
   presignClubEventImages, // File[] -> { urls: { [file name]: presigned PUT url } }
   addClubEventImages, // sets the event's images to these uploaded files -> { images }
+  presignClubEventMedia, // gallery of a match: [{ file, contentType }] -> [{ file_name, key, url }]
+  addClubEventMedia, // appends uploaded keys to the gallery -> [{ key, url, kind }]
+  removeClubEventMedia, // removes one key from the gallery (and storage) -> [{ key, url, kind }]
   createStandaloneEvent, // the create screen: notify=false, on the calendar, with details
   createCompetitionMatch, // off the calendar, no details, no notice (competition_only)
   saveLineup, // entries: [{ roster_entry_id, called_up, lineup_status, minutes }] -> the event

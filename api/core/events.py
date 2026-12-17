@@ -20,7 +20,7 @@ MATCH_PREFIX = "cm_"
 # call-up (a match is "registrada" from then on).
 EVENT_ATTRIBUTES = (
     "id", "account_id", "workspace_id", "type", "category", "title", "start_at", "end_at", "all_day", "location",
-    "description", "color", "scores", "images", "services", "content", "tags", "publish",
+    "description", "color", "scores", "images", "media", "services", "content", "tags", "publish",
     "staff", "opponent", "competition_id", "lineup_saved_at", "calendar_event_id", "club_match_id", "has_details",
     "created_at", "updated_at", "migrated_at", "migration_digest", "app_written_at",
 )

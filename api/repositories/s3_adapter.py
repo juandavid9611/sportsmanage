@@ -106,6 +106,18 @@ class S3Adapter:
         key = self._kb.event_image(account_id, event_id, filename)
         return self._presign_put(key=key, content_type=content_type, expires_in=expires_in)
     
+    def event_media_prefix(self, account_id: str, event_id: str) -> str:
+        return self._kb.event_media_prefix(account_id, event_id)
+
+    def event_media_key(self, account_id: str, event_id: str, token: str, filename: str) -> str:
+        return self._kb.event_media(account_id, event_id, token, filename)
+
+    def presign_event_media_put(self, *, key: str, content_type: str, content_length: int,
+                                expires_in: int = 3600) -> dict[str, str]:
+        """Presigned PUT of one gallery file, with its type and exact size pinned in the signature."""
+        return self._presign_put(key=key, content_type=content_type, expires_in=expires_in,
+                                 content_length=content_length)
+
     def presign_user_profile_photo_put(
         self,
         *,

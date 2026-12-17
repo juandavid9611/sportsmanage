@@ -202,6 +202,55 @@ class EventRepo:
             raise
         return resp.get("Attributes")
 
+    def append_media(self, event_id: str, account_id: str, keys: list[str], *, now: str,
+                     max_items: int) -> dict[str, Any] | None:
+        """Append gallery keys to `media` in one write, only while the list stays within `max_items`. Returns the
+        stored item after the write, None when the event is missing, another account's or the list is full."""
+        try:
+            resp = self._table.update_item(
+                Key={"id": event_id},
+                UpdateExpression="SET #m = list_append(if_not_exists(#m, :empty), :keys), #u = :now, #w = :now",
+                ConditionExpression="attribute_exists(id) AND #acc = :acc AND "
+                                    "(attribute_not_exists(#m) OR size(#m) <= :room)",
+                ExpressionAttributeNames={"#m": "media", "#acc": "account_id", "#u": "updated_at",
+                                          "#w": "app_written_at"},
+                ExpressionAttributeValues={":empty": [], ":keys": list(keys), ":acc": account_id, ":now": now,
+                                           ":room": max_items - len(keys)},
+                ReturnValues="ALL_NEW")
+        except ClientError as exc:
+            if _conditional_failed(exc):
+                return None
+            raise
+        return resp.get("Attributes")
+
+    def remove_media(self, event_id: str, account_id: str, key: str, *, now: str,
+                     attempts: int = 3) -> dict[str, Any] | None:
+        """Remove one gallery key from `media` (by its position, conditioned on that position still holding the key,
+        retried when a concurrent write moved it). Returns the stored item after the write (unchanged when the key
+        was not there), None when the event is missing or another account's."""
+        for _ in range(attempts):
+            item = self.get(event_id, account_id)
+            if item is None:
+                return None
+            media = list(item.get("media") or [])
+            if key not in media:
+                return item
+            index = media.index(key)
+            try:
+                resp = self._table.update_item(
+                    Key={"id": event_id},
+                    UpdateExpression=f"REMOVE #m[{index}] SET #u = :now, #w = :now",
+                    ConditionExpression=f"#acc = :acc AND #m[{index}] = :key",
+                    ExpressionAttributeNames={"#m": "media", "#acc": "account_id", "#u": "updated_at",
+                                              "#w": "app_written_at"},
+                    ExpressionAttributeValues={":acc": account_id, ":key": key, ":now": now},
+                    ReturnValues="ALL_NEW")
+                return resp.get("Attributes")
+            except ClientError as exc:
+                if not _conditional_failed(exc):
+                    raise
+        raise RuntimeError(f"media of event {event_id} kept changing; try again")
+
     def delete(self, event_id: str, account_id: str) -> bool:
         """Delete one event of this account: True when deleted, False when missing or another account's."""
         try:

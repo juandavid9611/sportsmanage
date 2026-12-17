@@ -4,7 +4,7 @@ Behaviour tests ported from the old participation and event hook tests, the cale
 match tests: the same scenarios, asserting the rows instead of the event maps."""
 import pytest
 
-from api.schemas.files import FileSpec
+from api.schemas.files import FileSpec, MediaFileSpec
 from repositories.event_repo_ddb import EventRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
@@ -269,6 +269,67 @@ def test_images_use_the_events_prefix_and_replace_the_list(env):
     assert svc.presign_images("ev1", OTHER, []) is None and svc.add_images("ev1", OTHER, ["x"]) is None
 
 
+# ── gallery of a match ──
+
+def media_spec(name="gol.mp4", ctype="video/mp4", size=1000):
+    return MediaFileSpec(file_name=name, content_type=ctype, size=size)
+
+
+def test_the_gallery_appends_and_never_touches_the_event_images(env):
+    svc, _, _ = env
+    svc.create(body(), ACC)
+    svc.add_images("ev1", ACC, ["portada.jpg"])
+    [up] = svc.presign_media("ev1", ACC, [media_spec("mi gol.mp4")])
+    assert up["key"].startswith("dev/accounts/acc1/events/ev1/media/") and up["key"].endswith("-mi_gol.mp4")
+    first = svc.add_media("ev1", ACC, [up["key"]])
+    [up2] = svc.presign_media("ev1", ACC, [media_spec("mi gol.mp4")])
+    assert up2["key"] != up["key"]  # the same file name twice gets two keys
+    after = svc.add_media("ev1", ACC, [up2["key"]])
+    assert [m["key"] for m in after] == [first[0]["key"], up2["key"]] and after[0]["kind"] == "video"
+    # the event form replaces `images`; the gallery survives it, and vice versa
+    svc.add_images("ev1", ACC, ["otra.jpg"])
+    view = svc.view(svc.repo.get("ev1", ACC))
+    assert [m["key"] for m in view["media"]] == [up["key"], up2["key"]]
+    assert view["images"][0].endswith("/events/ev1/otra.jpg")
+    assert view["media"][0]["url"].startswith("https://") and view["media"][0]["url"].endswith(up["key"])
+
+
+def test_removing_from_the_gallery_deletes_the_file_and_is_idempotent(env, monkeypatch):
+    svc, _, _ = env
+    svc.create(body(), ACC)
+    keys = [u["key"] for u in svc.presign_media("ev1", ACC, [media_spec("a.jpg", "image/jpeg"),
+                                                            media_spec("b.webm", "video/webm")])]
+    svc.add_media("ev1", ACC, keys)
+    deleted = []
+    monkeypatch.setattr(svc.s3, "delete_file", deleted.append)
+    assert [m["key"] for m in svc.remove_media("ev1", ACC, keys[0])] == [keys[1]]
+    assert [m["key"] for m in svc.remove_media("ev1", ACC, keys[0])] == [keys[1]]
+    assert deleted == [keys[0]]
+
+
+def test_the_gallery_of_another_account_or_a_missing_event_is_none(env):
+    svc, _, _ = env
+    svc.create(body(), ACC)
+    assert svc.presign_media("ev1", OTHER, [media_spec()]) is None
+    assert svc.add_media("nope", ACC, []) is None and svc.remove_media("ev1", OTHER, "k") is None
+
+
+def test_the_gallery_cap_is_checked_on_presign_and_held_by_the_write(env, monkeypatch):
+    import services.event_service as module
+    svc, _, _ = env
+    svc.create(body(), ACC)
+    monkeypatch.setattr(module, "MAX_MEDIA_PER_EVENT", 2)
+    keys = [u["key"] for u in svc.presign_media("ev1", ACC, [media_spec("a.jpg", "image/jpeg"),
+                                                            media_spec("b.jpg", "image/jpeg")])]
+    with pytest.raises(EventValidationError):
+        svc.presign_media("ev1", ACC, [media_spec("a.jpg", "image/jpeg")] * 3)
+    svc.add_media("ev1", ACC, keys)
+    from services.event_service import EventConflict
+    with pytest.raises(EventConflict):
+        svc.add_media("ev1", ACC, [keys[0].replace("-a.jpg", "-c.jpg")])
+    assert len(svc.repo.get("ev1", ACC)["media"]) == 2
+
+
 # ── call-up ──
 
 def test_a_lineup_save_writes_the_rows_and_the_saved_mark_in_one_go_and_stats_survive(env):
@@ -341,6 +402,8 @@ def test_every_write_is_refused_while_frozen_and_nothing_is_written(env, monkeyp
     writes = [lambda: svc.create(body(), ACC), lambda: svc.update("ev1", ACC, {"title": "x"}),
               lambda: svc.delete("ev1", ACC), lambda: svc.presign_images("ev1", ACC, []),
               lambda: svc.add_images("ev1", ACC, ["x"]), lambda: svc.save_lineup("ev1", ACC, []),
+              lambda: svc.presign_media("ev1", ACC, []), lambda: svc.add_media("ev1", ACC, []),
+              lambda: svc.remove_media("ev1", ACC, "k"),
               lambda: svc.rsvp("ev1", ACC, ANA, True), lambda: svc.patch_participation("ev1", ACC, "u1", {"goals": 1}),
               lambda: svc.remove_from_competition("ev1", ACC), lambda: svc.strip_roster_entry("ct1", "r1", ACC),
               lambda: svc.participations.rsvp(before, ANA, True),

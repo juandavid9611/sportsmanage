@@ -268,6 +268,30 @@ test('image presign: the file type, else from the extension, else octet-stream',
   assert.deepEqual(calls[0].body, [{ file_name: 'foto.jpg', content_type: 'image/jpeg' }]);
 });
 
+test('the gallery of a match: presign with type and size, append keys, remove one by key', async () => {
+  const { api, calls, counters } = apiWith((method, url) =>
+    url.includes('/presign') ? { uploads: [{ file_name: 'gol.mov', key: 'k1', url: 'u1' }] } : { media: [] }
+  );
+  const uploads = await api.presignClubEventMedia(
+    'e1',
+    [{ file: { name: 'gol.mov', size: 1234, type: '' }, contentType: 'video/quicktime' }],
+    'ws1'
+  );
+  assert.deepEqual(uploads, [{ file_name: 'gol.mov', key: 'k1', url: 'u1' }]);
+  assert.equal(calls[0].url, '/events/e1/media/presign?workspace_id=ws1');
+  assert.deepEqual(calls[0].body, [{ file_name: 'gol.mov', content_type: 'video/quicktime', size: 1234 }]);
+  await api.addClubEventMedia('e1', ['k1'], 'ws1');
+  assert.equal(calls[1].url, '/events/e1/media?workspace_id=ws1');
+  assert.deepEqual(calls[1].body, { keys: ['k1'] });
+  await api.removeClubEventMedia('e1', 'dev/accounts/a/events/e1/media/t-gol.mov', 'ws1');
+  assert.equal(calls[2].method, 'delete');
+  assert.equal(
+    calls[2].url,
+    '/events/e1/media?workspace_id=ws1&key=dev%2Faccounts%2Fa%2Fevents%2Fe1%2Fmedia%2Ft-gol.mov'
+  );
+  assert.equal(counters.revalidate, 2);
+});
+
 test('the create screen makes a normal event without a notice; Torneos del Club stays competition-only', async () => {
   const { api, calls } = apiWith(() => ({ id: 'e1' }));
   await api.createStandaloneEvent({ category: 'match', title: 'x', competition_id: 'c1' }, 'ws1');

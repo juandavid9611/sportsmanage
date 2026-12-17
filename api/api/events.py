@@ -1,5 +1,5 @@
 """/events: the club's events (the canonical Event, table ClubEvent): list, item CRUD, sign-up, the people of an event
-(Participation rows: attendance, call-up, stats), images, call-up save.
+(Participation rows: attendance, call-up, stats), images, the gallery of a match (photos and videos), call-up save.
 
 Every event view (list and item) carries the event's people as `participations` and `participation_summary`.
 `include=participations` is still accepted (the web sends it) and changes nothing. The retired model's routes
@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from api.schemas.club_tournaments import LineupIn
 from api.schemas.events import RsvpIn
-from api.schemas.files import FileSpec
+from api.schemas.files import FileSpec, MediaFileSpec, MediaKeysIn
 from auth import PermissionChecker, WorkspacePermissionChecker, get_account_id, get_current_user
 from core.participation import view as participation_view
 from di import get_event_service
@@ -208,6 +208,48 @@ async def add_event_images(event_id: str, file_names: list[str] = Body(...), wor
     _in_workspace(svc, event_id, account_id, workspace_id)
     with event_errors():
         return {"images": svc.add_images(event_id, account_id, file_names)}
+
+
+# ── gallery of a match: photos and videos (admin and coach upload and delete; members see them on the event) ──
+
+@router.post("/{event_id}/media/presign", dependencies=[Depends(EDITORS)])
+async def presign_event_media(event_id: str, files: list[MediaFileSpec] = Body(...), workspace_id: str = Query(...),
+                              account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
+    """Presigned PUTs for up to 20 photos or videos: `{uploads: [{file_name, key, url}]}`. The client PUTs each
+    file to its url with the same Content-Type, then sends the keys to POST /events/{id}/media."""
+    svc = _service(svc)
+    _in_workspace(svc, event_id, account_id, workspace_id)
+    with event_errors():
+        uploads = svc.presign_media(event_id, account_id, files)
+    if uploads is None:
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
+    return {"uploads": uploads}
+
+
+@router.post("/{event_id}/media", dependencies=[Depends(EDITORS)])
+async def add_event_media(event_id: str, body: MediaKeysIn, workspace_id: str = Query(...),
+                          account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
+    """Append uploaded files to the match's gallery: `{media: [{key, url, kind}]}`."""
+    svc = _service(svc)
+    _in_workspace(svc, event_id, account_id, workspace_id)
+    with event_errors():
+        media = svc.add_media(event_id, account_id, body.keys)
+    if media is None:
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
+    return {"media": media}
+
+
+@router.delete("/{event_id}/media", dependencies=[Depends(EDITORS)])
+async def remove_event_media(event_id: str, key: str = Query(...), workspace_id: str = Query(...),
+                             account_id: str = Depends(get_account_id), svc=Depends(get_event_service)):
+    """Remove one file from the match's gallery (and from S3): `{media: [{key, url, kind}]}`."""
+    svc = _service(svc)
+    _in_workspace(svc, event_id, account_id, workspace_id)
+    with event_errors():
+        media = svc.remove_media(event_id, account_id, key)
+    if media is None:
+        raise HTTPException(status_code=404, detail=f"Event {event_id} not found")
+    return {"media": media}
 
 
 @router.put("/{event_id}/lineup", dependencies=[Depends(MANAGERS)])

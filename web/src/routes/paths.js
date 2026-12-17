@@ -41,6 +41,8 @@ export const paths = {
     },
     clubTournaments: `${ROOTS.DASHBOARD}/club-tournaments`,
     playerCard: `${ROOTS.DASHBOARD}/carnet`,
+    // Photos and videos of the club's matches.
+    gallery: `${ROOTS.DASHBOARD}/galeria`,
     // Sporting career ("Trayectoria"): own, or a person's (admins and their coaches).
     career: {
       root: `${ROOTS.DASHBOARD}/career`,

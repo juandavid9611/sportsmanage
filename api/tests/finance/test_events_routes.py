@@ -86,6 +86,12 @@ ROUTES = {  # name: (method, path, params, json, roles allowed)
     "presign": ("POST", "/events/ev1/images/presign", W, [{"file_name": "a.jpg", "content_type": "image/jpeg"}],
                 {"coach", "admin"}),
     "images": ("POST", "/events/ev1/images", W, ["a.jpg"], {"coach", "admin"}),
+    "media_presign": ("POST", "/events/ev1/media/presign", W,
+                      [{"file_name": "gol.mp4", "content_type": "video/mp4", "size": 1000}], {"coach", "admin"}),
+    "media_add": ("POST", "/events/ev1/media", W, {"keys": ["dev/accounts/acc1/events/ev1/media/t1-a.jpg"]},
+                  {"coach", "admin"}),
+    "media_remove": ("DELETE", "/events/ev1/media", {**W, "key": "dev/accounts/acc1/events/ev1/media/t1-a.jpg"},
+                     None, {"coach", "admin"}),
     "lineup": ("PUT", "/events/ev1/lineup", W, {"entries": [{"rosterEntryId": "r1", "calledUp": True}]},
                {"coach", "admin"}),
     "leave_competition": ("DELETE", "/events/ev1/competition", W, None, {"coach", "admin"}),
@@ -122,7 +128,7 @@ def test_another_accounts_event_is_not_found_by_any_route(world):
     client, repo = world
     c = client([member("admin")])
     for name in ("get", "update", "delete", "participate", "lineup", "presign", "images", "leave_competition",
-                 "participations", "participation"):
+                 "participations", "participation", "media_presign", "media_add", "media_remove"):
         method, path, params, body, _ = ROUTES[name]
         res = c.request(method, path.replace("ev1", "foreign"), params=params, json=body)
         assert res.status_code == 404, (name, res.text)
@@ -202,7 +208,8 @@ def test_a_write_conflict_is_409(world, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["create", "update", "delete", "participate", "presign", "images", "lineup",
-                                  "leave_competition", "create_competition_only", "participation"])
+                                  "leave_competition", "create_competition_only", "participation",
+                                  "media_presign", "media_add", "media_remove"])
 def test_every_write_answers_503_with_the_spanish_detail_while_frozen(world, monkeypatch, name):
     client, repo = world
     monkeypatch.setenv("EVENT_WRITES", "frozen")
@@ -524,3 +531,55 @@ def test_an_old_bundle_lineup_save_is_refused_and_writes_nothing(world):
     res = client([member("coach")]).put("/events/ev1/lineup", params=W, json=body)
     assert res.status_code == 422, res.text
     assert {pid: row(pid) for pid in before} == before and repo.get("ev1", ACC) == before_event
+
+
+# ── gallery of a match ──
+
+def test_the_gallery_flow_presign_add_and_remove(world):
+    client, repo = world
+    c = client([member("coach")])
+    res = c.post("/events/ev1/media/presign", params=W, json=[
+        {"file_name": "gol.mp4", "content_type": "video/mp4", "size": 10_000_000},
+        {"file_name": "foto.JPG", "content_type": "image/jpeg", "size": 2_000_000}])
+    assert res.status_code == 200, res.text
+    uploads = res.json()["uploads"]
+    assert [u["file_name"] for u in uploads] == ["gol.mp4", "foto.JPG"]
+    assert all(u["key"].startswith("dev/accounts/acc1/events/ev1/media/") and u["url"] for u in uploads)
+    keys = [u["key"] for u in uploads]
+    media = c.post("/events/ev1/media", params=W, json={"keys": keys}).json()["media"]
+    assert [m["kind"] for m in media] == ["video", "image"] and [m["key"] for m in media] == keys
+    # a replay changes nothing, and the event views carry the gallery for every member
+    assert c.post("/events/ev1/media", params=W, json={"keys": keys}).json()["media"] == media
+    assert client([member("user")]).get("/events/ev1", params=W).json()["media"] == media
+    left = c.delete("/events/ev1/media", params={**W, "key": keys[0]}).json()["media"]
+    assert [m["key"] for m in left] == [keys[1]] and repo.get("ev1", ACC)["media"] == [keys[1]]
+
+
+@pytest.mark.parametrize("spec", [
+    {"file_name": "doc.pdf", "content_type": "application/pdf", "size": 10},
+    {"file_name": "gol.mov", "content_type": "video/mp4", "size": 10},
+    {"file_name": "gol.mp4", "content_type": "video/mp4", "size": 600 * 1024 * 1024},
+    {"file_name": "foto.jpg", "content_type": "image/jpeg", "size": 0},
+])
+def test_a_file_that_is_not_a_photo_or_video_of_the_allowed_size_is_400(world, spec):
+    client, _ = world
+    res = client([member("admin")]).post("/events/ev1/media/presign", params=W, json=[spec])
+    assert res.status_code == 400, res.text
+
+
+def test_keys_of_another_event_or_folder_are_refused(world):
+    client, repo = world
+    c = client([member("admin")])
+    for key in ("dev/accounts/acc1/events/ev2/media/t-a.jpg", "dev/accounts/acc1/events/ev1/a.jpg",
+                "dev/accounts/acc2/events/ev1/media/t-a.jpg", "dev/accounts/acc1/events/ev1/media/x/../a.jpg"):
+        assert c.post("/events/ev1/media", params=W, json={"keys": [key]}).status_code == 400, key
+    assert "media" not in repo.get("ev1", ACC)
+
+
+def test_only_a_match_has_a_gallery(world):
+    client, repo = world
+    repo.create({"id": "tr1", "account_id": ACC, "workspace_id": "ws1", "type": "training", "category": "training",
+                 "title": "Entreno", "start_at": START})
+    res = client([member("admin")]).post("/events/tr1/media/presign", params=W, json=[
+        {"file_name": "a.jpg", "content_type": "image/jpeg", "size": 10}])
+    assert res.status_code == 400 and "match" in res.json()["detail"]

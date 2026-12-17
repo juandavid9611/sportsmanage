@@ -37,10 +37,15 @@ async function readFileBytes(file) {
 // Reintenta solo si fetch rechaza (red). Repetir el PUT a la misma URL
 // prefirmada es seguro: reemplaza el mismo objeto, no crea otro. Una respuesta
 // HTTP de S3 (403, 500...) NO se reintenta. `sleep` es inyectable para las pruebas.
-export async function uploadFileToS3(file, presignedUrl, { sleep = defaultSleep } = {}) {
+// `contentType`: el que se firmó en la URL, si quien llama lo eligió (la galería usa uno canónico por extensión).
+export async function uploadFileToS3(
+  file,
+  presignedUrl,
+  { sleep = defaultSleep, contentType: signed } = {}
+) {
   // Antes de leer o enviar nada: una extensión desconocida se rechaza con un
   // UploadError('type') claro (y no cae en el reintento de red de abajo).
-  const contentType = contentTypeFor(file);
+  const contentType = signed || contentTypeFor(file);
   // Archivos grandes: el File va directo (sin la comprobación previa de lectura:
   // si el navegador no puede leerlo, fetch lo reportará como error de red).
   const body = file.size > MAX_BUFFERED_FILE_BYTES ? file : await readFileBytes(file);

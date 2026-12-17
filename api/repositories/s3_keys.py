@@ -51,6 +51,20 @@ class KeyBuilder:
         """
         return join(self.account_root(account_id), "events", _clean(event_id), _clean(filename))
 
+    def event_media_prefix(self, account_id: str, event_id: str) -> str:
+        """
+        Folder of a club match's gallery (photos and videos).
+        {env}/accounts/{account_id}/events/{event_id}/media/
+        """
+        return join(self.account_root(account_id), "events", _clean(event_id), "media") + "/"
+
+    def event_media(self, account_id: str, event_id: str, token: str, filename: str) -> str:
+        """
+        Full object key of one gallery file; `token` keeps two uploads of the same file name apart.
+        {env}/accounts/{account_id}/events/{event_id}/media/{token}-{filename}
+        """
+        return self.event_media_prefix(account_id, event_id) + f"{_clean(token)}-{_clean(filename)}"
+
     def user_profile_photos(self, account_id: str, user_id: str, filename: str) -> str:
         """
         Full object key under the user profile photos prefix, including filename.

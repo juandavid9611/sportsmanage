@@ -127,6 +127,32 @@ export function createClubEventsApi({
     return res.data;
   }
 
+  // The gallery of a match (photos and videos; admin and coach). `files`: [{ file, contentType }] with the gallery
+  // content type (utils/match-gallery.js). Answers [{ file_name, key, url }] in the same order.
+  async function presignClubEventMedia(id, files, workspaceId) {
+    const specs = files.map(({ file, contentType }) => ({
+      file_name: file.name,
+      content_type: contentType,
+      size: file.size,
+    }));
+    const res = await http.post(itemUrl(`/${id}/media/presign`, workspaceId), specs);
+    return res.data.uploads;
+  }
+
+  // Appends the uploaded keys to the match's gallery; answers the gallery [{ key, url, kind }].
+  async function addClubEventMedia(id, keys, workspaceId) {
+    const res = await http.post(itemUrl(`/${id}/media`, workspaceId), { keys });
+    revalidate();
+    return res.data.media;
+  }
+
+  // Removes one file from the match's gallery (and from storage); answers the gallery.
+  async function removeClubEventMedia(id, key, workspaceId) {
+    const res = await http.delete(itemUrl(`/${id}/media`, workspaceId, { key }));
+    revalidate();
+    return res.data.media;
+  }
+
   // The create screen (/dashboard/events/new): a normal event (on the calendar, with details) that notifies nobody,
   // as the old standalone create; with `competition_id` in the body it is a match of that competition.
   async function createStandaloneEvent(body, workspaceId) {
@@ -176,6 +202,9 @@ export function createClubEventsApi({
     patchParticipation,
     presignClubEventImages,
     addClubEventImages,
+    presignClubEventMedia,
+    addClubEventMedia,
+    removeClubEventMedia,
     createStandaloneEvent,
     createCompetitionMatch,
     saveLineup,

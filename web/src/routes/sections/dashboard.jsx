@@ -34,6 +34,7 @@ const UserListPage = lazy(() => import('src/pages/dashboard/user/list'));
 const UserEditPage = lazy(() => import('src/pages/dashboard/user/edit'));
 const OwnUserEditPage = lazy(() => import('src/pages/dashboard/user/own-edit'));
 const MyPlayerCardPage = lazy(() => import('src/pages/dashboard/player-card'));
+const MatchGalleryPage = lazy(() => import('src/pages/dashboard/gallery'));
 // Club events
 const ClubEventDetailsPage = lazy(() => import('src/pages/dashboard/club-event/details'));
 const ClubEventListPage = lazy(() => import('src/pages/dashboard/club-event/list'));
@@ -177,6 +178,7 @@ export const dashboardRoutes = [
         ],
       },
       { path: 'carnet', element: <MyPlayerCardPage /> },
+      { path: 'galeria', element: <MatchGalleryPage /> },
       {
         path: 'events',
         children: [

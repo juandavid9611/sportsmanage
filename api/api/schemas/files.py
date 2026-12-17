@@ -65,3 +65,14 @@ class FileUpdate(CamelModel):
     name: Optional[str] = None
     tags: Optional[List[str]] = None
     is_favorited: Optional[bool] = None
+
+
+class MediaFileSpec(FileSpec):
+    """A photo or video for a match gallery: its exact size in bytes is required (pinned in the presigned URL); the
+    allowed types and caps are checked by core.event_media.check_media_file."""
+    size: int
+
+
+class MediaKeysIn(BaseModel):
+    """The gallery keys a client uploaded (from the presign answer), to append to the gallery."""
+    keys: List[str]
