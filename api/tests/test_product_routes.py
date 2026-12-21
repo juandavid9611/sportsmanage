@@ -14,7 +14,7 @@ CLUB_HARD_GUARDED = {
     "/bank-accounts", "/budget-items", "/budget-quantities", "/budgets", "/expenses", "/finance-tournaments", "/incomes",
     "/finance",
     "/training-sessions", "/club-tournaments",
-    "/partners", "/partner-portal",
+    "/partners", "/partner-portal", "/partner-shop",
 }
 # Shared by both products or mixed (guarded per route), and unauthenticated routes.
 PLATFORM = {

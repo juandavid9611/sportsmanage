@@ -1,0 +1,139 @@
+"""The partners' shop ("Tienda de aliados"): pure rules, no HTTP and no DB.
+
+A commercial partner publishes products (stored in the Product table, owned by `partner-<id>` instead of a club) and
+club members send it order REQUESTS: there is no payment in this phase, the payment is agreed directly with the
+partner (`payment.mode = "coordinated"`), and an order can carry a gateway payment later without a migration.
+"""
+
+from collections import Counter
+from datetime import datetime
+from decimal import Decimal
+from typing import Iterable, Optional
+
+from services.order_rules import money
+from services.product_rules import effective_price
+
+RECEIVED = "received"
+PREPARING = "preparing"
+READY = "ready"
+DELIVERED = "delivered"
+CANCELLED = "cancelled"
+STATUSES = (RECEIVED, PREPARING, READY, DELIVERED, CANCELLED)
+STATUS_LABELS = {
+    RECEIVED: "Recibido",
+    PREPARING: "En preparación",
+    READY: "Listo para entregar",
+    DELIVERED: "Entregado",
+    CANCELLED: "Cancelado",
+}
+
+# Forward only; any open order can be cancelled. A partner may skip steps (a small shop goes straight to delivered).
+TRANSITIONS: dict[str, frozenset] = {
+    RECEIVED: frozenset({PREPARING, READY, DELIVERED, CANCELLED}),
+    PREPARING: frozenset({READY, DELIVERED, CANCELLED}),
+    READY: frozenset({DELIVERED, CANCELLED}),
+    DELIVERED: frozenset(),
+    CANCELLED: frozenset(),
+}
+
+UNLIMITED = "unlimited"  # Product.inventory_type: no stock control ("disponible")
+MAX_LINES = 20
+MAX_QTY = 50
+CATEGORIES = ("Ropa y calzado", "Accesorios", "Suplementos y nutrición", "Comida y bebida", "Servicios", "Otros")
+
+# Version of the text the buyer accepts to share name, team and contact with the partner (Ley 1581 de 2012).
+CONTACT_CONSENT_VERSION = "2026-12-21"
+CONTACT_CONSENT_TEXT = (
+    "Autorizo al club a compartir mi nombre, mi equipo, mi correo y mi teléfono con {partner} "
+    "únicamente para gestionar este pedido."
+)
+
+
+class ShopRuleError(Exception):
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+
+def owner_key(partner_id: str) -> str:
+    """The `account_id` under which a partner's products are stored (never a club account id)."""
+    return f"partner-{partner_id}"
+
+
+def can_transition(old: str, new: str) -> bool:
+    return new in TRANSITIONS.get(old, frozenset())
+
+
+def is_unlimited(product: dict) -> bool:
+    return product.get("inventory_type") == UNLIMITED
+
+
+def build_lines(lines: list[dict], products: dict[str, dict]) -> list[dict]:
+    """The order items from the requested lines and the live products, merging repeated products. Refuses a missing,
+    paused or other-partner product, a quantity out of range and (for stocked products) more than the stock."""
+    if not lines:
+        raise ShopRuleError("invalid", "El pedido no tiene productos")
+    quantities: Counter = Counter()
+    for line in lines:
+        qty = int(line.get("quantity") or 0)
+        if qty < 1 or qty > MAX_QTY:
+            raise ShopRuleError("invalid", f"La cantidad debe estar entre 1 y {MAX_QTY}")
+        quantities[line["product_id"]] += qty
+    if len(quantities) > MAX_LINES:
+        raise ShopRuleError("invalid", f"Máximo {MAX_LINES} productos distintos por pedido")
+    items = []
+    for product_id, qty in quantities.items():
+        product = products.get(product_id)
+        if not product or product.get("publish", "published") != "published":
+            raise ShopRuleError("conflict", "Uno de los productos ya no está disponible")
+        if qty > MAX_QTY:
+            raise ShopRuleError("invalid", f"La cantidad debe estar entre 1 y {MAX_QTY}")
+        if not is_unlimited(product) and int(product.get("available") or 0) < qty:
+            raise ShopRuleError("conflict", f"No hay suficiente stock de {product['name']}")
+        regular = money(product["price"])
+        unit = money(effective_price(product["price"], product.get("price_sale")))
+        items.append({
+            "product_id": product_id,
+            "name": product["name"],
+            "quantity": qty,
+            "unit_price": unit,
+            "regular_price": regular,
+            "line_total": money(unit * qty),
+            "unlimited": is_unlimited(product),
+        })
+    return items
+
+
+def order_total(items: Iterable[dict]) -> Decimal:
+    return money(sum((Decimal(str(i["line_total"])) for i in items), Decimal("0")))
+
+
+def summarize(orders: list[dict], now: datetime) -> dict:
+    """The partner's simple summary: orders this month, best-selling products and total sold (cancelled orders do
+    not count). Dates are ISO strings; the month is taken from their first 7 characters (UTC)."""
+    month = now.strftime("%Y-%m")
+    live = [o for o in orders if o.get("status") != CANCELLED]
+    this_month = [o for o in live if (o.get("created_at") or "")[:7] == month]
+    top: Counter = Counter()
+    names: dict[str, str] = {}
+    for order in live:
+        for item in order.get("items", []):
+            top[item["product_id"]] += int(item["quantity"])
+            names[item["product_id"]] = item["name"]
+    by_status = Counter(o.get("status") for o in orders)
+    return {
+        "month": month,
+        "orders_this_month": len(this_month),
+        "sold_this_month": float(order_total({"line_total": o.get("total", 0)} for o in this_month)),
+        "sold_total": float(order_total({"line_total": o.get("total", 0)} for o in live)),
+        "open_orders": sum(by_status[s] for s in (RECEIVED, PREPARING, READY)),
+        "by_status": {s: by_status.get(s, 0) for s in STATUSES},
+        "top_products": [
+            {"product_id": pid, "name": names[pid], "quantity": qty} for pid, qty in top.most_common(5)
+        ],
+    }
+
+
+def history_event(status: str, actor: Optional[str], at: str) -> dict:
+    return {"status": status, "label": STATUS_LABELS[status], "by": actor, "at": at}

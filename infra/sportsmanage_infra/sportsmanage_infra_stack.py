@@ -319,6 +319,11 @@ class SportsManageInfraStack(Stack):
         partner_user_table = club_table("PartnerUser", [
             ("partner_index", "partner_id", "id"),
         ])
+        # Order requests to partners: `account_id` is the buyer's club; newest first per partner and per buyer.
+        partner_order_table = club_table("PartnerOrder", [
+            ("partner_index", "partner_id", "created_at"),
+            ("user_index", "user_id", "created_at"),
+        ])
 
         # ── Tournaments Feature ──────────────────────────────────────────
 
@@ -592,6 +597,7 @@ class SportsManageInfraStack(Stack):
                 "PARTNER_TABLE_NAME": partner_table.table_name,
                 "PARTNER_LINK_TABLE_NAME": partner_link_table.table_name,
                 "PARTNER_USER_TABLE_NAME": partner_user_table.table_name,
+                "PARTNER_ORDER_TABLE_NAME": partner_order_table.table_name,
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
@@ -733,6 +739,9 @@ class SportsManageInfraStack(Stack):
         CfnOutput(self, "PartnerUserTableName",
             value=partner_user_table.table_name,
             description="Name of the PartnerUser table")
+        CfnOutput(self, "PartnerOrderTableName",
+            value=partner_order_table.table_name,
+            description="Name of the PartnerOrder table")
 
         CfnOutput(self, "NotificationTableName",
             value=notification_table.table_name,
@@ -790,6 +799,7 @@ class SportsManageInfraStack(Stack):
         partner_table.grant_read_write_data(api)
         partner_link_table.grant_read_write_data(api)
         partner_user_table.grant_read_write_data(api)
+        partner_order_table.grant_read_write_data(api)
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")
         pool.grant(api, "cognito-idp:AdminGetUser")

@@ -50,6 +50,10 @@ class Memberships:
     def disable_membership(self, user_id, account_id, workspace_id):
         self.rows[(user_id, account_id, workspace_id)]["status"] = "disabled"
 
+    def is_active_member(self, user_id, account_id, workspace_id):
+        row = self.rows.get((user_id, account_id, workspace_id))
+        return bool(row) and row["status"] == "active"
+
     def role(self, user_id, account_id):
         rows = [r for r in self.get_user_memberships(user_id) if r["account_id"] == account_id]
         return rows[0]["role"] if rows else None

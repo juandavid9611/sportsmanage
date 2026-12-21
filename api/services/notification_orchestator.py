@@ -457,6 +457,51 @@ class Notifications:
             logger.exception("partner_invited: Courier send failed for %s", email)
         return results
 
+    def partner_order_created(
+        self,
+        *,
+        partner_emails: list[str],
+        partner_name: str,
+        buyer_name: str,
+        order_number: str,
+        total: float,
+    ) -> dict[str, str | Exception]:
+        """In-app notice to the partner's users of a new order request."""
+        if not partner_emails:
+            return {}
+        try:
+            return {"in_app": self._in_app_sender.publish_bulk(
+                user_emails=partner_emails,
+                title=f"Nuevo pedido {order_number}",
+                content=f"{buyer_name} hizo un pedido a {partner_name} por ${total:,.0f}.",
+                category="partner_order_created",
+                action_url_path="aliados/pedidos",
+            )}
+        except Exception as e:
+            logger.exception("partner_order_created: in-app failed")
+            return {"in_app": e}
+
+    def partner_order_status_changed(
+        self,
+        *,
+        email: str,
+        partner_name: str,
+        order_number: str,
+        status_label: str,
+    ) -> dict[str, str | Exception]:
+        """In-app notice to the buyer when the partner changes the status of the order."""
+        try:
+            return {"in_app": self._send_in_app_notification(
+                user_email=email,
+                title="Tu pedido cambió de estado",
+                content=f"Tu pedido {order_number} a {partner_name} ahora está: {status_label}.",
+                category="partner_order_status_changed",
+                action_url_path="dashboard/beneficios/mis-pedidos",
+            )}
+        except Exception as e:
+            logger.exception("partner_order_status_changed: in-app failed")
+            return {"in_app": e}
+
     def votation_opened(
         self,
         *,

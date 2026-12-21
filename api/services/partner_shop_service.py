@@ -1,0 +1,305 @@
+"""The partners' shop: a commercial partner's products and orders, the club members' catalog and order requests, and
+the club admin's institutional view. Rules in core/partner_shop.py; products are stored by ProductService under the
+owner key `partner-<id>`, so they never mix with the club's own shop."""
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from typing import Callable, Optional
+
+from api.schemas.products import ProductCreate, ProductUpdate
+from core.partner_shop import (
+    CANCELLED,
+    CONTACT_CONSENT_TEXT,
+    CONTACT_CONSENT_VERSION,
+    RECEIVED,
+    STATUS_LABELS,
+    UNLIMITED,
+    ShopRuleError,
+    build_lines,
+    can_transition,
+    history_event,
+    order_total,
+    owner_key,
+    summarize,
+)
+from core.partners import COMMERCIAL, PartnerError
+from repositories.partner_order_repo_ddb import PartnerOrderConflict
+
+logger = logging.getLogger(__name__)
+
+
+def _f(value) -> float:
+    return float(value or 0)
+
+
+class PartnerShopService:
+    def __init__(self, partner_svc, product_svc, order_repo, user_repo, workspace_repo, membership_svc, notifier,
+                 clock: Callable[[], datetime] | None = None):
+        self._partners = partner_svc
+        self._products = product_svc
+        self._orders = order_repo
+        self._users = user_repo
+        self._workspaces = workspace_repo
+        self._memberships = membership_svc
+        self._notifier = notifier
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+
+    def _now(self) -> str:
+        return self._clock().isoformat()
+
+    # ---- the partner (aliado_comercial) -------------------------------------------------------------------------
+
+    def _my_partner(self, user_id: str, account_id: str) -> dict:
+        partner, _ = self._partners.resolve_partner_user(user_id, account_id)
+        if partner.get("type") != COMMERCIAL:
+            raise PartnerError("forbidden", "Solo los aliados comerciales tienen tienda")
+        return partner
+
+    def list_my_products(self, user_id: str, account_id: str) -> list:
+        partner = self._my_partner(user_id, account_id)
+        return self._products.list_products(owner_key(partner["id"]), include_drafts=True)
+
+    def create_product(self, user_id: str, account_id: str, data: dict):
+        partner = self._my_partner(user_id, account_id)
+        payload = self._product_fields(data)
+        try:
+            return self._products.create_product(ProductCreate(**payload), owner_key(partner["id"]))
+        except ValueError as exc:
+            raise PartnerError("invalid", str(exc))
+
+    def update_product(self, user_id: str, account_id: str, product_id: str, data: dict):
+        partner = self._my_partner(user_id, account_id)
+        patch = self._product_fields(data, partial=True)
+        try:
+            out = self._products.update_product(product_id, owner_key(partner["id"]), ProductUpdate(**patch))
+        except ValueError as exc:
+            raise PartnerError("invalid", str(exc))
+        if out is None:
+            raise PartnerError("not_found", "Producto no encontrado")
+        return out
+
+    def delete_product(self, user_id: str, account_id: str, product_id: str) -> None:
+        partner = self._my_partner(user_id, account_id)
+        if not self._products.delete_product(product_id, owner_key(partner["id"])):
+            raise PartnerError("not_found", "Producto no encontrado")
+
+    def presign_images(self, user_id: str, account_id: str, product_id: str, files: list) -> dict:
+        partner = self._my_partner(user_id, account_id)
+        owner = owner_key(partner["id"])
+        if not self._products.get_product(product_id, owner):
+            raise PartnerError("not_found", "Producto no encontrado")
+        return self._products.generate_put_presigned_urls(product_id=product_id, account_id=owner, files=files)
+
+    def add_images(self, user_id: str, account_id: str, product_id: str, file_names: list[str]) -> list[str]:
+        partner = self._my_partner(user_id, account_id)
+        try:
+            return self._products.add_images(product_id, owner_key(partner["id"]), file_names)
+        except ValueError as exc:
+            raise PartnerError("not_found", str(exc))
+
+    @staticmethod
+    def _product_fields(data: dict, partial: bool = False) -> dict:
+        """The partner's simple product form, mapped to the shop's product fields. `stock` None means "no stock
+        control" (inventory_type unlimited); `paused` maps to a draft."""
+        out: dict = {}
+        for key in ("name", "description", "category", "price", "price_sale", "images"):
+            if key in data:
+                out[key] = data[key]
+        if "stock" in data:
+            stock = data["stock"]
+            out["inventory_type"] = UNLIMITED if stock is None else "stocked"
+            out["available"] = 0 if stock is None else int(stock)
+            out["quantity"] = out["available"]
+        if "paused" in data:
+            out["publish"] = "draft" if data["paused"] else "published"
+        if partial:  # an explicit null only clears what can be cleared (description, agreement price, stock)
+            out = {k: v for k, v in out.items() if v is not None or k in ("description", "price_sale", "inventory_type")}
+        else:
+            out["category"] = out.get("category") or "Otros"
+        return out
+
+    def list_my_orders(self, user_id: str, account_id: str) -> list[dict]:
+        partner = self._my_partner(user_id, account_id)
+        names = {partner["id"]: partner["name"]}
+        return [self._view(o, names) for o in self._orders.list_by_partner(partner["id"])
+                if o.get("account_id") == account_id]
+
+    def _my_order(self, partner: dict, account_id: str, order_id: str) -> dict:
+        order = self._orders.get(order_id)
+        if not order or order.get("partner_id") != partner["id"] or order.get("account_id") != account_id:
+            raise PartnerError("not_found", "Pedido no encontrado")
+        return order
+
+    def get_my_order(self, user_id: str, account_id: str, order_id: str) -> dict:
+        partner = self._my_partner(user_id, account_id)
+        return self._view(self._my_order(partner, account_id, order_id), {partner["id"]: partner["name"]})
+
+    def set_status(self, user_id: str, account_id: str, order_id: str, status: str) -> dict:
+        partner = self._my_partner(user_id, account_id)
+        order = self._my_order(partner, account_id, order_id)
+        if status == order["status"]:
+            return self._view(order, {partner["id"]: partner["name"]})
+        if not can_transition(order["status"], status):
+            raise PartnerError(
+                "conflict", f"No se puede pasar de {STATUS_LABELS[order['status']]} a {STATUS_LABELS.get(status, status)}"
+            )
+        event = history_event(status, user_id, self._now())
+        owner = owner_key(partner["id"])
+        # A cancel gives the stock back, except for products the partner deleted since (nothing to give back to).
+        restock = [i for i in order["items"] if self._products.repo.get_by_id(i["product_id"], owner)] \
+            if status == CANCELLED else []
+        try:
+            self._orders.transition(order, status, event, owner, restock_items=restock)
+        except PartnerOrderConflict:
+            raise PartnerError("conflict", "El pedido cambió mientras se guardaba; recarga e intenta de nuevo")
+        updated = self._orders.get(order_id)
+        self._safe(lambda: self._notifier.partner_order_status_changed(
+            email=updated["buyer"]["email"],
+            partner_name=partner["name"],
+            order_number=updated["number"],
+            status_label=STATUS_LABELS[status],
+        ))
+        return self._view(updated, {partner["id"]: partner["name"]})
+
+    def my_summary(self, user_id: str, account_id: str) -> dict:
+        partner = self._my_partner(user_id, account_id)
+        orders = [o for o in self._orders.list_by_partner(partner["id"]) if o.get("account_id") == account_id]
+        return summarize(orders, self._clock())
+
+    # ---- club members ------------------------------------------------------------------------------------------------
+
+    def catalog_partners(self, account_id: str) -> list[dict]:
+        return [
+            {k: p.get(k) for k in ("id", "name", "description", "logo_url", "contact_phone", "website")}
+            for p in self._partners.active_partners(account_id, COMMERCIAL)
+        ]
+
+    def catalog(self, account_id: str, partner_id: Optional[str] = None) -> list[dict]:
+        """Published products of every active commercial partner of the club (or of one)."""
+        out = []
+        for partner in self._partners.active_partners(account_id, COMMERCIAL):
+            if partner_id and partner["id"] != partner_id:
+                continue
+            for product in self._products.list_products(owner_key(partner["id"]), include_drafts=False):
+                out.append({"product": product, "partner_id": partner["id"], "partner_name": partner["name"]})
+        return out
+
+    def create_order(self, user_id: str, account_id: str, data: dict) -> dict:
+        if not data.get("contact_consent"):
+            raise PartnerError("invalid", "Debes autorizar que el aliado reciba tus datos de contacto para el pedido")
+        partner = self._partners.active_partner(account_id, data["partner_id"], COMMERCIAL)
+        if not partner:
+            raise PartnerError("not_found", "Aliado no disponible")
+        owner = owner_key(partner["id"])
+        ids = {line["product_id"] for line in data.get("lines", [])}
+        raw = {pid: self._products.repo.get_by_id(pid, owner) for pid in ids}
+        try:
+            items = build_lines(data.get("lines", []), {k: v for k, v in raw.items() if v})
+        except ShopRuleError as exc:
+            raise PartnerError(exc.kind, exc.message)
+
+        now = self._now()
+        order_id = uuid.uuid4().hex
+        order = {
+            "id": order_id,
+            "number": order_id[:6].upper(),
+            "account_id": account_id,
+            "partner_id": partner["id"],
+            "user_id": user_id,
+            "buyer": self._buyer(user_id, account_id, data.get("workspace_id")),
+            "items": items,
+            "total": order_total(items),
+            "status": RECEIVED,
+            "history": [history_event(RECEIVED, user_id, now)],
+            # No gateway yet: the payment is agreed with the partner. A gateway will fill `status`/`reference`.
+            "payment": {"mode": "coordinated", "status": "not_applicable"},
+            "contact_consent": {
+                "version": CONTACT_CONSENT_VERSION,
+                "accepted_at": now,
+                "text": CONTACT_CONSENT_TEXT.format(partner=partner["name"]),
+            },
+            "created_at": now,
+            "updated_at": now,
+        }
+        notes = (data.get("notes") or "").strip()
+        if notes:
+            order["notes"] = notes[:500]
+        try:
+            self._orders.create(order, owner)
+        except PartnerOrderConflict:
+            raise PartnerError("conflict", "El stock cambió mientras pedías; revisa las cantidades e intenta de nuevo")
+        self._safe(lambda: self._notifier.partner_order_created(
+            partner_emails=self._partners.active_user_emails(account_id, partner["id"]),
+            partner_name=partner["name"],
+            buyer_name=order["buyer"]["name"],
+            order_number=order["number"],
+            total=float(order["total"]),
+        ))
+        return self._view(order, {partner["id"]: partner["name"]})
+
+    def _buyer(self, user_id: str, account_id: str, workspace_id: Optional[str]) -> dict:
+        """The contact the partner needs: name, email, phone and team (a snapshot; the buyer authorized it)."""
+        user = self._users.get(user_id, account_id) or {}
+        team = None
+        if workspace_id and self._memberships.is_active_member(user_id, account_id, workspace_id):
+            team = (self._workspaces.get(workspace_id, account_id) or {}).get("name")
+        buyer = {
+            "name": user.get("user_name") or user.get("name") or user.get("email", ""),
+            "email": user.get("email", ""),
+            "phone": user.get("phone_number") or "",
+        }
+        if team:
+            buyer["team"] = team
+        return buyer
+
+    def my_orders(self, user_id: str, account_id: str) -> list[dict]:
+        orders = [o for o in self._orders.list_by_user(user_id) if o.get("account_id") == account_id]
+        return [self._view(o, self._partner_names(orders)) for o in orders]
+
+    # ---- club admin ----------------------------------------------------------------------------------------------------
+
+    def all_orders(self, account_id: str, partner_id: Optional[str] = None) -> list[dict]:
+        orders = [o for o in self._orders.list_by_account(account_id) if not partner_id or o["partner_id"] == partner_id]
+        orders.sort(key=lambda o: o.get("created_at", ""), reverse=True)
+        return [self._view(o, self._partner_names(orders)) for o in orders]
+
+    # ---- helpers ---------------------------------------------------------------------------------------------------------
+
+    def _partner_names(self, orders: list[dict]) -> dict[str, str]:
+        names = {}
+        for pid in {o["partner_id"] for o in orders}:
+            row = self._partners.get_partner(pid)
+            names[pid] = (row or {}).get("name", "")
+        return names
+
+    @staticmethod
+    def _view(order: dict, names: dict[str, str]) -> dict:
+        return {
+            "id": order["id"],
+            "number": order["number"],
+            "partner_id": order["partner_id"],
+            "partner_name": names.get(order["partner_id"], ""),
+            "status": order["status"],
+            "status_label": STATUS_LABELS[order["status"]],
+            "items": [
+                {"product_id": i["product_id"], "name": i["name"], "quantity": int(i["quantity"]),
+                 "unit_price": _f(i["unit_price"]), "regular_price": _f(i["regular_price"]),
+                 "line_total": _f(i["line_total"])}
+                for i in order["items"]
+            ],
+            "total": _f(order["total"]),
+            "notes": order.get("notes"),
+            "buyer": dict(order["buyer"]),
+            "payment": dict(order.get("payment") or {}),
+            "history": [dict(h) for h in order.get("history", [])],
+            "created_at": order["created_at"],
+            "updated_at": order.get("updated_at"),
+        }
+
+    @staticmethod
+    def _safe(fn) -> None:
+        try:
+            fn()
+        except Exception:  # a notification never breaks the order
+            logger.exception("partner shop notification failed")
