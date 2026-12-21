@@ -309,6 +309,17 @@ class SportsManageInfraStack(Stack):
             ("match_index", "club_match_id", "id"),
         ])
 
+        # Partners ("aliados"): companies with an agreement with the club. `account_id` of Partner is the club that
+        # created it; PartnerLink is one row per (partner, club), id "{partner_id}#{account_id}"; PartnerUser is one
+        # row per partner user (id = Cognito sub).
+        partner_table = club_table("Partner")
+        partner_link_table = club_table("PartnerLink", [
+            ("partner_index", "partner_id", "account_id"),
+        ])
+        partner_user_table = club_table("PartnerUser", [
+            ("partner_index", "partner_id", "id"),
+        ])
+
         # ── Tournaments Feature ──────────────────────────────────────────
 
         tournament_table = dynamodb.Table(
@@ -578,6 +589,9 @@ class SportsManageInfraStack(Stack):
                 "FINANCE_TOURNAMENT_TABLE_NAME": finance_tournament_table.table_name,
                 "PARTICIPATION_TABLE_NAME": participation_table.table_name,
                 "CLUB_EVENT_TABLE_NAME": club_event_table.table_name,
+                "PARTNER_TABLE_NAME": partner_table.table_name,
+                "PARTNER_LINK_TABLE_NAME": partner_link_table.table_name,
+                "PARTNER_USER_TABLE_NAME": partner_user_table.table_name,
                 "USER_POOL_ID": pool.user_pool_id,
                 "USER_POOL_API_CLIENT_ID": pool_api_client.user_pool_client_id,
                 "COURIER_AUTH_TOKEN": "pk_prod_SP8ZHJC1A549JCKN1MGYF6CWDG54",
@@ -710,6 +724,15 @@ class SportsManageInfraStack(Stack):
         CfnOutput(self, "ClubEventTableName",
             value=club_event_table.table_name,
             description="Name of the ClubEvent table")
+        CfnOutput(self, "PartnerTableName",
+            value=partner_table.table_name,
+            description="Name of the Partner table")
+        CfnOutput(self, "PartnerLinkTableName",
+            value=partner_link_table.table_name,
+            description="Name of the PartnerLink table")
+        CfnOutput(self, "PartnerUserTableName",
+            value=partner_user_table.table_name,
+            description="Name of the PartnerUser table")
 
         CfnOutput(self, "NotificationTableName",
             value=notification_table.table_name,
@@ -764,6 +787,9 @@ class SportsManageInfraStack(Stack):
         finance_tournament_table.grant_read_write_data(api);
         participation_table.grant_read_write_data(api)
         club_event_table.grant_read_write_data(api)
+        partner_table.grant_read_write_data(api)
+        partner_link_table.grant_read_write_data(api)
+        partner_user_table.grant_read_write_data(api)
         pool.grant(api, "cognito-idp:ListUsers")
         pool.grant(api, "cognito-idp:SignUp")
         pool.grant(api, "cognito-idp:AdminGetUser")

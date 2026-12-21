@@ -1,7 +1,8 @@
 from auth import get_current_user
 from api.schemas.files import FileSpec
 from di import get_user_service, get_bulk_user_status_service
-from auth import PermissionChecker, get_account_id
+from auth import PermissionChecker, RolesOrSelf, get_account_id
+from core.partners import PARTNER_ROLES
 from services.user_service import UserService, UserNotFound
 from services.bulk_user_status_service import BulkUserStatusService
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -105,7 +106,8 @@ async def create_user(
     item = svc.create(create_user)
     return item
 
-@router.get("/{user_id}", dependencies=[Depends(PermissionChecker(required_permissions=['admin', 'user', 'team_owner']))])
+# Partner users ("aliados") read only their own row (the web loads it at login).
+@router.get("/{user_id}", dependencies=[Depends(RolesOrSelf(['admin', 'user', 'team_owner'], self_roles=sorted(PARTNER_ROLES)))])
 async def get_user(
     user_id: str, 
     account_id: str = Depends(get_account_id),

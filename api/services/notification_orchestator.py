@@ -25,6 +25,8 @@ class Notifications:
     COURIER_TEMPLATE_TEAM_REGISTERED = "PH45YYJWG8MGEBMG02E4CDZSV256"
     COURIER_TEMPLATE_TEAM_OWNER_INVITE: str | None = "RP0NPER4FXMH75N0Z0JKT0MY61B6"
     COURIER_TEMPLATE_ADMIN_INVITE: str | None = "0D8ZTXVXND4QMWNKAXB2HKDGN5EB"
+    # Partner ("aliado") invitation. Not created in Courier yet: until it is, the club admin shares the link by hand.
+    COURIER_TEMPLATE_PARTNER_INVITE: str | None = None
     COURIER_TEMPLATE_ORDER_CREATED: str | None = None
     COURIER_TEMPLATE_ORDER_STATUS_CHANGED: str | None = None
 
@@ -429,6 +431,30 @@ class Notifications:
         except Exception as e:
             results["email"] = e
             logger.exception("admin_invited: Courier send failed for %s", email)
+        return results
+
+    def partner_invited(
+        self,
+        *,
+        email: str,
+        partner_name: str,
+        club_name: str,
+        redirect_url: str,
+    ) -> dict[str, str | Exception]:
+        """Send the invitation of a partner's user. No-op (with a warning) while the Courier template is not set."""
+        if not self.COURIER_TEMPLATE_PARTNER_INVITE:
+            logger.warning("COURIER_TEMPLATE_PARTNER_INVITE not configured; skipping email for %s", email)
+            return {}
+        results: dict[str, str | Exception] = {}
+        try:
+            results["email"] = self._email_sender.send_template(
+                template_id=self.COURIER_TEMPLATE_PARTNER_INVITE,
+                to_email=email,
+                data={"partner_name": partner_name, "club_name": club_name, "redirect_url": redirect_url},
+            )
+        except Exception as e:
+            results["email"] = e
+            logger.exception("partner_invited: Courier send failed for %s", email)
         return results
 
     def votation_opened(
