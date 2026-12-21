@@ -2,7 +2,7 @@ import { Navigate } from 'react-router-dom';
 
 import { paths } from 'src/routes/paths';
 
-import { isPartnerUser } from 'src/utils/partners';
+import { activeRoleOf, isPartnerUser } from 'src/utils/partners';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -29,4 +29,15 @@ export function PartnerOnlyGuard({ children }) {
   }
 
   return <>{children}</>;
+}
+
+// La tienda del portal (productos y pedidos) es solo del aliado comercial; el de salud vuelve al inicio.
+export function CommercialOnly({ page }) {
+  const { user } = useAuthContext();
+
+  if (activeRoleOf(user) !== 'aliado_comercial') {
+    return <Navigate to={paths.partnerPortal.root} replace />;
+  }
+
+  return page;
 }

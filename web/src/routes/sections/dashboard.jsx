@@ -74,6 +74,9 @@ const TournamentMatchDetailPage = lazy(() => import('src/pages/dashboard/tournam
 const TeamOwnerPage = lazy(() => import('src/pages/team-owner'));
 // Aliados (gestión del admin)
 const PartnerListPage = lazy(() => import('src/pages/dashboard/partners/list'));
+const PartnerOrdersAdminPage = lazy(() => import('src/pages/dashboard/partners/orders'));
+const BenefitsPage = lazy(() => import('src/pages/dashboard/benefits/list'));
+const BenefitsMyOrdersPage = lazy(() => import('src/pages/dashboard/benefits/my-orders'));
 // Training Sessions
 const TrainingSessionListPage = lazy(() => import('src/pages/dashboard/training-sessions/list'));
 const TrainingSessionNewPage = lazy(() => import('src/pages/dashboard/training-sessions/new'));
@@ -268,10 +271,26 @@ export const dashboardRoutes = [
         element: (
           <ClubOnlyGuard>
             <AdminOnlyGuard>
-              <PartnerListPage />
+              <Outlet />
             </AdminOnlyGuard>
           </ClubOnlyGuard>
         ),
+        children: [
+          { element: <PartnerListPage />, index: true },
+          { path: 'pedidos', element: <PartnerOrdersAdminPage /> },
+        ],
+      },
+      {
+        path: 'beneficios',
+        element: (
+          <ClubOnlyGuard>
+            <Outlet />
+          </ClubOnlyGuard>
+        ),
+        children: [
+          { element: <BenefitsPage />, index: true },
+          { path: 'mis-pedidos', element: <BenefitsMyOrdersPage /> },
+        ],
       },
       {
         path: 'training-sessions',

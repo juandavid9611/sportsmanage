@@ -4,19 +4,28 @@ import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 
-// Menú del portal de aliados. Las secciones de productos/pedidos (comercial) y de remitidos (salud) llegan en las
-// siguientes fases; por ahora el inicio muestra el aliado y sus clubes.
-export function getPartnerNavData() {
-  return [
+// Menú del portal de aliados según su rol: el comercial tiene su tienda; el de salud tendrá sus remitidos (fase 3).
+export function getPartnerNavData(role) {
+  const items = [
     {
-      subheader: 'Portal de aliados',
-      items: [
-        {
-          title: 'Inicio',
-          path: paths.partnerPortal.root,
-          icon: <Iconify icon="solar:home-2-bold-duotone" />,
-        },
-      ],
+      title: 'Inicio',
+      path: paths.partnerPortal.root,
+      icon: <Iconify icon="solar:home-2-bold-duotone" />,
     },
   ];
+  if (role === 'aliado_comercial') {
+    items.push(
+      {
+        title: 'Mis productos',
+        path: paths.partnerPortal.products,
+        icon: <Iconify icon="solar:bag-4-bold-duotone" />,
+      },
+      {
+        title: 'Pedidos',
+        path: paths.partnerPortal.orders,
+        icon: <Iconify icon="solar:cart-large-2-bold-duotone" />,
+      }
+    );
+  }
+  return [{ subheader: 'Portal de aliados', items }];
 }

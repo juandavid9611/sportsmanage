@@ -15,6 +15,8 @@ export const paths = {
   partnerPortal: {
     root: '/aliados',
     login: '/aliados/login',
+    products: '/aliados/productos',
+    orders: '/aliados/pedidos',
   },
   // INVITATION
   invitation: {
@@ -123,6 +125,11 @@ export const paths = {
     },
     partners: {
       root: `${ROOTS.DASHBOARD}/aliados`,
+      orders: `${ROOTS.DASHBOARD}/aliados/pedidos`,
+    },
+    benefits: {
+      root: `${ROOTS.DASHBOARD}/beneficios`,
+      myOrders: `${ROOTS.DASHBOARD}/beneficios/mis-pedidos`,
     },
     trainingSessions: {
       root: `${ROOTS.DASHBOARD}/training-sessions`,

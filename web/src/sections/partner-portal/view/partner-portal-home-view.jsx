@@ -13,21 +13,12 @@ import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 
+import { PartnerSummary } from 'src/sections/partner-shop/partner-summary';
+
 // ----------------------------------------------------------------------
 
+// Lo que aún no está en el portal (el de salud llega en la fase 3).
 const NEXT_BY_TYPE = {
-  comercial: [
-    {
-      icon: 'solar:bag-4-bold-duotone',
-      title: 'Mis productos',
-      text: 'Publica productos con el precio del convenio.',
-    },
-    {
-      icon: 'solar:cart-large-2-bold-duotone',
-      title: 'Pedidos',
-      text: 'Recibe y gestiona los pedidos de los jugadores.',
-    },
-  ],
   salud: [
     {
       icon: 'solar:user-heart-bold-duotone',
@@ -65,7 +56,7 @@ export function PartnerPortalHomeView() {
   const { partner, clubs } = portal;
 
   return (
-    <DashboardContent maxWidth="md">
+    <DashboardContent maxWidth="lg">
       <Stack spacing={3}>
         <Card sx={{ p: { xs: 2.5, md: 3 } }}>
           <Stack direction="row" spacing={2} alignItems="center">
@@ -113,26 +104,30 @@ export function PartnerPortalHomeView() {
           </Stack>
         </Card>
 
-        <Stack spacing={1.5}>
-          <Typography variant="subtitle2">Muy pronto en tu portal</Typography>
-          {(NEXT_BY_TYPE[partner.type] || []).map((item) => (
-            <Card key={item.title} sx={{ p: 2 }}>
-              <Stack direction="row" spacing={2} alignItems="center">
-                <Iconify
-                  icon={item.icon}
-                  width={32}
-                  sx={{ color: 'text.disabled', flexShrink: 0 }}
-                />
-                <Stack>
-                  <Typography variant="subtitle2">{item.title}</Typography>
-                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                    {item.text}
-                  </Typography>
+        {partner.type === 'comercial' && <PartnerSummary />}
+
+        {!!NEXT_BY_TYPE[partner.type] && (
+          <Stack spacing={1.5}>
+            <Typography variant="subtitle2">Muy pronto en tu portal</Typography>
+            {(NEXT_BY_TYPE[partner.type] || []).map((item) => (
+              <Card key={item.title} sx={{ p: 2 }}>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <Iconify
+                    icon={item.icon}
+                    width={32}
+                    sx={{ color: 'text.disabled', flexShrink: 0 }}
+                  />
+                  <Stack>
+                    <Typography variant="subtitle2">{item.title}</Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                      {item.text}
+                    </Typography>
+                  </Stack>
                 </Stack>
-              </Stack>
-            </Card>
-          ))}
-        </Stack>
+              </Card>
+            ))}
+          </Stack>
+        )}
       </Stack>
     </DashboardContent>
   );
