@@ -331,6 +331,20 @@ export function playerOptions(users, { workspaceId, query } = {}) {
     .sort((a, b) => (a.name || a.email || '').localeCompare(b.name || b.email || '', 'es'));
 }
 
+// Nombre del jugador de un cobro: el nombre ACTUAL del usuario (por id) y, si no está, el guardado en
+// el cobro. Los cobros viejos de "Generar cobros" guardaron el correo como nombre: nunca se muestra
+// un correo mientras haya un nombre con qué reemplazarlo.
+const looksLikeEmail = (value) => (value || '').includes('@');
+
+export function chargePayeeName(charge, usersById) {
+  const payee = charge?.paymentRequestTo || {};
+  const current = (usersById?.get?.(payee.id || charge?.userId)?.name || '').trim();
+  if (current && !looksLikeEmail(current)) return current;
+  const stored = (payee.name || '').trim();
+  if (stored && !looksLikeEmail(stored)) return stored;
+  return current || stored || payee.email || '';
+}
+
 // Usuarios que ya tienen un cobro vivo (no cancelado) del torneo: la API no les crea otro.
 export function chargedUserIds(charges) {
   return new Set(
