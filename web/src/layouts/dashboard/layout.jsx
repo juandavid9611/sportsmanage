@@ -107,6 +107,8 @@ export function DashboardLayout({ sx, children, data }) {
               signIn: false,
               purchase: false,
               helpLink: false,
+              // Un aliado no pertenece a ninguna categoría del club: no ve el selector.
+              workspaces: !isPartnerRole(activeRole),
             }}
             slots={{
               topArea: (

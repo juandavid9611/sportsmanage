@@ -199,6 +199,8 @@
   "close": "Cerrar",
   "team_owner": "Dueño de equipo",
   "coach": "Coach",
+  "aliado_comercial": "Aliado comercial",
+  "aliado_salud": "Aliado de salud",
   "password_required": "¡La contraseña es requerida!",
   "password_min": "¡La contraseña debe tener al menos 6 caracteres!",
   "sign_in_heading": "Ingresa a tu cuenta",
