@@ -21,6 +21,7 @@ import {
   draftToPayload,
   newLocalLineId,
   toggleSelected,
+  chargePayeeName,
   computeExpected,
   otherCostsTotal,
   removeOtherCost,
@@ -425,4 +426,21 @@ test('a 503 (table not deployed) gets a clear message', () => {
   );
   assert.equal(financeTournamentsErrorMessage({ status: 500, message: 'Boom' }, t), 'Boom');
   assert.equal(financeTournamentsErrorMessage(undefined, t), 'label_finance_tournament_err_load');
+});
+
+test('chargePayeeName: nombre actual del usuario, nunca el correo si hay nombre', () => {
+  const users = new Map([
+    ['u1', { id: 'u1', name: 'Ana Pérez' }],
+    ['u2', { id: 'u2', name: '' }],
+  ]);
+  const charge = (id, name) => ({ paymentRequestTo: { id, name, email: `${id}@mail.co` } });
+  // Cobro viejo con el correo guardado como nombre: se muestra el nombre del usuario.
+  assert.equal(chargePayeeName(charge('u1', 'u1@mail.co'), users), 'Ana Pérez');
+  // Usuario sin nombre: el nombre guardado en el cobro.
+  assert.equal(chargePayeeName(charge('u2', 'Beto Ruiz'), users), 'Beto Ruiz');
+  // Usuario que no está en la lista (otro club, borrado): el nombre guardado.
+  assert.equal(chargePayeeName(charge('u9', 'Carla Gómez'), users), 'Carla Gómez');
+  // Sin ningún nombre: el correo como último recurso.
+  assert.equal(chargePayeeName(charge('u9', ''), users), 'u9@mail.co');
+  assert.equal(chargePayeeName({}, users), '');
 });

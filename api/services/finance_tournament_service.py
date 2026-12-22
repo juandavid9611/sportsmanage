@@ -33,6 +33,7 @@ from api.schemas.finance_tournaments import MAX_EXPECTED_PLAYERS
 from api.schemas.payments import BulkPutPaymentRequest
 from core.finance_money import new_id, plain_number
 from repositories.bank_account_repo_ddb import ConditionFailed
+from repositories.user_repo_ddb import stored_name
 from services.bank_account_service import (FinanceError, account_currency, iso_date, money, now_iso,
                                            require_club_workspace)
 from services.payment_request_service import paid_amount_of
@@ -483,7 +484,7 @@ class FinanceTournamentService:
             if not user:
                 skipped.append({**player, "reason": SKIP_USER_NOT_FOUND})
                 continue
-            player["name"] = user.get("name") or user.get("email") or ""
+            player["name"] = stored_name(user) or user.get("email") or ""
             bulk = BulkPutPaymentRequest(
                 createDate=now,
                 dueDate=f"{due}T23:59:59",
