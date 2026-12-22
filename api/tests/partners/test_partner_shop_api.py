@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import di
-from api import partner_portal, partner_shop
+from api import partner_portal, partner_portal_shop, partner_shop
 from tests.partners.support import CLUB, WS
 from tests.partners.test_partner_shop import shop  # noqa: F401  (fixture)
 
@@ -18,7 +18,7 @@ class Accounts:
 
 def client(svc, role, sub):
     app = FastAPI()
-    for r in (partner_portal.router, partner_shop.router):
+    for r in (partner_portal.router, partner_portal_shop.router, partner_shop.router):
         app.include_router(r)
     app.dependency_overrides[di.get_partner_shop_service] = lambda: svc
     app.dependency_overrides[di.get_account_service] = lambda: Accounts()

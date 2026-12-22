@@ -78,24 +78,19 @@ async function uploadImages(productId, files) {
 
 // `images`: lo que quedó en el formulario (URLs existentes + File nuevos). Las URLs que faltan se borran.
 export async function savePartnerProduct(productId, payload, images) {
-  let product;
-  if (productId) {
-    const kept = (images || []).filter((i) => typeof i === 'string');
-    const res = await axiosInstance.put(`${PORTAL}/products/${productId}`, {
-      ...payload,
-      images: kept,
-    });
-    product = res.data;
-  } else {
-    const res = await axiosInstance.post(`${PORTAL}/products`, payload);
-    product = res.data;
-  }
   try {
-    await uploadImages(product.id, images);
+    const res = productId
+      ? await axiosInstance.put(`${PORTAL}/products/${productId}`, {
+          ...payload,
+          images: (images || []).filter((i) => typeof i === 'string'),
+        })
+      : await axiosInstance.post(`${PORTAL}/products`, payload);
+    await uploadImages(res.data.id, images);
+    return res.data;
   } finally {
+    // También si falla: un 409 de stock trae el valor actual y el formulario debe mostrarlo.
     await revalidateShop();
   }
-  return product;
 }
 
 export async function setPartnerProductPaused(productId, paused) {

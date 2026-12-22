@@ -74,7 +74,11 @@ export function PartnerProductDialog({ open, onClose, product }) {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      await savePartnerProduct(product?.id, productPayload(values), values.images);
+      await savePartnerProduct(
+        product?.id,
+        productPayload(values, product ? productFormValues(product) : null),
+        values.images
+      );
       toast.success(isEdit ? 'Producto actualizado' : 'Producto publicado');
       onClose();
     } catch (error) {

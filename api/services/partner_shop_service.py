@@ -21,6 +21,7 @@ from core.partner_shop import (
     history_event,
     order_total,
     owner_key,
+    partner_account,
     summarize,
 )
 from core.partners import COMMERCIAL, PartnerError
@@ -69,15 +70,38 @@ class PartnerShopService:
             raise PartnerError("invalid", str(exc))
 
     def update_product(self, user_id: str, account_id: str, product_id: str, data: dict):
+        """Stock is never written as a blind absolute value: orders take units while the form is open. `stock_base`
+        is the `available` the form loaded; the new stock is written only if `available` still equals it (else 409
+        with the current value). Without `stock_base`, the value read here is the condition."""
         partner = self._my_partner(user_id, account_id)
-        patch = self._product_fields(data, partial=True)
-        try:
-            out = self._products.update_product(product_id, owner_key(partner["id"]), ProductUpdate(**patch))
-        except ValueError as exc:
-            raise PartnerError("invalid", str(exc))
-        if out is None:
+        owner = owner_key(partner["id"])
+        data = dict(data)
+        stock_change = "stock" in data
+        stock, stock_base = data.pop("stock", None), data.pop("stock_base", None)
+        current = self._products.repo.get_by_id(product_id, owner)
+        if not current:
             raise PartnerError("not_found", "Producto no encontrado")
-        return out
+        patch = self._product_fields(data, partial=True)
+        if patch:
+            try:
+                if self._products.update_product(product_id, owner, ProductUpdate(**patch)) is None:
+                    raise PartnerError("not_found", "Producto no encontrado")
+            except ValueError as exc:
+                raise PartnerError("invalid", str(exc))
+        if stock_change:
+            expected = None
+            if stock is not None and current.get("inventory_type") != UNLIMITED:
+                expected = int(stock_base if stock_base is not None else current.get("available") or 0)
+            try:
+                self._orders.set_stock(product_id, owner, stock, expected)
+            except PartnerOrderConflict:
+                now = self._products.repo.get_by_id(product_id, owner) or {}
+                raise PartnerError(
+                    "conflict",
+                    f"Llegaron pedidos mientras editabas: ahora hay {int(now.get('available') or 0)} disponibles. "
+                    "Revisa el stock y guarda de nuevo.",
+                )
+        return self._products.get_product(product_id, owner)
 
     def delete_product(self, user_id: str, account_id: str, product_id: str) -> None:
         partner = self._my_partner(user_id, account_id)
@@ -106,7 +130,7 @@ class PartnerShopService:
         for key in ("name", "description", "category", "price", "price_sale", "images"):
             if key in data:
                 out[key] = data[key]
-        if "stock" in data:
+        if "stock" in data:  # creation only; an edit goes through set_stock (conditional)
             stock = data["stock"]
             out["inventory_type"] = UNLIMITED if stock is None else "stocked"
             out["available"] = 0 if stock is None else int(stock)
@@ -122,8 +146,7 @@ class PartnerShopService:
     def list_my_orders(self, user_id: str, account_id: str) -> list[dict]:
         partner = self._my_partner(user_id, account_id)
         names = {partner["id"]: partner["name"]}
-        return [self._view(o, names) for o in self._orders.list_by_partner(partner["id"])
-                if o.get("account_id") == account_id]
+        return [self._view(o, names) for o in self._orders.list_by_partner(partner["id"], account_id)]
 
     def _my_order(self, partner: dict, account_id: str, order_id: str) -> dict:
         order = self._orders.get(order_id)
@@ -154,17 +177,18 @@ class PartnerShopService:
         except PartnerOrderConflict:
             raise PartnerError("conflict", "El pedido cambió mientras se guardaba; recarga e intenta de nuevo")
         updated = self._orders.get(order_id)
-        self._safe(lambda: self._notifier.partner_order_status_changed(
-            email=updated["buyer"]["email"],
-            partner_name=partner["name"],
-            order_number=updated["number"],
-            status_label=STATUS_LABELS[status],
-        ))
+        if (updated.get("buyer") or {}).get("email"):
+            self._safe(lambda: self._notifier.partner_order_status_changed(
+                email=updated["buyer"]["email"],
+                partner_name=partner["name"],
+                order_number=updated["number"],
+                status_label=STATUS_LABELS[status],
+            ))
         return self._view(updated, {partner["id"]: partner["name"]})
 
     def my_summary(self, user_id: str, account_id: str) -> dict:
         partner = self._my_partner(user_id, account_id)
-        orders = [o for o in self._orders.list_by_partner(partner["id"]) if o.get("account_id") == account_id]
+        orders = self._orders.list_by_partner(partner["id"], account_id)
         return summarize(orders, self._clock())
 
     # ---- club members ------------------------------------------------------------------------------------------------
@@ -203,9 +227,10 @@ class PartnerShopService:
         order_id = uuid.uuid4().hex
         order = {
             "id": order_id,
-            "number": order_id[:6].upper(),
+            "number": self._orders.next_number(partner["id"], account_id),
             "account_id": account_id,
             "partner_id": partner["id"],
+            "partner_account": partner_account(partner["id"], account_id),
             "user_id": user_id,
             "buyer": self._buyer(user_id, account_id, data.get("workspace_id")),
             "items": items,
@@ -255,14 +280,17 @@ class PartnerShopService:
 
     def my_orders(self, user_id: str, account_id: str) -> list[dict]:
         orders = [o for o in self._orders.list_by_user(user_id) if o.get("account_id") == account_id]
-        return [self._view(o, self._partner_names(orders)) for o in orders]
+        names = self._partner_names(orders)
+        return [self._view(o, names) for o in orders]
 
     # ---- club admin ----------------------------------------------------------------------------------------------------
 
     def all_orders(self, account_id: str, partner_id: Optional[str] = None) -> list[dict]:
         orders = [o for o in self._orders.list_by_account(account_id) if not partner_id or o["partner_id"] == partner_id]
         orders.sort(key=lambda o: o.get("created_at", ""), reverse=True)
-        return [self._view(o, self._partner_names(orders)) for o in orders]
+        names = self._partner_names(orders)
+        # The club sees who ordered (name, team) but not the contact the buyer authorized for the partner only.
+        return [self._view(o, names, contact=False) for o in orders]
 
     # ---- helpers ---------------------------------------------------------------------------------------------------------
 
@@ -274,7 +302,10 @@ class PartnerShopService:
         return names
 
     @staticmethod
-    def _view(order: dict, names: dict[str, str]) -> dict:
+    def _view(order: dict, names: dict[str, str], contact: bool = True) -> dict:
+        buyer = dict(order["buyer"])
+        if not contact:
+            buyer = {k: buyer[k] for k in ("name", "team") if k in buyer}
         return {
             "id": order["id"],
             "number": order["number"],
@@ -290,7 +321,7 @@ class PartnerShopService:
             ],
             "total": _f(order["total"]),
             "notes": order.get("notes"),
-            "buyer": dict(order["buyer"]),
+            "buyer": buyer,
             "payment": dict(order.get("payment") or {}),
             "history": [dict(h) for h in order.get("history", [])],
             "created_at": order["created_at"],

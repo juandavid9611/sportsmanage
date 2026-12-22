@@ -150,6 +150,8 @@ class PartnerProductPatch(CamelModel):
     stock: Optional[int] = Field(default=None, ge=0, le=100_000)
     paused: Optional[bool] = None
     images: Optional[list[str]] = None  # remove or reorder only
+    # The `available` the edit form loaded: the new `stock` is written only if it has not changed since.
+    stock_base: Optional[int] = Field(default=None, ge=0)
 
 
 class OrderLineIn(CamelModel):
@@ -180,7 +182,7 @@ class OrderItemOut(CamelModel):
 
 class OrderBuyerOut(CamelModel):
     name: str
-    email: str
+    email: str = ""  # empty in the club admin's view (the contact is authorized for the partner)
     phone: str = ""
     team: Optional[str] = None
 

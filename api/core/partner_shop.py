@@ -61,6 +61,16 @@ def owner_key(partner_id: str) -> str:
     return f"partner-{partner_id}"
 
 
+def partner_account(partner_id: str, account_id: str) -> str:
+    """Key of the orders of one partner in one club (the partner_index of PartnerOrder)."""
+    return f"{partner_id}#{account_id}"
+
+
+def order_number(seq: int) -> str:
+    """Consecutive per partner and club: 0001, 0002... (a gap after a failed order is fine)."""
+    return f"{int(seq):04d}"
+
+
 def can_transition(old: str, new: str) -> bool:
     return new in TRANSITIONS.get(old, frozenset())
 

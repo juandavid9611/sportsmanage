@@ -321,7 +321,7 @@ class SportsManageInfraStack(Stack):
         ])
         # Order requests to partners: `account_id` is the buyer's club; newest first per partner and per buyer.
         partner_order_table = club_table("PartnerOrder", [
-            ("partner_index", "partner_id", "created_at"),
+            ("partner_index", "partner_account", "created_at"),  # partner_account = <partner_id>#<account_id>
             ("user_index", "user_id", "created_at"),
         ])
 

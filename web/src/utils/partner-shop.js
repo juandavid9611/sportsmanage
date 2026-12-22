@@ -117,18 +117,27 @@ export function productFormValues(product) {
   };
 }
 
-export function productPayload(values) {
+// `initial`: los valores con que se abrió el formulario al editar. El stock solo viaja si cambió, con `stockBase`
+// (lo que había al abrir): si entraron pedidos mientras tanto, el API responde 409 en vez de pisarlos.
+export function productPayload(values, initial) {
   const sale =
     values.priceSale === '' || values.priceSale == null ? null : Number(values.priceSale);
-  return {
+  const payload = {
     name: values.name.trim(),
     description: values.description?.trim() || null,
     category: values.category,
     price: Number(values.price),
     priceSale: sale && sale > 0 ? sale : null,
-    stock: values.trackStock ? Number(values.stock) || 0 : null,
     paused: !!values.paused,
   };
+  const stock = values.trackStock ? Number(values.stock) || 0 : null;
+  if (!initial) return { ...payload, stock };
+  const before = initial.trackStock ? Number(initial.stock) || 0 : null;
+  if (stock !== before) {
+    payload.stock = stock;
+    if (initial.trackStock) payload.stockBase = before;
+  }
+  return payload;
 }
 
 // Enlace de WhatsApp al comprador (Colombia: un número de 10 dígitos recibe el 57).

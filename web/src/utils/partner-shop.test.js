@@ -67,6 +67,21 @@ test('product form round trip', () => {
   assert.equal(productPayload({ ...values, priceSale: '' }).priceSale, null);
 });
 
+test('an edit sends the stock only when it changed, with the value it started from', () => {
+  const initial = productFormValues({ name: 'Guayos', price: 10, available: 3 });
+  assert.equal('stock' in productPayload({ ...initial, name: 'Guayos 2' }, initial), false);
+  const changed = productPayload({ ...initial, stock: '8' }, initial);
+  assert.equal(changed.stock, 8);
+  assert.equal(changed.stockBase, 3);
+  const unlimited = productPayload({ ...initial, trackStock: false }, initial);
+  assert.equal(unlimited.stock, null);
+  assert.equal(unlimited.stockBase, 3);
+  const fromUnlimited = productFormValues({ name: 'Bono', price: 10, inventoryType: 'unlimited' });
+  const stocked = productPayload({ ...fromUnlimited, trackStock: true, stock: 5 }, fromUnlimited);
+  assert.equal(stocked.stock, 5);
+  assert.equal('stockBase' in stocked, false);
+});
+
 test('whatsapp link adds the Colombian prefix', () => {
   assert.equal(whatsappHref('300 111 2233'), 'https://wa.me/573001112233');
   assert.equal(whatsappHref('+57 300 111 2233', 'hola'), 'https://wa.me/573001112233?text=hola');

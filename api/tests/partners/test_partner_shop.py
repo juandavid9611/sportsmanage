@@ -15,9 +15,19 @@ from services.product_service import ProductService
 from tests.partners.support import CLUB, OTHER_CLUB, WS, invite_and_accept, make_world, new_partner
 
 
+class FakeKeys:
+    def product_image(self, account_id, product_id, filename):
+        return f"dev/accounts/{account_id}/products/{product_id}/{filename}"
+
+
 class FakeS3:
+    _kb = FakeKeys()
+
     def get_s3_public_url(self, key):
         return f"https://cdn/{key}"
+
+    def presign_product_image_put(self, *, account_id, product_id, filename, content_type, content_length=None):
+        return {"url": f"https://s3/put/{self._kb.product_image(account_id, product_id, filename)}"}
 
 
 class Notifier:
@@ -207,3 +217,68 @@ def test_member_sees_only_own_orders_and_summary_counts_the_month(shop):
     assert summary["orders_this_month"] == 1 and summary["sold_this_month"] == 340000
     assert summary["top_products"] == [{"product_id": product.id, "name": "Guayos FL", "quantity": 2}]
     assert summary["by_status"]["cancelled"] == 1 and summary["open_orders"] == 1
+
+
+def test_images_are_presigned_and_added_only_on_own_products(shop):
+    from api.schemas.files import ImageFileSpec
+
+    product = _product(shop)
+    owner = owner_key(shop["fl"]["id"])
+    files = [ImageFileSpec(file_name="guayo.png", content_type="image/png", size=1000)]
+    urls = shop["svc"].presign_images(shop["fl_user"], CLUB, product.id, files)
+    assert urls == {"guayo.png": f"https://s3/put/dev/accounts/{owner}/products/{product.id}/guayo.png"}
+    assert shop["svc"].add_images(shop["fl_user"], CLUB, product.id, ["guayo.png"]) == [
+        f"dev/accounts/{owner}/products/{product.id}/guayo.png"]
+    assert shop["svc"].list_my_products(shop["fl_user"], CLUB)[0].cover_url.endswith("/guayo.png")
+    for call in (lambda: shop["svc"].presign_images(shop["vass_user"], CLUB, product.id, files),
+                 lambda: shop["svc"].add_images(shop["vass_user"], CLUB, product.id, ["x.png"])):
+        with pytest.raises(PartnerError) as exc:
+            call()
+        assert exc.value.kind == "not_found"
+
+
+def test_a_stale_stock_from_the_edit_form_does_not_overwrite_orders(shop):
+    product = _product(shop)  # 3 units; the partner opens the form now (stock_base 3)
+    _order(shop, product.id, qty=2)  # meanwhile a player takes 2
+    with pytest.raises(PartnerError) as exc:
+        shop["svc"].update_product(shop["fl_user"], CLUB, product.id, {"stock": 10, "stock_base": 3})
+    assert exc.value.kind == "conflict" and "ahora hay 1" in exc.value.message
+    assert _available(product.id) == 1
+    out = shop["svc"].update_product(shop["fl_user"], CLUB, product.id, {"stock": 10, "stock_base": 1})
+    assert out.available == 10
+    out = shop["svc"].update_product(shop["fl_user"], CLUB, product.id, {"stock": None})
+    assert out.inventory_type == "unlimited"
+    out = shop["svc"].update_product(shop["fl_user"], CLUB, product.id, {"stock": 4})
+    assert out.inventory_type == "stocked" and out.available == 4
+
+
+def test_editing_other_fields_never_touches_the_stock(shop):
+    product = _product(shop)
+    _order(shop, product.id, qty=1)
+    shop["svc"].update_product(shop["fl_user"], CLUB, product.id, {"name": "Guayos FL 2027", "price_sale": None})
+    assert _available(product.id) == 2
+
+
+def test_order_numbers_are_consecutive_per_partner_and_club(shop):
+    fl = _product(shop, stock=None)
+    vass = _product(shop, user="vass_user", stock=None, name="Proteína")
+    numbers = [_order(shop, fl.id)["number"], _order(shop, fl.id)["number"], _order(shop, vass.id, partner="vass")["number"]]
+    assert numbers == ["0001", "0002", "0001"]
+
+
+def test_the_admin_sees_who_ordered_but_not_the_contact(shop):
+    product = _product(shop)
+    _order(shop, product.id)
+    buyer = shop["svc"].all_orders(CLUB)[0]["buyer"]
+    assert buyer == {"name": "Juan Pérez", "team": "Sub-15 A"}
+    assert shop["svc"].list_my_orders(shop["fl_user"], CLUB)[0]["buyer"]["phone"] == "+573001112233"
+
+
+def test_no_notification_for_a_buyer_without_email(shop):
+    product = _product(shop)
+    shop["world"].users.add("player3", "sin@correo.co")
+    shop["world"].users.rows["player3"]["email"] = ""
+    shop["world"].memberships.add("player3", CLUB, "user")
+    order = _order(shop, product.id, user="player3")
+    shop["svc"].set_status(shop["fl_user"], CLUB, order["id"], "ready")
+    assert shop["notifier"].changed == []

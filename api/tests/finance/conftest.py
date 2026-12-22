@@ -82,7 +82,7 @@ TABLES = {
     ]),
     "PartnerOrder": ("PARTNER_ORDER_TABLE_NAME", [
         ("account_id_index", "account_id", "id", S),
-        ("partner_index", "partner_id", "created_at", S),
+        ("partner_index", "partner_account", "created_at", S),
         ("user_index", "user_id", "created_at", S),
     ]),
 }

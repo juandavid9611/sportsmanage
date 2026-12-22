@@ -4,7 +4,10 @@ from typing import Any, Optional
 
 from boto3.dynamodb.conditions import Key
 
-from .ddb_session import partner_order_table, product_table
+from core.partner_shop import UNLIMITED, order_number, partner_account
+from core.partners import link_id
+
+from .ddb_session import partner_link_table, partner_order_table, product_table
 from .ddb_transactions import TransactionConflict, query_all, transact_write
 from .order_repo_ddb import build_stock_decrement, build_stock_restore
 
@@ -42,6 +45,7 @@ class PartnerOrderRepo:
     def __init__(self):
         self._table = partner_order_table()
         self._products = product_table()
+        self._links = partner_link_table()
 
     def _write(self, items: list[dict]) -> None:
         try:
@@ -80,9 +84,40 @@ class PartnerOrderRepo:
             ops.append(build(self._products.name, item["product_id"], owner, int(item["quantity"])))
         self._write(ops)
 
-    def list_by_partner(self, partner_id: str) -> list[dict]:
-        return query_all(self._table, IndexName="partner_index", KeyConditionExpression=Key("partner_id").eq(partner_id),
+    def list_by_partner(self, partner_id: str, account_id: str) -> list[dict]:
+        """The partner's orders in ONE club, newest first (the index key is partner#club: no other club is read)."""
+        return query_all(self._table, IndexName="partner_index",
+                         KeyConditionExpression=Key("partner_account").eq(partner_account(partner_id, account_id)),
                          ScanIndexForward=False)
+
+    def next_number(self, partner_id: str, account_id: str) -> str:
+        """Atomic per partner-club counter, kept on the PartnerLink row."""
+        resp = self._links.update_item(
+            Key={"id": link_id(partner_id, account_id)},
+            UpdateExpression="ADD order_seq :one",
+            ConditionExpression="attribute_exists(id)",
+            ExpressionAttributeValues={":one": 1},
+            ReturnValues="UPDATED_NEW",
+        )
+        return order_number(resp["Attributes"]["order_seq"])
+
+    def set_stock(self, product_id: str, owner: str, stock: Optional[int], expected: Optional[int]) -> None:
+        """Set the stock (None = no stock control). With `expected`, only if `available` still equals it: an order
+        that took units meanwhile makes it fail (PartnerOrderConflict) instead of being overwritten."""
+        values = {":acc": owner, ":t": UNLIMITED if stock is None else "stocked", ":n": 0 if stock is None else int(stock)}
+        condition = "attribute_exists(pk) AND account_id = :acc"
+        if expected is not None:
+            condition += " AND available = :exp"
+            values[":exp"] = int(expected)
+        try:
+            self._products.update_item(
+                Key={"pk": f"PRODUCT#{product_id}", "sk": "PRODUCT"},
+                UpdateExpression="SET available = :n, quantity = :n, inventory_type = :t",
+                ConditionExpression=condition,
+                ExpressionAttributeValues=values,
+            )
+        except self._products.meta.client.exceptions.ConditionalCheckFailedException as exc:
+            raise PartnerOrderConflict() from exc
 
     def list_by_user(self, user_id: str) -> list[dict]:
         return query_all(self._table, IndexName="user_index", KeyConditionExpression=Key("user_id").eq(user_id),
