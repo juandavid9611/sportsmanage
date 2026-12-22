@@ -1,4 +1,5 @@
 // Aliados (empresas con convenio con el club): reglas puras compartidas por el portal y la gestión del admin.
+// Los textos son claves de i18n (locales/langs/*/common.json): quien los muestra los pasa por t().
 // Los roles de aliado están fuera de la jerarquía admin > coach > user: el API solo los deja pasar donde los nombra.
 
 export const PARTNER_ROLES = ['aliado_comercial', 'aliado_salud'];
@@ -8,13 +9,13 @@ export const PARTNER_PORTAL_ROOT = '/aliados';
 export const PARTNER_TYPES = [
   {
     value: 'comercial',
-    label: 'Comercial',
-    description: 'Tienda, productos o descuentos para el club',
+    label: 'partner_type_comercial',
+    description: 'partner_type_comercial_desc',
   },
   {
     value: 'salud',
-    label: 'Salud',
-    description: 'Fisioterapia o atención médica de jugadores remitidos',
+    label: 'partner_type_salud',
+    description: 'partner_type_salud_desc',
   },
 ];
 
@@ -37,26 +38,27 @@ export function partnerTypeLabel(type) {
 
 export function linkStatusChip(status) {
   return status === 'active'
-    ? { label: 'Activo', color: 'success' }
-    : { label: 'Desactivado', color: 'default' };
+    ? { label: 'partner_link_active', color: 'success' }
+    : { label: 'partner_link_disabled', color: 'default' };
 }
 
 export function userStatusChip(status) {
   return status === 'active'
-    ? { label: 'Con acceso', color: 'success' }
-    : { label: 'Sin acceso', color: 'default' };
+    ? { label: 'partner_user_active', color: 'success' }
+    : { label: 'partner_user_disabled', color: 'default' };
 }
 
 export function invitationStatusChip(status) {
-  if (status === 'pending') return { label: 'Pendiente', color: 'warning' };
-  if (status === 'expired') return { label: 'Vencida', color: 'error' };
+  if (status === 'pending') return { label: 'partner_invitation_pending', color: 'warning' };
+  if (status === 'expired') return { label: 'partner_invitation_expired', color: 'error' };
   return { label: status, color: 'default' };
 }
 
 // Texto para compartir la invitación por WhatsApp o correo mientras no haya plantilla de correo.
-export function invitationShareText({ partnerName, clubName, url }) {
-  const club = clubName ? ` con ${clubName}` : '';
-  return `Hola, te invitamos al portal de aliados de SportsManage como parte de ${partnerName}${club}. Crea tu contraseña aquí: ${url}`;
+export function invitationShareText(t, { partnerName, clubName, url }) {
+  return clubName
+    ? t('partner_invite_share_club', { partnerName, clubName, url })
+    : t('partner_invite_share', { partnerName, url });
 }
 
 // A dónde lleva el login del portal: el inicio de sesión de siempre, que vuelve a /aliados y se presenta como portal.

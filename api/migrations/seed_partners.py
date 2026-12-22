@@ -35,12 +35,17 @@ SEED_PARTNERS = [
 ]
 
 
+DEV_MARKER = "-dev"  # CDK names the dev stack's tables JmanageInfraStack-dev-...; prod's are JmanageInfraStack-...
+
+
 def refuse_production() -> None:
+    """Allowlist, not blocklist: seed only when EVERY partner table is a dev table. Prod table names carry no "prod"
+    and ENV is only set inside the Lambda, so anything that is not clearly dev is refused."""
     names = [os.environ.get(v, "") for v in ("PARTNER_TABLE_NAME", "PARTNER_LINK_TABLE_NAME", "PARTNER_USER_TABLE_NAME")]
-    if os.environ.get("ENV", "").lower() == "prod" or any("prod" in n.lower() for n in names):
-        sys.exit("Refusing to seed: this looks like production (ENV=prod or a prod table name).")
     if not all(names):
         sys.exit("Set PARTNER_TABLE_NAME, PARTNER_LINK_TABLE_NAME and PARTNER_USER_TABLE_NAME (dev tables).")
+    if os.environ.get("ENV", "").lower() == "prod" or not all(DEV_MARKER in n for n in names):
+        sys.exit(f"Refusing to seed: every partner table name must contain '{DEV_MARKER}' (dev stack). Got: {names}")
 
 
 def plan(existing_names: set[str]) -> list[dict]:

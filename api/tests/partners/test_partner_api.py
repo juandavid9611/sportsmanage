@@ -43,6 +43,11 @@ def test_validation_and_domain_errors_map_to_http(finance_db):
     c = client(world, "admin")
     assert c.post("/partners", json={"name": "", "type": "comercial"}).status_code == 422
     assert c.post("/partners", json={"name": "X", "type": "otro"}).status_code == 422
+    assert c.post("/partners", json={"name": "X", "type": "salud", "contactEmail": "sin-arroba"}).status_code == 422
+    assert c.post("/partners", json={"name": "X", "type": "salud", "logoUrl": "javascript:alert(1)"}).status_code == 422
+    assert c.post("/partners", json={"name": "X", "type": "salud", "website": "no es un sitio"}).status_code == 422
+    for site in ("laoficina.co", "https://laoficina.co/menu", "@la.oficina"):
+        assert c.post("/partners", json={"name": f"X {site}", "type": "salud", "website": site}).status_code == 201
     assert c.get("/partners/nope").status_code == 404
     partner = new_partner(world)
     assert c.post(f"/partners/{partner['id']}/invitations", json={"email": "sin-arroba"}).status_code == 400

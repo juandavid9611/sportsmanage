@@ -22,11 +22,27 @@ def test_seeding_twice_creates_each_partner_once(finance_db):
     assert names == ["Elite Motion Lab", "FL Shop 10", "La Oficina", "Vass Red"]
 
 
-@pytest.mark.parametrize("env", [{"ENV": "prod"}, {"PARTNER_TABLE_NAME": "Partner-prod-123"}])
-def test_refuses_production(monkeypatch, env):
-    for name in ("PARTNER_TABLE_NAME", "PARTNER_LINK_TABLE_NAME", "PARTNER_USER_TABLE_NAME"):
-        monkeypatch.setenv(name, f"{name}-dev")
-    for key, value in env.items():
-        monkeypatch.setenv(key, value)
+TABLES = ("PARTNER_TABLE_NAME", "PARTNER_LINK_TABLE_NAME", "PARTNER_USER_TABLE_NAME")
+DEV = {"PARTNER_TABLE_NAME": "JmanageInfraStack-dev-Partner7A1B", "PARTNER_LINK_TABLE_NAME":
+       "JmanageInfraStack-dev-PartnerLink9C2D", "PARTNER_USER_TABLE_NAME": "JmanageInfraStack-dev-PartnerUser3E4F"}
+
+
+@pytest.mark.parametrize("override", [
+    {"ENV": "prod"},
+    # The real prod names: no "prod" in them, so only an allowlist catches them.
+    {"PARTNER_TABLE_NAME": "JmanageInfraStack-Partner7A1B"},
+    {"PARTNER_LINK_TABLE_NAME": "JmanageInfraStack-PartnerLink9C2D"},
+    {"PARTNER_USER_TABLE_NAME": ""},
+])
+def test_refuses_anything_that_is_not_dev(monkeypatch, override):
+    for name, value in {**DEV, **override}.items():
+        monkeypatch.setenv(name, value)
     with pytest.raises(SystemExit):
         seed_partners.refuse_production()
+
+
+def test_allows_the_dev_tables(monkeypatch):
+    monkeypatch.delenv("ENV", raising=False)
+    for name, value in DEV.items():
+        monkeypatch.setenv(name, value)
+    seed_partners.refuse_production()

@@ -124,6 +124,50 @@ def test_one_user_can_be_disabled_and_enabled(finance_db):
     assert world.memberships.role(user_id, CLUB) == "aliado_salud"
 
 
+def test_reactivating_the_partner_keeps_a_user_the_admin_disabled_by_hand(finance_db):
+    world = make_world()
+    partner = new_partner(world)
+    kept = invite_and_accept(world, partner["id"], "fisio@motionlab.co")
+    removed = invite_and_accept(world, partner["id"], "salio@motionlab.co")
+    world.svc.set_user_status(CLUB, partner["id"], removed, active=False)
+
+    world.svc.set_link_status(CLUB, partner["id"], "disabled")
+    world.svc.set_link_status(CLUB, partner["id"], "active")
+    assert world.memberships.role(kept, CLUB) == "aliado_salud"
+    assert world.memberships.role(removed, CLUB) is None
+
+
+def test_disabling_a_user_while_the_partner_is_off_survives_the_reactivation(finance_db):
+    world = make_world()
+    partner = new_partner(world)
+    user_id = invite_and_accept(world, partner["id"], "fisio@motionlab.co")
+    world.svc.set_link_status(CLUB, partner["id"], "disabled")
+    world.svc.set_user_status(CLUB, partner["id"], user_id, active=False)
+    world.svc.set_link_status(CLUB, partner["id"], "active")
+    assert world.memberships.role(user_id, CLUB) is None
+
+
+def test_repeating_a_deactivation_finishes_a_cut_short_loop(finance_db):
+    world = make_world()
+    partner = new_partner(world)
+    user_id = invite_and_accept(world, partner["id"], "fisio@motionlab.co")
+    world.svc.set_link_status(CLUB, partner["id"], "disabled")
+    world.memberships.enable_membership(user_id, CLUB, "ws_main")  # as if the loop had stopped before this user
+    world.svc.set_link_status(CLUB, partner["id"], "disabled")
+    assert world.memberships.role(user_id, CLUB) is None
+
+
+def test_admin_can_clear_optional_fields_but_not_the_name(finance_db):
+    world = make_world()
+    partner = world.svc.create(CLUB, {"name": "La Oficina", "type": "comercial", "website": "laoficina.co",
+                                      "description": "Convenio"}, actor_id="admin1")
+    view = world.svc.update(CLUB, partner["id"], {"website": None, "description": ""})
+    assert view["website"] is None and view["description"] is None and view["name"] == "La Oficina"
+    with pytest.raises(PartnerError) as exc:
+        world.svc.update(CLUB, partner["id"], {"name": None})
+    assert exc.value.kind == "invalid"
+
+
 def test_another_club_cannot_see_or_touch_a_partner_it_is_not_linked_to(finance_db):
     world = make_world()
     partner = new_partner(world)

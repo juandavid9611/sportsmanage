@@ -56,7 +56,7 @@ export function DashboardLayout({ sx, children, data }) {
   const activeAccountType =
     user?.accounts?.[user?.activeAccountId]?.settings?.account_type ?? 'club';
   const defaultNavData = (() => {
-    if (isPartnerRole(activeRole)) return getPartnerNavData(activeRole);
+    if (isPartnerRole(activeRole)) return getPartnerNavData(activeRole, t);
     if (activeRole === 'team_owner') return getTeamOwnerNavData(t);
     return filterNavByAccountType(
       getDashboardNavData(t, i18n.resolvedLanguage),

@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
@@ -34,6 +36,7 @@ const NEXT_BY_TYPE = {
 };
 
 export function PartnerPortalHomeView() {
+  const { t } = useTranslation();
   const { portal, portalLoading, portalError } = useGetPartnerPortalMe();
 
   if (portalLoading) return <LoadingScreen />;
@@ -73,7 +76,7 @@ export function PartnerPortalHomeView() {
               </Typography>
               <Stack direction="row" spacing={1}>
                 <Label variant="soft" color="info">
-                  Aliado {partnerTypeLabel(partner.type).toLowerCase()}
+                  Aliado {t(partnerTypeLabel(partner.type)).toLowerCase()}
                 </Label>
               </Stack>
             </Stack>
@@ -91,7 +94,7 @@ export function PartnerPortalHomeView() {
                 direction="row"
                 spacing={1.5}
                 alignItems="center"
-                sx={{ p: 1.5, borderRadius: 1.5, bgcolor: (t) => t.palette.background.neutral }}
+                sx={{ p: 1.5, borderRadius: 1.5, bgcolor: (th) => th.palette.background.neutral }}
               >
                 <Iconify
                   icon="solar:shield-star-bold-duotone"
