@@ -79,6 +79,8 @@ class PartnerService:
 
     def _view(self, account_id: str, partner: dict, link: dict, invitations: list[dict], memberships: dict) -> dict:
         users = []
+        off = link.get("status") != LINK_ACTIVE
+        suspended = set(link.get("suspended_user_ids") or [])
         for row in self._partner_users.list_by_partner(partner["id"]):
             membership = memberships.get(row["id"])
             if not membership:
@@ -89,6 +91,8 @@ class PartnerService:
                 "email": row.get("email") or profile.get("email", ""),
                 "name": profile.get("name") or row.get("email", ""),
                 "status": membership.get("status") or "active",
+                # While the partner is off: whether this person gets access back when it is reactivated.
+                "returns_on_reactivation": off and row["id"] in suspended,
             })
         pending = [
             {
@@ -192,17 +196,19 @@ class PartnerService:
         memberships = self._partner_memberships(account_id, partner_id, user_id)
         if not memberships:
             raise PartnerError("not_found", "Usuario del aliado no encontrado")
-        if active and link.get("status") != LINK_ACTIVE:
-            raise PartnerError("conflict", "Activa primero el aliado en el club")
+        suspended = list(link.get("suspended_user_ids") or [])
+        if link.get("status") != LINK_ACTIVE:
+            # The partner is off: nobody enters now. The admin only decides who gets access back on reactivation
+            # (someone who left the company meanwhile can be taken off before reactivating).
+            wanted = sorted(set(suspended) | {user_id}) if active else [u for u in suspended if u != user_id]
+            if wanted != sorted(suspended):
+                self._links.update(link["id"], {"suspended_user_ids": wanted, "updated_at": self._now()})
+            return self.get_for_account(account_id, partner_id)
         for m in memberships:
             if active:
                 self._memberships.enable_membership(user_id, account_id, m["workspace_id"])
             else:
                 self._memberships.disable_membership(user_id, account_id, m["workspace_id"])
-        suspended = list(link.get("suspended_user_ids") or [])
-        if not active and user_id in suspended:  # disabled by hand now: reactivating the partner must not undo it
-            self._links.update(link["id"], {"suspended_user_ids": [u for u in suspended if u != user_id],
-                                            "updated_at": self._now()})
         return self.get_for_account(account_id, partner_id)
 
     # ---- invitations -----------------------------------------------------------------------------------------------
