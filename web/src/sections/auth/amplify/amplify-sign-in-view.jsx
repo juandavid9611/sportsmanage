@@ -102,9 +102,9 @@ export function AmplifySignInView() {
 
   const renderHead = isPartnerPortal ? (
     <Stack alignItems="center" spacing={1.5} sx={{ mb: 5 }}>
-      <Typography variant="h5">Portal de aliados</Typography>
+      <Typography variant="h5">{t('partner_portal_title')}</Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center' }}>
-        Entra con el correo y la contraseña que creaste al aceptar la invitación del club.
+        {t('partner_portal_sign_in_help')}
       </Typography>
     </Stack>
   ) : (

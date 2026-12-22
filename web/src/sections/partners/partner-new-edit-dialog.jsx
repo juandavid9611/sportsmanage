@@ -1,5 +1,6 @@
 import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 
 import Stack from '@mui/material/Stack';
@@ -41,6 +42,7 @@ const PartnerSchema = zod.object({
 // Crea un aliado (queda activo en el club) o edita sus datos. El tipo no cambia después de crearlo: define el rol
 // de sus usuarios (comercial o salud) y con él lo que pueden ver.
 export function PartnerNewEditDialog({ open, onClose, currentPartner, onSaved }) {
+  const { t } = useTranslation();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const isEdit = !!currentPartner;
@@ -90,13 +92,13 @@ export function PartnerNewEditDialog({ open, onClose, currentPartner, onSaved })
               name="type"
               label="Tipo de aliado"
               disabled={isEdit}
-              helperText={
+              helperText={t(
                 PARTNER_TYPES.find((option) => option.value === methods.watch('type'))?.description
-              }
+              )}
             >
               {PARTNER_TYPES.map((option) => (
                 <MenuItem key={option.value} value={option.value}>
-                  {option.label}
+                  {t(option.label)}
                 </MenuItem>
               ))}
             </Field.Select>

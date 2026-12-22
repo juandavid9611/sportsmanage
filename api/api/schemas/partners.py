@@ -1,9 +1,10 @@
 """Request bodies of the partner ("aliados") routes. Answers are plain dicts built by PartnerService (snake_case is
 turned into camelCase by core.casing on the way out)."""
 
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
 from core.casing import camel_alias
@@ -11,6 +12,24 @@ from core.casing import camel_alias
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_URL = re.compile(r"^https?://[^\s/$.?#][^\s]*\.[^\s]+$", re.IGNORECASE)
+_SITE = re.compile(r"^(@[A-Za-z0-9._]{1,30}|(https?://)?[^\s/@]+\.[^\s]+)$", re.IGNORECASE)
+
+
+def _matching(pattern: re.Pattern, message: str):
+    """An optional text that, when not empty, must match `pattern`. "" stays "" (it clears the field)."""
+    def check(value: str) -> str:
+        if value and not pattern.match(value):
+            raise ValueError(message)
+        return value
+    return AfterValidator(check)
+
+
+Email = Annotated[Short, _matching(_EMAIL, "Correo no válido")]
+HttpUrl = Annotated[Short, _matching(_URL, "Debe ser un enlace http(s)://")]
+Website = Annotated[Short, _matching(_SITE, "Escribe un sitio web (ej. miempresa.co) o un usuario de Instagram (ej. @miempresa)")]
 
 
 class CamelModel(BaseModel):
@@ -22,20 +41,20 @@ class PartnerCreate(CamelModel):
     type: Literal["comercial", "salud"]
     description: Optional[Text] = None
     contact_name: Optional[Short] = None
-    contact_email: Optional[Short] = None
+    contact_email: Optional[Email] = None
     contact_phone: Optional[Short] = None
-    logo_url: Optional[Short] = None
-    website: Optional[Short] = None
+    logo_url: Optional[HttpUrl] = None
+    website: Optional[Website] = None
 
 
 class PartnerUpdate(CamelModel):
     name: Optional[Name] = None
     description: Optional[Text] = None
     contact_name: Optional[Short] = None
-    contact_email: Optional[Short] = None
+    contact_email: Optional[Email] = None
     contact_phone: Optional[Short] = None
-    logo_url: Optional[Short] = None
-    website: Optional[Short] = None
+    logo_url: Optional[HttpUrl] = None
+    website: Optional[Website] = None
 
 
 class PartnerLinkUpdate(CamelModel):

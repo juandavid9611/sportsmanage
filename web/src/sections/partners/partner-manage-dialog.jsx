@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -56,12 +57,13 @@ function Section({ title, children, action }) {
 }
 
 function Row({ primary, secondary, chip, actions }) {
+  const { t } = useTranslation();
   return (
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
       alignItems={{ xs: 'flex-start', sm: 'center' }}
       spacing={1}
-      sx={{ p: 1.5, borderRadius: 1.5, bgcolor: (t) => t.palette.background.neutral }}
+      sx={{ p: 1.5, borderRadius: 1.5, bgcolor: (th) => th.palette.background.neutral }}
     >
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
         <Typography variant="body2" noWrap>
@@ -76,7 +78,7 @@ function Row({ primary, secondary, chip, actions }) {
       <Stack direction="row" alignItems="center" spacing={0.5}>
         {chip && (
           <Label variant="soft" color={chip.color}>
-            {chip.label}
+            {t(chip.label)}
           </Label>
         )}
         {actions}
@@ -94,6 +96,8 @@ export function PartnerManageDialog({ open, onClose, partner, clubName, onEdit }
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [revoking, setRevoking] = useState(null); // invitación a anular, pendiente de confirmar
+  const { t } = useTranslation();
 
   if (!partner) return null;
 
@@ -136,7 +140,7 @@ export function PartnerManageDialog({ open, onClose, partner, clubName, onEdit }
   };
 
   const shareText = (inv) =>
-    invitationShareText({ partnerName: partner.name, clubName, url: inv.inviteUrl });
+    invitationShareText(t, { partnerName: partner.name, clubName, url: inv.inviteUrl });
 
   const onCopy = async (inv) => {
     const ok = await copy(inv.inviteUrl);
@@ -158,10 +162,10 @@ export function PartnerManageDialog({ open, onClose, partner, clubName, onEdit }
               {partner.name}
             </Box>
             <Label variant="soft" color="info">
-              {partnerTypeLabel(partner.type)}
+              {t(partnerTypeLabel(partner.type))}
             </Label>
             <Label variant="soft" color={linkChip.color}>
-              {linkChip.label}
+              {t(linkChip.label)}
             </Label>
           </Stack>
         </DialogTitle>
@@ -321,13 +325,7 @@ export function PartnerManageDialog({ open, onClose, partner, clubName, onEdit }
                             size="small"
                             color="error"
                             disabled={busy === `revoke-${inv.id}`}
-                            onClick={() =>
-                              run(
-                                `revoke-${inv.id}`,
-                                () => revokePartnerInvitation(partner.id, inv.id),
-                                'Invitación anulada'
-                              )
-                            }
+                            onClick={() => setRevoking(inv)}
                           >
                             <Iconify icon="solar:trash-bin-trash-bold" />
                           </IconButton>
@@ -379,6 +377,36 @@ export function PartnerManageDialog({ open, onClose, partner, clubName, onEdit }
             }}
           >
             Desactivar
+          </LoadingButton>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={!!revoking} onClose={() => setRevoking(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>¿Anular la invitación?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            El enlace enviado a {revoking?.email} dejará de funcionar. Si después quieres darle
+            acceso, tendrás que invitarlo de nuevo.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="soft" color="inherit" onClick={() => setRevoking(null)}>
+            Cancelar
+          </Button>
+          <LoadingButton
+            variant="contained"
+            color="error"
+            loading={busy === `revoke-${revoking?.id}`}
+            onClick={async () => {
+              const ok = await run(
+                `revoke-${revoking.id}`,
+                () => revokePartnerInvitation(partner.id, revoking.id),
+                'Invitación anulada'
+              );
+              if (ok) setRevoking(null);
+            }}
+          >
+            Anular
           </LoadingButton>
         </DialogActions>
       </Dialog>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
@@ -29,6 +30,7 @@ import { PartnerNewEditDialog } from '../partner-new-edit-dialog';
 // ----------------------------------------------------------------------
 
 function PartnerCard({ partner, onOpen }) {
+  const { t } = useTranslation();
   const chip = linkStatusChip(partner.linkStatus);
   const pending = partner.invitations.filter((inv) => inv.status === 'pending').length;
 
@@ -49,7 +51,7 @@ function PartnerCard({ partner, onOpen }) {
                 {partner.name}
               </Typography>
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                {partnerTypeLabel(partner.type)}
+                {t(partnerTypeLabel(partner.type))}
               </Typography>
             </Stack>
           </Stack>
@@ -71,7 +73,7 @@ function PartnerCard({ partner, onOpen }) {
 
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             <Label variant="soft" color={chip.color}>
-              {chip.label}
+              {t(chip.label)}
             </Label>
             <Label
               variant="soft"
