@@ -1,6 +1,8 @@
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
+import Skeleton from '@mui/material/Skeleton';
 import Grid from '@mui/material/Unstable_Grid2';
 import Typography from '@mui/material/Typography';
 
@@ -31,8 +33,28 @@ function Stat({ icon, label, value, color }) {
 
 // Resumen simple del aliado comercial: pedidos del mes, pendientes, vendido y lo más pedido.
 export function PartnerSummary() {
-  const { summary } = useGetPartnerSummary();
-  if (!summary) return null;
+  const { summary, summaryLoading, summaryError } = useGetPartnerSummary();
+
+  if (summaryLoading) {
+    return (
+      <Grid container spacing={2}>
+        {[0, 1, 2, 3].map((i) => (
+          <Grid key={i} xs={6} md={3}>
+            <Skeleton variant="rounded" height={132} />
+          </Grid>
+        ))}
+      </Grid>
+    );
+  }
+
+  if (summaryError || !summary) {
+    return (
+      <Alert severity="warning" variant="outlined">
+        No se pudo cargar tu resumen{summaryError?.message ? `: ${summaryError.message}` : ''}. Tus
+        pedidos siguen en “Pedidos”.
+      </Alert>
+    );
+  }
 
   return (
     <Stack spacing={2}>

@@ -6,12 +6,15 @@ partner (`payment.mode = "coordinated"`), and an order can carry a gateway payme
 """
 
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Iterable, Optional
 
 from services.order_rules import money
 from services.product_rules import effective_price
+
+LOCAL_TZ = ZoneInfo("America/Bogota")
 
 RECEIVED = "received"
 PREPARING = "preparing"
@@ -119,12 +122,24 @@ def order_total(items: Iterable[dict]) -> Decimal:
     return money(sum((Decimal(str(i["line_total"])) for i in items), Decimal("0")))
 
 
+def local_month(value) -> str:
+    """"YYYY-MM" in Colombia time (UTC-5) of a datetime or an ISO string: an order at 8 pm on the 31st counts in
+    that month, not the next one. Naive values are taken as UTC."""
+    if isinstance(value, str):
+        if not value:
+            return ""
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(LOCAL_TZ).strftime("%Y-%m")
+
+
 def summarize(orders: list[dict], now: datetime) -> dict:
     """The partner's simple summary: orders this month, best-selling products and total sold (cancelled orders do
-    not count). Dates are ISO strings; the month is taken from their first 7 characters (UTC)."""
-    month = now.strftime("%Y-%m")
+    not count). "This month" is the calendar month in Colombia time."""
+    month = local_month(now)
     live = [o for o in orders if o.get("status") != CANCELLED]
-    this_month = [o for o in live if (o.get("created_at") or "")[:7] == month]
+    this_month = [o for o in live if local_month(o.get("created_at") or "") == month]
     top: Counter = Counter()
     names: dict[str, str] = {}
     for order in live:

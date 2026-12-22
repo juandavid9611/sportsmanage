@@ -1,5 +1,6 @@
 import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 
 import Stack from '@mui/material/Stack';
@@ -15,6 +16,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import InputAdornment from '@mui/material/InputAdornment';
 
+import { describeUploadFailure } from 'src/utils/upload-errors';
 import { productPayload, productFormValues, PRODUCT_CATEGORIES } from 'src/utils/partner-shop';
 
 import { savePartnerProduct } from 'src/actions/partner-shop';
@@ -52,7 +54,10 @@ const ProductSchema = zod
 
 const PESOS = { input: { startAdornment: <InputAdornment position="start">$</InputAdornment> } };
 
-export function PartnerProductDialog({ open, onClose, product }) {
+// `product` es la fila viva de la lista: tras un 409 de stock se refresca y `stockBase` queda al día, sin perder lo
+// que la persona ya escribió (keepDirtyValues). `onSaved(product)`: el producto ya existe aunque fallen las fotos.
+export function PartnerProductDialog({ open, onClose, product, onSaved }) {
+  const { t } = useTranslation();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const isEdit = !!product;
@@ -60,6 +65,7 @@ export function PartnerProductDialog({ open, onClose, product }) {
   const methods = useForm({
     resolver: zodResolver(ProductSchema),
     values: productFormValues(product),
+    resetOptions: { keepDirtyValues: true },
   });
 
   const {
@@ -82,6 +88,15 @@ export function PartnerProductDialog({ open, onClose, product }) {
       toast.success(isEdit ? 'Producto actualizado' : 'Producto publicado');
       onClose();
     } catch (error) {
+      if (error?.imageUploadFailed) {
+        onSaved?.(error.product); // pasa a editar lo guardado: reintentar sube las fotos, no crea otro producto
+        const reason =
+          describeUploadFailure(error, { online: navigator.onLine, t }) || error.message;
+        toast.error(
+          `El producto se guardó, pero las fotos no subieron. ${reason} Pulsa Guardar para reintentar.`
+        );
+        return;
+      }
       toast.error(error?.message || 'No se pudo guardar el producto');
     }
   });

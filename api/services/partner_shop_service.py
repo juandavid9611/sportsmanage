@@ -25,7 +25,10 @@ from core.partner_shop import (
     summarize,
 )
 from core.partners import COMMERCIAL, PartnerError
-from repositories.partner_order_repo_ddb import PartnerOrderConflict
+from services.product_rules import validate_price_sale
+from repositories.partner_order_repo_ddb import PartnerOrderBusy, PartnerOrderConflict
+
+BUSY = "Hay muchos pedidos en este momento; intenta de nuevo en unos segundos"
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +75,10 @@ class PartnerShopService:
     def update_product(self, user_id: str, account_id: str, product_id: str, data: dict):
         """Stock is never written as a blind absolute value: orders take units while the form is open. `stock_base`
         is the `available` the form loaded; the new stock is written only if `available` still equals it (else 409
-        with the current value). Without `stock_base`, the value read here is the condition."""
+        with the current value). Without `stock_base`, the value read here is the condition.
+
+        Order: everything is validated first, then the conditional stock write, then the other fields. So a stock
+        409 leaves the product untouched (the form can be saved again as is)."""
         partner = self._my_partner(user_id, account_id)
         owner = owner_key(partner["id"])
         data = dict(data)
@@ -82,12 +88,13 @@ class PartnerShopService:
         if not current:
             raise PartnerError("not_found", "Producto no encontrado")
         patch = self._product_fields(data, partial=True)
-        if patch:
-            try:
-                if self._products.update_product(product_id, owner, ProductUpdate(**patch)) is None:
-                    raise PartnerError("not_found", "Producto no encontrado")
-            except ValueError as exc:
-                raise PartnerError("invalid", str(exc))
+        try:
+            update = ProductUpdate(**patch) if patch else None
+            if "price" in patch or "price_sale" in patch:
+                validate_price_sale(patch.get("price", current.get("price")),
+                                    patch["price_sale"] if "price_sale" in patch else current.get("price_sale"))
+        except ValueError as exc:
+            raise PartnerError("invalid", str(exc))
         if stock_change:
             expected = None
             if stock is not None and current.get("inventory_type") != UNLIMITED:
@@ -99,8 +106,14 @@ class PartnerShopService:
                 raise PartnerError(
                     "conflict",
                     f"Llegaron pedidos mientras editabas: ahora hay {int(now.get('available') or 0)} disponibles. "
-                    "Revisa el stock y guarda de nuevo.",
+                    "No se guardó ningún cambio; revisa el stock y guarda de nuevo.",
                 )
+        if update is not None:
+            try:
+                if self._products.update_product(product_id, owner, update) is None:
+                    raise PartnerError("not_found", "Producto no encontrado")
+            except ValueError as exc:
+                raise PartnerError("invalid", str(exc))
         return self._products.get_product(product_id, owner)
 
     def delete_product(self, user_id: str, account_id: str, product_id: str) -> None:
@@ -176,6 +189,8 @@ class PartnerShopService:
             self._orders.transition(order, status, event, owner, restock_items=restock)
         except PartnerOrderConflict:
             raise PartnerError("conflict", "El pedido cambió mientras se guardaba; recarga e intenta de nuevo")
+        except PartnerOrderBusy:
+            raise PartnerError("conflict", BUSY)
         updated = self._orders.get(order_id)
         if (updated.get("buyer") or {}).get("email"):
             self._safe(lambda: self._notifier.partner_order_status_changed(
@@ -254,6 +269,8 @@ class PartnerShopService:
             self._orders.create(order, owner)
         except PartnerOrderConflict:
             raise PartnerError("conflict", "El stock cambió mientras pedías; revisa las cantidades e intenta de nuevo")
+        except PartnerOrderBusy:
+            raise PartnerError("conflict", BUSY)
         self._safe(lambda: self._notifier.partner_order_created(
             partner_emails=self._partners.active_user_emails(account_id, partner["id"]),
             partner_name=partner["name"],

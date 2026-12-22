@@ -32,7 +32,9 @@ export function BenefitsView() {
   const { partners } = useGetBenefitPartners();
   const { items, itemsLoading, itemsError } = useGetBenefitProducts();
   const [partnerId, setPartnerId] = useState('all');
-  const [ordering, setOrdering] = useState(null);
+  const [orderingId, setOrderingId] = useState(null);
+  // El ítem vivo del catálogo: tras un 409 de stock el límite de cantidad se actualiza.
+  const ordering = items.find((i) => i.product.id === orderingId) || null;
 
   const shown = useMemo(
     () => (partnerId === 'all' ? items : items.filter((i) => i.partnerId === partnerId)),
@@ -80,7 +82,7 @@ export function BenefitsView() {
                     size="small"
                     variant="contained"
                     disabled={soldOut}
-                    onClick={() => setOrdering(item)}
+                    onClick={() => setOrderingId(item.product.id)}
                   >
                     Pedir
                   </Button>
@@ -134,7 +136,7 @@ export function BenefitsView() {
 
       <BenefitOrderDialog
         item={ordering}
-        onClose={() => setOrdering(null)}
+        onClose={() => setOrderingId(null)}
         onOrdered={() => router.push(paths.dashboard.benefits.myOrders)}
       />
     </DashboardContent>

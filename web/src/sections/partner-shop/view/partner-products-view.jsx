@@ -151,7 +151,8 @@ export function PartnerProductsView() {
       {editing && (
         <PartnerProductDialog
           open
-          product={editing.id ? editing : null}
+          product={editing.id ? products.find((p) => p.id === editing.id) || editing : null}
+          onSaved={(saved) => setEditing(saved)}
           onClose={() => setEditing(null)}
         />
       )}

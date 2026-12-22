@@ -1,6 +1,8 @@
 """Storage of the order requests to partners. Stock moves in the same transaction as the order (Product table)."""
 
-from typing import Any, Optional
+import random
+import time
+from typing import Any, Callable, Optional
 
 from boto3.dynamodb.conditions import Key
 
@@ -9,11 +11,18 @@ from core.partners import link_id
 
 from .ddb_session import partner_link_table, partner_order_table, product_table
 from .ddb_transactions import TransactionConflict, query_all, transact_write
-from .order_repo_ddb import build_stock_decrement, build_stock_restore
+from .order_repo_ddb import build_stock_decrement, build_stock_restore, is_transient
+
+TRANSIENT_RETRIES = 3
 
 
 class PartnerOrderConflict(Exception):
     """The order or a product changed while writing (stock taken, status moved): nothing was written."""
+
+
+class PartnerOrderBusy(Exception):
+    """Other writes touched the same items at the same moment (no condition failed) and the retries ran out:
+    nothing was written; trying again is safe."""
 
 
 def _sold_bump(table_name: str, product_id: str, owner: str, qty: int) -> dict:
@@ -42,16 +51,26 @@ def _sold_unbump(table_name: str, product_id: str, owner: str, qty: int) -> dict
 
 
 class PartnerOrderRepo:
-    def __init__(self):
+    def __init__(self, sleep: Callable[[float], None] = time.sleep):
+        self._sleep = sleep
         self._table = partner_order_table()
         self._products = product_table()
         self._links = partner_link_table()
 
     def _write(self, items: list[dict]) -> None:
-        try:
-            transact_write(items)
-        except TransactionConflict as exc:
-            raise PartnerOrderConflict() from exc
+        """All or nothing. A transaction cancelled only because another one touched the same rows at once
+        (TransactionConflict, no failed condition) is resent, like the club's OrderRepo does: every write here is
+        conditional, so resending it is safe."""
+        for attempt in range(TRANSIENT_RETRIES + 1):
+            try:
+                transact_write(items)
+                return
+            except TransactionConflict as exc:
+                if not is_transient(exc.reasons):
+                    raise PartnerOrderConflict() from exc
+                if attempt == TRANSIENT_RETRIES:
+                    raise PartnerOrderBusy() from exc
+                self._sleep(random.uniform(0.02, 0.08))
 
     def create(self, order: dict, owner: str) -> dict:
         """Put the order and take the stock of each line (or count it as sold), all or nothing."""

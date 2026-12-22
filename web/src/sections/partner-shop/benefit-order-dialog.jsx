@@ -46,10 +46,14 @@ export function BenefitOrderDialog({ item, onClose, onOrdered }) {
     setConsent(false);
   }, [item?.product?.id]);
 
+  const max = item ? maxOrderQty(item.product) : 0;
+  useEffect(() => {
+    if (max >= 1) setQuantity((q) => Math.min(q, max)); // el stock bajó mientras pedía
+  }, [max]);
+
   if (!item) return null;
   const { product, partnerName, partnerId } = item;
   const { final } = agreementPrice(product);
-  const max = maxOrderQty(product);
 
   const submit = async () => {
     setSending(true);

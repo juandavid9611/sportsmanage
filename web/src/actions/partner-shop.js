@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import useSWR, { mutate } from 'swr';
 
+import { UploadError } from 'src/utils/upload-errors';
 import axiosInstance, { fetcher, endpoints } from 'src/utils/axios';
 
 import { uploadFileToS3 } from 'src/actions/filesS3';
@@ -66,8 +67,13 @@ async function uploadImages(productId, files) {
   );
   await Promise.all(
     news.map(async (file) => {
-      const res = await uploadFileToS3(file, data.urls[file.name]);
-      if (!res.ok) throw new Error('No se pudo subir una de las fotos');
+      try {
+        const res = await uploadFileToS3(file, data.urls[file.name]);
+        if (!res.ok) throw new UploadError('http', res.status);
+      } catch (error) {
+        if (error instanceof UploadError) error.fileNames = [file.name];
+        throw error;
+      }
     })
   );
   await axiosInstance.post(
@@ -77,6 +83,8 @@ async function uploadImages(productId, files) {
 }
 
 // `images`: lo que quedó en el formulario (URLs existentes + File nuevos). Las URLs que faltan se borran.
+// Si el producto se guardó pero una foto no subió, el error trae `product` (lo guardado) e `imageUploadFailed`:
+// quien llama pasa a editar ese producto en vez de crear otro al reintentar.
 export async function savePartnerProduct(productId, payload, images) {
   try {
     const res = productId
@@ -85,7 +93,13 @@ export async function savePartnerProduct(productId, payload, images) {
           images: (images || []).filter((i) => typeof i === 'string'),
         })
       : await axiosInstance.post(`${PORTAL}/products`, payload);
-    await uploadImages(res.data.id, images);
+    try {
+      await uploadImages(res.data.id, images);
+    } catch (error) {
+      error.product = res.data;
+      error.imageUploadFailed = true;
+      throw error;
+    }
     return res.data;
   } finally {
     // También si falla: un 409 de stock trae el valor actual y el formulario debe mostrarlo.
@@ -124,9 +138,13 @@ export function useGetMyBenefitOrders() {
 }
 
 export async function createBenefitOrder(body) {
-  const res = await axiosInstance.post(`${SHOP}/orders`, body);
-  await revalidateShop();
-  return res.data;
+  try {
+    const res = await axiosInstance.post(`${SHOP}/orders`, body);
+    return res.data;
+  } finally {
+    // También si falla (p. ej. 409 de stock): el catálogo y el límite de cantidad se ponen al día.
+    await revalidateShop();
+  }
 }
 
 // ---- admin del club ----------------------------------------------------------------------------------------------

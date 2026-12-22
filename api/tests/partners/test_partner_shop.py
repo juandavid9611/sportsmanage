@@ -282,3 +282,57 @@ def test_no_notification_for_a_buyer_without_email(shop):
     order = _order(shop, product.id, user="player3")
     shop["svc"].set_status(shop["fl_user"], CLUB, order["id"], "ready")
     assert shop["notifier"].changed == []
+
+
+def test_the_month_is_counted_in_colombia_time():
+    from core.partner_shop import local_month, summarize
+
+    # 8 pm on Dec 31 in Bogotá is already Jan 1 in UTC: it is still December for the partner.
+    assert local_month("2027-01-01T01:00:00+00:00") == "2026-12"
+    assert local_month(datetime(2027, 1, 1, 4, 59, tzinfo=timezone.utc)) == "2026-12"
+    assert local_month(datetime(2027, 1, 1, 5, 0, tzinfo=timezone.utc)) == "2027-01"
+    orders = [{"status": "received", "created_at": "2027-01-01T01:00:00+00:00", "total": 10, "items": []}]
+    assert summarize(orders, datetime(2026, 12, 31, 23, tzinfo=timezone.utc))["orders_this_month"] == 1
+    assert summarize(orders, datetime(2027, 1, 2, 12, tzinfo=timezone.utc))["orders_this_month"] == 0
+
+
+def test_a_stock_conflict_saves_nothing(shop):
+    product = _product(shop)
+    _order(shop, product.id, qty=2)
+    with pytest.raises(PartnerError):
+        shop["svc"].update_product(shop["fl_user"], CLUB, product.id,
+                                   {"name": "Nombre nuevo", "stock": 10, "stock_base": 3})
+    assert shop["svc"].list_my_products(shop["fl_user"], CLUB)[0].name == "Guayos FL"
+
+
+def test_an_invalid_field_saves_nothing_either(shop):
+    product = _product(shop)
+    with pytest.raises(PartnerError) as exc:
+        shop["svc"].update_product(shop["fl_user"], CLUB, product.id,
+                                   {"price_sale": 999999, "stock": 9, "stock_base": 3})
+    assert exc.value.kind == "invalid" and _available(product.id) == 3
+
+
+def test_a_transient_conflict_is_retried_and_then_reported_as_busy(monkeypatch, shop):
+    from repositories import partner_order_repo_ddb as repo_mod
+    from repositories.ddb_transactions import TransactionConflict
+
+    product = _product(shop, stock=None)
+    real = repo_mod.transact_write
+    calls = {"n": 0}
+
+    def flaky(items):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TransactionConflict(["TransactionConflict", "None"])
+        return real(items)
+
+    monkeypatch.setattr(repo_mod, "transact_write", flaky)
+    shop["svc"]._orders._sleep = lambda s: None
+    assert _order(shop, product.id)["status"] == "received" and calls["n"] == 2
+
+    monkeypatch.setattr(repo_mod, "transact_write",
+                        lambda items: (_ for _ in ()).throw(TransactionConflict(["TransactionConflict"])))
+    with pytest.raises(PartnerError) as exc:
+        _order(shop, product.id)
+    assert "muchos pedidos" in exc.value.message
