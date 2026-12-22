@@ -5,8 +5,6 @@ import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
 import Typography from '@mui/material/Typography';
 
-import { partnerTypeLabel } from 'src/utils/partners';
-
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetPartnerPortalMe } from 'src/actions/partners';
 
@@ -85,7 +83,9 @@ export function PartnerPortalHomeView() {
               </Typography>
               <Stack direction="row" spacing={1}>
                 <Label variant="soft" color="info">
-                  Aliado {t(partnerTypeLabel(partner.type)).toLowerCase()}
+                  {t(
+                    portal.role || (partner.type === 'salud' ? 'aliado_salud' : 'aliado_comercial')
+                  )}
                 </Label>
               </Stack>
             </Stack>

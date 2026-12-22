@@ -214,26 +214,43 @@ export function PartnerManageDialog({ open, onClose, partner, clubName, onEdit }
                   Aún no hay usuarios. Invita a las personas del aliado con su correo.
                 </Typography>
               )}
+              {!active && !!partner.users.length && (
+                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                  Con el aliado desactivado nadie entra. El interruptor indica quién recupera el
+                  acceso al reactivarlo: apágalo para quien ya no trabaje con el aliado.
+                </Typography>
+              )}
               {partner.users.map((user) => {
-                const enabled = user.status === 'active';
+                // Aliado activo: el interruptor da o quita el acceso ya. Desactivado: decide quién vuelve al reactivar.
+                const enabled = active ? user.status === 'active' : !!user.returnsOnReactivation;
+                const tooltip = active
+                  ? (enabled && 'Quitar acceso') || 'Dar acceso'
+                  : (enabled && 'No devolverle el acceso al reactivar') ||
+                    'Devolverle el acceso al reactivar';
+                const done = active
+                  ? (enabled && 'Acceso retirado') || 'Acceso activado'
+                  : (enabled && 'No recuperará el acceso al reactivar') ||
+                    'Recuperará el acceso al reactivar';
                 return (
                   <Row
                     key={user.userId}
                     primary={user.name}
-                    secondary={user.email}
+                    secondary={
+                      !active && enabled ? `${user.email} · vuelve al reactivar` : user.email
+                    }
                     chip={userStatusChip(user.status)}
                     actions={
-                      <Tooltip title={enabled ? 'Quitar acceso' : 'Dar acceso'}>
+                      <Tooltip title={tooltip}>
                         <span>
                           <Switch
                             size="small"
                             checked={enabled}
-                            disabled={!active || busy === user.userId}
+                            disabled={busy === user.userId}
                             onChange={() =>
                               run(
                                 user.userId,
                                 () => setPartnerUserStatus(partner.id, user.userId, !enabled),
-                                enabled ? 'Acceso retirado' : 'Acceso activado'
+                                done
                               )
                             }
                           />

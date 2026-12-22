@@ -147,6 +147,27 @@ def test_disabling_a_user_while_the_partner_is_off_survives_the_reactivation(fin
     assert world.memberships.role(user_id, CLUB) is None
 
 
+def test_while_the_partner_is_off_the_admin_chooses_who_returns(finance_db):
+    world = make_world()
+    partner = new_partner(world)
+    stays = invite_and_accept(world, partner["id"], "fisio@motionlab.co")
+    left = invite_and_accept(world, partner["id"], "salio@motionlab.co")
+    view = world.svc.set_link_status(CLUB, partner["id"], "disabled")
+    assert {u["email"]: u["returns_on_reactivation"] for u in view["users"]} == {
+        "fisio@motionlab.co": True, "salio@motionlab.co": True}
+
+    view = world.svc.set_user_status(CLUB, partner["id"], left, active=False)
+    assert {u["email"]: u["returns_on_reactivation"] for u in view["users"]}["salio@motionlab.co"] is False
+    assert world.memberships.role(stays, CLUB) is None  # nobody enters while the partner is off
+
+    world.svc.set_user_status(CLUB, partner["id"], left, active=True)  # changed their mind: back on the list
+    world.svc.set_user_status(CLUB, partner["id"], left, active=False)
+    view = world.svc.set_link_status(CLUB, partner["id"], "active")
+    assert world.memberships.role(stays, CLUB) == "aliado_salud"
+    assert world.memberships.role(left, CLUB) is None
+    assert not any(u["returns_on_reactivation"] for u in view["users"])
+
+
 def test_repeating_a_deactivation_finishes_a_cut_short_loop(finance_db):
     world = make_world()
     partner = new_partner(world)

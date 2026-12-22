@@ -29,6 +29,17 @@ const optionalEmail = zod
   .max(200)
   .refine((value) => !value || /^\S+@\S+\.\S+$/.test(value), { message: 'Correo no válido' });
 
+// Mismas reglas que el API (api/schemas/partners.py), para mostrar el error bajo el campo y no en un toast.
+const SITE = /^(@[A-Za-z0-9._]{1,30}|https?:\/\/[^\s/@]+\.[^\s]+|[^\s/@:]+\.[^\s]+)$/i;
+const HTTP_URL = /^https?:\/\/[^\s/$.?#][^\s]*\.[^\s]+$/i;
+
+const optionalMatching = (pattern, message) =>
+  zod
+    .string()
+    .trim()
+    .max(200)
+    .refine((value) => !value || pattern.test(value), { message });
+
 const PartnerSchema = zod.object({
   name: zod.string().trim().min(1, { message: 'El nombre es obligatorio' }).max(120),
   type: zod.enum(['comercial', 'salud']),
@@ -36,7 +47,10 @@ const PartnerSchema = zod.object({
   contactName: zod.string().trim().max(200),
   contactEmail: optionalEmail,
   contactPhone: zod.string().trim().max(200),
-  website: zod.string().trim().max(200),
+  website: optionalMatching(
+    SITE,
+    'Escribe un sitio web (ej. miempresa.co) o un usuario de Instagram (ej. @miempresa)'
+  ),
 });
 
 // Crea un aliado (queda activo en el club) o edita sus datos. El tipo no cambia después de crearlo: define el rol

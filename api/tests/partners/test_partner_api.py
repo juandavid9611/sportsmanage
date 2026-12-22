@@ -46,7 +46,9 @@ def test_validation_and_domain_errors_map_to_http(finance_db):
     assert c.post("/partners", json={"name": "X", "type": "salud", "contactEmail": "sin-arroba"}).status_code == 422
     assert c.post("/partners", json={"name": "X", "type": "salud", "logoUrl": "javascript:alert(1)"}).status_code == 422
     assert c.post("/partners", json={"name": "X", "type": "salud", "website": "no es un sitio"}).status_code == 422
-    for site in ("laoficina.co", "https://laoficina.co/menu", "@la.oficina"):
+    for bad in ("javascript:alert(1).a", "data:text/html,x.y", "vbscript:x.y"):
+        assert c.post("/partners", json={"name": "X", "type": "salud", "website": bad}).status_code == 422
+    for site in ("laoficina.co", "https://laoficina.co/menu", "@la.oficina", "laoficina.co:8080/menu"):
         assert c.post("/partners", json={"name": f"X {site}", "type": "salud", "website": site}).status_code == 201
     assert c.get("/partners/nope").status_code == 404
     partner = new_partner(world)

@@ -15,7 +15,8 @@ Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _URL = re.compile(r"^https?://[^\s/$.?#][^\s]*\.[^\s]+$", re.IGNORECASE)
-_SITE = re.compile(r"^(@[A-Za-z0-9._]{1,30}|(https?://)?[^\s/@]+\.[^\s]+)$", re.IGNORECASE)
+# Without http(s):// the host cannot contain ":" (that would be another scheme, e.g. javascript:...).
+_SITE = re.compile(r"^(@[A-Za-z0-9._]{1,30}|https?://[^\s/@]+\.[^\s]+|[^\s/@:]+\.[^\s]+)$", re.IGNORECASE)
 
 
 def _matching(pattern: re.Pattern, message: str):
@@ -74,6 +75,7 @@ class PartnerUserOut(CamelModel):
     email: str
     name: str
     status: str
+    returns_on_reactivation: bool = False
 
 
 class PartnerInvitationOut(CamelModel):
