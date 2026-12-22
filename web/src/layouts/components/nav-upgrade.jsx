@@ -8,6 +8,8 @@ import Avatar from '@mui/material/Avatar';
 import Typography from '@mui/material/Typography';
 import { alpha as hexAlpha } from '@mui/material/styles';
 
+import { activeRoleOf, isPartnerUser } from 'src/utils/partners';
+
 import { CONFIG } from 'src/config-global';
 import { varAlpha, bgGradient } from 'src/theme/styles';
 
@@ -20,6 +22,8 @@ import { useAuthContext } from 'src/auth/hooks';
 export function NavUpgrade({ sx, ...other }) {
   const { t } = useTranslation();
   const { user } = useAuthContext();
+  // Un aliado muestra su rol en el club (Aliado comercial / de salud); los demás, el de siempre.
+  const roleLabel = t(isPartnerUser(user) ? activeRoleOf(user) : user?.role);
 
   return (
     <Stack sx={{ px: 2, py: 5, textAlign: 'center', ...sx }} {...other}>
@@ -41,7 +45,7 @@ export function NavUpgrade({ sx, ...other }) {
               borderBottomLeftRadius: 2,
             }}
           >
-            {t(user?.role)}
+            {roleLabel}
           </Label>
         </Box>
 

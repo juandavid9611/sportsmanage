@@ -45,8 +45,11 @@ from repositories.budget_quantity_repo_ddb import BudgetQuantityRepo
 from services.budget_read_service import BudgetReadService
 from services.budget_service import BudgetService
 from services.votation_service import VotationService
-from services.invitation_kinds import AdminKind, TeamOwnerKind
+from services.invitation_kinds import AdminKind, PartnerKind, TeamOwnerKind
 from services.invitation_service import InvitationService
+from services.partner_service import PartnerService
+from repositories.partner_repo_ddb import PartnerLinkRepo, PartnerRepo, PartnerUserRepo
+from core.partners import PARTNER_ROLES
 from services.tournament_invitations import TeamInvitations
 from repositories.tournament_invitation_repo_ddb import TournamentInvitationRepo
 from repositories.training_session_repo_ddb import TrainingSessionRepo
@@ -139,6 +142,10 @@ def get_invitation_service() -> InvitationService | None:
         "admin": AdminKind(account_repo, notifications),
         "team_owner": TeamOwnerKind(TournamentRepo(), TournamentTeamRepo(), notifications),
     }
+    if _partners_configured():
+        partner_repos = (PartnerRepo(), PartnerLinkRepo(), PartnerUserRepo())
+        for role in sorted(PARTNER_ROLES):
+            kinds[role] = PartnerKind(role, *partner_repos, get_membership_service(), account_repo, notifications)
     return InvitationService(
         invitation_repo=TournamentInvitationRepo(),
         account_repo=account_repo,
@@ -146,6 +153,27 @@ def get_invitation_service() -> InvitationService | None:
         cognito_wrapper=get_cognito_wrapper(),
         user_repo=UserRepo(),
         kinds=kinds,
+    )
+
+
+def _partners_configured() -> bool:
+    return all(os.environ.get(v) for v in ("PARTNER_TABLE_NAME", "PARTNER_LINK_TABLE_NAME", "PARTNER_USER_TABLE_NAME"))
+
+
+def get_partner_service() -> PartnerService | None:
+    """None (the routes answer 503) until the partner tables exist in this environment."""
+    invitations = get_invitation_service()
+    if not _partners_configured() or invitations is None:
+        return None
+    return PartnerService(
+        partner_repo=PartnerRepo(),
+        link_repo=PartnerLinkRepo(),
+        partner_user_repo=PartnerUserRepo(),
+        membership_svc=get_membership_service(),
+        account_repo=AccountRepo(),
+        user_repo=UserRepo(),
+        invitation_svc=invitations,
+        invitation_repo=TournamentInvitationRepo(),
     )
 
 

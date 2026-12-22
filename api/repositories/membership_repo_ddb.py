@@ -2,6 +2,8 @@ from .ddb_session import membership_table
 from boto3.dynamodb.conditions import Key
 from typing import List, Dict, Any, Optional
 
+from core.partners import PARTNER_ROLES
+
 class MembershipRepo:
     def __init__(self):
         self._table = membership_table()
@@ -28,12 +30,14 @@ class MembershipRepo:
             return parts[3]
         return None
 
-    def list_by_account(self, account_id: str, include_workspaceless: bool = False) -> List[Dict[str, Any]]:
+    def list_by_account(self, account_id: str, include_workspaceless: bool = False,
+                        include_partners: bool = False) -> List[Dict[str, Any]]:
         """List all memberships for an account using GSI.
 
         Legacy account-level rows (SK without a workspace) are skipped unless
         include_workspaceless=True, in which case they come back with
-        workspace_id=None so callers can surface users that have no category."""
+        workspace_id=None so callers can surface users that have no category.
+        Partner users ("aliados") are not members of the club: their rows are left out unless include_partners."""
         try:
             resp = self._table.query(
                 IndexName="byAccount",
@@ -51,6 +55,8 @@ class MembershipRepo:
             
             memberships = []
             for it in items:
+                if not include_partners and it.get("role") in PARTNER_ROLES:
+                    continue
                 workspace_id = self._parse_workspace_id(it.get("SK", ""))
                 if not workspace_id and not include_workspaceless:
                     print(f"WARNING: Membership has no workspace in SK: {it.get('PK')}/{it.get('SK')}")
@@ -112,6 +118,27 @@ class MembershipRepo:
             print(f"Error querying memberships: {e}")
             raise e
     
+    def get_all_memberships(self, user_id: str) -> List[Dict[str, Any]]:
+        """Every membership of a user across accounts, whatever its status (rows without a workspace included)."""
+        items = []
+        resp = self._table.query(KeyConditionExpression=Key("PK").eq(self._user_pk(user_id)))
+        items.extend(resp.get("Items", []))
+        while "LastEvaluatedKey" in resp:
+            resp = self._table.query(
+                KeyConditionExpression=Key("PK").eq(self._user_pk(user_id)),
+                ExclusiveStartKey=resp["LastEvaluatedKey"],
+            )
+            items.extend(resp.get("Items", []))
+        return [
+            {
+                "account_id": self._parse_account_id(it.get("SK", "")),
+                "workspace_id": self._parse_workspace_id(it.get("SK", "")),
+                "role": it.get("role", "user"),
+                "status": it.get("status", "active"),
+            }
+            for it in items
+        ]
+
     def get_user_account_memberships(self, user_id: str, account_id: str, include_workspaceless: bool = False) -> List[Dict[str, Any]]:
         """Get ALL memberships for a user in a specific account.
 
@@ -153,7 +180,7 @@ class MembershipRepo:
             raise e
     
     def get_workspace_memberships(self, workspace_id: str) -> List[Dict[str, Any]]:
-        """Get all memberships for a workspace using GSI"""
+        """Get all memberships for a workspace using GSI (partner users, who are not members, are left out)"""
         try:
             resp = self._table.query(
                 IndexName="byWorkspace",
@@ -171,6 +198,8 @@ class MembershipRepo:
             
             memberships = []
             for it in items:
+                if it.get("role") in PARTNER_ROLES:
+                    continue
                 memberships.append({
                     "user_id": it.get("USER_ID"),
                     "account_id": it.get("ACCOUNT_ID"),

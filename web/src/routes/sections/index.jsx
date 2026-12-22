@@ -6,6 +6,7 @@ import { SplashScreen } from 'src/components/loading-screen';
 import { authRoutes } from './auth';
 import { mainRoutes } from './main';
 import { dashboardRoutes } from './dashboard';
+import { partnerPortalRoutes } from './partner-portal';
 
 // ----------------------------------------------------------------------
 
@@ -27,6 +28,9 @@ export function Router() {
 
     // Dashboard
     ...dashboardRoutes,
+
+    // Portal de aliados
+    ...partnerPortalRoutes,
 
     // Main
     ...mainRoutes,

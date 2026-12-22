@@ -7,6 +7,8 @@ import { iconButtonClasses } from '@mui/material/IconButton';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
+import { isPartnerRole } from 'src/utils/partners';
+
 import { _contacts, _notifications } from 'src/_mock';
 import { varAlpha, stylesMode } from 'src/theme/styles';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -27,6 +29,7 @@ import { NavHorizontal } from './nav-horizontal';
 import { _account } from '../config-nav-account';
 import { HeaderBase } from '../core/header-base';
 import { LayoutSection } from '../core/layout-section';
+import { getPartnerNavData } from '../config-nav-partner';
 import { getTeamOwnerNavData } from '../config-nav-team-owner';
 import { getNavData as getDashboardNavData } from '../config-nav-dashboard';
 
@@ -52,14 +55,15 @@ export function DashboardLayout({ sx, children, data }) {
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
   const activeAccountType =
     user?.accounts?.[user?.activeAccountId]?.settings?.account_type ?? 'club';
-  const defaultNavData =
-    activeRole === 'team_owner'
-      ? getTeamOwnerNavData(t)
-      : filterNavByAccountType(
-          getDashboardNavData(t, i18n.resolvedLanguage),
-          activeAccountType,
-          isFinanceAdmin
-        );
+  const defaultNavData = (() => {
+    if (isPartnerRole(activeRole)) return getPartnerNavData(t);
+    if (activeRole === 'team_owner') return getTeamOwnerNavData(t);
+    return filterNavByAccountType(
+      getDashboardNavData(t, i18n.resolvedLanguage),
+      activeAccountType,
+      isFinanceAdmin
+    );
+  })();
   const navData = data?.nav ?? defaultNavData;
 
   const isNavMini = settings.navLayout === 'mini';
@@ -103,6 +107,8 @@ export function DashboardLayout({ sx, children, data }) {
               signIn: false,
               purchase: false,
               helpLink: false,
+              // Un aliado no pertenece a ninguna categoría del club: no ve el selector.
+              workspaces: !isPartnerRole(activeRole),
             }}
             slots={{
               topArea: (

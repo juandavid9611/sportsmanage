@@ -49,6 +49,8 @@ class InvitationSummary(CamelModel):
     tournament_name: Optional[str] = None
     tournament_team_id: Optional[str] = None
     team_name: Optional[str] = None
+    partner_name: Optional[str] = None  # partner invitations ("aliados")
+    partner_type: Optional[str] = None
     organizer_account_name: str
     email: str
     email_has_existing_user: bool

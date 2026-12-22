@@ -1,7 +1,7 @@
 from repositories.membership_repo_ddb import MembershipRepo
 from typing import Dict, Any, List
 
-VALID_ROLES = {"admin", "user", "team_owner", "coach"}
+VALID_ROLES = {"admin", "user", "team_owner", "coach", "aliado_comercial", "aliado_salud"}
 
 
 class MembershipService:
@@ -12,14 +12,23 @@ class MembershipService:
         """Get active memberships for a user across all accounts"""
         return self.repo.get_active_memberships(user_id)
     
+    def get_all_user_memberships(self, user_id: str) -> List[Dict[str, Any]]:
+        """Every membership of a user (any account, any status)."""
+        return self.repo.get_all_memberships(user_id)
+
     def get_user_account_memberships(self, user_id: str, account_id: str, include_workspaceless: bool = False) -> List[Dict[str, Any]]:
         """Get all memberships for a user in a specific account"""
         if include_workspaceless:
             return self.repo.get_user_account_memberships(user_id, account_id, include_workspaceless=True)
         return self.repo.get_user_account_memberships(user_id, account_id)
     
-    def list_account_memberships(self, account_id: str, include_workspaceless: bool = False) -> List[Dict[str, Any]]:
-        """List all memberships for an account (optionally including legacy rows with no workspace)"""
+    def list_account_memberships(self, account_id: str, include_workspaceless: bool = False,
+                                 include_partners: bool = False) -> List[Dict[str, Any]]:
+        """List all memberships for an account (optionally including legacy rows with no workspace). Partner users
+        ("aliados") are not club members and are left out unless include_partners."""
+        if include_partners:
+            return self.repo.list_by_account(account_id, include_workspaceless=include_workspaceless,
+                                             include_partners=True)
         return self.repo.list_by_account(account_id, include_workspaceless=include_workspaceless)
     
     def list_workspace_memberships(self, workspace_id: str) -> List[Dict[str, Any]]:
