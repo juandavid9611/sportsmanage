@@ -59,7 +59,7 @@ const NEW_TAG_SX = {
 
 export function getNavData(t, language) {
   return [
-    // Inicio queda fijo arriba, fuera de los pilares: es la puerta de entrada.
+    // Inicio y Tienda quedan fijos arriba, fuera de los pilares: Inicio es la puerta de entrada y la Tienda va a su lado.
     {
       subheader: 'SportsManage 9.0.1',
       items: [
@@ -68,6 +68,18 @@ export function getNavData(t, language) {
           path: paths.dashboard.root,
           icon: ICONS.dashboard,
           roles: ['admin', 'user'],
+        },
+        {
+          title: t('shop'),
+          path: paths.dashboard.shop.root,
+          icon: ICONS.product,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+          info: isShopNew() ? (
+            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
+              {t('new')}
+            </Label>
+          ) : undefined,
         },
       ],
     },
@@ -227,18 +239,6 @@ export function getNavData(t, language) {
           icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
           roles: ['admin', 'user'],
           clubOnly: true,
-        },
-        {
-          title: t('shop'),
-          path: paths.dashboard.shop.root,
-          icon: ICONS.product,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-          info: isShopNew() ? (
-            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
-              {t('new')}
-            </Label>
-          ) : undefined,
         },
         {
           title: t('nav_documents'),
