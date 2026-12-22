@@ -69,6 +69,18 @@ export function getNavData(t, language) {
           icon: ICONS.dashboard,
           roles: ['admin', 'user'],
         },
+        {
+          title: t('shop'),
+          path: paths.dashboard.shop.root,
+          icon: ICONS.product,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+          info: isShopNew() ? (
+            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
+              {t('new')}
+            </Label>
+          ) : undefined,
+        },
       ],
     },
     /**
@@ -227,18 +239,6 @@ export function getNavData(t, language) {
           icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
           roles: ['admin', 'user'],
           clubOnly: true,
-        },
-        {
-          title: t('shop'),
-          path: paths.dashboard.shop.root,
-          icon: ICONS.product,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-          info: isShopNew() ? (
-            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
-              {t('new')}
-            </Label>
-          ) : undefined,
         },
         {
           title: t('nav_documents'),
