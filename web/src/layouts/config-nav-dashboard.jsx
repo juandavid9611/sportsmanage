@@ -119,6 +119,35 @@ export function getNavData(t, language) {
           roles: ['admin', 'user'],
           clubOnly: true,
         },
+        {
+          title: t('calendar'),
+          path: paths.dashboard.calendar,
+          icon: ICONS.calendar,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('career_nav'),
+          path: paths.dashboard.career.root,
+          icon: <Iconify icon="solar:cup-star-bold-duotone" />,
+          roles: ['admin', 'coach', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('analytics'),
+          path: paths.dashboard.analytics.overview,
+          icon: ICONS.analytics,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+          children: [
+            { title: t('nav_performance'), path: paths.dashboard.analytics.overview },
+            { title: t('nav_scorers_and_assists'), path: paths.dashboard.analytics.top },
+            {
+              title: t('metric_late_arrivals'),
+              path: paths.dashboard.analytics.lateArrives,
+            },
+          ],
+        },
       ],
     },
     /**
@@ -193,40 +222,11 @@ export function getNavData(t, language) {
       subheader: t('nav_area_other'),
       items: [
         {
-          title: t('calendar'),
-          path: paths.dashboard.calendar,
-          icon: ICONS.calendar,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-        {
           title: t('player_card_nav'),
           path: paths.dashboard.playerCard,
           icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
           roles: ['admin', 'user'],
           clubOnly: true,
-        },
-        {
-          title: t('career_nav'),
-          path: paths.dashboard.career.root,
-          icon: <Iconify icon="solar:cup-star-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('analytics'),
-          path: paths.dashboard.analytics.overview,
-          icon: ICONS.analytics,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-          children: [
-            { title: t('nav_performance'), path: paths.dashboard.analytics.overview },
-            { title: t('nav_scorers_and_assists'), path: paths.dashboard.analytics.top },
-            {
-              title: t('metric_late_arrivals'),
-              path: paths.dashboard.analytics.lateArrives,
-            },
-          ],
         },
         {
           title: t('shop'),
