@@ -28,6 +28,7 @@ import { _account } from '../config-nav-account';
 import { HeaderBase } from '../core/header-base';
 import { LayoutSection } from '../core/layout-section';
 import { getTeamOwnerNavData } from '../config-nav-team-owner';
+import { filterNav } from '../nav-filter';
 import { getNavData as getDashboardNavData } from '../config-nav-dashboard';
 
 // ----------------------------------------------------------------------
@@ -46,7 +47,7 @@ export function DashboardLayout({ sx, children, data }) {
 
   const { user } = useAuthContext();
 
-  const { workspaces } = useWorkspace();
+  const { workspaces, previewRole } = useWorkspace();
   const { isFinanceAdmin } = useClubFinance();
 
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
@@ -55,11 +56,11 @@ export function DashboardLayout({ sx, children, data }) {
   const defaultNavData =
     activeRole === 'team_owner'
       ? getTeamOwnerNavData(t)
-      : filterNavByAccountType(
-          getDashboardNavData(t, i18n.resolvedLanguage),
-          activeAccountType,
-          isFinanceAdmin
-        );
+      : filterNav(getDashboardNavData(t, i18n.resolvedLanguage), {
+          accountType: activeAccountType,
+          isFinanceAdmin,
+          role: previewRole ? 'user' : user?.role,
+        });
   const navData = data?.nav ?? defaultNavData;
 
   const isNavMini = settings.navLayout === 'mini';
@@ -218,18 +219,6 @@ export function DashboardLayout({ sx, children, data }) {
 }
 
 // ----------------------------------------------------------------------
-
-function filterNavByAccountType(navGroups, accountType, isFinanceAdmin) {
-  return navGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => {
-      if (accountType === 'tournament' && item.clubOnly) return false;
-      if (item.financeAdmin && !isFinanceAdmin) return false;
-      if (accountType !== 'tournament' && item.tournamentOnly) return false;
-      return true;
-    }),
-  }));
-}
 
 // ----------------------------------------------------------------------
 
