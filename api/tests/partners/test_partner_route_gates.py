@@ -18,8 +18,8 @@ from core.product import CLUB
 
 SELF_ONLY = "self-only"
 
-# What a partner role may reach, and why.
-ALLOWED = {
+# What every partner role may reach, and why.
+COMMON = {
     ("GET", "/accounts/my-accounts"): True,  # the web loads the user's clubs at login
     ("GET", "/users/{user_id}"): SELF_ONLY,  # its own user row at login, nobody else's
     ("GET", "/memberships/my-memberships"): True,  # its own memberships (no role gate, self-scoped)
@@ -27,6 +27,24 @@ ALLOWED = {
     ("POST", "/notifications/read"): True,
     ("POST", "/notifications/{notification_id}/read"): True,
     ("GET", "/partner-portal/me"): True,  # the portal
+}
+# The commercial partner's shop. A health partner never reaches it, and no partner reaches /partner-shop (the club
+# members' catalog, which lists every partner of the club).
+SHOP = {
+    ("GET", "/partner-portal/products"): True,
+    ("POST", "/partner-portal/products"): True,
+    ("PUT", "/partner-portal/products/{product_id}"): True,
+    ("DELETE", "/partner-portal/products/{product_id}"): True,
+    ("POST", "/partner-portal/products/{product_id}/images/presign"): True,
+    ("POST", "/partner-portal/products/{product_id}/images"): True,
+    ("GET", "/partner-portal/orders"): True,
+    ("GET", "/partner-portal/orders/{order_id}"): True,
+    ("PUT", "/partner-portal/orders/{order_id}/status"): True,
+    ("GET", "/partner-portal/summary"): True,
+}
+ALLOWED = {
+    "aliado_comercial": {**COMMON, **SHOP},
+    "aliado_salud": dict(COMMON),
 }
 
 
@@ -75,11 +93,22 @@ def reachable(role):
 
 @pytest.mark.parametrize("role", sorted(PARTNER_ROLES))
 def test_partner_roles_reach_only_the_allowlist(role):
-    got = reachable(role)
-    assert got == ALLOWED, (
-        f"{role} reaches routes outside the allowlist: {sorted(set(got) - set(ALLOWED))}; "
-        f"missing: {sorted(set(ALLOWED) - set(got))}"
+    got, allowed = reachable(role), ALLOWED[role]
+    assert got == allowed, (
+        f"{role} reaches routes outside the allowlist: {sorted(set(got) - set(allowed))}; "
+        f"missing: {sorted(set(allowed) - set(got))}"
     )
+
+
+def test_every_partner_role_has_an_allowlist():
+    assert set(ALLOWED) == set(PARTNER_ROLES)
+
+
+@pytest.mark.parametrize("role", ["coach", "user", "admin"])
+def test_club_members_order_from_partners_and_only_admins_see_all_orders(role):
+    got = reachable(role)
+    assert ("POST", "/partner-shop/orders") in got and ("GET", "/partner-shop/products") in got
+    assert (("GET", "/partner-shop/admin/orders") in got) == (role == "admin")
 
 
 @pytest.mark.parametrize("role", ["admin", "coach", "user", "team_owner"])

@@ -164,3 +164,8 @@ def partner_link_table():
 def partner_user_table():
     """One row per partner user (id = Cognito sub): the partner that user belongs to."""
     return dynamodb.Table(os.getenv("PARTNER_USER_TABLE_NAME"))
+
+
+def partner_order_table():
+    """Order requests to partners ("aliados"): one row per order; `account_id` is the buyer's club."""
+    return dynamodb.Table(os.getenv("PARTNER_ORDER_TABLE_NAME"))

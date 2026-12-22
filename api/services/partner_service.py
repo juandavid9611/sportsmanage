@@ -262,6 +262,39 @@ class PartnerService:
             self._invitations.revoke(invitation_id)
         return self.get_for_account(account_id, partner_id)
 
+    # ---- for other modules (shop, health) ------------------------------------------------------------------------
+
+    def get_partner(self, partner_id: str) -> Optional[dict]:
+        return self._partners.get(partner_id)
+
+    def active_partners(self, account_id: str, partner_type: Optional[str] = None) -> list[dict]:
+        """Partners with an ACTIVE link to this club (raw rows), optionally of one type."""
+        out = []
+        for link in self._links.list_by_account(account_id):
+            if link.get("status") != LINK_ACTIVE:
+                continue
+            partner = self._partners.get(link["partner_id"])
+            if partner and (partner_type is None or partner.get("type") == partner_type):
+                out.append(partner)
+        return sorted(out, key=lambda p: p.get("name", "").lower())
+
+    def active_partner(self, account_id: str, partner_id: str, partner_type: Optional[str] = None) -> Optional[dict]:
+        link = self._links.get(link_id(partner_id, account_id))
+        if not link or link.get("status") != LINK_ACTIVE:
+            return None
+        partner = self._partners.get(partner_id)
+        if not partner or (partner_type is not None and partner.get("type") != partner_type):
+            return None
+        return partner
+
+    def active_user_emails(self, account_id: str, partner_id: str) -> list[str]:
+        """Emails of the partner's users who can enter this club (to notify them)."""
+        emails = {r["id"]: r.get("email") for r in self._partner_users.list_by_partner(partner_id)}
+        return sorted({
+            emails[m["user_id"]] for m in self._partner_memberships(account_id, partner_id)
+            if (m.get("status") or "active") == "active" and emails.get(m["user_id"])
+        })
+
     # ---- the partner's own view -------------------------------------------------------------------------------------
 
     def resolve_partner_user(self, user_id: str, account_id: str) -> tuple[dict, dict]:

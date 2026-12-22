@@ -25,3 +25,4 @@ def me(
     svc: PartnerService = Depends(_service),
 ):
     return run(lambda: svc.portal_me(claims.get("sub", ""), account_id))
+
