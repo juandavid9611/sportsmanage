@@ -9,7 +9,8 @@ those charges. The endpoint is fixed; this script repairs rows created before th
 
 A row is repaired when `payment_request_to.name` is empty or equals its email, `user_id` and the payer id agree,
 and the user exists with a name that is not their email. Only `payment_request_to.name` is written, and only if
-the payer id and name are still the ones just read (an admin edit made after the scan is kept).
+the payer id and name are still the ones just read (an admin edit made after the scan is kept). A name stored as
+DynamoDB NULL counts as missing (boto3 reads it as None) and is repaired too.
 
 The output has charge ids and counts only: no names or emails.
 
@@ -19,7 +20,8 @@ Usage:
     python migrations/backfill_charge_payer_name.py --account-id X --execute --confirm  # write, one account
     python migrations/backfill_charge_payer_name.py --all-accounts                      # dry run, every account
 Writing needs both --execute and --confirm (the owner reviewed the dry run), and a scope: --account-id or
---all-accounts. Exit code: 0 ok, 1 some writes failed, 2 refused (bad arguments or mixed dev/prod tables).
+--all-accounts; a blank --account-id (e.g. an unset "$ACC") is refused, never read as every account.
+Exit code: 0 ok, 1 some writes failed, 2 refused (bad arguments or mixed dev/prod tables).
 """
 
 import os
@@ -97,12 +99,15 @@ def plan(charges: list[dict], get_user) -> tuple[list[tuple[str, str, str, str]]
 
 
 def write_name(table, pr_id: str, payer_id: str, old_name, new_name: str) -> bool:
-    """SET payment_request_to.name. False if the row is gone or its payer changed since the scan."""
+    """SET payment_request_to.name. False if the row is gone or its payer changed since the scan.
+
+    `old_name` None means the name was missing OR stored as NULL (boto3 reads both as None): both are accepted."""
     names = {"#p": "payment_request_to", "#n": "name", "#i": "id"}
     values = {":new": new_name, ":pid": payer_id}
     condition = "attribute_exists(id) AND #p.#i = :pid"
     if old_name is None:
-        condition += " AND attribute_not_exists(#p.#n)"
+        condition += " AND (attribute_not_exists(#p.#n) OR attribute_type(#p.#n, :null_t))"
+        values[":null_t"] = "NULL"
     else:
         condition += " AND #p.#n = :old"
         values[":old"] = old_name
@@ -126,7 +131,10 @@ def build_user_getter():
 
 
 def run(account_id: str | None, execute: bool) -> int:
-    """Dry run unless `execute`. `account_id` None means every account. Returns the exit code."""
+    """Dry run unless `execute`. `account_id` None means every account; a blank one is refused. Returns the exit code."""
+    if account_id is not None and not account_id.strip():
+        print("REFUSED: blank --account-id. Pass an account id, or --all-accounts for every account.")
+        return 2
     names = table_names()
     for name in names:
         print(f"table: {name}")
@@ -135,9 +143,10 @@ def run(account_id: str | None, execute: bool) -> int:
         return 2
 
     pr_table = payment_request_table()
-    kwargs = {"FilterExpression": Attr("account_id").eq(account_id)} if account_id else {}
+    kwargs = {"FilterExpression": Attr("account_id").eq(account_id)} if account_id is not None else {}
     charges = _scan_all(pr_table, **kwargs)
-    print(f"scope: {'account ' + account_id if account_id else 'ALL accounts'} | scanned {len(charges)} charge(s)")
+    scope = "ALL accounts" if account_id is None else f"account {account_id}"
+    print(f"scope: {scope} | scanned {len(charges)} charge(s)")
 
     to_update, skipped = plan(charges, build_user_getter())
     print(f"{len(to_update)} to update, {len(skipped)} skipped")
@@ -173,7 +182,11 @@ def parse_args(argv=None):
     parser.add_argument("--execute", action="store_true", help="Write (default: dry run)")
     parser.add_argument("--confirm", action="store_true",
                         help="Required with --execute: the owner reviewed the dry run of this same scope")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.account_id is not None and not args.account_id.strip():
+        # An unset "$ACC" must never turn into every account (that needs the explicit --all-accounts).
+        parser.error("--account-id cannot be blank; use --all-accounts for every account")
+    return args
 
 
 def main(argv=None) -> int:

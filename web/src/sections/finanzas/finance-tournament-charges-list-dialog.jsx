@@ -40,8 +40,10 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
   const { t } = useTranslation();
   const { categoryNameOf } = useClubFinance();
   const { charges, chargesLoading, chargesError } = useGetFinanceTournamentCharges(tournament.id);
-  // Mismos usuarios que "Generar cobros" (misma clave SWR): el nombre actual de cada jugador.
-  const { users } = useGetUsers(null, false, true);
+  // Mismos usuarios que "Generar cobros" (misma clave SWR): el nombre actual de cada jugador. Se
+  // espera a que carguen para no mostrar un instante el correo guardado y luego reordenar; si fallan,
+  // se pinta con el nombre guardado en el cobro.
+  const { users, usersLoading } = useGetUsers(null, false, true);
   const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
 
   const rows = charges
@@ -55,7 +57,7 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
           interpolation: { escapeValue: false },
         })}</DialogTitle>
       <DialogContent sx={{ px: { xs: 1, sm: 3 } }}>
-        {chargesLoading ? (
+        {chargesLoading || usersLoading ? (
           <LinearProgress sx={{ my: 4 }} />
         ) : chargesError ? (
           <Typography sx={{ py: 4, textAlign: 'center', color: 'error.main' }}>

@@ -162,3 +162,23 @@ def test_execute_needs_confirm_and_a_scope(script):
         script.main(["--execute", "--confirm"])  # no --account-id / --all-accounts
     assert script.main(["--account-id", ACC, "--execute", "--confirm"]) == 0
     assert payer_name("a") == "Santiago Hincapie"
+
+
+def test_a_blank_account_id_is_refused_and_never_means_every_account(script, capsys):
+    """An unset "$ACC" gives `--account-id ""`: it must not write anything, in any account."""
+    put_charge("a")
+    put_charge("x", account="other")
+    for blank in ("", "   "):
+        with pytest.raises(SystemExit) as exc:
+            script.main(["--account-id", blank, "--execute", "--confirm"])
+        assert exc.value.code == 2
+        assert script.run(blank, execute=True) == 2  # run() refuses it too, before any scan
+    assert payer_name("a") == "santi@example.com" and payer_name("x") == "santi@example.com"
+    assert "ALL accounts" not in capsys.readouterr().out
+
+
+def test_a_name_stored_as_null_is_repaired(script, capsys):
+    put_charge("a", name=None)  # boto3 stores None as a DynamoDB NULL
+    assert script.run(ACC, execute=True) == 0
+    assert payer_name("a") == "Santiago Hincapie"
+    assert "updated 1, kept (changed since the scan) 0, failed 0" in capsys.readouterr().out
