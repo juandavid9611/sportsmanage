@@ -26,6 +26,7 @@ import { useRouter } from 'src/routes/hooks';
 import { fCurrency } from 'src/utils/format-number';
 import { today, fIsAfter, fDateTime } from 'src/utils/format-time';
 import { uploadAll, uploadGate, describeUploadFailure } from 'src/utils/upload-errors';
+import { compressReceiptImage, MAX_RECEIPT_INPUT_BYTES } from 'src/utils/image-compress';
 import { contentTypeFor, RECEIPT_ACCEPT, assertReceiptFile } from 'src/utils/upload-content-type';
 
 import { useGetUsers } from 'src/actions/user';
@@ -240,14 +241,19 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         // La API rechaza (409) nombres de archivo ya usados en el cobro, así
         // que cada comprobante sube con un prefijo de fecha y hora.
         const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-        const files = values.images.map((file) => {
-          // HEIC/HEIF no se aceptan en comprobantes (la vista previa no los soporta).
-          assertReceiptFile(file);
-          // En iPhone file.type puede venir vacío: el tipo se deduce de la extensión
-          // ANTES de pedir las URLs y es el mismo que usa uploadFileToS3 en el PUT.
-          // Una extensión desconocida se rechaza aquí con un mensaje claro.
-          return new File([file], `${stamp}-${file.name}`, { type: contentTypeFor(file) });
-        });
+        const files = await Promise.all(
+          values.images.map(async (original) => {
+            // HEIC/HEIF no se aceptan en comprobantes (la vista previa no los soporta).
+            assertReceiptFile(original);
+            // Las capturas y fotos pesadas se reducen aquí, para que la persona no
+            // tenga que hacerlo a mano. Los archivos livianos pasan sin cambios.
+            const file = await compressReceiptImage(original);
+            // En iPhone file.type puede venir vacío: el tipo se deduce de la extensión
+            // ANTES de pedir las URLs y es el mismo que usa uploadFileToS3 en el PUT.
+            // Una extensión desconocida se rechaza aquí con un mensaje claro.
+            return new File([file], `${stamp}-${file.name}`, { type: contentTypeFor(file) });
+          })
+        );
 
         // Step 2: Request pre-signed URLs for each file from the backend
         const response = await generatePresignedUrls(values.id, files, selectedWorkspace?.id);
@@ -620,7 +626,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                     thumbnail
                     name="images"
                     accept={RECEIPT_ACCEPT}
-                    maxSize={3145728}
+                    maxSize={MAX_RECEIPT_INPUT_BYTES}
                     disabled={uploading}
                     onRemove={handleRemoveFile}
                     onRemoveAll={handleRemoveAllFiles}
