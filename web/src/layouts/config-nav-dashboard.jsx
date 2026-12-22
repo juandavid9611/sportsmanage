@@ -59,9 +59,7 @@ const NEW_TAG_SX = {
 
 export function getNavData(t, language) {
   return [
-    /**
-     * Overview
-     */
+    // Inicio queda fijo arriba, fuera de los pilares: es la puerta de entrada.
     {
       subheader: 'SportsManage 9.0.1',
       items: [
@@ -71,6 +69,14 @@ export function getNavData(t, language) {
           icon: ICONS.dashboard,
           roles: ['admin', 'user'],
         },
+      ],
+    },
+    /**
+     * Pilar 1: Área deportiva
+     */
+    {
+      subheader: t('nav_area_sports'),
+      items: [
         {
           title: t('calendar'),
           path: paths.dashboard.calendar,
@@ -79,29 +85,52 @@ export function getNavData(t, language) {
           clubOnly: true,
         },
         {
-          title: t('payments'),
-          path: paths.dashboard.user.invoice.invoiceList,
-          icon: ICONS.invoice,
-          roles: ['admin', 'user'],
-        },
-        {
-          title: t('player_card_nav'),
-          path: paths.dashboard.playerCard,
-          icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
+          title: t('nav_votes'),
+          path: paths.dashboard.votaciones.root,
+          icon: ICONS.votaciones,
           roles: ['admin', 'user'],
           clubOnly: true,
-        },
-        {
-          title: t('nav_documents'),
-          path: paths.dashboard.fileManager,
-          icon: ICONS.folder,
-          roles: ['admin', 'user'],
         },
         {
           title: t('nav_matches'),
           path: paths.dashboard.events.root,
           icon: ICONS.event,
           roles: ['admin', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('nav_competition'),
+          path: paths.dashboard.clubTournaments,
+          icon: ICONS.event,
+          roles: ['admin', 'coach', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('tournaments'),
+          path: paths.dashboard.tournament.root,
+          icon: ICONS.event,
+          roles: ['admin', 'user'],
+          tournamentOnly: true,
+        },
+        {
+          title: t('nav_trainings'),
+          path: paths.dashboard.attendance.root,
+          icon: <Iconify icon="solar:running-round-bold" />,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('label_training_sessions'),
+          path: paths.dashboard.trainingSessions.root,
+          icon: <Iconify icon="solar:football-bold-duotone" />,
+          roles: ['admin', 'coach', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('career_nav'),
+          path: paths.dashboard.career.root,
+          icon: <Iconify icon="solar:cup-star-bold-duotone" />,
+          roles: ['admin', 'coach', 'user'],
           clubOnly: true,
         },
         {
@@ -119,86 +148,14 @@ export function getNavData(t, language) {
             },
           ],
         },
-        {
-          title: t('shop'),
-          path: paths.dashboard.shop.root,
-          icon: ICONS.product,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-          info: isShopNew() ? (
-            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
-              {t('new')}
-            </Label>
-          ) : undefined,
-        },
-        {
-          title: t('label_club_tournaments'),
-          path: paths.dashboard.clubTournaments,
-          icon: ICONS.event,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('career_nav'),
-          path: paths.dashboard.career.root,
-          icon: <Iconify icon="solar:cup-star-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('tournaments'),
-          path: paths.dashboard.tournament.root,
-          icon: ICONS.event,
-          roles: ['admin', 'user'],
-          tournamentOnly: true,
-        },
-        {
-          title: t('nav_getting_started_guide'),
-          path: paths.dashboard.guide,
-          icon: ICONS.blank,
-          roles: ['admin', 'user'],
-        },
-        {
-          title: t('nav_trainings'),
-          path: paths.dashboard.attendance.root,
-          icon: <Iconify icon="solar:running-round-bold" />,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('label_training_sessions'),
-          path: paths.dashboard.trainingSessions.root,
-          icon: <Iconify icon="solar:football-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
-          title: t('nav_votes'),
-          path: paths.dashboard.votaciones.root,
-          icon: ICONS.votaciones,
-          roles: ['admin', 'user'],
-          clubOnly: true,
-        },
       ],
     },
     /**
-     * Management
+     * Pilar 2: Área administrativa
      */
     {
-      subheader: t('nav_administration'),
+      subheader: t('nav_area_admin'),
       items: [
-        {
-          title: t('users'),
-          path: paths.dashboard.admin.user.list,
-          icon: ICONS.user,
-          roles: ['admin'],
-        },
-        {
-          title: t('nav_total_payments'),
-          path: paths.dashboard.admin.invoice.root,
-          icon: ICONS.invoice,
-          roles: ['admin'],
-        },
         {
           title: t('nav_products'),
           path: paths.dashboard.product.root,
@@ -212,6 +169,32 @@ export function getNavData(t, language) {
           icon: ICONS.order,
           roles: ['admin'],
           clubOnly: true,
+        },
+        {
+          title: t('users'),
+          path: paths.dashboard.admin.user.list,
+          icon: ICONS.user,
+          roles: ['admin'],
+        },
+      ],
+    },
+    /**
+     * Pilar 3: Área financiera
+     */
+    {
+      subheader: t('nav_area_finance'),
+      items: [
+        {
+          title: t('payments'),
+          path: paths.dashboard.user.invoice.invoiceList,
+          icon: ICONS.invoice,
+          roles: ['admin', 'user'],
+        },
+        {
+          title: t('nav_total_payments'),
+          path: paths.dashboard.admin.invoice.root,
+          icon: ICONS.invoice,
+          roles: ['admin'],
         },
         {
           title: t('label_finanzas'),
@@ -229,6 +212,45 @@ export function getNavData(t, language) {
             { title: t('label_movements'), path: paths.dashboard.finanzas.movements },
             { title: t('label_finanzas_summary'), path: paths.dashboard.finanzas.summary },
           ],
+        },
+      ],
+    },
+    /**
+     * El resto
+     */
+    {
+      subheader: t('nav_area_other'),
+      items: [
+        {
+          title: t('player_card_nav'),
+          path: paths.dashboard.playerCard,
+          icon: <Iconify icon="solar:card-2-bold-duotone" width={24} />,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+        },
+        {
+          title: t('shop'),
+          path: paths.dashboard.shop.root,
+          icon: ICONS.product,
+          roles: ['admin', 'user'],
+          clubOnly: true,
+          info: isShopNew() ? (
+            <Label color="warning" variant="filled" sx={NEW_TAG_SX}>
+              {t('new')}
+            </Label>
+          ) : undefined,
+        },
+        {
+          title: t('nav_documents'),
+          path: paths.dashboard.fileManager,
+          icon: ICONS.folder,
+          roles: ['admin', 'user'],
+        },
+        {
+          title: t('nav_getting_started_guide'),
+          path: paths.dashboard.guide,
+          icon: ICONS.blank,
+          roles: ['admin', 'user'],
         },
       ],
     },
