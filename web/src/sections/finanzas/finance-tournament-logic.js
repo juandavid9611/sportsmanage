@@ -11,6 +11,9 @@
 // x jugadores si es "por jugador"; utilidad = ingreso - costos; precio de equilibrio = costos /
 // jugadores redondeado hacia arriba. Se calcula en centavos para no arrastrar errores de float.
 
+// eslint-disable-next-line import/extensions
+import { nameKey, PLAYER_CHARGES } from './budget-logic.js';
+
 export const MAX_TOURNAMENT_LINES = 50;
 
 // Los validadores y etiquetas de este archivo no traducen: devuelven CLAVES de i18n (string) o
@@ -117,13 +120,6 @@ export function statusPayload(tournament, status) {
   return { revision: tournament?.revision ?? 0, status };
 }
 
-// ¿El borrador difiere de lo guardado? (aviso "cambios sin guardar" y bloquear acciones)
-export function isDraftDirty(draft, tournament) {
-  const saved = draftToPayload(tournamentToDraft(tournament));
-  const current = draftToPayload(draft);
-  return JSON.stringify({ ...saved, revision: 0 }) !== JSON.stringify({ ...current, revision: 0 });
-}
-
 // Problemas de los datos del torneo (mismas reglas que la API): clave de i18n, o null.
 export function tournamentFormError({ name, startDate, endDate, expectedPlayers, pricePerPlayer }) {
   if (!(name || '').trim()) return 'label_finance_tournament_err_name';
@@ -144,8 +140,18 @@ export function tournamentFormError({ name, startDate, endDate, expectedPlayers,
 // como una línea fija del torneo; los "otros" usan su descripción como nombre de la línea.
 
 export const QUICK_COST_LINES = [
-  { key: 'tournamentCost', name: 'Inscripción del torneo', category: 'Torneos', errorKey: 'label_finance_tournament_err_quick_tournament_cost' },
-  { key: 'coachCost', name: 'DT', category: 'Entrenador', errorKey: 'label_finance_tournament_err_quick_coach_cost' },
+  {
+    key: 'tournamentCost',
+    name: 'Inscripción del torneo',
+    category: 'Torneos',
+    errorKey: 'label_finance_tournament_err_quick_tournament_cost',
+  },
+  {
+    key: 'coachCost',
+    name: 'DT',
+    category: 'Entrenador',
+    errorKey: 'label_finance_tournament_err_quick_coach_cost',
+  },
 ];
 export const OTHER_COST_CATEGORY = 'Otros';
 
@@ -220,7 +226,11 @@ export function quickBudgetError(form) {
   const unnamed = others.findIndex(
     (row) => Number(row.amount) > 0 && !(row.description || '').trim()
   );
-  if (unnamed !== -1) return { key: 'label_finance_tournament_err_other_description', values: { index: unnamed + 1 } };
+  if (unnamed !== -1)
+    return {
+      key: 'label_finance_tournament_err_other_description',
+      values: { index: unnamed + 1 },
+    };
   if (quickBudgetLines(form).length > MAX_TOURNAMENT_LINES)
     return { key: 'label_finance_tournament_err_max_lines', values: { max: MAX_TOURNAMENT_LINES } };
   return null;
@@ -241,6 +251,109 @@ export function newTournamentPayload(form) {
 }
 
 // ----------------------------------------------------------------------
+// El borrador visto como un presupuesto (mismas piezas que el del club): un ingreso, "jugadores × precio", y cada
+// costo como un concepto. Un costo por jugador tiene como cantidad los jugadores esperados.
+
+export const PLAYERS_ITEM_ID = 'players';
+export const UNASSIGNED_COST = 'unassigned';
+
+export function draftToBudget(draft, playersName) {
+  const players = Number(draft.expectedPlayers) || 0;
+  const items = [
+    { id: PLAYERS_ITEM_ID, kind: 'income', category: PLAYER_CHARGES, name: playersName },
+    ...draft.lines.map(({ id, name, category }) => ({ id, name, category })),
+  ];
+  const plan = {
+    [PLAYERS_ITEM_ID]: { quantity: players, unit_cost: Number(draft.pricePerPlayer) || 0 },
+  };
+  draft.lines.forEach((line) => {
+    plan[line.id] = { quantity: line.per_player ? players : 1, unit_cost: line.amount };
+  });
+  return { items, plan };
+}
+
+// Precio por jugador para no perder, redondeado hacia arriba a miles: nadie cobra 147.273.
+export function priceToBreakEven(draft) {
+  const { breakEvenPrice } = computeExpected({
+    pricePerPlayer: draft.pricePerPlayer,
+    lines: draft.lines,
+    players: draft.expectedPlayers,
+  });
+  if (!breakEvenPrice || breakEvenPrice < 10000) return breakEvenPrice || 0;
+  return Math.ceil(breakEvenPrice / 1000) * 1000;
+}
+
+// Lo real del resumen de la API, como movimientos. Lo gastado sin costo asignado queda en su propio grupo.
+export function summaryMovements(summary) {
+  const spent = (summary?.expected?.lines || []).map((line) => ({
+    itemId: line.id,
+    category: line.category,
+    amount: Number(line.spent) || 0,
+  }));
+  const loose = Number(summary?.real?.unassigned_spent) || 0;
+  const collected = Number(summary?.real?.collected) || 0;
+  return {
+    expense: [...spent, { itemId: null, category: UNASSIGNED_COST, amount: loose }].filter(
+      (row) => row.amount > 0
+    ),
+    income: [{ itemId: PLAYERS_ITEM_ID, category: PLAYER_CHARGES, amount: collected }].filter(
+      (row) => row.amount > 0
+    ),
+  };
+}
+
+// Pasar un costo de fijo a por jugador (o al revés) sin cambiar su total.
+export function togglePerPlayer(line, perPlayer, players) {
+  if (line.per_player === perPlayer) return line;
+  const count = Number(players) || 0;
+  if (!count) return { ...line, per_player: perPlayer };
+  const amount = perPlayer ? line.amount / count : line.amount * count;
+  return { ...line, per_player: perPlayer, amount: Math.max(1, Math.round(amount)) };
+}
+
+// Costos de otros torneos que este no tiene en la categoría, para escribir menos. El más reciente manda.
+export function costSuggestions(tournaments, draft, tournamentId, category) {
+  const seen = new Set(draft.lines.map((line) => nameKey(line.name)));
+  const out = [];
+  (tournaments || [])
+    .filter((row) => row.id !== tournamentId)
+    .forEach((row) =>
+      (row.lines || []).forEach((line) => {
+        const key = nameKey(line.name);
+        if (line.category !== category || seen.has(key)) return;
+        seen.add(key);
+        out.push({
+          name: line.name,
+          unit_cost: Number(line.amount) || 0,
+          per_player: !!line.per_player,
+          hint: row.name,
+        });
+      })
+    );
+  return out;
+}
+
+export function copyLines(lines) {
+  return (lines || []).map((line) => ({
+    id: newLocalLineId(),
+    name: line.name,
+    category: line.category,
+    amount: Number(line.amount) || 0,
+    per_player: !!line.per_player,
+    notes: line.notes || '',
+  }));
+}
+
+// Tras guardar, los costos nuevos reciben el id de la API (llegan en el mismo orden en que se enviaron).
+export function adoptLineIds(draft, sent, saved) {
+  const ids = {};
+  sent.lines.forEach((line, index) => {
+    if (isLocalLineId(line.id) && saved.lines?.[index]) ids[line.id] = saved.lines[index].id;
+  });
+  return { ...draft, lines: draft.lines.map((line) => ({ ...line, id: ids[line.id] || line.id })) };
+}
+
+// ----------------------------------------------------------------------
 // Líneas de costo
 
 let localSeq = 0;
@@ -256,9 +369,11 @@ export function isLocalLineId(id) {
 // Validación de una línea antes de agregarla al borrador (mismas reglas que la API): clave de i18n, o null.
 export function lineError(line, categories) {
   if (!(line?.name || '').trim()) return 'label_finance_tournament_err_line_name';
-  if (categories && !categories.includes(line.category)) return 'label_finance_tournament_err_line_category';
+  if (categories && !categories.includes(line.category))
+    return 'label_finance_tournament_err_line_category';
   if (!(Number(line.amount) > 0)) return 'label_finance_tournament_err_amount';
-  if (!/^\d+(\.\d{1,2})?$/.test(String(line.amount))) return 'label_finance_tournament_err_decimals';
+  if (!/^\d+(\.\d{1,2})?$/.test(String(line.amount)))
+    return 'label_finance_tournament_err_decimals';
   return null;
 }
 
@@ -423,7 +538,8 @@ export function chargesFormError({
 }) {
   if (!(userIds && [...userIds].length)) return 'label_finance_tournament_err_charges_players';
   if (!workspaceId) return 'label_finance_tournament_err_charges_category';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate || '')) return 'label_finance_tournament_err_charges_due_date';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate || ''))
+    return 'label_finance_tournament_err_charges_due_date';
   if (allowInstallments && !(Number(maxInstallments) >= 2))
     return 'label_finance_tournament_err_charges_installments';
   return null;
@@ -434,7 +550,10 @@ const CHARGE_STATUS = {
   partial: { labelKey: 'label_finance_tournament_charge_partial', color: 'info' },
   pending: { labelKey: 'label_finance_tournament_charge_pending', color: 'warning' },
   overdue: { labelKey: 'label_finance_tournament_charge_overdue', color: 'error' },
-  approval_pending: { labelKey: 'label_finance_tournament_charge_approval_pending', color: 'secondary' },
+  approval_pending: {
+    labelKey: 'label_finance_tournament_charge_approval_pending',
+    color: 'secondary',
+  },
   canceled: { labelKey: 'label_finance_tournament_charge_canceled', color: 'default' },
 };
 

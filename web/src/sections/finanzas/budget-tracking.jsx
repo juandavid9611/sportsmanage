@@ -12,22 +12,20 @@ import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 
-import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
 
 import { Iconify } from 'src/components/iconify';
 
-import { INCOME_CATEGORIES } from './income-logic';
-import { blockOf, PLAYER_CHARGES } from './budget-logic';
+import { blockOf } from './budget-logic';
 import { BudgetCategoryCard } from './budget-category-card';
 import { BLOCK_COLORS, categoryLabel } from './budget-labels';
-import { chargesLink, incomesLink, expensesLink } from './finance-summary-params';
 
 // ----------------------------------------------------------------------
-// "¿Cómo vamos?": lo planeado contra lo que de verdad entró y salió. Todo movimiento del mes cuenta en su
-// categoría, esté o no ligado a un concepto.
+// "¿Cómo vamos?": lo planeado contra lo que de verdad entró y salió, en el mes del club o en un torneo. Todo
+// movimiento cuenta en su categoría, esté o no ligado a un concepto.
+// detailOf(side, category) -> { href } | { onClick } | null; registerHref(conceptId) -> enlace a "Nuevo egreso".
 
 function StatCard({ icon, color, label, value, valueColor, caption, progress, over }) {
   return (
@@ -56,7 +54,17 @@ function StatCard({ icon, color, label, value, valueColor, caption, progress, ov
   );
 }
 
-export function BudgetTracking({ expense, income, expectedIncome, range, categoryId, onPlan }) {
+export function BudgetTracking({
+  expense,
+  income,
+  expectedIncome,
+  resultLabel,
+  incomeNote,
+  aside,
+  detailOf,
+  registerHref,
+  onPlan,
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState({});
   const toggle = (key) => () => setOpen((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -66,20 +74,11 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
   const over = expense.categories.filter((row) => row.planned > 0 && row.over);
   const unplanned = expense.categories.filter((row) => !row.planned);
 
-  const detailLink = (side, category) => {
-    const filters = { ...range, categoryId };
-    if (side === 'expense') return expensesLink({ ...filters, tipo: category });
-    if (category === PLAYER_CHARGES) return chargesLink(filters);
-    return incomesLink({
-      ...filters,
-      tipo: INCOME_CATEGORIES.includes(category) ? category : undefined,
-    });
-  };
-
   const renderCategory = (side, row) => {
     const key = `${side}|${row.category}`;
     const isExpense = side === 'expense';
     const alert = isExpense && row.over;
+    const detail = detailOf(side, row.category);
     let caption = t('label_budget_unplanned');
     if (row.planned > 0) {
       if (isExpense) {
@@ -157,7 +156,7 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
                   <IconButton
                     size="small"
                     component={RouterLink}
-                    href={`${paths.dashboard.finanzas.new}?budget_item_id=${concept.item.id}`}
+                    href={registerHref(concept.item.id)}
                     aria-label={`${t('label_budget_register_expense')}: ${concept.item.name}`}
                   >
                     <Iconify icon="solar:bill-list-bold" />
@@ -175,15 +174,17 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
             </Stack>
           )}
         </Stack>
-        <Button
-          size="small"
-          component={RouterLink}
-          href={detailLink(side, row.category)}
-          endIcon={<Iconify icon="eva:arrow-ios-forward-fill" />}
-          sx={{ mt: 1 }}
-        >
-          {t(isExpense ? 'label_budget_view_expenses' : 'label_view_detail')}
-        </Button>
+        {detail && (
+          <Button
+            size="small"
+            {...(detail.href && { component: RouterLink })}
+            {...detail}
+            endIcon={<Iconify icon="eva:arrow-ios-forward-fill" />}
+            sx={{ mt: 1 }}
+          >
+            {t(isExpense ? 'label_budget_view_expenses' : 'label_view_detail')}
+          </Button>
+        )}
       </BudgetCategoryCard>
     );
   };
@@ -218,7 +219,7 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
         <StatCard
           icon="solar:scale-bold-duotone"
           color="info.main"
-          label={t('label_budget_result')}
+          label={resultLabel}
           value={fCurrency(real)}
           valueColor={real < 0 ? 'error.main' : 'success.main'}
           caption={t('label_budget_result_expected', { amount: fCurrency(expected) })}
@@ -259,6 +260,11 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
           <Typography variant="h6" sx={{ mb: 1.5 }}>
             {t(side === 'expense' ? 'label_budget_out' : 'label_budget_in')}
           </Typography>
+          {side === 'income' && incomeNote && (
+            <Typography variant="body2" sx={{ mt: -1, mb: 1.5, color: 'text.secondary' }}>
+              {incomeNote}
+            </Typography>
+          )}
           {tracked.categories.length ? (
             <Stack spacing={1.5}>
               {tracked.categories.map((row) => renderCategory(side, row))}
@@ -270,6 +276,8 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
           )}
         </Box>
       ))}
+
+      {aside}
     </Stack>
   );
 }

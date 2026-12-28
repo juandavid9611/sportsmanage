@@ -17,7 +17,7 @@ import { useGetExpenses } from 'src/actions/expenses';
 import { useGetBudgetItems, useGetBudgetQuantities } from 'src/actions/budgets';
 
 import { filterByCategory } from './club-finance';
-import { trackPlan, rowsToPlan, expenseMovements } from './budget-logic';
+import { clubOnly, trackPlan, rowsToPlan, expenseMovements } from './budget-logic';
 
 // ----------------------------------------------------------------------
 // El presupuesto de un mes dentro del Resumen financiero: cuánto va gastado y el paso a verlo o hacerlo.
@@ -29,11 +29,11 @@ export function BudgetMonthCard({ month, categoryId, sx }) {
   const { expenses, expensesLoading } = useGetExpenses(true, month);
   if (!budgetQuantitiesLoaded || expensesLoading) return null;
 
-  const items = filterByCategory(budgetItems, categoryId);
+  const items = clubOnly(filterByCategory(budgetItems, categoryId));
   const { totals } = trackPlan({
     items,
     plan: rowsToPlan(budgetQuantities, items),
-    movements: expenseMovements(filterByCategory(expenses, categoryId), []),
+    movements: expenseMovements(clubOnly(filterByCategory(expenses, categoryId))),
   });
   const planned = totals.planned > 0;
   const name = dayjs(`${month}-01`).format('MMMM');

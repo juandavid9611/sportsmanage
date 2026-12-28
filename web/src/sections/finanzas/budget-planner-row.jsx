@@ -10,6 +10,8 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import InputAdornment from '@mui/material/InputAdornment';
 
+import { RouterLink } from 'src/routes/components';
+
 import { fCurrency } from 'src/utils/format-number';
 
 import { Label } from 'src/components/label';
@@ -22,7 +24,7 @@ import { lineAmount, roundMoney } from './budget-logic';
 // ----------------------------------------------------------------------
 
 // Mientras se escribe el campo puede quedar vacío; solo se avisa con un número válido.
-function AmountField({ value, onCommit, ...other }) {
+function AmountField({ value, onCommit, allowZero, ...other }) {
   const [text, setText] = useState(null);
   return (
     <NumberField
@@ -30,7 +32,7 @@ function AmountField({ value, onCommit, ...other }) {
       value={text ?? value}
       onChange={(next) => {
         setText(next);
-        if (next > 0) onCommit(next);
+        if (next > 0 || allowZero) onCommit(next);
       }}
       onBlur={() => setText(null)}
       {...other}
@@ -38,27 +40,40 @@ function AmountField({ value, onCommit, ...other }) {
   );
 }
 
-// Un concepto del plan: cantidad × precio = total. `average` = lo que de verdad se movió al mes.
-export function BudgetPlannerRow({
-  item,
+// "Dato de referencia. Usar"
+export function RowHint({ text, onUse }) {
+  const { t } = useTranslation();
+  return (
+    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+      {text}{' '}
+      <Link
+        component="button"
+        type="button"
+        variant="caption"
+        onClick={onUse}
+        sx={{ verticalAlign: 'baseline' }}
+      >
+        {t('label_budget_use')}
+      </Link>
+    </Typography>
+  );
+}
+
+// Una línea de un presupuesto (del club o de un torneo): cantidad × precio = total.
+// `quantityField` reemplaza el contador; `actions` = [{ icon, label, onClick, href, danger }].
+export function PlanRow({
+  name,
+  tag,
+  hint,
   line,
-  average,
-  clubCategory,
+  allowZero,
+  quantityField,
+  actions = [],
   onChange,
-  onEdit,
-  onArchive,
 }) {
   const { t } = useTranslation();
   const menu = usePopover();
-  const amount = lineAmount(line);
-  const suggested = average > 0 ? roundMoney(average / line.quantity) : 0;
-  const differs = suggested > 0 && Math.abs(suggested * line.quantity - amount) > amount * 0.1;
-
   const setQuantity = (quantity) => onChange({ ...line, quantity: Math.min(quantity, 100000) });
-  const act = (action) => () => {
-    menu.onClose();
-    action();
-  };
 
   return (
     <Box
@@ -76,95 +91,139 @@ export function BudgetPlannerRow({
     >
       <Box sx={{ gridArea: 'name', minWidth: 0 }}>
         <Stack direction="row" alignItems="center" spacing={1}>
-          <Typography variant="subtitle2" noWrap>
-            {item.name}
+          <Typography variant="subtitle2" noWrap title={name}>
+            {name}
           </Typography>
-          {clubCategory && <Label>{clubCategory}</Label>}
+          {tag && <Label>{tag}</Label>}
         </Stack>
-        {differs && (
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {t('label_budget_average', {
-              amount: fCurrency(average, { maximumFractionDigits: 0 }),
-            })}{' '}
-            <Link
-              component="button"
-              type="button"
-              variant="caption"
-              onClick={() => onChange({ ...line, unit_cost: suggested })}
-              sx={{ verticalAlign: 'baseline' }}
-            >
-              {t('label_budget_use')}
-            </Link>
-          </Typography>
-        )}
+        {hint}
       </Box>
 
       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ gridArea: 'fields' }}>
-        <IconButton
-          size="small"
-          disabled={line.quantity <= 1}
-          aria-label={t('label_budget_less')}
-          onClick={() => setQuantity(line.quantity - 1)}
-        >
-          <Iconify icon="eva:minus-fill" width={16} />
-        </IconButton>
-        <AmountField
-          value={line.quantity}
-          onCommit={setQuantity}
-          inputProps={{
-            style: { textAlign: 'center', padding: '8px 4px' },
-            'aria-label': `${t('label_budget_quantity')}: ${item.name}`,
-          }}
-          sx={{ width: 48 }}
-        />
-        <IconButton
-          size="small"
-          aria-label={t('label_budget_more')}
-          onClick={() => setQuantity(line.quantity + 1)}
-        >
-          <Iconify icon="mingcute:add-line" width={16} />
-        </IconButton>
-        <Typography variant="body2" sx={{ color: 'text.disabled' }}>
-          ×
-        </Typography>
+        {quantityField || (
+          <>
+            <IconButton
+              size="small"
+              disabled={line.quantity <= (allowZero ? 0 : 1)}
+              aria-label={t('label_budget_less')}
+              onClick={() => setQuantity(line.quantity - 1)}
+            >
+              <Iconify icon="eva:minus-fill" width={16} />
+            </IconButton>
+            <AmountField
+              value={line.quantity}
+              allowZero={allowZero}
+              onCommit={setQuantity}
+              inputProps={{
+                style: { textAlign: 'center', padding: '8px 4px' },
+                'aria-label': `${t('label_budget_quantity')}: ${name}`,
+              }}
+              sx={{ width: 48 }}
+            />
+            <IconButton
+              size="small"
+              aria-label={t('label_budget_more')}
+              onClick={() => setQuantity(line.quantity + 1)}
+            >
+              <Iconify icon="mingcute:add-line" width={16} />
+            </IconButton>
+            <Typography variant="body2" sx={{ color: 'text.disabled' }}>
+              ×
+            </Typography>
+          </>
+        )}
         <AmountField
           value={line.unit_cost}
+          allowZero={allowZero}
           onCommit={(unitCost) => onChange({ ...line, unit_cost: unitCost })}
           InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-          inputProps={{ 'aria-label': `${t('label_budget_price')}: ${item.name}` }}
+          inputProps={{ 'aria-label': `${t('label_budget_price')}: ${name}` }}
           sx={{ ml: 0.5, width: { xs: 'auto', sm: 132 }, flexGrow: { xs: 1, sm: 0 } }}
         />
       </Stack>
 
       <Typography variant="subtitle2" sx={{ gridArea: 'total', textAlign: 'right' }}>
-        {fCurrency(amount)}
+        {fCurrency(lineAmount(line))}
       </Typography>
 
-      <IconButton
-        size="small"
-        sx={{ gridArea: 'menu' }}
-        onClick={menu.onOpen}
-        aria-label={`${t('label_budget_options')}: ${item.name}`}
-      >
-        <Iconify icon="eva:more-vertical-fill" />
-      </IconButton>
+      {actions.length > 0 && (
+        <IconButton
+          size="small"
+          sx={{ gridArea: 'menu' }}
+          onClick={menu.onOpen}
+          aria-label={`${t('label_budget_options')}: ${name}`}
+        >
+          <Iconify icon="eva:more-vertical-fill" />
+        </IconButton>
+      )}
 
       <CustomPopover open={menu.open} anchorEl={menu.anchorEl} onClose={menu.onClose}>
         <MenuList>
-          <MenuItem onClick={act(onEdit)}>
-            <Iconify icon="solar:pen-bold" />
-            {t('label_budget_item_edit')}
-          </MenuItem>
-          <MenuItem onClick={act(() => onChange({ ...line, quantity: 0 }))}>
-            <Iconify icon="solar:calendar-minimalistic-bold" />
-            {t('label_budget_remove_month')}
-          </MenuItem>
-          <MenuItem onClick={act(onArchive)} sx={{ color: 'error.main' }}>
-            <Iconify icon="solar:archive-down-minimlistic-bold" />
-            {t('label_budget_item_deactivate')}
-          </MenuItem>
+          {actions.map((action) => (
+            <MenuItem
+              key={action.label}
+              {...(action.href && { component: RouterLink, href: action.href })}
+              onClick={() => {
+                menu.onClose();
+                action.onClick?.();
+              }}
+              sx={{ color: action.danger ? 'error.main' : undefined }}
+            >
+              <Iconify icon={action.icon} />
+              {action.label}
+            </MenuItem>
+          ))}
         </MenuList>
       </CustomPopover>
     </Box>
+  );
+}
+
+// Concepto del presupuesto del club. `average` = lo que de verdad se movió al mes.
+export function BudgetPlannerRow({
+  item,
+  line,
+  average,
+  clubCategory,
+  onChange,
+  onEdit,
+  onArchive,
+}) {
+  const { t } = useTranslation();
+  const amount = lineAmount(line);
+  const suggested = average > 0 ? roundMoney(average / line.quantity) : 0;
+  const differs = suggested > 0 && Math.abs(suggested * line.quantity - amount) > amount * 0.1;
+
+  return (
+    <PlanRow
+      name={item.name}
+      tag={clubCategory}
+      line={line}
+      onChange={onChange}
+      hint={
+        differs && (
+          <RowHint
+            text={t('label_budget_average', {
+              amount: fCurrency(average, { maximumFractionDigits: 0 }),
+            })}
+            onUse={() => onChange({ ...line, unit_cost: suggested })}
+          />
+        )
+      }
+      actions={[
+        { icon: 'solar:pen-bold', label: t('label_budget_item_edit'), onClick: onEdit },
+        {
+          icon: 'solar:calendar-minimalistic-bold',
+          label: t('label_budget_remove_month'),
+          onClick: () => onChange({ ...line, quantity: 0 }),
+        },
+        {
+          icon: 'solar:archive-down-minimlistic-bold',
+          label: t('label_budget_item_deactivate'),
+          onClick: onArchive,
+          danger: true,
+        },
+      ]}
+    />
   );
 }

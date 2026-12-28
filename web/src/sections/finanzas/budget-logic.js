@@ -2,22 +2,38 @@
 //
 // Modelo: un catálogo de conceptos (category, name, unit_cost, kind = egreso o 'income') y, por mes, una fila
 // por concepto con su cantidad y su precio de ESE mes. Un "plan" es { [itemId]: { quantity, unit_cost } }.
-// Los conceptos se agrupan solos: categoría (Cancha, Torneos...) -> bloque (operación, competencia...).
+// Los conceptos se agrupan solos: categoría (Cancha, Servicios...) -> bloque (operación, administración...).
+//
+// Los torneos van APARTE (Daniel, 2026-12-28): cada uno tiene su presupuesto en Finanzas > Torneos y no entra en
+// el mes a mes del club. Los dos usan estas mismas reglas; `clubOnly` deja lo que sí es del mes.
 
 export const PLAYER_CHARGES = 'Cobros a jugadores';
+export const TOURNAMENTS = 'Torneos';
 
 // Bloques: solo organizan la pantalla, no se guardan. El orden es el de la barra de reparto.
 export const BLOCKS = [
-  { id: 'operation', categories: ['Cancha', 'Entrenador', 'Arbitraje', 'Transporte'] },
-  { id: 'competition', categories: ['Torneos', 'Multas'] },
+  { id: 'operation', categories: ['Cancha', 'Entrenador', 'Arbitraje', 'Transporte', 'Multas'] },
   { id: 'gear', categories: ['Indumentaria'] },
+  { id: 'competition', categories: [TOURNAMENTS] },
   { id: 'admin', categories: ['Servicios', 'Otros'] },
 ];
+export const CLUB_BLOCKS = BLOCKS.filter((block) => block.id !== 'competition');
+// En un torneo la inscripción va primero. (El orden también está validado para que los colores vecinos no se confundan.)
+export const TOURNAMENT_BLOCKS = ['competition', 'gear', 'operation', 'admin'].map((id) =>
+  BLOCKS.find((block) => block.id === id)
+);
 
 export const blockOf = (category) =>
   BLOCKS.find((block) => block.categories.includes(category))?.id || 'admin';
 
 export const isIncome = (item) => item?.kind === 'income';
+
+// ¿Es de un torneo? Lo ligado a uno y lo que se registró en la categoría Torneos sin ligarlo. Sirve para egresos,
+// cobros y conceptos del presupuesto.
+export const isTournamentRow = (row) =>
+  !!(row?.tournament_id || row?.tournamentId) || row?.category === TOURNAMENTS;
+
+export const clubOnly = (rows) => (rows || []).filter((row) => !isTournamentRow(row));
 
 // Mismo nombre aunque cambien mayúsculas, tildes o espacios.
 export const nameKey = (text) =>
@@ -94,16 +110,14 @@ export function planTotals(items, plan) {
 }
 
 // ----------------------------------------------------------------------
-// Movimientos reales, con una sola forma: { itemId, tournament, category, name, amount, quantity, workspaceId }
+// Movimientos reales, con una sola forma: { itemId, category, name, amount, quantity, workspaceId }
 
 // Egresos que cuentan como gasto: los no rechazados.
-export function expenseMovements(expenses, tournaments) {
-  const tournamentName = Object.fromEntries((tournaments || []).map((row) => [row.id, row.name]));
+export function expenseMovements(expenses) {
   return (expenses || [])
     .filter((expense) => expense.status !== 'rechazado')
     .map((expense) => ({
       itemId: expense.budget_item_id || null,
-      tournament: tournamentName[expense.tournament_id] || null,
       category: expense.category || 'Otros',
       name: (expense.subcategory || '').trim(),
       amount: Number(expense.total_amount) || 0,
@@ -128,7 +142,6 @@ export function incomeMovements({ paymentRequests, incomes, amountOf }) {
     .filter((request) => request.status !== 'canceled')
     .map((request) => ({
       itemId: null,
-      tournament: null,
       category: PLAYER_CHARGES,
       name: chargeName(request.category),
       amount: Number(amountOf(request)) || 0,
@@ -139,7 +152,6 @@ export function incomeMovements({ paymentRequests, incomes, amountOf }) {
     .filter((income) => !income.voided)
     .map((income) => ({
       itemId: null,
-      tournament: null,
       category: income.category || 'Otros',
       name: income.category || 'Otros',
       amount: Number(income.amount) || 0,
@@ -149,16 +161,32 @@ export function incomeMovements({ paymentRequests, incomes, amountOf }) {
   return [...charges, ...others].filter((movement) => movement.amount > 0);
 }
 
-// A qué concepto pertenece un movimiento: el que tiene ligado; si no, el del torneo; si no, el de la misma
-// categoría que se llame igual que su subcategoría. null = queda en la categoría, "sin concepto".
+// A qué concepto pertenece un movimiento: el que tiene ligado; si no, el de la misma categoría que se llame igual
+// que su subcategoría. null = queda en la categoría, "sin concepto".
 function finder(items) {
   const byId = new Map(items.map((item) => [item.id, item]));
   const byName = new Map(items.map((item) => [conceptKey(item.category, item.name), item]));
   return (movement) =>
     byId.get(movement.itemId) ||
-    (movement.tournament && byName.get(conceptKey('Torneos', movement.tournament))) ||
     (movement.name && byName.get(conceptKey(movement.category, movement.name))) ||
     null;
+}
+
+// ----------------------------------------------------------------------
+// Lo de torneos que pasó en el mes: se muestra aparte, no suma al presupuesto del club. `unlinked` = egresos de la
+// categoría Torneos que no dicen de cuál torneo son.
+export function tournamentsAside({ expenses, paymentRequests, amountOf }) {
+  const spent = (expenses || []).filter(
+    (row) => row.status !== 'rechazado' && isTournamentRow(row)
+  );
+  const charged = (paymentRequests || []).filter(
+    (row) => row.status !== 'canceled' && isTournamentRow(row)
+  );
+  return {
+    spent: sum(spent, (row) => row.total_amount),
+    received: sum(charged, amountOf),
+    unlinked: spent.filter((row) => !row.tournament_id).length,
+  };
 }
 
 // ----------------------------------------------------------------------
@@ -273,8 +301,8 @@ export function proposeFromHistory({ kind, items, months }) {
   used.forEach((movements, monthIndex) =>
     movements.forEach((movement) => {
       const item = find(movement);
-      const category = item?.category || (movement.tournament ? 'Torneos' : movement.category);
-      const name = item?.name || movement.tournament || movement.name || movement.category;
+      const category = item?.category || movement.category;
+      const name = item?.name || movement.name || movement.category;
       const key = conceptKey(category, name);
       if (!groups.has(key))
         groups.set(key, { key: `${kind}|${key}`, item, category, name, rows: [] });

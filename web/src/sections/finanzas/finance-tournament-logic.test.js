@@ -1,20 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+// eslint-disable-next-line import/extensions
+import { trackPlan, planTotals } from './budget-logic.js';
 /* eslint-disable import/extensions */
 import {
   lineError,
   percentOf,
   chargePaid,
-  removeLine,
   upsertLine,
   profitColor,
   spentByLine,
-  isDraftDirty,
   newOtherCost,
+  adoptLineIds,
   playerOptions,
   isLocalLineId,
   statusPayload,
+  draftToBudget,
   canOfferDelete,
   chargedUserIds,
   chargesPayload,
@@ -26,12 +28,17 @@ import {
   otherCostsTotal,
   removeOtherCost,
   updateOtherCost,
+  UNASSIGNED_COST,
+  costSuggestions,
+  togglePerPlayer,
+  priceToBreakEven,
   chargesFormError,
   selectionSummary,
   toggleAllVisible,
   quickBudgetError,
   quickBudgetLines,
   translateMessage,
+  summaryMovements,
   lineExpectedTotal,
   tournamentToDraft,
   chargeStatusOption,
@@ -123,25 +130,23 @@ test('draft round-trip: existing lines keep their id, new ones go without it; st
   assert.deepEqual(statusPayload(TOURNAMENT, 'cerrado'), { revision: 3, status: 'cerrado' });
 });
 
-test('dirty detection ignores revision and notices data and line changes', () => {
-  const draft = tournamentToDraft(TOURNAMENT);
-  assert.equal(isDraftDirty(draft, TOURNAMENT), false);
-  assert.equal(isDraftDirty({ ...draft, revision: 9 }, TOURNAMENT), false);
-  assert.equal(isDraftDirty({ ...draft, expectedPlayers: 25 }, TOURNAMENT), true);
-  assert.equal(
-    isDraftDirty({ ...draft, lines: removeLine(draft.lines, 'ftl_2') }, TOURNAMENT),
-    true
-  );
-});
-
 test('tournament form validation', () => {
   const ok = { name: 'Copa', expectedPlayers: 30, pricePerPlayer: 200000 };
   assert.equal(tournamentFormError(ok), null);
   assert.equal(tournamentFormError({ ...ok, pricePerPlayer: 0 }), null);
   assert.equal(tournamentFormError({ ...ok, name: '  ' }), 'label_finance_tournament_err_name');
-  assert.equal(tournamentFormError({ ...ok, expectedPlayers: 2.5 }), 'label_finance_tournament_err_players');
-  assert.equal(tournamentFormError({ ...ok, expectedPlayers: -1 }), 'label_finance_tournament_err_players');
-  assert.equal(tournamentFormError({ ...ok, pricePerPlayer: 10.123 }), 'label_finance_tournament_err_price_decimals');
+  assert.equal(
+    tournamentFormError({ ...ok, expectedPlayers: 2.5 }),
+    'label_finance_tournament_err_players'
+  );
+  assert.equal(
+    tournamentFormError({ ...ok, expectedPlayers: -1 }),
+    'label_finance_tournament_err_players'
+  );
+  assert.equal(
+    tournamentFormError({ ...ok, pricePerPlayer: 10.123 }),
+    'label_finance_tournament_err_price_decimals'
+  );
   assert.equal(
     tournamentFormError({ ...ok, startDate: '2026-12-10', endDate: '2026-12-01' }),
     'label_finance_tournament_err_end_before_start'
@@ -208,7 +213,10 @@ test("quick budget (Nuevo torneo): Daniel's costs become fixed lines and give th
   assert.equal(quickBudgetSummary({ ...form, expectedPlayers: 0 }).breakEvenPrice, null);
   assert.equal(newTournamentPayload(form).lines.length, 4);
   assert.equal(quickBudgetError(form), null);
-  assert.equal(quickBudgetError({ ...form, coachCost: -5 }), 'label_finance_tournament_err_quick_coach_cost');
+  assert.equal(
+    quickBudgetError({ ...form, coachCost: -5 }),
+    'label_finance_tournament_err_quick_coach_cost'
+  );
   assert.deepEqual(
     quickBudgetError({ ...form, otherCosts: [{ id: 'x', description: 'Bus', amount: 10.555 }] }),
     { key: 'label_finance_tournament_err_other_amount', values: { index: 1 } }
@@ -240,10 +248,22 @@ test('line validation and list helpers', () => {
   const categories = ['Torneos', 'Entrenador'];
   const line = { name: 'DT', category: 'Entrenador', amount: 1000000 };
   assert.equal(lineError(line, categories), null);
-  assert.equal(lineError({ ...line, name: ' ' }, categories), 'label_finance_tournament_err_line_name');
-  assert.equal(lineError({ ...line, category: 'Comida' }, categories), 'label_finance_tournament_err_line_category');
-  assert.equal(lineError({ ...line, amount: 0 }, categories), 'label_finance_tournament_err_amount');
-  assert.equal(lineError({ ...line, amount: 1.005 }, categories), 'label_finance_tournament_err_decimals');
+  assert.equal(
+    lineError({ ...line, name: ' ' }, categories),
+    'label_finance_tournament_err_line_name'
+  );
+  assert.equal(
+    lineError({ ...line, category: 'Comida' }, categories),
+    'label_finance_tournament_err_line_category'
+  );
+  assert.equal(
+    lineError({ ...line, amount: 0 }, categories),
+    'label_finance_tournament_err_amount'
+  );
+  assert.equal(
+    lineError({ ...line, amount: 1.005 }, categories),
+    'label_finance_tournament_err_decimals'
+  );
   assert.equal(isLocalLineId(newLocalLineId()), true);
   assert.equal(isLocalLineId('ftl_1'), false);
   const edited = upsertLine(DANIEL_LINES, { ...DANIEL_LINES[1], amount: 1200000 });
@@ -266,7 +286,10 @@ test('real side helpers', () => {
   assert.equal(canOfferDelete({ real: { charges_count: 0, expenses_count: 0 } }), true);
   assert.equal(canOfferDelete({ real: { charges_count: 1, expenses_count: 0 } }), false);
   assert.equal(canOfferDelete(undefined), false);
-  assert.equal(tournamentStatusOption('cerrado').labelKey, 'label_finance_tournament_status_closed');
+  assert.equal(
+    tournamentStatusOption('cerrado').labelKey,
+    'label_finance_tournament_status_closed'
+  );
   assert.equal(tournamentStatusOption(undefined).value, 'planeado');
 });
 
@@ -336,9 +359,18 @@ test('charges payload, validation and result counts', () => {
     workspace_id: 'ws1',
   });
   assert.equal(chargesPayload({ ...form, allowInstallments: true }).max_installments, 3);
-  assert.equal(chargesFormError({ ...form, userIds: new Set() }), 'label_finance_tournament_err_charges_players');
-  assert.equal(chargesFormError({ ...form, workspaceId: '' }), 'label_finance_tournament_err_charges_category');
-  assert.equal(chargesFormError({ ...form, dueDate: '' }), 'label_finance_tournament_err_charges_due_date');
+  assert.equal(
+    chargesFormError({ ...form, userIds: new Set() }),
+    'label_finance_tournament_err_charges_players'
+  );
+  assert.equal(
+    chargesFormError({ ...form, workspaceId: '' }),
+    'label_finance_tournament_err_charges_category'
+  );
+  assert.equal(
+    chargesFormError({ ...form, dueDate: '' }),
+    'label_finance_tournament_err_charges_due_date'
+  );
   assert.equal(
     chargesFormError({ ...form, allowInstallments: true, maxInstallments: 1 }),
     'label_finance_tournament_err_charges_installments'
@@ -443,4 +475,73 @@ test('chargePayeeName: nombre actual del usuario, nunca el correo si hay nombre'
   // Sin ningún nombre: el correo como último recurso.
   assert.equal(chargePayeeName(charge('u9', ''), users), 'u9@mail.co');
   assert.equal(chargePayeeName({}, users), '');
+});
+
+test('a tournament as a budget: players x price, per-player costs and the real side', () => {
+  const draft = {
+    expectedPlayers: 20,
+    pricePerPlayer: 100000,
+    lines: [
+      { id: 'a', name: 'Inscripción', category: 'Torneos', amount: 1000000, per_player: false },
+      { id: 'b', name: 'Uniformes', category: 'Indumentaria', amount: 30000, per_player: true },
+    ],
+  };
+  const { items, plan } = draftToBudget(draft, 'Jugadores');
+  assert.deepEqual(plan.players, { quantity: 20, unit_cost: 100000 });
+  assert.deepEqual(plan.b, { quantity: 20, unit_cost: 30000 });
+  const totals = planTotals(items, plan);
+  assert.deepEqual([totals.income, totals.expense], [2000000, 1600000]);
+  assert.deepEqual([totals.blocks.competition, totals.blocks.gear], [1000000, 600000]);
+
+  const movements = summaryMovements({
+    expected: { lines: [{ id: 'a', category: 'Torneos', spent: 900000 }] },
+    real: { collected: 500000, unassigned_spent: 50000 },
+  });
+  const tracked = trackPlan({ items: items.slice(1), plan, movements: movements.expense });
+  assert.equal(tracked.totals.actual, 950000);
+  assert.equal(tracked.categories.find((row) => row.category === UNASSIGNED_COST).actual, 50000);
+  assert.equal(movements.income[0].amount, 500000);
+});
+
+test('priceToBreakEven rounds up to thousands', () => {
+  const lines = [{ amount: 3240000 }];
+  assert.equal(priceToBreakEven({ expectedPlayers: 22, pricePerPlayer: 0, lines }), 148000);
+  assert.equal(priceToBreakEven({ expectedPlayers: 0, pricePerPlayer: 0, lines }), 0);
+});
+
+test('togglePerPlayer keeps the total; without players it only changes the type', () => {
+  const line = { id: 'a', amount: 600000, per_player: false };
+  const each = togglePerPlayer(line, true, 20);
+  assert.deepEqual([each.amount, each.per_player], [30000, true]);
+  assert.equal(togglePerPlayer(each, false, 20).amount, 600000);
+  assert.deepEqual(togglePerPlayer(line, true, 0), { ...line, per_player: true });
+});
+
+test('suggestions come from other tournaments; saved ids replace the local ones', () => {
+  const rows = [
+    { id: 't1', name: 'Actual', lines: [{ name: 'Propio', category: 'Torneos', amount: 1 }] },
+    {
+      id: 't2',
+      name: 'Copa',
+      lines: [
+        { name: 'inscripcion', category: 'Torneos', amount: 5 },
+        { name: 'Seguro', category: 'Torneos', amount: 7, per_player: true },
+      ],
+    },
+  ];
+  const draft = {
+    lines: [
+      { id: 'new_1', name: 'Inscripción' },
+      { id: 'x', name: 'Otro' },
+    ],
+  };
+  assert.deepEqual(costSuggestions(rows, draft, 't1', 'Torneos'), [
+    { name: 'Seguro', unit_cost: 7, per_player: true, hint: 'Copa' },
+  ]);
+  const saved = { lines: [{ id: 'ftl_1' }, { id: 'x' }] };
+  const now = { lines: [...draft.lines, { id: 'new_2', name: 'Nuevo' }] };
+  assert.deepEqual(
+    adoptLineIds(now, draft, saved).lines.map((line) => line.id),
+    ['ftl_1', 'x', 'new_2']
+  );
 });
