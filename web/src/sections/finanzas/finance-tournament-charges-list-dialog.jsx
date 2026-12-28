@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Table from '@mui/material/Table';
@@ -22,13 +23,14 @@ import { RouterLink } from 'src/routes/components';
 import { fDate } from 'src/utils/format-time';
 import { fCurrency } from 'src/utils/format-number';
 
+import { useGetUsers } from 'src/actions/user';
 import { useGetFinanceTournamentCharges } from 'src/actions/finance-tournaments';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
 import { useClubFinance } from './use-club-finance';
-import { chargePaid, chargeStatusOption } from './finance-tournament-logic';
+import { chargePaid, chargePayeeName, chargeStatusOption } from './finance-tournament-logic';
 
 // ----------------------------------------------------------------------
 // "Ver cobros": los cobros vinculados al torneo (GET /payment_requests/club?tournament_id=), de
@@ -38,10 +40,15 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
   const { t } = useTranslation();
   const { categoryNameOf } = useClubFinance();
   const { charges, chargesLoading, chargesError } = useGetFinanceTournamentCharges(tournament.id);
+  // Mismos usuarios que "Generar cobros" (misma clave SWR): el nombre actual de cada jugador. Se
+  // espera a que carguen para no mostrar un instante el correo guardado y luego reordenar; si fallan,
+  // se pinta con el nombre guardado en el cobro.
+  const { users, usersLoading } = useGetUsers(null, false, true);
+  const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
 
-  const rows = [...charges].sort((a, b) =>
-    (a.paymentRequestTo?.name || '').localeCompare(b.paymentRequestTo?.name || '', 'es')
-  );
+  const rows = charges
+    .map((charge) => ({ charge, payeeName: chargePayeeName(charge, usersById) }))
+    .sort((a, b) => a.payeeName.localeCompare(b.payeeName, 'es'));
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -50,7 +57,7 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
           interpolation: { escapeValue: false },
         })}</DialogTitle>
       <DialogContent sx={{ px: { xs: 1, sm: 3 } }}>
-        {chargesLoading ? (
+        {chargesLoading || usersLoading ? (
           <LinearProgress sx={{ my: 4 }} />
         ) : chargesError ? (
           <Typography sx={{ py: 4, textAlign: 'center', color: 'error.main' }}>
@@ -74,13 +81,13 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.map((charge) => {
+                {rows.map(({ charge, payeeName }) => {
                   const status = chargeStatusOption(charge.status);
                   return (
                     <TableRow key={charge.id} hover>
                       <TableCell>
                         <Typography variant="subtitle2" noWrap>
-                          {charge.paymentRequestTo?.name || charge.paymentRequestTo?.email || '—'}
+                          {payeeName || '—'}
                         </Typography>
                         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                           {categoryNameOf(charge.group)}

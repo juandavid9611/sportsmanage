@@ -18,6 +18,14 @@ def _scan_all(table, **kwargs) -> list[dict[str, Any]]:
             break
     return items
 
+def stored_name(item: dict[str, Any] | None) -> str:
+    """Display name of a raw user row. The table stores it as `user_name` (UserService maps it to `name` only
+    on its responses); `name` is accepted too for rows or fakes already in the API shape."""
+    if not item:
+        return ""
+    return (item.get("user_name") or item.get("name") or "").strip()
+
+
 class UserRepo:
     """DynamoDB-backed repository for user table. No business rules here."""
     def __init__(self):

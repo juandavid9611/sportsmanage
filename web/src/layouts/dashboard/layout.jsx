@@ -23,6 +23,7 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { Main } from './main';
 import { NavMobile } from './nav-mobile';
+import { filterNav } from '../nav-filter';
 import { layoutClasses } from '../classes';
 import { NavVertical } from './nav-vertical';
 import { NavHorizontal } from './nav-horizontal';
@@ -49,7 +50,7 @@ export function DashboardLayout({ sx, children, data }) {
 
   const { user } = useAuthContext();
 
-  const { workspaces } = useWorkspace();
+  const { workspaces, previewRole } = useWorkspace();
   const { isFinanceAdmin } = useClubFinance();
 
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
@@ -58,11 +59,11 @@ export function DashboardLayout({ sx, children, data }) {
   const defaultNavData = (() => {
     if (isPartnerRole(activeRole)) return getPartnerNavData(t);
     if (activeRole === 'team_owner') return getTeamOwnerNavData(t);
-    return filterNavByAccountType(
-      getDashboardNavData(t, i18n.resolvedLanguage),
-      activeAccountType,
-      isFinanceAdmin
-    );
+    return filterNav(getDashboardNavData(t, i18n.resolvedLanguage), {
+      accountType: activeAccountType,
+      isFinanceAdmin,
+      role: previewRole ? 'user' : user?.role,
+    });
   })();
   const navData = data?.nav ?? defaultNavData;
 
@@ -224,18 +225,6 @@ export function DashboardLayout({ sx, children, data }) {
 }
 
 // ----------------------------------------------------------------------
-
-function filterNavByAccountType(navGroups, accountType, isFinanceAdmin) {
-  return navGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => {
-      if (accountType === 'tournament' && item.clubOnly) return false;
-      if (item.financeAdmin && !isFinanceAdmin) return false;
-      if (accountType !== 'tournament' && item.tournamentOnly) return false;
-      return true;
-    }),
-  }));
-}
 
 // ----------------------------------------------------------------------
 
