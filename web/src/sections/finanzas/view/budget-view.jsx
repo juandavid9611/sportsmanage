@@ -1,34 +1,32 @@
 import dayjs from 'dayjs';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMemo, useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
-import Card from '@mui/material/Card';
 import Tabs from '@mui/material/Tabs';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
-import Divider from '@mui/material/Divider';
-import Tooltip from '@mui/material/Tooltip';
-import CardHeader from '@mui/material/CardHeader';
+import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
-import LoadingButton from '@mui/lab/LoadingButton';
-import LinearProgress from '@mui/material/LinearProgress';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { fCurrency } from 'src/utils/format-number';
+import { getPaidAmount } from 'src/utils/payment-request';
 
+import { useGetIncomes } from 'src/actions/incomes';
 import { useGetExpenses } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
+import { useGetFinanceTournaments } from 'src/actions/finance-tournaments';
 import {
+  createBudgetItem,
   updateBudgetItem,
   useGetBudgetItems,
-  saveBudgetQuantities,
   deactivateBudgetItem,
   useGetBudgetQuantities,
 } from 'src/actions/budgets';
@@ -41,527 +39,102 @@ import { ConfirmDialog } from 'src/components/custom-dialog';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { BudgetCatalog } from '../budget-catalog';
-import { BudgetItemRow } from '../budget-item-row';
+import { BudgetPlanner } from '../budget-planner';
+import { useBudgetPlan } from '../use-budget-plan';
+import { BudgetProposal } from '../budget-proposal';
+import { BudgetTracking } from '../budget-tracking';
 import { useClubFinance } from '../use-club-finance';
+import { useBudgetHistory } from '../use-budget-history';
 import { BudgetItemDialog } from '../budget-item-dialog';
 import { FinanceCategoryFilter } from '../finance-category-filter';
-import { NO_CATEGORY, summarizeIncome, computeMonthBalance } from '../income-budget';
+import { clubToday, presetRange } from '../finance-summary-params';
+import { BudgetSummaryCard, BudgetSummaryStrip } from '../budget-summary-card';
+import { ALL_CATEGORIES, filterByCategory, defaultCategoryId } from '../club-finance';
 import {
-  ALL_CATEGORIES,
-  filterByCategory,
-  replaceSelectionFor,
-  changedQuantityLines,
-} from '../club-finance';
-import {
-  toggleItem,
+  nameKey,
+  isIncome,
+  trackPlan,
+  shiftMonth,
+  rowsToPlan,
+  planTotals,
+  closedMonths,
   previousMonth,
-  copySelection,
-  setItemQuantity,
-  isSameSelection,
-  computeBudgetStatus,
-  quantitiesToSelection,
+  PLAYER_CHARGES,
+  adjustProposal,
+  proposalTotals,
+  incomeMovements,
+  monthlyAverages,
+  proposeFromPlan,
+  expenseMovements,
+  proposeFromHistory,
 } from '../budget-logic';
 
 // ----------------------------------------------------------------------
-// Presupuesto mensual del club. Los ítems fijos (cancha, entrenador...) se definen una vez en el
-// catálogo; cada mes solo se seleccionan los que aplican y se ve cómo vamos: presupuestado vs lo
-// realmente gastado (egresos ligados al ítem). Las cuentas están en `budget-logic.js`.
+// Presupuesto mensual del club: "Planear" (una propuesta que se ajusta) y "Seguimiento" (planeado vs real).
+// El presupuesto es de todo el club; el filtro "Categoría" solo cambia lo que se ve. Las cuentas están en
+// `budget-logic.js` y el guardado automático en `use-budget-plan.js`.
+// La URL puede traer ?mes=YYYY-MM&vista=planear|seguimiento (p. ej. desde el Resumen financiero).
 
-function Stat({ label, value, color }) {
-  return (
-    <Stack spacing={0.5} sx={{ minWidth: 150 }}>
-      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {label}
-      </Typography>
-      <Typography variant="h5" sx={{ color }}>
-        {fCurrency(value)}
-      </Typography>
-    </Stack>
-  );
-}
-
-// Concepto del cobro (campo `category`) tal como lo muestra el formulario de cobros.
-const INCOME_CATEGORY_LABELS = {
-  Entrenos: 'category_trainings',
-  Sansiones: 'category_sanctions',
-  Indumentarias: 'category_gear',
-  Torneos: 'tournaments',
-  tournament_fine: 'category_tournament_fine',
-  [NO_CATEGORY]: 'label_income_no_category',
-};
-
-function IncomeProgress({ value, caption }) {
-  return (
-    <Box>
-      <LinearProgress
-        variant="determinate"
-        value={value}
-        color="success"
-        sx={{ height: 10, borderRadius: 1, mb: 0.75 }}
-      />
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-        {caption}
-      </Typography>
-    </Box>
-  );
-}
-
-// Un ítem de ingreso: un concepto de cobro (Mensualidad, Entrenos...) con lo presupuestado y lo
-// recaudado, igual que un ítem de egresos.
-function IncomeGroupRow({ group, label }) {
-  const { t } = useTranslation();
-  return (
-    <Stack spacing={1} sx={{ py: 1.5 }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2}>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle2" noWrap>
-            {label}
-          </Typography>
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {t('label_income_paid_of', { paid: group.paidCount, total: group.count })}
-          </Typography>
-        </Box>
-        <Typography variant="body2" sx={{ textAlign: 'right' }}>
-          <Box component="span" sx={{ color: 'success.main', fontWeight: 600 }}>
-            {fCurrency(group.collected)}
-          </Box>
-          {` / ${fCurrency(group.budgeted)}`}
-        </Typography>
-      </Stack>
-      <LinearProgress
-        variant="determinate"
-        value={group.progress}
-        color="success"
-        sx={{ height: 6, borderRadius: 1 }}
-      />
-    </Stack>
-  );
-}
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const monthName = (month) => dayjs(`${month}-01`).format('MMMM');
 
 export function BudgetView() {
   const { t } = useTranslation();
   const settings = useSettingsContext();
-  // Presupuesto de todo el club (no cambia al cambiar de categoría). El filtro "Categoría" solo
-  // cambia lo que se ve: ítems, egresos y cobros de esa categoría ("Todas" por defecto).
-  const { categories, categoryNameOf } = useClubFinance();
+  const { categories } = useClubFinance();
+  const [searchParams] = useSearchParams();
+  const currentMonth = clubToday().slice(0, 7);
+  const [month, setMonth] = useState(() =>
+    MONTH_RE.test(searchParams.get('mes') || '') ? searchParams.get('mes') : currentMonth
+  );
+  const [initialView, setInitialView] = useState(() => searchParams.get('vista'));
   const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
 
-  const [tab, setTab] = useState('month');
-  const [month, setMonth] = useState(dayjs().format('YYYY-MM'));
-  // null = sin cambios locales (se muestra lo guardado); si no, la selección que se está editando.
-  const [draft, setDraft] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [pendingMonth, setPendingMonth] = useState(null);
-  const [itemDialog, setItemDialog] = useState(null); // null | { item: obj | null }
-  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const items = useGetBudgetItems({ includeIncome: true });
+  const quantities = useGetBudgetQuantities(month);
+  const expenses = useGetExpenses(true, month);
+  const charges = useGetClubPaymentRequests(true, month);
+  const { incomes, incomesLoading } = useGetIncomes();
+  // Si los torneos no cargan, el presupuesto sigue funcionando sin ellos.
+  const { financeTournaments, financeTournamentsLoading } = useGetFinanceTournaments();
 
-  const { budgetItems: allItems, budgetItemsLoading, budgetItemsError } = useGetBudgetItems();
-  const {
-    budgetQuantities,
-    budgetQuantitiesLoaded,
-    budgetQuantitiesError,
-  } = useGetBudgetQuantities(month);
-  const { budgetQuantities: previousQuantities, budgetQuantitiesLoaded: previousLoaded } =
-    useGetBudgetQuantities(previousMonth(month));
-  const { expenses: allExpenses, expensesLoading, expensesError } = useGetExpenses(true, month);
-  const {
-    paymentRequests: allPaymentRequests,
-    paymentRequestsLoading,
-    paymentRequestsError,
-  } = useGetClubPaymentRequests(true, month);
+  const loading =
+    items.budgetItemsLoading ||
+    quantities.budgetQuantitiesLoading ||
+    expenses.expensesLoading ||
+    charges.paymentRequestsLoading ||
+    incomesLoading ||
+    financeTournamentsLoading;
+  const failed =
+    items.budgetItemsError || quantities.budgetQuantitiesError || expenses.expensesError;
 
-  // La selección del mes ({itemId: quantity}) es de TODO el club; lo filtrado es lo que se muestra.
-  const budgetItems = useMemo(() => filterByCategory(allItems, categoryId), [allItems, categoryId]);
-  const expenses = useMemo(() => filterByCategory(allExpenses, categoryId), [allExpenses, categoryId]);
-  const paymentRequests = useMemo(
-    () => filterByCategory(allPaymentRequests, categoryId, 'group'),
-    [allPaymentRequests, categoryId]
-  );
+  const changeMonth = (next) => {
+    setInitialView(null);
+    setMonth(next);
+  };
 
-  const savedSelection = useMemo(() => quantitiesToSelection(budgetQuantities), [budgetQuantities]);
-  const selection = draft || savedSelection;
-  const dirty = draft !== null && !isSameSelection(draft, savedSelection);
-
-  const status = useMemo(
-    () => computeBudgetStatus({ items: budgetItems, selection, expenses }),
-    [budgetItems, selection, expenses]
-  );
-  const statusByItem = useMemo(() => {
-    const map = {};
-    status.rows.forEach((row) => {
-      map[row.item.id] = row;
-    });
-    return map;
-  }, [status.rows]);
-
-  const income = useMemo(() => summarizeIncome(paymentRequests), [paymentRequests]);
-
-  const balance = useMemo(
-    () => computeMonthBalance(income, status.totals),
-    [income, status.totals]
-  );
-
-  // Ítems activos, más los desactivados que ese mes tienen cantidad (histórico legible).
-  const visibleItems = budgetItems.filter((item) => item.is_active || selection[item.id] > 0);
-  // "Copiar mes anterior" con un filtro puesto solo copia los ítems de esa categoría.
-  const previousSelection = useMemo(
-    () => copySelection(previousQuantities, budgetItems),
-    [previousQuantities, budgetItems]
-  );
-  const canCopy = previousLoaded && Object.keys(previousSelection).length > 0;
-
-  const applyMonth = useCallback((value) => {
-    setMonth(dayjs(value).format('YYYY-MM'));
-    setDraft(null);
-  }, []);
-
-  const handleChangeMonth = useCallback(
-    (value) => {
-      if (!value || !dayjs(value).isValid()) return;
-      const next = dayjs(value).format('YYYY-MM');
-      if (next === month) return;
-      if (dirty) setPendingMonth(next);
-      else applyMonth(value);
-    },
-    [month, dirty, applyMonth]
-  );
-
-  const handleToggle = useCallback(
-    (itemId, included) => setDraft((prev) => toggleItem(prev || savedSelection, itemId, included)),
-    [savedSelection]
-  );
-
-  const handleChangeQuantity = useCallback(
-    (itemId, value) =>
-      setDraft((prev) => setItemQuantity(prev || savedSelection, itemId, value)),
-    [savedSelection]
-  );
-
-  const handleCopyPrevious = useCallback(() => {
-    setDraft((prev) =>
-      replaceSelectionFor(
-        prev || savedSelection,
-        previousSelection,
-        budgetItems.map((item) => item.id)
-      )
-    );
-    toast.success(t('label_budget_copied', { month: previousMonth(month) }));
-  }, [previousSelection, savedSelection, budgetItems, month, t]);
-
-  const handleSave = useCallback(async () => {
-    setSaving(true);
-    try {
-      // Solo las líneas que cambiaron (de cualquier categoría, aunque el filtro haya cambiado a mitad
-      // de edición): lo demás no se manda, así no se pisa lo que otro admin guardó entretanto.
-      await saveBudgetQuantities(month, changedQuantityLines(selection, savedSelection, allItems));
-      setDraft(null);
-      toast.success(t('label_budget_saved'));
-    } catch (error) {
-      toast.error(error.message);
-    } finally {
-      setSaving(false);
+  const renderContent = () => {
+    if (failed) {
+      return <EmptyContent filled title={t('label_finanzas_load_error')} sx={{ py: 10 }} />;
     }
-  }, [month, selection, savedSelection, allItems, t]);
-
-  const handleDeactivate = useCallback(async () => {
-    try {
-      await deactivateBudgetItem(deactivateTarget.id);
-      toast.success(t('label_budget_item_deactivated'));
-    } catch (error) {
-      toast.error(error.message);
-    } finally {
-      setDeactivateTarget(null);
-    }
-  }, [deactivateTarget, t]);
-
-  const handleReactivate = useCallback(
-    async (item) => {
-      try {
-        await updateBudgetItem(item.id, {
-          category: item.category,
-          name: item.name,
-          unit_cost: item.unit_cost,
-          is_active: true,
-        });
-        toast.success(t('update_success'));
-      } catch (error) {
-        toast.error(error.message);
-      }
-    },
-    [t]
-  );
-
-  const openCreateItem = useCallback(() => setItemDialog({ item: null }), []);
-
-  if (budgetItemsLoading || expensesLoading) return <LoadingScreen />;
-
-  if (budgetItemsError || expensesError) {
+    if (loading) return <LoadingScreen />;
     return (
-      <DashboardContent maxWidth={settings.themeStretch ? false : 'lg'}>
-        <EmptyContent filled title={t('label_finanzas_load_error')} sx={{ py: 10 }} />
-      </DashboardContent>
+      <BudgetMonth
+        key={month}
+        month={month}
+        currentMonth={currentMonth}
+        initialView={initialView}
+        categoryId={categoryId}
+        allItems={items.budgetItems}
+        rows={quantities.budgetQuantities}
+        allExpenses={expenses.expenses}
+        allCharges={charges.paymentRequests}
+        chargesError={!!charges.paymentRequestsError}
+        allIncomes={incomes}
+        tournaments={financeTournaments}
+      />
     );
-  }
-
-  const { totals, outOfBudget } = status;
-  const noItems = budgetItems.length === 0;
-  const emptyMonth =
-    budgetQuantitiesLoaded && !budgetItems.some((item) => Number(selection[item.id]) > 0);
-
-  const monthTab = (
-    <Stack spacing={3}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
-        <DatePicker
-          label={t('label_budget_month')}
-          views={['year', 'month']}
-          openTo="month"
-          value={dayjs(`${month}-01`)}
-          onChange={handleChangeMonth}
-          slotProps={{ textField: { size: 'small', sx: { width: { xs: 1, sm: 200 } } } }}
-        />
-
-        <Box sx={{ flexGrow: 1 }} />
-
-        <Tooltip title={canCopy ? '' : t('label_budget_copy_empty')}>
-          <span>
-            <Button
-              fullWidth
-              variant="soft"
-              color="inherit"
-              disabled={!canCopy}
-              startIcon={<Iconify icon="solar:copy-bold" />}
-              onClick={handleCopyPrevious}
-            >
-              {t('label_budget_copy_previous')}
-            </Button>
-          </span>
-        </Tooltip>
-
-        <LoadingButton variant="contained" loading={saving} disabled={!dirty} onClick={handleSave}>
-          {t('label_budget_save')}
-        </LoadingButton>
-      </Stack>
-
-      {dirty && (
-        <Alert severity="info" variant="outlined">
-          {t('label_budget_unsaved')}
-        </Alert>
-      )}
-
-      {totals.over && (
-        <Alert severity="error" variant="outlined">
-          {t('label_budget_over_alert', { amount: fCurrency(-totals.remaining) })}
-        </Alert>
-      )}
-
-      {!paymentRequestsError && !paymentRequestsLoading && (
-        <Card>
-          <CardHeader title={t('label_income_balance')} subheader={t('label_income_balance_hint')} />
-          <Stack direction="row" flexWrap="wrap" gap={4} sx={{ p: 3 }}>
-            <Stat
-              label={t('label_income_balance_expected')}
-              value={balance.expected}
-              color={balance.expectedNegative ? 'error.main' : 'success.main'}
-            />
-            <Stat
-              label={t('label_income_balance_actual')}
-              value={balance.actual}
-              color={balance.actualNegative ? 'error.main' : 'success.main'}
-            />
-          </Stack>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader title={t('label_income_of_month')} subheader={t('label_income_of_month_hint')} />
-        <Stack spacing={2.5} sx={{ p: 3 }}>
-          {paymentRequestsError ? (
-            <Alert severity="warning" variant="outlined">
-              {t('label_budget_collections_error')}
-            </Alert>
-          ) : paymentRequestsLoading ? (
-            <LinearProgress />
-          ) : income.count === 0 ? (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {t('label_income_empty')}
-            </Typography>
-          ) : (
-            <>
-              <Stack direction="row" flexWrap="wrap" gap={4}>
-                <Stat label={t('label_budget_budgeted')} value={income.budgeted} />
-                <Stat label={t('label_income_collected')} value={income.collected} color="success.main" />
-                <Stat label={t('label_budget_collections_pending')} value={income.pending} color="warning.main" />
-              </Stack>
-
-              <IncomeProgress
-                value={income.progress}
-                caption={t('label_income_progress', {
-                  percent: Math.round(income.progress),
-                  paid: income.paidCount,
-                  total: income.count,
-                })}
-              />
-
-              <Divider sx={{ borderStyle: 'dashed' }} />
-
-              <Stack divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
-                {income.groups.map((group) => (
-                  <IncomeGroupRow
-                    key={group.category}
-                    group={group}
-                    label={
-                      INCOME_CATEGORY_LABELS[group.category]
-                        ? t(INCOME_CATEGORY_LABELS[group.category])
-                        : group.category
-                    }
-                  />
-                ))}
-              </Stack>
-            </>
-          )}
-        </Stack>
-      </Card>
-
-      <Card>
-        <CardHeader title={t('label_budget_how_we_are_doing')} />
-        <Stack spacing={2.5} sx={{ p: 3 }}>
-          <Stack direction="row" flexWrap="wrap" gap={4}>
-            <Stat label={t('label_budget_budgeted')} value={totals.budgeted} />
-            <Stat label={t('label_budget_spent')} value={totals.spent} />
-            <Stat
-              label={t(totals.over ? 'label_budget_over' : 'label_budget_remaining')}
-              value={Math.abs(totals.remaining)}
-              color={totals.over ? 'error.main' : 'success.main'}
-            />
-          </Stack>
-
-          <Box>
-            <LinearProgress
-              variant="determinate"
-              value={totals.progress}
-              color={totals.over ? 'error' : 'primary'}
-              sx={{ height: 10, borderRadius: 1, mb: 0.75 }}
-            />
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {t('label_budget_progress', { percent: Math.round(totals.progress) })}
-            </Typography>
-          </Box>
-
-          <Divider sx={{ borderStyle: 'dashed' }} />
-
-          <Stack spacing={1}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
-              <Box>
-                <Typography variant="subtitle2">{t('label_budget_out_title')}</Typography>
-                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  {outOfBudget.count > 0
-                    ? t('label_budget_out_count', { count: outOfBudget.count })
-                    : t('label_budget_out_none')}
-                </Typography>
-              </Box>
-              <Typography variant="subtitle1">{fCurrency(outOfBudget.amount)}</Typography>
-            </Stack>
-
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="subtitle2">{t('label_budget_spent_all')}</Typography>
-              <Typography variant="subtitle1">{fCurrency(totals.spentAll)}</Typography>
-            </Stack>
-          </Stack>
-
-          <Button
-            component={RouterLink}
-            href={paths.dashboard.finanzas.root}
-            size="small"
-            color="inherit"
-            endIcon={<Iconify icon="eva:arrow-ios-forward-fill" />}
-            sx={{ alignSelf: 'flex-start' }}
-          >
-            {t('label_budget_view_expenses')}
-          </Button>
-        </Stack>
-      </Card>
-
-      <Card>
-        <CardHeader title={t('label_budget_items_of_month')} />
-
-        {noItems ? (
-          <EmptyContent
-            title={t('label_budget_empty_items_title')}
-            description={t('label_budget_empty_items_desc')}
-            action={
-              <Button
-                variant="contained"
-                startIcon={<Iconify icon="mingcute:add-line" />}
-                onClick={() => {
-                  setTab('items');
-                  openCreateItem();
-                }}
-                sx={{ mt: 3 }}
-              >
-                {t('label_budget_create_items')}
-              </Button>
-            }
-            sx={{ py: 8 }}
-          />
-        ) : (
-          <>
-            {!budgetQuantitiesLoaded && !budgetQuantitiesError && <LinearProgress />}
-
-            {budgetQuantitiesError && (
-              <Alert severity="error" variant="outlined" sx={{ mx: 3, mb: 2 }}>
-                {t('label_finanzas_load_error')}
-              </Alert>
-            )}
-
-            {emptyMonth && (
-              <Stack
-                spacing={1.5}
-                alignItems="flex-start"
-                sx={{
-                  mx: { xs: 2, sm: 3 },
-                  mb: 1,
-                  p: 2.5,
-                  borderRadius: 1.5,
-                  bgcolor: (theme) => theme.palette.background.neutral,
-                }}
-              >
-                <Typography variant="subtitle2">{t('label_budget_empty_month_title')}</Typography>
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  {t(canCopy ? 'label_budget_empty_month_desc' : 'label_budget_empty_month_desc_nocopy')}
-                </Typography>
-                {canCopy && (
-                  <Button
-                    variant="soft"
-                    startIcon={<Iconify icon="solar:copy-bold" />}
-                    onClick={handleCopyPrevious}
-                  >
-                    {t('label_budget_copy_previous')}
-                  </Button>
-                )}
-              </Stack>
-            )}
-
-            <Stack
-              divider={<Divider sx={{ borderStyle: 'dashed' }} />}
-              sx={{ px: { xs: 1, sm: 2 }, pb: 1 }}
-            >
-              {visibleItems.map((item) => (
-                <BudgetItemRow
-                  key={item.id}
-                  item={item}
-                  status={statusByItem[item.id]}
-                  categoryLabel={categoryNameOf(item.workspace_id)}
-                  onToggle={handleToggle}
-                  onChangeQuantity={handleChangeQuantity}
-                />
-              ))}
-            </Stack>
-          </>
-        )}
-      </Card>
-    </Stack>
-  );
+  };
 
   return (
     <DashboardContent maxWidth={settings.themeStretch ? false : 'lg'}>
@@ -572,68 +145,488 @@ export function BudgetView() {
           { name: t('label_finanzas'), href: paths.dashboard.finanzas.root },
           { name: t('label_budget') },
         ]}
-        action={
-          <FinanceCategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} />
-        }
-        sx={{ mb: { xs: 3, md: 4 } }}
+        sx={{ mb: 3 }}
       />
 
-      <Tabs value={tab} onChange={(event, value) => setTab(value)} sx={{ mb: { xs: 3, md: 4 } }}>
-        <Tab value="month" label={t('label_budget_tab_month')} />
-        <Tab value="items" label={t('label_budget_tab_items')} />
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        justifyContent="space-between"
+        spacing={2}
+        sx={{ mb: 3 }}
+      >
+        <Stack direction="row" alignItems="center" spacing={0.5}>
+          <IconButton
+            aria-label={t('label_budget_previous_month')}
+            onClick={() => changeMonth(shiftMonth(month, -1))}
+          >
+            <Iconify icon="eva:arrow-ios-back-fill" />
+          </IconButton>
+          <DatePicker
+            label={t('label_budget_month')}
+            views={['year', 'month']}
+            openTo="month"
+            format="MMMM YYYY"
+            value={dayjs(`${month}-01`)}
+            onAccept={(value) => value?.isValid() && changeMonth(value.format('YYYY-MM'))}
+            slotProps={{ textField: { size: 'small', sx: { width: { xs: 1, sm: 210 } } } }}
+          />
+          <IconButton
+            aria-label={t('label_budget_next_month')}
+            onClick={() => changeMonth(shiftMonth(month, 1))}
+          >
+            <Iconify icon="eva:arrow-ios-forward-fill" />
+          </IconButton>
+        </Stack>
+        <FinanceCategoryFilter
+          value={categoryId}
+          onChange={setCategoryId}
+          categories={categories}
+        />
+      </Stack>
+
+      {renderContent()}
+    </DashboardContent>
+  );
+}
+
+// ----------------------------------------------------------------------
+
+function BudgetMonth({
+  month,
+  currentMonth,
+  initialView,
+  categoryId,
+  allItems,
+  rows,
+  allExpenses,
+  allCharges,
+  chargesError,
+  allIncomes,
+  tournaments,
+}) {
+  const { t } = useTranslation();
+  const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
+  const { plan, setLines, flush, saveStatus } = useBudgetPlan({ month, rows, items: allItems });
+
+  // Se decide al abrir el mes: uno ya planeado que está en curso o pasó interesa por cómo va.
+  const [view, setView] = useState(() => {
+    if (initialView === 'planear') return 'plan';
+    if (initialView === 'seguimiento') return 'track';
+    return rows.length > 0 && month <= currentMonth ? 'track' : 'plan';
+  });
+  const [proposing, setProposing] = useState(() => rows.length === 0);
+  const [editing, setEditing] = useState(null);
+  const [archiving, setArchiving] = useState(null);
+
+  // ── lo que se ve: el club entero o la categoría filtrada ──
+  const items = useMemo(() => filterByCategory(allItems, categoryId), [allItems, categoryId]);
+  const incomes = useMemo(
+    () =>
+      filterByCategory(allIncomes, categoryId).filter((row) => (row.date || '').startsWith(month)),
+    [allIncomes, categoryId, month]
+  );
+  const chargeRows = useMemo(
+    () => filterByCategory(allCharges, categoryId, 'group'),
+    [allCharges, categoryId]
+  );
+  const billed = useMemo(
+    () =>
+      incomeMovements({
+        paymentRequests: chargeRows,
+        incomes: [],
+        amountOf: (request) => request.totalAmount,
+      }),
+    [chargeRows]
+  );
+  const billedAmount = billed.reduce((sum, row) => sum + row.amount, 0);
+
+  const hasPlan = items.some((item) => plan[item.id]);
+  const planned = planTotals(items, plan);
+  // Sin ingresos planeados se cuenta con los cobros que ya se crearon para el mes.
+  const totals = {
+    ...planned,
+    plannedIncome: planned.income,
+    income: planned.income || billedAmount,
+  };
+
+  // ── historia: propuestas y promedios ──
+  const baseMonths = useMemo(() => closedMonths(month, currentMonth), [month, currentMonth]);
+  const { history, historyLoading } = useBudgetHistory({
+    months: baseMonths,
+    incomes: allIncomes,
+    tournaments,
+    categoryId,
+  });
+  const averages = useMemo(() => {
+    const expense = monthlyAverages({
+      items: allItems.filter((item) => !isIncome(item)),
+      months: history.expenses,
+    });
+    const income = monthlyAverages({ items: allItems.filter(isIncome), months: history.incomes });
+    return { byItem: { ...income.byItem, ...expense.byItem }, byCategory: expense.byCategory };
+  }, [allItems, history]);
+
+  const lastMonth = previousMonth(month);
+  const { budgetQuantities: lastRows, budgetQuantitiesLoading: lastLoading } =
+    useGetBudgetQuantities(lastMonth);
+
+  const baseLines = useMemo(() => {
+    const historic = (kind, months) => proposeFromHistory({ kind, items: allItems, months });
+    const incomeLines = historic('income', history.incomes);
+    const repeated = proposeFromPlan(items, rowsToPlan(lastRows, items));
+    const repeatsIncome = repeated.some((line) => line.kind === 'income');
+    return {
+      previous: repeated.length && !repeatsIncome ? [...incomeLines, ...repeated] : repeated,
+      history: [...incomeLines, ...historic('expense', history.expenses)],
+    };
+  }, [allItems, items, history, lastRows]);
+
+  const usedMonths = baseMonths.filter((_, index) => history.expenses[index].length);
+  const sources = [
+    baseLines.previous.length && {
+      id: 'previous',
+      icon: 'solar:copy-bold-duotone',
+      title: t('label_budget_source_previous', { month: monthName(lastMonth) }),
+      description: t('label_budget_source_previous_hint'),
+    },
+    baseLines.history.length && {
+      id: 'history',
+      icon: 'solar:history-bold-duotone',
+      title: t('label_budget_source_history'),
+      description: t('label_budget_source_history_hint', {
+        months: [...usedMonths].reverse().map(monthName).join(', '),
+      }),
+    },
+  ].filter(Boolean);
+
+  const [chosenSource, setSource] = useState(null);
+  const source = sources.some((row) => row.id === chosenSource) ? chosenSource : sources[0]?.id;
+  const [percent, setPercent] = useState(0);
+  const [toggled, setToggled] = useState({}); // líneas marcadas o quitadas a mano
+  const [applying, setApplying] = useState(false);
+
+  const proposal = adjustProposal(baseLines[source] || [], percent);
+  const isSelected = (line) => toggled[line.key] ?? line.recurring;
+  const chosenLines = proposal.filter(isSelected);
+  const showProposal = proposing && (historyLoading || lastLoading || sources.length > 0);
+  const proposed = proposalTotals(chosenLines);
+  const shownTotals = showProposal
+    ? { ...proposed, income: proposed.income || billedAmount }
+    : totals;
+
+  // ── guardar ──
+  const newConceptWorkspace = (preferred) =>
+    preferred ||
+    (categoryId !== ALL_CATEGORIES
+      ? categoryId
+      : defaultCategoryId({ selectedId: selectedWorkspaceId, categories }));
+
+  // El concepto con ese nombre: el activo, el archivado (se reactiva) o uno nuevo.
+  const ensureItem = async ({ kind, category, name, unit_cost, workspaceId }) => {
+    const same = allItems.filter(
+      (item) =>
+        isIncome(item) === (kind === 'income') &&
+        item.category === category &&
+        nameKey(item.name) === nameKey(name)
+    );
+    const active = same.find((item) => item.is_active);
+    if (active) return active;
+    if (same.length) {
+      const archived = same[0];
+      return updateBudgetItem(archived.id, {
+        category: archived.category,
+        name: archived.name,
+        unit_cost: archived.unit_cost,
+        is_active: true,
+      });
+    }
+    return createBudgetItem({ kind, category, name, unit_cost }, newConceptWorkspace(workspaceId));
+  };
+
+  const saveLines = async (lines, { replace = [] } = {}) => {
+    const next = Object.fromEntries(
+      replace.filter((id) => plan[id]).map((id) => [id, { ...plan[id], quantity: 0 }])
+    );
+    // De uno en uno: así un nombre repetido encuentra el concepto recién creado.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const line of lines) {
+      // eslint-disable-next-line no-await-in-loop
+      const id = line.itemId || (await ensureItem(line)).id;
+      next[id] = { quantity: line.quantity, unit_cost: line.unit_cost };
+    }
+    const before = Object.fromEntries(
+      Object.keys(next).map((id) => [id, plan[id] || { quantity: 0, unit_cost: 0 }])
+    );
+    setLines(next);
+    await flush();
+    return before;
+  };
+
+  const undoAction = (before) => ({
+    action: { label: t('label_budget_undo'), onClick: () => setLines(before) },
+  });
+
+  const handleApply = async () => {
+    setApplying(true);
+    try {
+      const before = await saveLines(chosenLines, { replace: items.map((item) => item.id) });
+      setProposing(false);
+      setToggled({});
+      setPercent(0);
+      toast.success(
+        t('label_budget_applied', { month: monthName(month) }),
+        hasPlan ? undoAction(before) : undefined
+      );
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleAdd = async ({ kind, category, name, unit_cost }) => {
+    try {
+      const item = await ensureItem({ kind, category, name, unit_cost });
+      setLines({ [item.id]: { quantity: plan[item.id]?.quantity || 1, unit_cost } });
+      return true;
+    } catch (error) {
+      toast.error(error.message);
+      return false;
+    }
+  };
+
+  const plannedCharges = items
+    .filter((item) => isIncome(item) && item.category === PLAYER_CHARGES && plan[item.id])
+    .reduce((sum, item) => sum + plan[item.id].quantity * plan[item.id].unit_cost, 0);
+  const chargeLines = useMemo(
+    () => proposeFromHistory({ kind: 'income', items: allItems, months: [billed] }),
+    [allItems, billed]
+  );
+  const chargeLinesAmount = chargeLines.reduce((sum, row) => sum + row.quantity * row.unit_cost, 0);
+  const chargesOffer = billedAmount > 0 &&
+    plannedCharges !== chargeLinesAmount && {
+      count: billed.length,
+      amount: billedAmount,
+      onUse: async () => {
+        try {
+          const before = await saveLines(chargeLines, {
+            replace: items
+              .filter((item) => isIncome(item) && item.category === PLAYER_CHARGES)
+              .map((item) => item.id),
+          });
+          toast.success(t('label_budget_saved'), undoAction(before));
+        } catch (error) {
+          toast.error(error.message);
+        }
+      },
+    };
+
+  const handleArchive = async () => {
+    try {
+      await deactivateBudgetItem(archiving.id);
+      if (plan[archiving.id]) setLines({ [archiving.id]: { ...plan[archiving.id], quantity: 0 } });
+      toast.success(t('label_budget_item_deactivated'));
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setArchiving(null);
+    }
+  };
+
+  // ── seguimiento ──
+  const expenseTracking = trackPlan({
+    items: items.filter((item) => !isIncome(item)),
+    plan,
+    movements: expenseMovements(filterByCategory(allExpenses, categoryId), tournaments),
+  });
+  const incomeTracking = trackPlan({
+    items: items.filter(isIncome),
+    plan,
+    movements: incomeMovements({ paymentRequests: chargeRows, incomes, amountOf: getPaidAmount }),
+  });
+  const { from, to } = presetRange('mes', `${month}-01`);
+
+  // Cuando falta plata: cuántos pagos más del cobro principal la cubren.
+  const mainCharge = (
+    showProposal ? chosenLines : items.map((item) => ({ ...item, ...plan[item.id] }))
+  )
+    .filter((row) => isIncome(row) && row.category === PLAYER_CHARGES && row.quantity > 0)
+    .sort((a, b) => b.quantity * b.unit_cost - a.quantity * a.unit_cost)[0];
+  const missing = shownTotals.income ? shownTotals.expense - shownTotals.income : 0;
+  let caption = null;
+  if (missing > 0 && mainCharge) {
+    caption = t('label_budget_short_hint', {
+      count: Math.ceil(missing / mainCharge.unit_cost),
+      name: mainCharge.name,
+      price: fCurrency(mainCharge.unit_cost),
+    });
+  } else if (shownTotals.income && !(showProposal ? proposed : planned).income) {
+    caption = t('label_budget_income_from_charges');
+  }
+
+  const planView = (
+    <Box
+      sx={{
+        gap: 3,
+        display: 'grid',
+        alignItems: 'start',
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1fr) 340px' },
+      }}
+    >
+      <Stack spacing={3} sx={{ minWidth: 0 }}>
+        <BudgetSummaryStrip totals={shownTotals} />
+        {showProposal && (historyLoading || lastLoading) && <LoadingScreen sx={{ py: 10 }} />}
+        {showProposal && !historyLoading && !lastLoading && (
+          <BudgetProposal
+            sources={sources}
+            source={source}
+            onSource={(id) => {
+              setSource(id);
+              setToggled({});
+            }}
+            percent={percent}
+            onPercent={setPercent}
+            lines={proposal}
+            isSelected={isSelected}
+            onToggle={(line) => setToggled((prev) => ({ ...prev, [line.key]: !isSelected(line) }))}
+            replaces={hasPlan}
+          />
+        )}
+        {!showProposal && (
+          <BudgetPlanner
+            items={items}
+            plan={plan}
+            totals={totals}
+            averages={averages}
+            tournaments={tournaments}
+            chargesOffer={chargesOffer}
+            clubCategoryOf={(item) =>
+              categoryId === ALL_CATEGORIES && categories.length > 1
+                ? categoryNameOf(item.workspace_id)
+                : ''
+            }
+            onChangeLine={(id, line) => setLines({ [id]: line })}
+            onAdd={handleAdd}
+            onEdit={setEditing}
+            onArchive={setArchiving}
+          />
+        )}
+      </Stack>
+
+      <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
+        <BudgetSummaryCard
+          title={t(showProposal ? 'label_budget_proposal_of' : 'label_budget_plan_of', {
+            month: monthName(month),
+          })}
+          totals={shownTotals}
+          caption={caption}
+        >
+          {showProposal ? (
+            <>
+              <Button
+                size="large"
+                variant="contained"
+                disabled={applying || !chosenLines.length}
+                onClick={handleApply}
+              >
+                {t(applying ? 'label_budget_saving' : 'label_budget_apply')}
+              </Button>
+              <Button variant="soft" color="inherit" onClick={() => setProposing(false)}>
+                {t(hasPlan ? 'label_budget_keep' : 'label_budget_by_hand')}
+              </Button>
+            </>
+          ) : (
+            sources.length > 0 && (
+              <Button
+                variant="soft"
+                startIcon={<Iconify icon="solar:magic-stick-3-bold" />}
+                onClick={() => setProposing(true)}
+              >
+                {t('label_budget_propose')}
+              </Button>
+            )
+          )}
+          {!showProposal && saveStatus !== 'idle' && saveStatus !== 'error' && (
+            <Typography
+              role="status"
+              variant="caption"
+              sx={{ textAlign: 'center', color: 'text.secondary' }}
+            >
+              {t(saveStatus === 'saving' ? 'label_budget_saving' : 'label_budget_saved')}
+            </Typography>
+          )}
+        </BudgetSummaryCard>
+      </Box>
+    </Box>
+  );
+
+  return (
+    <>
+      <Tabs value={view} onChange={(event, value) => setView(value)} sx={{ mb: 3 }}>
+        <Tab value="plan" label={t('label_budget_tab_plan')} />
+        <Tab value="track" label={t('label_budget_tab_track')} />
       </Tabs>
 
-      {tab === 'month' ? (
-        monthTab
-      ) : (
-        <BudgetCatalog
-          items={budgetItems}
-          categoryNameOf={categoryNameOf}
-          onAdd={openCreateItem}
-          onEdit={(item) => setItemDialog({ item })}
-          onDeactivate={setDeactivateTarget}
-          onReactivate={handleReactivate}
+      {saveStatus === 'error' && (
+        <Alert
+          severity="error"
+          sx={{ mb: 3 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => flush().catch(() => {})}>
+              {t('label_budget_retry')}
+            </Button>
+          }
+        >
+          {t('label_budget_save_error')}
+        </Alert>
+      )}
+      {chargesError && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          {t('label_budget_collections_error')}
+        </Alert>
+      )}
+
+      {view === 'plan' && planView}
+      {view === 'track' && !hasPlan && (
+        <Alert
+          severity="info"
+          sx={{ mb: 3 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => setView('plan')}>
+              {t('label_budget_create')}
+            </Button>
+          }
+        >
+          {t('label_budget_track_empty', { month: monthName(month) })}
+        </Alert>
+      )}
+      {view === 'track' && (
+        <BudgetTracking
+          expense={expenseTracking}
+          income={incomeTracking}
+          expectedIncome={totals.income}
+          range={{ from, to }}
+          categoryId={categoryId}
+          onPlan={() => {
+            setProposing(false);
+            setView('plan');
+          }}
         />
       )}
 
-      {itemDialog && (
-        <BudgetItemDialog
-          open
-          item={itemDialog.item}
-          onClose={() => setItemDialog(null)}
-        />
-      )}
+      {editing && <BudgetItemDialog item={editing} onClose={() => setEditing(null)} />}
 
       <ConfirmDialog
-        open={!!deactivateTarget}
-        onClose={() => setDeactivateTarget(null)}
+        open={!!archiving}
+        onClose={() => setArchiving(null)}
         title={t('label_budget_item_deactivate')}
-        content={t('label_budget_item_deactivate_confirm', { name: deactivateTarget?.name })}
+        content={t('label_budget_item_deactivate_confirm', { name: archiving?.name })}
         action={
-          <Button variant="contained" color="error" onClick={handleDeactivate}>
+          <Button variant="contained" color="error" onClick={handleArchive}>
             {t('label_budget_item_deactivate')}
           </Button>
         }
       />
-
-      <ConfirmDialog
-        open={!!pendingMonth}
-        onClose={() => setPendingMonth(null)}
-        title={t('label_budget_unsaved_title')}
-        content={t('label_budget_unsaved_content')}
-        action={
-          <Button
-            variant="contained"
-            color="error"
-            onClick={() => {
-              applyMonth(`${pendingMonth}-01`);
-              setPendingMonth(null);
-            }}
-          >
-            {t('label_budget_discard')}
-          </Button>
-        }
-      />
-    </DashboardContent>
+    </>
   );
 }

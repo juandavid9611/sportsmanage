@@ -1,0 +1,54 @@
+import { useMemo } from 'react';
+
+import { getPaidAmount } from 'src/utils/payment-request';
+
+import { useGetExpenses } from 'src/actions/expenses';
+import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
+
+import { filterByCategory } from './club-finance';
+import { incomeMovements, expenseMovements } from './budget-logic';
+
+// ----------------------------------------------------------------------
+// Lo que de verdad pasó en los tres meses cerrados de `months`: la base de las propuestas y los promedios.
+
+export function useBudgetHistory({ months, incomes, tournaments, categoryId }) {
+  const [first, second, third] = months;
+  const expenses = [
+    useGetExpenses(true, first),
+    useGetExpenses(true, second),
+    useGetExpenses(true, third),
+  ];
+  const charges = [
+    useGetClubPaymentRequests(true, first),
+    useGetClubPaymentRequests(true, second),
+    useGetClubPaymentRequests(true, third),
+  ];
+  const expenseRows = expenses.map((month) => month.expenses);
+  const chargeRows = charges.map((month) => month.paymentRequests);
+
+  const history = useMemo(
+    () => ({
+      expenses: expenseRows.map((rows) =>
+        expenseMovements(filterByCategory(rows, categoryId), tournaments)
+      ),
+      incomes: chargeRows.map((rows, index) =>
+        incomeMovements({
+          paymentRequests: filterByCategory(rows, categoryId, 'group'),
+          incomes: filterByCategory(incomes, categoryId).filter((row) =>
+            (row.date || '').startsWith(months[index])
+          ),
+          amountOf: getPaidAmount,
+        })
+      ),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [...expenseRows, ...chargeRows, incomes, tournaments, categoryId, months]
+  );
+
+  return {
+    history,
+    historyLoading:
+      expenses.some((month) => month.expensesLoading) ||
+      charges.some((month) => month.paymentRequestsLoading),
+  };
+}

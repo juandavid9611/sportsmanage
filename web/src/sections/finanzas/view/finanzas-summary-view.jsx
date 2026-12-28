@@ -34,6 +34,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useClubFinance } from '../use-club-finance';
+import { BudgetMonthCard } from '../budget-month-card';
 import { monthLink } from '../finance-summary-charts-logic';
 import { FinanceCategoryFilter } from '../finance-category-filter';
 import { kpiLink, KPI_CARDS, formatMoney } from '../finance-summary-kpis';
@@ -305,6 +306,15 @@ export function FinanzasSummaryView() {
 
       {summary && (
         <>
+          {/* El presupuesto es mensual: el del último mes del periodo, sin pasar del actual. */}
+          {!byAccount && (
+            <BudgetMonthCard
+              month={(filters.to < today ? filters.to : today).slice(0, 7)}
+              categoryId={filters.categoryId}
+              sx={{ mb: 3 }}
+            />
+          )}
+
           <Grid container spacing={3} sx={{ mb: 3 }}>
             {/* Ingresos vs. egresos */}
             <Grid xs={12} md={6}>

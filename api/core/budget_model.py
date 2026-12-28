@@ -27,14 +27,23 @@ def _name_key(name: Any) -> str:
 
 
 def monthly_budget(month: str, items: Iterable[dict[str, Any]], quantities: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    """One line per item that has a quantity row for the month (inactive items still count: past months)."""
-    quantity_of = {q["item_id"]: q.get("quantity") for q in quantities}
-    ordered = sorted(items, key=lambda i: (i.get("category") or "", _name_key(i.get("name")), i["id"]))
-    lines = [_line(i["id"], i.get("name"), i.get("category"), _dec(i.get("unit_cost")),
-                   _dec(quantity_of[i["id"]]), SOURCE_ITEM)
-             for i in ordered if i["id"] in quantity_of]
-    return {"kind": "monthly", "period": month, "subject": None, "name": month, "expected_income": None,
-            "lines": lines}
+    """One line per expense item with a quantity row for the month (inactive items still count: past months), at the
+    price of that month (the catalog price if the row has none). Income items add up to `expected_income`."""
+    row_of = {q["item_id"]: q for q in quantities}
+
+    def price(item: dict[str, Any]) -> Decimal:
+        own = row_of[item["id"]].get("unit_cost")
+        return _dec(item.get("unit_cost") if own is None else own)
+
+    planned = [i for i in items if i["id"] in row_of]
+    income = [i for i in planned if i.get("kind") == "income"]
+    ordered = sorted((i for i in planned if i.get("kind") != "income"), key=lambda i: (i.get("category") or "", _name_key(i.get("name")), i["id"]))
+    lines = [_line(i["id"], i.get("name"), i.get("category"), price(i),
+                   _dec(row_of[i["id"]].get("quantity")), SOURCE_ITEM)
+             for i in ordered]
+    expected = sum((price(i) * _dec(row_of[i["id"]].get("quantity")) for i in income), Decimal(0))
+    return {"kind": "monthly", "period": month, "subject": None, "name": month,
+            "expected_income": plain_number(expected) if income else None, "lines": lines}
 
 
 def subject_budget(finance_tournament: dict[str, Any]) -> dict[str, Any]:

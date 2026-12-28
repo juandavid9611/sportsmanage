@@ -33,3 +33,13 @@ def test_subject_budget_from_a_finance_tournament():
     assert budget["kind"] == "subject" and budget["subject"] == {"type": "finance_tournament", "id": "ftn_1"}
     assert budget["expected_income"] == 6000000
     assert [(line["quantity"], line["amount"]) for line in budget["lines"]] == [(1, 5000000), (30, 1500000)]
+
+
+def test_monthly_budget_uses_the_month_price_and_adds_up_income():
+    items = [{"id": "a", "name": "Cancha", "category": "Cancha", "unit_cost": Decimal("100")},
+             {"id": "b", "name": "Mensualidad", "category": "Cobros a jugadores", "unit_cost": Decimal("10"),
+              "kind": "income"}]
+    quantities = [{"item_id": "a", "quantity": 2, "unit_cost": 80}, {"item_id": "b", "quantity": 45}]
+    budget = monthly_budget("2026-11", items, quantities)
+    assert [(line["id"], line["amount"]) for line in budget["lines"]] == [("a", 160)]
+    assert budget["expected_income"] == 450
