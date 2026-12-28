@@ -3,6 +3,10 @@
 A commercial partner publishes products (stored in the Product table, owned by `partner-<id>` instead of a club) and
 club members send it order REQUESTS: there is no payment in this phase, the payment is agreed directly with the
 partner (`payment.mode = "coordinated"`), and an order can carry a gateway payment later without a migration.
+
+Three prices per product: the regular price (`price`) and the club price (`price_sale`, what the partner keeps per
+unit) are the partner's; the player price is set by each club's admin and stored on the PartnerLink. The partner
+collects the player price and owes the club the difference (`club_margin`) of every DELIVERED order.
 """
 
 from collections import Counter
@@ -82,9 +86,37 @@ def is_unlimited(product: dict) -> bool:
     return product.get("inventory_type") == UNLIMITED
 
 
-def build_lines(lines: list[dict], products: dict[str, dict]) -> list[dict]:
-    """The order items from the requested lines and the live products, merging repeated products. Refuses a missing,
-    paused or other-partner product, a quantity out of range and (for stocked products) more than the stock."""
+def club_price(product: dict) -> Decimal:
+    """What the partner keeps per unit: its club price, or the regular price when it gives none."""
+    return money(effective_price(product["price"], product.get("price_sale")))
+
+
+def player_price(product: dict, approval: Optional[dict]) -> Optional[Decimal]:
+    """The price this club approved for its players, or None while it is pending. The approval stops being valid when
+    the partner raises its club price above the approved one (the club would lose margin it never accepted) or lowers
+    the regular price below the player price."""
+    if not approval:
+        return None
+    price = money(approval["player_price"])
+    if club_price(product) > money(approval["club_price"]) or price > money(product["price"]):
+        return None
+    return price
+
+
+def check_player_price(product: dict, price) -> Decimal:
+    price = money(price)
+    low, high = club_price(product), money(product["price"])
+    if price < low:
+        raise ShopRuleError("invalid", "El precio al jugador no puede ser menor que el precio para el club")
+    if price > high:
+        raise ShopRuleError("invalid", "El precio al jugador no puede ser mayor que el precio normal")
+    return price
+
+
+def build_lines(lines: list[dict], products: dict[str, dict], approvals: dict[str, dict]) -> list[dict]:
+    """The order items from the requested lines and the live products, merging repeated products. Each item keeps the
+    prices of that moment, so later changes never alter the accounts. Refuses a missing, paused, not approved
+    (`approvals`, the club's player prices by product) or other-partner product, a quantity out of range and (for stocked products) more than the stock."""
     if not lines:
         raise ShopRuleError("invalid", "El pedido no tiene productos")
     quantities: Counter = Counter()
@@ -100,12 +132,15 @@ def build_lines(lines: list[dict], products: dict[str, dict]) -> list[dict]:
         product = products.get(product_id)
         if not product or product.get("publish", "published") != "published":
             raise ShopRuleError("conflict", "Uno de los productos ya no está disponible")
+        unit = player_price(product, approvals.get(product_id))
+        if unit is None:
+            raise ShopRuleError("conflict", "Uno de los productos ya no está disponible")
         if qty > MAX_QTY:
             raise ShopRuleError("invalid", f"La cantidad debe estar entre 1 y {MAX_QTY}")
         if not is_unlimited(product) and int(product.get("available") or 0) < qty:
             raise ShopRuleError("conflict", f"No hay suficiente stock de {product['name']}")
         regular = money(product["price"])
-        unit = money(effective_price(product["price"], product.get("price_sale")))
+        cost = club_price(product)
         items.append({
             "product_id": product_id,
             "name": product["name"],
@@ -113,6 +148,8 @@ def build_lines(lines: list[dict], products: dict[str, dict]) -> list[dict]:
             "unit_price": unit,
             "regular_price": regular,
             "line_total": money(unit * qty),
+            "club_price": cost,
+            "club_margin": money((unit - cost) * qty),
             "unlimited": is_unlimited(product),
         })
     return items
@@ -120,6 +157,30 @@ def build_lines(lines: list[dict], products: dict[str, dict]) -> list[dict]:
 
 def order_total(items: Iterable[dict]) -> Decimal:
     return money(sum((Decimal(str(i["line_total"])) for i in items), Decimal("0")))
+
+
+def club_earnings(order: dict) -> Decimal:
+    """What the club earns with an order (0 for one written before the club prices existed)."""
+    return money(sum((Decimal(str(i.get("club_margin") or 0)) for i in order.get("items", [])), Decimal("0")))
+
+
+def settle(orders: Iterable[dict]) -> list[dict]:
+    """The accounts between the club and its partners: per partner and month of DELIVERY (Colombia time), what was
+    delivered, what the partner collected and what it owes the club. Newest month first."""
+    rows: dict[tuple, dict] = {}
+    for order in orders:
+        if order.get("status") != DELIVERED:
+            continue
+        at = next((h["at"] for h in reversed(order.get("history", [])) if h["status"] == DELIVERED), order["created_at"])
+        key = (local_month(at), order["partner_id"])
+        row = rows.setdefault(key, {"month": key[0], "partner_id": key[1], "orders": 0, "units": 0,
+                                    "sold": Decimal("0"), "club_earnings": Decimal("0")})
+        row["orders"] += 1
+        row["units"] += sum(int(i["quantity"]) for i in order.get("items", []))
+        row["sold"] += Decimal(str(order.get("total", 0)))
+        row["club_earnings"] += club_earnings(order)
+    return [{**rows[k], "sold": float(rows[k]["sold"]), "club_earnings": float(rows[k]["club_earnings"])}
+            for k in sorted(rows, reverse=True)]
 
 
 def local_month(value) -> str:

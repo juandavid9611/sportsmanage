@@ -72,6 +72,21 @@ class PartnerLinkRepo:
     def update(self, link_id: str, fields: dict[str, Any]) -> dict:
         return _update(self._table, link_id, fields)
 
+    def set_club_price(self, link_id: str, product_id: str, value: dict) -> None:
+        """The club's price for one product. Each product is its own key of the map, so two admins approving
+        different products at once never overwrite each other."""
+        key, condition = {"id": link_id}, "attribute_exists(id)"
+        try:
+            self._table.update_item(Key=key, ConditionExpression=condition,
+                                    UpdateExpression="SET club_prices = if_not_exists(club_prices, :empty)",
+                                    ExpressionAttributeValues={":empty": {}})
+            self._table.update_item(Key=key, ConditionExpression=condition, UpdateExpression="SET club_prices.#p = :v",
+                                    ExpressionAttributeNames={"#p": product_id}, ExpressionAttributeValues={":v": value})
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                raise PartnerConflict() from exc
+            raise
+
     def list_by_account(self, account_id: str) -> list[dict]:
         return query_all(self._table, IndexName="account_id_index", KeyConditionExpression=Key("account_id").eq(account_id))
 

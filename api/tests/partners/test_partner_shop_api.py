@@ -37,7 +37,16 @@ def test_partner_publishes_member_orders_partner_moves_it(shop):  # noqa: F811
     product = res.json()
     assert product["priceSale"] == 120000 and product["inventoryType"] == "unlimited"
 
+    assert product["clubPrice"] == 120000 and product["playerPrice"] is None
+
+    admin = client(shop["svc"], "admin", "admin1")
+    url = f"/partner-shop/admin/products/{shop['fl']['id']}/{product['id']}/price"
+    assert admin.put(url, json={"playerPrice": 110000, "clubPrice": 120000}).status_code == 400
+    res = admin.put(url, json={"playerPrice": 130000, "clubPrice": 120000})
+    assert res.status_code == 200 and res.json()["product"]["playerPrice"] == 130000, res.text
+
     member = client(shop["svc"], "user", "player1")
+    assert member.put(url, json={"playerPrice": 120000, "clubPrice": 120000}).status_code in (401, 403)
     catalog = member.get("/partner-shop/products", params={"partnerId": shop["fl"]["id"]}).json()
     assert [(c["partnerName"], c["product"]["name"]) for c in catalog] == [("FL Shop 10", "Proteína")]
     res = member.post("/partner-shop/orders", json={"partnerId": shop["fl"]["id"], "workspaceId": WS[CLUB],
@@ -45,13 +54,17 @@ def test_partner_publishes_member_orders_partner_moves_it(shop):  # noqa: F811
                                                     "lines": [{"productId": product["id"], "quantity": 2}]})
     assert res.status_code == 201, res.text
     order = res.json()
-    assert order["statusLabel"] == "Recibido" and order["buyer"]["team"] == "Sub-15 A" and order["total"] == 240000
+    assert order["statusLabel"] == "Recibido" and order["buyer"]["team"] == "Sub-15 A" and order["total"] == 260000
+    assert "clubPrice" not in catalog[0]["product"] and order["clubEarnings"] is None
 
     res = partner.put(f"/partner-portal/orders/{order['id']}/status", json={"status": "ready"})
     assert res.status_code == 200 and res.json()["statusLabel"] == "Listo para entregar"
     assert partner.put(f"/partner-portal/orders/{order['id']}/status", json={"status": "pagado"}).status_code == 422
     assert partner.get("/partner-portal/summary").json()["ordersThisMonth"] == 1
     assert member.get("/partner-shop/orders/mine").json()[0]["status"] == "ready"
+    partner.put(f"/partner-portal/orders/{order['id']}/status", json={"status": "delivered"})
+    assert admin.get("/partner-shop/admin/settlements").json()[0]["clubEarnings"] == 20000
+    assert partner.get("/partner-portal/summary").json()["settlements"][0]["clubEarnings"] == 20000
 
 
 def test_errors_and_role_gates(shop):  # noqa: F811
@@ -60,7 +73,8 @@ def test_errors_and_role_gates(shop):  # noqa: F811
                                                      "lines": [{"productId": "x", "quantity": 1}]}).status_code == 400
     assert member.post("/partner-shop/orders", json={"partnerId": "nope", "contactConsent": True,
                                                      "lines": [{"productId": "x", "quantity": 1}]}).status_code == 404
-    assert member.get("/partner-shop/admin/orders").status_code in (401, 403)
+    for path in ("orders", "products", "settlements"):
+        assert member.get(f"/partner-shop/admin/{path}").status_code in (401, 403)
     assert member.get("/partner-portal/orders").status_code in (401, 403)
     assert client(shop["svc"], "admin", "admin1").get("/partner-shop/admin/orders").status_code == 200
     health = client(shop["svc"], "aliado_salud", shop["lab_user"])

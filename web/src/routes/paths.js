@@ -125,7 +125,9 @@ export const paths = {
     },
     partners: {
       root: `${ROOTS.DASHBOARD}/aliados`,
+      prices: `${ROOTS.DASHBOARD}/aliados/precios`,
       orders: `${ROOTS.DASHBOARD}/aliados/pedidos`,
+      settlements: `${ROOTS.DASHBOARD}/aliados/cuentas`,
     },
     benefits: {
       root: `${ROOTS.DASHBOARD}/beneficios`,

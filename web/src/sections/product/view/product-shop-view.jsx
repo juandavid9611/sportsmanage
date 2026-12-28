@@ -1,18 +1,25 @@
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState, useCallback } from 'react';
 
+import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
+
+import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 import { useDebounce } from 'src/hooks/use-debounce';
 import { useSetState } from 'src/hooks/use-set-state';
 
 import { getLivePrice } from 'src/utils/product-price';
+import { groupByPartner } from 'src/utils/partner-shop';
 
 import { useSearchProducts } from 'src/actions/product';
+import { useGetBenefitPartners, useGetBenefitProducts } from 'src/actions/partner-shop';
 import {
   PRODUCT_SORT_OPTIONS,
   PRODUCT_COLOR_OPTIONS,
@@ -24,6 +31,7 @@ import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 
 import { publishedOnly } from 'src/sections/product/combo-logic';
+import { ShopPartnerSection } from 'src/sections/partner-shop/shop-partner-section';
 
 import { ProductList } from '../product-list';
 import { ProductSort } from '../product-sort';
@@ -53,6 +61,22 @@ export function ProductShopView({ products, loading, error, onRetry }) {
   const checkout = useCheckoutContext();
 
   const openFilters = useBoolean();
+
+  // Los aliados del club van después de los productos del club, cada uno en su sección.
+  const { partners, partnersError } = useGetBenefitPartners();
+  const { items: partnerItems, itemsError } = useGetBenefitProducts();
+  const partnerGroups = useMemo(
+    () => groupByPartner(partners, partnerItems),
+    [partners, partnerItems]
+  );
+  const partnersFailed = !!(partnersError || itemsError);
+
+  const [picked, setPicked] = useState('all'); // 'all' | 'club' | id del aliado
+  // Si el aliado elegido deja de estar disponible, se vuelve a mostrar todo.
+  const section =
+    picked === 'club' || partnerGroups.some((g) => g.partner.id === picked) ? picked : 'all';
+  const showClub = section === 'all' || section === 'club';
+  const shownGroups = partnerGroups.filter((g) => section === 'all' || section === g.partner.id);
 
   // The shop opens sorted by price, cheapest first (the pretemporada combos read from Base to Elite).
   const [sortBy, setSortBy] = useState('priceAsc');
@@ -175,6 +199,49 @@ export function ProductShopView({ products, loading, error, onRetry }) {
     />
   );
 
+  const renderSections = (
+    <Stack direction="row" spacing={1} sx={{ mb: { xs: 3, md: 5 }, pb: 0.5, overflowX: 'auto' }}>
+      {[
+        { id: 'all', name: t('shop_section_all') },
+        { id: 'club', name: t('shop_section_club') },
+        ...partnerGroups.map((g) => g.partner),
+      ].map(({ id, name }) => (
+        <Chip
+          key={id}
+          label={name}
+          color={section === id ? 'primary' : 'default'}
+          variant={section === id ? 'filled' : 'soft'}
+          onClick={() => setPicked(id)}
+        />
+      ))}
+    </Stack>
+  );
+
+  const renderClub = (
+    <Stack component="section" spacing={2.5}>
+      <Stack>
+        <Typography variant="h5">{t('shop_section_club')}</Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t('shop_section_club_desc')}
+        </Typography>
+      </Stack>
+
+      {renderFilters}
+
+      {canReset && renderResults}
+
+      {error && renderError}
+
+      {(notFound || productsEmpty) && renderEmpty}
+
+      {!error && !notFound && !productsEmpty && (
+        <div>
+          <ProductList products={dataFiltered} loading={loading} />
+        </div>
+      )}
+    </Stack>
+  );
+
   return (
     <Container sx={{ mb: 15 }}>
       <CartIcon totalItems={checkout.totalItems} />
@@ -183,19 +250,43 @@ export function ProductShopView({ products, loading, error, onRetry }) {
         {t('shop')}
       </Typography>
 
-      <Stack spacing={2.5} sx={{ mb: { xs: 3, md: 5 } }}>
-        {renderFilters}
+      {!!partnerGroups.length && renderSections}
 
-        {canReset && renderResults}
+      <Stack spacing={{ xs: 6, md: 8 }}>
+        {showClub && renderClub}
+
+        {!!shownGroups.length && (
+          <Stack spacing={{ xs: 5, md: 6 }}>
+            <Stack
+              spacing={2}
+              direction={{ xs: 'column', md: 'row' }}
+              alignItems={{ md: 'center' }}
+            >
+              <Alert severity="info" variant="outlined" sx={{ flexGrow: 1 }}>
+                {t('shop_partner_hint')}
+              </Alert>
+              <Button
+                variant="soft"
+                component={RouterLink}
+                href={paths.dashboard.benefits.myOrders}
+                startIcon={<Iconify icon="solar:bag-4-bold-duotone" />}
+                sx={{ flexShrink: 0 }}
+              >
+                {t('shop_partner_orders')}
+              </Button>
+            </Stack>
+            {shownGroups.map((group) => (
+              <ShopPartnerSection
+                key={group.partner.id}
+                partner={group.partner}
+                items={group.items}
+              />
+            ))}
+          </Stack>
+        )}
+
+        {partnersFailed && <Alert severity="warning">{t('shop_partners_load_error')}</Alert>}
       </Stack>
-
-      {error && renderError}
-
-      {(notFound || productsEmpty) && renderEmpty}
-
-      {!error && !notFound && !productsEmpty && (
-        <ProductList products={dataFiltered} loading={loading} />
-      )}
     </Container>
   );
 }

@@ -1,5 +1,7 @@
 import { lazy, Suspense } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, Navigate } from 'react-router-dom';
+
+import { paths } from 'src/routes/paths';
 
 import { CONFIG } from 'src/config-global';
 import { DashboardLayout } from 'src/layouts/dashboard';
@@ -75,13 +77,16 @@ const TeamOwnerPage = lazy(() => import('src/pages/team-owner'));
 // Aliados (gestión del admin)
 const PartnerListPage = lazy(() => import('src/pages/dashboard/partners/list'));
 const PartnerOrdersAdminPage = lazy(() => import('src/pages/dashboard/partners/orders'));
-const BenefitsPage = lazy(() => import('src/pages/dashboard/benefits/list'));
+const PartnerPricesPage = lazy(() => import('src/pages/dashboard/partners/prices'));
+const PartnerSettlementsPage = lazy(() => import('src/pages/dashboard/partners/settlements'));
 const BenefitsMyOrdersPage = lazy(() => import('src/pages/dashboard/benefits/my-orders'));
 // Training Sessions
 const TrainingSessionListPage = lazy(() => import('src/pages/dashboard/training-sessions/list'));
 const TrainingSessionNewPage = lazy(() => import('src/pages/dashboard/training-sessions/new'));
 const TrainingSessionEditPage = lazy(() => import('src/pages/dashboard/training-sessions/edit'));
-const TrainingSessionDetailsPage = lazy(() => import('src/pages/dashboard/training-sessions/details'));
+const TrainingSessionDetailsPage = lazy(
+  () => import('src/pages/dashboard/training-sessions/details')
+);
 const FinanzasListPage = lazy(() => import('src/pages/dashboard/finanzas/list'));
 const FinanzasNewPage = lazy(() => import('src/pages/dashboard/finanzas/new'));
 const FinanzasEditPage = lazy(() => import('src/pages/dashboard/finanzas/edit'));
@@ -92,7 +97,9 @@ const FinanzasMovementsPage = lazy(() => import('src/pages/dashboard/finanzas/mo
 const FinanzasSummaryPage = lazy(() => import('src/pages/dashboard/finanzas/summary'));
 const FinanzasBudgetPage = lazy(() => import('src/pages/dashboard/finanzas/budget'));
 const FinanzasTournamentsPage = lazy(() => import('src/pages/dashboard/finanzas/tournaments'));
-const FinanzasTournamentPage = lazy(() => import('src/pages/dashboard/finanzas/tournament-details'));
+const FinanzasTournamentPage = lazy(
+  () => import('src/pages/dashboard/finanzas/tournament-details')
+);
 // ----------------------------------------------------------------------
 
 const layoutContent = (
@@ -277,7 +284,9 @@ export const dashboardRoutes = [
         ),
         children: [
           { element: <PartnerListPage />, index: true },
+          { path: 'precios', element: <PartnerPricesPage /> },
           { path: 'pedidos', element: <PartnerOrdersAdminPage /> },
+          { path: 'cuentas', element: <PartnerSettlementsPage /> },
         ],
       },
       {
@@ -288,7 +297,8 @@ export const dashboardRoutes = [
           </ClubOnlyGuard>
         ),
         children: [
-          { element: <BenefitsPage />, index: true },
+          // Los productos de aliados viven en la Tienda; aquí solo quedan los pedidos del jugador.
+          { element: <Navigate to={paths.dashboard.shop.root} replace />, index: true },
           { path: 'mis-pedidos', element: <BenefitsMyOrdersPage /> },
         ],
       },

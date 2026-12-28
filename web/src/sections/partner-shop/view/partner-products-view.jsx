@@ -8,7 +8,15 @@ import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
 
-import { isPaused, stockLabel, isUnlimited } from 'src/utils/partner-shop';
+import { fCurrency } from 'src/utils/format-number';
+import {
+  isPaused,
+  stockLabel,
+  clubMargin,
+  isUnlimited,
+  asPlayerSees,
+  needsApproval,
+} from 'src/utils/partner-shop';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import {
@@ -72,15 +80,21 @@ export function PartnerProductsView() {
       <Grid container spacing={2}>
         {products.map((product) => {
           const paused = isPaused(product);
+          const pending = needsApproval(product);
           const soldOut = !isUnlimited(product) && !product.available;
           return (
             <Grid key={product.id} xs={6} sm={4} md={3}>
               <PartnerProductCard
-                product={product}
+                product={asPlayerSees(product)}
                 badge={
                   (paused && (
                     <Label variant="filled" color="default">
                       Pausado
+                    </Label>
+                  )) ||
+                  (pending && (
+                    <Label variant="filled" color="info">
+                      Por aprobar
                     </Label>
                   )) ||
                   (soldOut && (
@@ -91,30 +105,38 @@ export function PartnerProductsView() {
                 }
                 subtitle={`${product.category} · ${stockLabel(product)}`}
                 footer={
-                  <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                    <IconButton
-                      size="small"
-                      title={paused ? 'Reanudar' : 'Pausar'}
-                      onClick={() =>
-                        run(
-                          () => setPartnerProductPaused(product.id, !paused),
-                          paused ? 'Producto visible de nuevo' : 'Producto pausado'
-                        )
-                      }
-                    >
-                      <Iconify icon={paused ? 'solar:play-bold' : 'solar:pause-bold'} />
-                    </IconButton>
-                    <IconButton size="small" title="Editar" onClick={() => setEditing(product)}>
-                      <Iconify icon="solar:pen-bold" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      color="error"
-                      title="Eliminar"
-                      onClick={() => setDeleting(product)}
-                    >
-                      <Iconify icon="solar:trash-bin-trash-bold" />
-                    </IconButton>
+                  <Stack spacing={0.5}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                      Recibes {fCurrency(product.clubPrice)}
+                      {pending
+                        ? '. El club aún no aprueba el precio al jugador.'
+                        : ` · Club ${fCurrency(clubMargin(product)) || '$0'}`}
+                    </Typography>
+                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                      <IconButton
+                        size="small"
+                        title={paused ? 'Reanudar' : 'Pausar'}
+                        onClick={() =>
+                          run(
+                            () => setPartnerProductPaused(product.id, !paused),
+                            paused ? 'Producto visible de nuevo' : 'Producto pausado'
+                          )
+                        }
+                      >
+                        <Iconify icon={paused ? 'solar:play-bold' : 'solar:pause-bold'} />
+                      </IconButton>
+                      <IconButton size="small" title="Editar" onClick={() => setEditing(product)}>
+                        <Iconify icon="solar:pen-bold" />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        color="error"
+                        title="Eliminar"
+                        onClick={() => setDeleting(product)}
+                      >
+                        <Iconify icon="solar:trash-bin-trash-bold" />
+                      </IconButton>
+                    </Stack>
                   </Stack>
                 }
               />
@@ -142,8 +164,8 @@ export function PartnerProductsView() {
         sx={{ mb: { xs: 2, md: 3 } }}
       />
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
-        Los jugadores del club ven tus productos activos en “Beneficios” y te envían pedidos. El
-        pago lo coordinas directamente con ellos.
+        Los jugadores del club ven tus productos activos en la Tienda y te envían pedidos. Tú les
+        cobras el precio al jugador y le entregas al club la diferencia con tu precio.
       </Typography>
 
       {content()}

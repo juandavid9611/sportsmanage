@@ -44,7 +44,7 @@ export function PartnerShopAdminOrdersView() {
         showBuyer
         showPartner
         emptyTitle="Sin pedidos a aliados"
-        emptyText="Cuando los jugadores pidan en Beneficios, los pedidos aparecerán aquí."
+        emptyText="Cuando los jugadores pidan a un aliado en la Tienda, los pedidos aparecerán aquí."
       />
     );
   };

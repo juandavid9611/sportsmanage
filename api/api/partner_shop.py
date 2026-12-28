@@ -1,5 +1,6 @@
-"""The partners' shop as the club sees it ("Beneficios"): the catalog of every active commercial partner, order
-requests, the member's own orders, and the admin's institutional view of all orders. Club accounts only."""
+"""The partners' shop as the club sees it (the partner sections of "Tienda"): the catalog of every active commercial partner, order
+requests, the member's own orders, and the admin's side: all orders, the player prices and the monthly accounts with
+each partner. Club accounts only."""
 
 from typing import Optional
 
@@ -7,7 +8,15 @@ from fastapi import APIRouter, Depends, Query
 
 from api.partner_shop_deps import require_partner_shop
 from api.partners import run
-from api.schemas.partners import CamelModel, CatalogPartnerOut, PartnerOrderIn, PartnerOrderOut
+from api.schemas.partners import (
+    AdminPartnerProductOut,
+    CamelModel,
+    CatalogPartnerOut,
+    PartnerOrderIn,
+    PartnerOrderOut,
+    PlayerPriceIn,
+    SettlementOut,
+)
 from api.schemas.products import ProductOut
 from auth import ClubAccountChecker, PermissionChecker, get_account_id, get_current_user
 from services.partner_shop_service import PartnerShopService
@@ -51,3 +60,20 @@ def my_orders(account_id: str = Depends(get_account_id), claims: dict = Depends(
 def all_orders(partner_id: Optional[str] = Query(None, alias="partnerId"), account_id: str = Depends(get_account_id),
                shop: PartnerShopService = Depends(require_partner_shop)):
     return run(lambda: shop.all_orders(account_id, partner_id))
+
+
+@router.get("/admin/products", response_model=list[AdminPartnerProductOut], dependencies=[Depends(ADMIN)])
+def admin_products(account_id: str = Depends(get_account_id), shop: PartnerShopService = Depends(require_partner_shop)):
+    return run(lambda: shop.admin_products(account_id))
+
+
+@router.put("/admin/products/{partner_id}/{product_id}/price", response_model=AdminPartnerProductOut,
+            dependencies=[Depends(ADMIN)])
+def set_player_price(partner_id: str, product_id: str, body: PlayerPriceIn, account_id: str = Depends(get_account_id),
+                     claims: dict = Depends(get_current_user), shop: PartnerShopService = Depends(require_partner_shop)):
+    return run(lambda: shop.set_player_price(claims.get("sub", ""), account_id, partner_id, product_id, body.model_dump()))
+
+
+@router.get("/admin/settlements", response_model=list[SettlementOut], dependencies=[Depends(ADMIN)])
+def settlements(account_id: str = Depends(get_account_id), shop: PartnerShopService = Depends(require_partner_shop)):
+    return run(lambda: shop.settlements(account_id))

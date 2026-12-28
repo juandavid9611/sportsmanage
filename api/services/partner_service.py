@@ -287,6 +287,13 @@ class PartnerService:
             return None
         return partner
 
+    def club_prices(self, account_id: str, partner_id: str) -> dict[str, dict]:
+        """The player prices this club approved for the partner's products, by product id."""
+        return (self._links.get(link_id(partner_id, account_id)) or {}).get("club_prices") or {}
+
+    def set_club_price(self, account_id: str, partner_id: str, product_id: str, value: dict) -> None:
+        self._links.set_club_price(link_id(partner_id, account_id), product_id, value)
+
     def active_user_emails(self, account_id: str, partner_id: str) -> list[str]:
         """Emails of the partner's users who can enter this club (to notify them)."""
         emails = {r["id"]: r.get("email") for r in self._partner_users.list_by_partner(partner_id)}

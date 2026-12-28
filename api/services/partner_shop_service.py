@@ -7,7 +7,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from api.schemas.products import ProductCreate, ProductUpdate
+from api.schemas.partners import PartnerProductOut
+from api.schemas.products import ProductCreate, ProductOut, ProductUpdate
 from core.partner_shop import (
     CANCELLED,
     CONTACT_CONSENT_TEXT,
@@ -18,13 +19,19 @@ from core.partner_shop import (
     ShopRuleError,
     build_lines,
     can_transition,
+    check_player_price,
+    club_earnings,
+    club_price,
     history_event,
     order_total,
     owner_key,
     partner_account,
+    player_price,
+    settle,
     summarize,
 )
 from core.partners import COMMERCIAL, PartnerError
+from services.order_rules import money
 from services.product_rules import validate_price_sale
 from repositories.partner_order_repo_ddb import PartnerOrderBusy, PartnerOrderConflict
 
@@ -62,15 +69,27 @@ class PartnerShopService:
 
     def list_my_products(self, user_id: str, account_id: str) -> list:
         partner = self._my_partner(user_id, account_id)
-        return self._products.list_products(owner_key(partner["id"]), include_drafts=True)
+        return self._priced(partner["id"], account_id, self._products.list_products(owner_key(partner["id"])))
+
+    def _priced(self, partner_id: str, account_id: str, products: list) -> list[PartnerProductOut]:
+        """The products with their club price and the player price of THIS club (another club has its own)."""
+        approvals = self._partners.club_prices(account_id, partner_id)
+        out = []
+        for product in products:
+            raw = {"price": product.price, "price_sale": product.price_sale}
+            approved = player_price(raw, approvals.get(product.id))
+            out.append(PartnerProductOut(**product.model_dump(), club_price=_f(club_price(raw)),
+                                         player_price=None if approved is None else _f(approved)))
+        return out
 
     def create_product(self, user_id: str, account_id: str, data: dict):
         partner = self._my_partner(user_id, account_id)
         payload = self._product_fields(data)
         try:
-            return self._products.create_product(ProductCreate(**payload), owner_key(partner["id"]))
+            product = self._products.create_product(ProductCreate(**payload), owner_key(partner["id"]))
         except ValueError as exc:
             raise PartnerError("invalid", str(exc))
+        return self._priced(partner["id"], account_id, [product])[0]
 
     def update_product(self, user_id: str, account_id: str, product_id: str, data: dict):
         """Stock is never written as a blind absolute value: orders take units while the form is open. `stock_base`
@@ -114,7 +133,7 @@ class PartnerShopService:
                     raise PartnerError("not_found", "Producto no encontrado")
             except ValueError as exc:
                 raise PartnerError("invalid", str(exc))
-        return self._products.get_product(product_id, owner)
+        return self._priced(partner["id"], account_id, [self._products.get_product(product_id, owner)])[0]
 
     def delete_product(self, user_id: str, account_id: str, product_id: str) -> None:
         partner = self._my_partner(user_id, account_id)
@@ -204,7 +223,7 @@ class PartnerShopService:
     def my_summary(self, user_id: str, account_id: str) -> dict:
         partner = self._my_partner(user_id, account_id)
         orders = self._orders.list_by_partner(partner["id"], account_id)
-        return summarize(orders, self._clock())
+        return {**summarize(orders, self._clock()), "settlements": self._settlements(orders)}
 
     # ---- club members ------------------------------------------------------------------------------------------------
 
@@ -215,12 +234,18 @@ class PartnerShopService:
         ]
 
     def catalog(self, account_id: str, partner_id: Optional[str] = None) -> list[dict]:
-        """Published products of every active commercial partner of the club (or of one)."""
+        """Published products of every active commercial partner of the club (or of one), at the price the club
+        approved for its players. A product pending approval is not listed, and the club price never leaves here."""
         out = []
         for partner in self._partners.active_partners(account_id, COMMERCIAL):
             if partner_id and partner["id"] != partner_id:
                 continue
-            for product in self._products.list_products(owner_key(partner["id"]), include_drafts=False):
+            products = self._products.list_products(owner_key(partner["id"]), include_drafts=False)
+            for product in self._priced(partner["id"], account_id, products):
+                if product.player_price is None:
+                    continue
+                sale = product.player_price if product.player_price < product.price else None
+                product = ProductOut(**{**product.model_dump(include=set(ProductOut.model_fields)), "price_sale": sale})
                 out.append({"product": product, "partner_id": partner["id"], "partner_name": partner["name"]})
         return out
 
@@ -234,7 +259,8 @@ class PartnerShopService:
         ids = {line["product_id"] for line in data.get("lines", [])}
         raw = {pid: self._products.repo.get_by_id(pid, owner) for pid in ids}
         try:
-            items = build_lines(data.get("lines", []), {k: v for k, v in raw.items() if v})
+            items = build_lines(data.get("lines", []), {k: v for k, v in raw.items() if v},
+                                self._partners.club_prices(account_id, partner["id"]))
         except ShopRuleError as exc:
             raise PartnerError(exc.kind, exc.message)
 
@@ -278,7 +304,7 @@ class PartnerShopService:
             order_number=order["number"],
             total=float(order["total"]),
         ))
-        return self._view(order, {partner["id"]: partner["name"]})
+        return self._view(order, {partner["id"]: partner["name"]}, earnings=False)
 
     def _buyer(self, user_id: str, account_id: str, workspace_id: Optional[str]) -> dict:
         """The contact the partner needs: name, email, phone and team (a snapshot; the buyer authorized it)."""
@@ -298,7 +324,7 @@ class PartnerShopService:
     def my_orders(self, user_id: str, account_id: str) -> list[dict]:
         orders = [o for o in self._orders.list_by_user(user_id) if o.get("account_id") == account_id]
         names = self._partner_names(orders)
-        return [self._view(o, names) for o in orders]
+        return [self._view(o, names, earnings=False) for o in orders]
 
     # ---- club admin ----------------------------------------------------------------------------------------------------
 
@@ -308,6 +334,40 @@ class PartnerShopService:
         names = self._partner_names(orders)
         # The club sees who ordered (name, team) but not the contact the buyer authorized for the partner only.
         return [self._view(o, names, contact=False) for o in orders]
+
+    def admin_products(self, account_id: str) -> list[dict]:
+        """Every product of the club's active commercial partners, for the admin to set the player price."""
+        return [
+            {"partner_id": partner["id"], "partner_name": partner["name"], "product": product}
+            for partner in self._partners.active_partners(account_id, COMMERCIAL)
+            for product in self._priced(partner["id"], account_id, self._products.list_products(owner_key(partner["id"])))
+        ]
+
+    def set_player_price(self, admin_id: str, account_id: str, partner_id: str, product_id: str, data: dict) -> dict:
+        partner = self._partners.active_partner(account_id, partner_id, COMMERCIAL)
+        raw = self._products.repo.get_by_id(product_id, owner_key(partner_id)) if partner else None
+        if not raw:
+            raise PartnerError("not_found", "Producto no encontrado")
+        cost = club_price(raw)
+        if money(data["club_price"]) != cost:
+            raise PartnerError("conflict", "El aliado cambió el precio de este producto; revísalo y aprueba de nuevo")
+        try:
+            price = check_player_price(raw, data["player_price"])
+        except ShopRuleError as exc:
+            raise PartnerError(exc.kind, exc.message)
+        self._partners.set_club_price(account_id, partner_id, product_id, {
+            "player_price": price, "club_price": cost, "approved_by": admin_id, "approved_at": self._now(),
+        })
+        product = self._products.get_product(product_id, owner_key(partner_id))
+        return {"partner_id": partner_id, "partner_name": partner["name"],
+                "product": self._priced(partner_id, account_id, [product])[0]}
+
+    def settlements(self, account_id: str) -> list[dict]:
+        return self._settlements(self._orders.list_by_account(account_id))
+
+    def _settlements(self, orders: list[dict]) -> list[dict]:
+        names = self._partner_names(orders)
+        return [{**row, "partner_name": names.get(row["partner_id"], "")} for row in settle(orders)]
 
     # ---- helpers ---------------------------------------------------------------------------------------------------------
 
@@ -319,7 +379,8 @@ class PartnerShopService:
         return names
 
     @staticmethod
-    def _view(order: dict, names: dict[str, str], contact: bool = True) -> dict:
+    def _view(order: dict, names: dict[str, str], contact: bool = True, earnings: bool = True) -> dict:
+        """`earnings`: the club price and the club's margin, for the partner and the admin (never for the buyer)."""
         buyer = dict(order["buyer"])
         if not contact:
             buyer = {k: buyer[k] for k in ("name", "team") if k in buyer}
@@ -333,10 +394,12 @@ class PartnerShopService:
             "items": [
                 {"product_id": i["product_id"], "name": i["name"], "quantity": int(i["quantity"]),
                  "unit_price": _f(i["unit_price"]), "regular_price": _f(i["regular_price"]),
-                 "line_total": _f(i["line_total"])}
+                 "line_total": _f(i["line_total"]),
+                 "club_price": _f(i["club_price"]) if earnings and "club_price" in i else None}
                 for i in order["items"]
             ],
             "total": _f(order["total"]),
+            "club_earnings": _f(club_earnings(order)) if earnings else None,
             "notes": order.get("notes"),
             "buyer": buyer,
             "payment": dict(order.get("payment") or {}),

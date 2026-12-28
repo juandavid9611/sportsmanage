@@ -108,7 +108,10 @@ def test_every_partner_role_has_an_allowlist():
 def test_club_members_order_from_partners_and_only_admins_see_all_orders(role):
     got = reachable(role)
     assert ("POST", "/partner-shop/orders") in got and ("GET", "/partner-shop/products") in got
-    assert (("GET", "/partner-shop/admin/orders") in got) == (role == "admin")
+    admin_routes = {("GET", "/partner-shop/admin/orders"), ("GET", "/partner-shop/admin/products"),
+                    ("PUT", "/partner-shop/admin/products/{partner_id}/{product_id}/price"),
+                    ("GET", "/partner-shop/admin/settlements")}
+    assert {k for k in got if k[1].startswith("/partner-shop/admin")} == (admin_routes if role == "admin" else set())
 
 
 @pytest.mark.parametrize("role", ["admin", "coach", "user", "team_owner"])

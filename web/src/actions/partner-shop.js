@@ -152,3 +152,24 @@ export async function createBenefitOrder(body) {
 export function useGetAllPartnerOrders() {
   return useList(`${SHOP}/admin/orders`, 'orders');
 }
+
+// Productos de todos los aliados con sus tres precios, para poner el precio al jugador.
+export function useGetAdminPartnerProducts() {
+  return useList(`${SHOP}/admin/products`, 'items');
+}
+
+// `clubPrice`: el que vio el admin; si el aliado lo cambió mientras tanto, el API responde 409.
+export async function setPlayerPrice({ partnerId, product }, playerPrice) {
+  try {
+    await axiosInstance.put(`${SHOP}/admin/products/${partnerId}/${product.id}/price`, {
+      playerPrice,
+      clubPrice: product.clubPrice,
+    });
+  } finally {
+    await revalidateShop();
+  }
+}
+
+export function useGetPartnerSettlements() {
+  return useList(`${SHOP}/admin/settlements`, 'settlements');
+}

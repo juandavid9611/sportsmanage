@@ -17,7 +17,12 @@ import DialogActions from '@mui/material/DialogActions';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { describeUploadFailure } from 'src/utils/upload-errors';
-import { productPayload, productFormValues, PRODUCT_CATEGORIES } from 'src/utils/partner-shop';
+import {
+  needsApproval,
+  productPayload,
+  productFormValues,
+  PRODUCT_CATEGORIES,
+} from 'src/utils/partner-shop';
 
 import { savePartnerProduct } from 'src/actions/partner-shop';
 
@@ -32,7 +37,7 @@ const ProductSchema = zod
   .object({
     name: zod.string().trim().min(1, { message: 'El nombre es obligatorio' }).max(150),
     description: zod.string().max(2000),
-    category: zod.string().min(1),
+    category: zod.string().min(1, { message: 'Elige una categoría' }),
     price: money.refine((v) => v !== '' && Number(v) > 0, { message: 'Ingresa el precio normal' }),
     priceSale: money,
     trackStock: zod.boolean(),
@@ -44,7 +49,7 @@ const ProductSchema = zod
     (v) => v.priceSale === '' || v.priceSale == null || Number(v.priceSale) < Number(v.price),
     {
       path: ['priceSale'],
-      message: 'El precio del convenio debe ser menor que el normal',
+      message: 'El precio para el club debe ser menor que el normal',
     }
   )
   .refine((v) => !v.trackStock || Number(v.stock) >= 0, {
@@ -52,7 +57,7 @@ const ProductSchema = zod
     message: 'Stock no válido',
   });
 
-const PESOS = { input: { startAdornment: <InputAdornment position="start">$</InputAdornment> } };
+const PESOS = { startAdornment: <InputAdornment position="start">$</InputAdornment> };
 
 // `product` es la fila viva de la lista: tras un 409 de stock se refresca y `stockBase` queda al día, sin perder lo
 // que la persona ya escribió (keepDirtyValues). `onSaved(product)`: el producto ya existe aunque fallen las fotos.
@@ -80,12 +85,17 @@ export function PartnerProductDialog({ open, onClose, product, onSaved }) {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      await savePartnerProduct(
+      const saved = await savePartnerProduct(
         product?.id,
         productPayload(values, product ? productFormValues(product) : null),
         values.images
       );
-      toast.success(isEdit ? 'Producto actualizado' : 'Producto publicado');
+      const done = isEdit ? 'Producto actualizado' : 'Producto publicado';
+      toast.success(
+        needsApproval(saved)
+          ? 'Guardado. Saldrá en la Tienda cuando el club apruebe el precio'
+          : done
+      );
       onClose();
     } catch (error) {
       if (error?.imageUploadFailed) {
@@ -108,6 +118,24 @@ export function PartnerProductDialog({ open, onClose, product, onSaved }) {
 
         <DialogContent>
           <Stack spacing={2.5} sx={{ pt: 1 }}>
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">Fotos</Typography>
+              <Field.Upload
+                multiple
+                thumbnail
+                name="images"
+                maxSize={5242880}
+                onRemove={(file) =>
+                  setValue(
+                    'images',
+                    images.filter((f) => f !== file)
+                  )
+                }
+                onRemoveAll={() => setValue('images', [])}
+                accept={{ 'image/jpeg': [], 'image/png': [], 'image/webp': [] }}
+              />
+            </Stack>
+
             <Field.Text name="name" label="Nombre" />
             <Field.Text name="description" label="Descripción" multiline minRows={3} />
 
@@ -119,13 +147,13 @@ export function PartnerProductDialog({ open, onClose, product, onSaved }) {
               ))}
             </Field.Select>
 
-            <Field.Text name="price" label="Precio normal" type="number" slotProps={PESOS} />
+            <Field.Text name="price" label="Precio normal" type="number" InputProps={PESOS} />
             <Field.Text
               name="priceSale"
-              label="Precio con descuento del convenio"
+              label="Precio para el club"
               type="number"
-              slotProps={PESOS}
-              helperText="Lo que paga un jugador del club. Déjalo vacío si no hay descuento."
+              InputProps={PESOS}
+              helperText="Lo que recibes por cada unidad. El club define el precio al jugador a partir de este valor. Déjalo vacío si no das descuento."
             />
 
             <Field.Switch
@@ -144,24 +172,6 @@ export function PartnerProductDialog({ open, onClose, product, onSaved }) {
               label="Pausado"
               helperText="Un producto pausado no aparece en la tienda del club."
             />
-
-            <Stack spacing={1}>
-              <Typography variant="subtitle2">Fotos</Typography>
-              <Field.Upload
-                multiple
-                thumbnail
-                name="images"
-                maxSize={5242880}
-                onRemove={(file) =>
-                  setValue(
-                    'images',
-                    images.filter((f) => f !== file)
-                  )
-                }
-                onRemoveAll={() => setValue('images', [])}
-                accept={{ 'image/jpeg': [], 'image/png': [], 'image/webp': [] }}
-              />
-            </Stack>
           </Stack>
         </DialogContent>
 

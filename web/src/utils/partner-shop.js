@@ -81,6 +81,56 @@ export function agreementPrice(product) {
   return { price, final, discount };
 }
 
+// Tres precios: `price` (normal) y `clubPrice` (lo que recibe el aliado) los pone el aliado; `playerPrice` lo pone el
+// admin del club. Sin `playerPrice` el producto está "por aprobar" y no sale en la Tienda.
+export function needsApproval(product) {
+  return product?.playerPrice == null;
+}
+
+// Lo que gana el club por unidad con ese precio al jugador.
+export function clubMargin(product, playerPrice = product?.playerPrice) {
+  return (Number(playerPrice) || 0) - (Number(product?.clubPrice) || 0);
+}
+
+// Por qué no sirve ese precio al jugador (null si sirve). Las mismas reglas que el API.
+export function playerPriceError(product, value) {
+  const price = Number(value);
+  if (!value || !Number.isFinite(price)) return 'Escribe el precio al jugador';
+  if (price < product.clubPrice) return 'No puede ser menor que el precio para el club';
+  if (price > product.price) return 'No puede ser mayor que el precio normal';
+  return null;
+}
+
+// El producto como lo ve el jugador: con el precio que aprobó el club.
+export function asPlayerSees(product) {
+  return { ...product, priceSale: product.playerPrice };
+}
+
+// Cuentas por mes: [{ month, rows, total }], del más reciente al más antiguo.
+export function settlementsByMonth(rows) {
+  const months = [...new Set(rows.map((r) => r.month))].sort().reverse();
+  return months.map((month) => {
+    const mine = rows.filter((r) => r.month === month);
+    return { month, rows: mine, total: mine.reduce((sum, r) => sum + r.clubEarnings, 0) };
+  });
+}
+
+export function monthLabel(month) {
+  const [year, number] = month.split('-').map(Number);
+  const text = new Date(year, number - 1, 1).toLocaleDateString('es-CO', {
+    month: 'long',
+    year: 'numeric',
+  });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// Secciones de aliados en la Tienda: una por aliado, en el orden del catálogo, solo si tiene productos.
+export function groupByPartner(partners, items) {
+  return partners
+    .map((partner) => ({ partner, items: items.filter((i) => i.partnerId === partner.id) }))
+    .filter((group) => group.items.length > 0);
+}
+
 export function isUnlimited(product) {
   return product?.inventoryType === 'unlimited';
 }
@@ -107,7 +157,7 @@ export function productFormValues(product) {
   return {
     name: product?.name || '',
     description: product?.description || '',
-    category: product?.category || PRODUCT_CATEGORIES[0],
+    category: product?.category || '', // vacía al crear: se elige a propósito
     price: product?.price ?? '',
     priceSale: product?.priceSale ?? '',
     trackStock: product ? !isUnlimited(product) : true,

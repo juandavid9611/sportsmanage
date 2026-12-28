@@ -32,7 +32,7 @@ export function BenefitsMyOrdersView() {
         orders={orders}
         showPartner
         emptyTitle="Aún no has hecho pedidos"
-        emptyText="Explora los beneficios de las empresas aliadas del club."
+        emptyText="Los productos de las empresas aliadas del club están en la Tienda."
       />
     );
   };
@@ -40,14 +40,11 @@ export function BenefitsMyOrdersView() {
   return (
     <DashboardContent maxWidth="md">
       <CustomBreadcrumbs
-        heading="Mis pedidos"
-        links={[
-          { name: 'Beneficios', href: paths.dashboard.benefits.root },
-          { name: 'Mis pedidos' },
-        ]}
+        heading="Mis pedidos a aliados"
+        links={[{ name: 'Tienda', href: paths.dashboard.shop.root }, { name: 'Mis pedidos' }]}
         action={
-          <Button variant="soft" component={RouterLink} href={paths.dashboard.benefits.root}>
-            Ver beneficios
+          <Button variant="soft" component={RouterLink} href={paths.dashboard.shop.root}>
+            Ir a la tienda
           </Button>
         }
         sx={{ mb: { xs: 2, md: 3 } }}

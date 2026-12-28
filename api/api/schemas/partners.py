@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
+from api.schemas.products import ProductOut
 from core.casing import camel_alias
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -138,7 +139,7 @@ class PartnerProductIn(CamelModel):
     description: Optional[Text] = None
     category: Optional[Short] = None
     price: Money
-    price_sale: Optional[Money] = None  # the agreement price ("precio con descuento del convenio")
+    price_sale: Optional[Money] = None  # the club price: what the partner keeps per unit
     stock: Optional[int] = Field(default=None, ge=0, le=100_000)
     paused: bool = False
 
@@ -154,6 +155,24 @@ class PartnerProductPatch(CamelModel):
     images: Optional[list[str]] = None  # remove or reorder only
     # The `available` the edit form loaded: the new `stock` is written only if it has not changed since.
     stock_base: Optional[int] = Field(default=None, ge=0)
+
+
+class PartnerProductOut(ProductOut):
+    """A partner's product as the partner and the club admin see it: `price_sale` is the club price and
+    `player_price` what the club's players pay (None while the club has not approved it)."""
+    club_price: float
+    player_price: Optional[float] = None
+
+
+class AdminPartnerProductOut(CamelModel):
+    partner_id: str
+    partner_name: str
+    product: PartnerProductOut
+
+
+class PlayerPriceIn(CamelModel):
+    player_price: Money
+    club_price: Money  # the club price the admin saw: a change since then is refused instead of approved blindly
 
 
 class OrderLineIn(CamelModel):
@@ -180,6 +199,7 @@ class OrderItemOut(CamelModel):
     unit_price: float
     regular_price: float
     line_total: float
+    club_price: Optional[float] = None  # partner and admin only
 
 
 class OrderBuyerOut(CamelModel):
@@ -210,6 +230,7 @@ class PartnerOrderOut(CamelModel):
     status_label: str
     items: list[OrderItemOut]
     total: float
+    club_earnings: Optional[float] = None  # partner and admin only; never in the buyer's view
     notes: Optional[str] = None
     buyer: OrderBuyerOut
     payment: OrderPaymentOut
@@ -224,6 +245,16 @@ class TopProductOut(CamelModel):
     quantity: int
 
 
+class SettlementOut(CamelModel):
+    month: str
+    partner_id: str
+    partner_name: str
+    orders: int
+    units: int
+    sold: float
+    club_earnings: float
+
+
 class PartnerSummaryOut(CamelModel):
     month: str
     orders_this_month: int
@@ -232,6 +263,7 @@ class PartnerSummaryOut(CamelModel):
     open_orders: int
     by_status: dict[str, int]
     top_products: list[TopProductOut]
+    settlements: list[SettlementOut] = []
 
 
 class CatalogPartnerOut(CamelModel):

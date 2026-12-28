@@ -132,13 +132,6 @@ export function getNavData(t, language) {
           ) : undefined,
         },
         {
-          title: t('nav_benefits'),
-          path: paths.dashboard.benefits.root,
-          icon: <Iconify icon="solar:gift-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
-          clubOnly: true,
-        },
-        {
           title: t('label_club_tournaments'),
           path: paths.dashboard.clubTournaments,
           icon: ICONS.event,
@@ -228,7 +221,9 @@ export function getNavData(t, language) {
           clubOnly: true,
           children: [
             { title: t('nav_partners_list'), path: paths.dashboard.partners.root },
+            { title: t('nav_partners_prices'), path: paths.dashboard.partners.prices },
             { title: t('nav_partners_orders'), path: paths.dashboard.partners.orders },
+            { title: t('nav_partners_accounts'), path: paths.dashboard.partners.settlements },
           ],
         },
         {

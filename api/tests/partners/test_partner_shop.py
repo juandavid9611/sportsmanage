@@ -75,10 +75,20 @@ def shop(finance_db, monkeypatch):
             "fl_user": fl_user, "vass_user": vass_user, "lab_user": lab_user}
 
 
-def _product(s, user="fl_user", **over):
+def _approve(s, product, price=None, partner="fl", club_price=None):
+    """The club admin sets the player price (by default the club price: no margin)."""
+    cost = product.club_price if club_price is None else club_price
+    return s["svc"].set_player_price("admin1", CLUB, s[partner]["id"], product.id,
+                                     {"player_price": cost if price is None else price, "club_price": cost})
+
+
+def _product(s, user="fl_user", approve=True, **over):
     data = {"name": "Guayos FL", "price": 200000, "price_sale": 170000, "stock": 3, "category": "Ropa y calzado"}
     data.update(over)
-    return s["svc"].create_product(s[user], CLUB, data)
+    product = s["svc"].create_product(s[user], CLUB, data)
+    if approve:
+        _approve(s, product, partner=user.removesuffix("_user"))
+    return product
 
 
 def _order(s, product_id, qty=1, partner="fl", consent=True, user="player1"):
@@ -336,3 +346,98 @@ def test_a_transient_conflict_is_retried_and_then_reported_as_busy(monkeypatch, 
     with pytest.raises(PartnerError) as exc:
         _order(shop, product.id)
     assert "muchos pedidos" in exc.value.message
+
+
+# ---- the club's margin: regular price 200.000, club price 175.000, player price 180.000 ------------------------------
+
+def _whey(shop, **over):
+    return _product(shop, user="vass_user", approve=False, name="Proteína", price=200000, price_sale=175000, stock=20,
+                    **over)
+
+
+def test_a_product_waits_for_the_player_price(shop):
+    product = _whey(shop)
+    assert product.club_price == 175000 and product.player_price is None
+    assert shop["svc"].catalog(CLUB) == []
+    with pytest.raises(PartnerError) as exc:
+        _order(shop, product.id, partner="vass")
+    assert exc.value.kind == "conflict" and _available(product.id) == 20
+    _approve(shop, product, 180000, partner="vass")
+    listed = shop["svc"].catalog(CLUB)[0]["product"]
+    assert (listed.price, listed.price_sale) == (200000, 180000)
+    assert "175000" not in listed.model_dump_json()  # the player never gets the club price
+    assert shop["svc"].list_my_products(shop["vass_user"], CLUB)[0].player_price == 180000
+
+
+def test_the_player_price_stays_between_the_club_and_the_regular_price(shop):
+    product = _whey(shop)
+    for price in (174999, 200001):
+        with pytest.raises(PartnerError) as exc:
+            _approve(shop, product, price, partner="vass")
+        assert exc.value.kind == "invalid"
+    _approve(shop, product, 200000, partner="vass")  # no discount for the player: no struck-through price
+    assert shop["svc"].catalog(CLUB)[0]["product"].price_sale is None
+
+
+def test_the_club_does_not_approve_a_price_it_did_not_see(shop):
+    product = _whey(shop)
+    shop["svc"].update_product(shop["vass_user"], CLUB, product.id, {"price_sale": 178000})
+    with pytest.raises(PartnerError) as exc:
+        _approve(shop, product, 180000, partner="vass", club_price=175000)
+    assert exc.value.kind == "conflict"
+
+
+def test_a_raise_of_the_club_price_needs_a_new_approval_and_a_cut_does_not(shop):
+    product = _whey(shop)
+    _approve(shop, product, 180000, partner="vass")
+    out = shop["svc"].update_product(shop["vass_user"], CLUB, product.id, {"price_sale": 170000})
+    assert out.player_price == 180000
+    out = shop["svc"].update_product(shop["vass_user"], CLUB, product.id, {"price_sale": 176000})
+    assert out.player_price is None and shop["svc"].catalog(CLUB) == []
+    out = shop["svc"].update_product(shop["vass_user"], CLUB, product.id, {"price": 179000, "price_sale": 170000})
+    assert out.player_price is None  # the player would pay more than the regular price
+
+
+def test_the_order_keeps_its_prices_and_the_margin_counts_when_delivered(shop):
+    product = _whey(shop)
+    _approve(shop, product, 180000, partner="vass")
+    svc = shop["svc"]
+    order = _order(shop, product.id, qty=2, partner="vass")
+    assert order["total"] == 360000
+    assert order["club_earnings"] is None and order["items"][0]["club_price"] is None  # the buyer's view
+    assert svc.my_orders("player1", CLUB)[0]["club_earnings"] is None
+    cancelled = _order(shop, product.id, partner="vass")
+    svc.set_status(shop["vass_user"], CLUB, cancelled["id"], "cancelled")
+    assert svc.settlements(CLUB) == []
+
+    shop["svc"].update_product(shop["vass_user"], CLUB, product.id, {"price_sale": 100000})
+    assert svc.set_status(shop["vass_user"], CLUB, order["id"], "delivered")["club_earnings"] == 10000
+    row = {"month": "2026-12", "partner_id": shop["vass"]["id"], "partner_name": "Vass Red", "orders": 1, "units": 2,
+           "sold": 360000, "club_earnings": 10000}
+    assert svc.settlements(CLUB) == [row] and svc.settlements(OTHER_CLUB) == []
+    assert svc.my_summary(shop["vass_user"], CLUB)["settlements"] == [row]
+    assert svc.my_summary(shop["fl_user"], CLUB)["settlements"] == []
+
+
+def test_the_accounts_go_to_the_month_of_delivery():
+    from core.partner_shop import settle
+
+    order = {"partner_id": "p", "status": "delivered", "created_at": "2026-12-30T10:00:00+00:00", "total": 180000,
+             "items": [{"quantity": 1, "club_margin": 5000}],
+             "history": [{"status": "received", "at": "2026-12-30T10:00:00+00:00"},
+                         {"status": "delivered", "at": "2027-01-03T10:00:00+00:00"}]}
+    legacy = {**order, "items": [{"quantity": 1}], "history": order["history"][:1]}
+    assert [(r["month"], r["club_earnings"]) for r in settle([order, legacy])] == [("2027-01", 5000), ("2026-12", 0)]
+
+
+def test_admin_products_lists_paused_and_pending_ones_of_active_partners(shop):
+    _whey(shop, paused=True)
+    _product(shop)
+    rows = shop["svc"].admin_products(CLUB)
+    assert [(r["partner_name"], r["product"].publish, r["product"].player_price) for r in rows] == [
+        ("FL Shop 10", "published", 170000), ("Vass Red", "draft", None)]
+    assert shop["svc"].admin_products(OTHER_CLUB) == []
+    with pytest.raises(PartnerError) as exc:  # a product through another partner
+        shop["svc"].set_player_price("admin1", CLUB, shop["fl"]["id"], rows[1]["product"].id,
+                                     {"player_price": 180000, "club_price": 175000})
+    assert exc.value.kind == "not_found"

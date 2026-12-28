@@ -3,38 +3,28 @@ import { useMemo, useState } from 'react';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
-import Grid from '@mui/material/Unstable_Grid2';
 import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
-import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
-
-import { maxOrderQty } from 'src/utils/partner-shop';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetBenefitPartners, useGetBenefitProducts } from 'src/actions/partner-shop';
 
-import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { PartnerProductCard } from '../partner-product-card';
-import { BenefitOrderDialog } from '../benefit-order-dialog';
+import { BenefitProductGrid } from '../benefit-product-grid';
 
 // ----------------------------------------------------------------------
 
 // "Beneficios": los productos de las empresas aliadas del club con el precio del convenio.
 export function BenefitsView() {
-  const router = useRouter();
   const { partners } = useGetBenefitPartners();
   const { items, itemsLoading, itemsError } = useGetBenefitProducts();
   const [partnerId, setPartnerId] = useState('all');
-  const [orderingId, setOrderingId] = useState(null);
-  // El ítem vivo del catálogo: tras un 409 de stock el límite de cantidad se actualiza.
-  const ordering = items.find((i) => i.product.id === orderingId) || null;
 
   const shown = useMemo(
     () => (partnerId === 'all' ? items : items.filter((i) => i.partnerId === partnerId)),
@@ -60,39 +50,7 @@ export function BenefitsView() {
           sx={{ py: 10 }}
         />
       );
-    return (
-      <Grid container spacing={2}>
-        {shown.map((item) => {
-          const soldOut = maxOrderQty(item.product) < 1;
-          return (
-            <Grid key={item.product.id} xs={6} sm={4} md={3}>
-              <PartnerProductCard
-                product={item.product}
-                subtitle={item.partnerName}
-                badge={
-                  soldOut && (
-                    <Label variant="filled" color="default">
-                      Agotado
-                    </Label>
-                  )
-                }
-                footer={
-                  <Button
-                    fullWidth
-                    size="small"
-                    variant="contained"
-                    disabled={soldOut}
-                    onClick={() => setOrderingId(item.product.id)}
-                  >
-                    Pedir
-                  </Button>
-                }
-              />
-            </Grid>
-          );
-        })}
-      </Grid>
-    );
+    return <BenefitProductGrid items={shown} showPartner />;
   };
 
   return (
@@ -133,12 +91,6 @@ export function BenefitsView() {
       )}
 
       {content()}
-
-      <BenefitOrderDialog
-        item={ordering}
-        onClose={() => setOrderingId(null)}
-        onOrdered={() => router.push(paths.dashboard.benefits.myOrders)}
-      />
     </DashboardContent>
   );
 }

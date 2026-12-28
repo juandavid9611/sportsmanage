@@ -15,6 +15,8 @@ import { useGetPartnerSummary } from 'src/actions/partner-shop';
 
 import { Iconify } from 'src/components/iconify';
 
+import { SettlementList } from './settlement-list';
+
 // ----------------------------------------------------------------------
 
 function Stat({ icon, label, value, color }) {
@@ -129,6 +131,15 @@ export function PartnerSummary() {
           </Typography>
         )}
       </Card>
+
+      {!!summary.settlements?.length && (
+        <>
+          <Typography variant="subtitle1" sx={{ pt: 1 }}>
+            Cuentas con el club
+          </Typography>
+          <SettlementList settlements={summary.settlements} forPartner />
+        </>
+      )}
     </Stack>
   );
 }

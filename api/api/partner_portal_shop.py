@@ -11,10 +11,10 @@ from api.schemas.partners import (
     PartnerOrderOut,
     PartnerOrderStatusIn,
     PartnerProductIn,
+    PartnerProductOut,
     PartnerProductPatch,
     PartnerSummaryOut,
 )
-from api.schemas.products import ProductOut
 from auth import ClubAccountChecker, PermissionChecker, get_account_id, get_current_user
 from core.partners import ROLE_COMMERCIAL
 from services.partner_shop_service import PartnerShopService
@@ -25,19 +25,19 @@ router = APIRouter(
     dependencies=[Depends(ClubAccountChecker()), Depends(PermissionChecker(required_permissions=[ROLE_COMMERCIAL]))],
 )
 
-@router.get("/products", response_model=list[ProductOut])
+@router.get("/products", response_model=list[PartnerProductOut])
 def my_products(account_id: str = Depends(get_account_id), claims: dict = Depends(get_current_user),
                 shop: PartnerShopService = Depends(require_partner_shop)):
     return run(lambda: shop.list_my_products(claims.get("sub", ""), account_id))
 
 
-@router.post("/products", response_model=ProductOut, status_code=201)
+@router.post("/products", response_model=PartnerProductOut, status_code=201)
 def create_product(body: PartnerProductIn, account_id: str = Depends(get_account_id),
                    claims: dict = Depends(get_current_user), shop: PartnerShopService = Depends(require_partner_shop)):
     return run(lambda: shop.create_product(claims.get("sub", ""), account_id, body.model_dump()))
 
 
-@router.put("/products/{product_id}", response_model=ProductOut)
+@router.put("/products/{product_id}", response_model=PartnerProductOut)
 def update_product(product_id: str, body: PartnerProductPatch, account_id: str = Depends(get_account_id),
                    claims: dict = Depends(get_current_user), shop: PartnerShopService = Depends(require_partner_shop)):
     return run(lambda: shop.update_product(claims.get("sub", ""), account_id, product_id,

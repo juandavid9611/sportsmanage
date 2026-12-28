@@ -111,6 +111,11 @@ export function PartnerOrderCard({ order, showBuyer, showPartner, actions }) {
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               Pago coordinado con el aliado
             </Typography>
+            {order.clubEarnings > 0 && (
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                Ganancia del club: {fCurrency(order.clubEarnings)}
+              </Typography>
+            )}
           </Stack>
           {actions}
         </Stack>
