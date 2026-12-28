@@ -172,5 +172,6 @@ against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,0
 - **Apart from the club's monthly budget (web, 2026-12-28, Daniel):** tournaments are charged on their own, so
   `/finanzas/budget` leaves out every charge, expense and budget concept of the category `Torneos` or linked to a
   tournament (`isTournamentRow` in `budget-logic.js`) and only shows a note with the month's totals and the expenses
-  with no tournament assigned. Nothing stored is deleted. The rest of Finanzas (accounts, expenses, summary KPIs)
+  and charges with no tournament assigned. The charge form (category `Torneos`) lets the admin choose the tournament
+  (`tournamentId`), also on old charges. Nothing stored is deleted. The rest of Finanzas (accounts, expenses, summary KPIs)
   still counts them, and so does the budget block of `core/financial_insights.py`, which the web budget does not use.

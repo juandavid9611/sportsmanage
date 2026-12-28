@@ -174,7 +174,7 @@ function finder(items) {
 
 // ----------------------------------------------------------------------
 // Lo de torneos que pasó en el mes: se muestra aparte, no suma al presupuesto del club. `unlinked` = egresos de la
-// categoría Torneos que no dicen de cuál torneo son.
+// categoría Torneos que no dicen de cuál torneo son; `looseCharges` = cobros iguales (no suman en ningún torneo).
 export function tournamentsAside({ expenses, paymentRequests, amountOf }) {
   const spent = (expenses || []).filter(
     (row) => row.status !== 'rechazado' && isTournamentRow(row)
@@ -186,6 +186,7 @@ export function tournamentsAside({ expenses, paymentRequests, amountOf }) {
     spent: sum(spent, (row) => row.total_amount),
     received: sum(charged, amountOf),
     unlinked: spent.filter((row) => !row.tournament_id).length,
+    looseCharges: charged.filter((row) => !row.tournamentId),
   };
 }
 

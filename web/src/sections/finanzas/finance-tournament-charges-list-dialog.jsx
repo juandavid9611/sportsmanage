@@ -34,29 +34,45 @@ import { chargePaid, chargePayeeName, chargeStatusOption } from './finance-tourn
 
 // ----------------------------------------------------------------------
 // "Ver cobros": los cobros vinculados al torneo (GET /payment_requests/club?tournament_id=), de
-// cualquier categoría, con lo pagado y el estado. Cada uno abre su edición en Cobros.
+// cualquier categoría, con lo pagado y el estado. Cada uno abre su edición en Cobros. Con `looseCharges` lista esos
+// cobros (los que no tienen torneo) en vez de pedir los de uno.
 
-export function FinanceTournamentChargesListDialog({ open, tournament, onClose }) {
+export function FinanceTournamentChargesListDialog({
+  open,
+  tournament,
+  title,
+  hint,
+  looseCharges,
+  onClose,
+}) {
   const { t } = useTranslation();
   const { categoryNameOf } = useClubFinance();
-  const { charges, chargesLoading, chargesError } = useGetFinanceTournamentCharges(tournament.id);
+  const { charges, chargesLoading, chargesError } = useGetFinanceTournamentCharges(tournament?.id);
   // Mismos usuarios que "Generar cobros" (misma clave SWR): el nombre actual de cada jugador. Se
   // espera a que carguen para no mostrar un instante el correo guardado y luego reordenar; si fallan,
   // se pinta con el nombre guardado en el cobro.
   const { users, usersLoading } = useGetUsers(null, false, true);
   const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
 
-  const rows = charges
+  const rows = (looseCharges || charges)
     .map((charge) => ({ charge, payeeName: chargePayeeName(charge, usersById) }))
     .sort((a, b) => a.payeeName.localeCompare(b.payeeName, 'es'));
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{t('label_finance_tournament_charges_of', {
-          name: tournament.name,
-          interpolation: { escapeValue: false },
-        })}</DialogTitle>
+      <DialogTitle>
+        {title ||
+          t('label_finance_tournament_charges_of', {
+            name: tournament.name,
+            interpolation: { escapeValue: false },
+          })}
+      </DialogTitle>
       <DialogContent sx={{ px: { xs: 1, sm: 3 } }}>
+        {hint && (
+          <Typography variant="body2" sx={{ mb: 2, px: { xs: 2, sm: 0 }, color: 'text.secondary' }}>
+            {hint}
+          </Typography>
+        )}
         {chargesLoading || usersLoading ? (
           <LinearProgress sx={{ my: 4 }} />
         ) : chargesError ? (
@@ -90,7 +106,9 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
                           {payeeName || '—'}
                         </Typography>
                         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                          {categoryNameOf(charge.group)}
+                          {[categoryNameOf(charge.group), looseCharges && charge.concept]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </Typography>
                       </TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -99,7 +117,9 @@ export function FinanceTournamentChargesListDialog({ open, tournament, onClose }
                       <TableCell align="right">{fCurrency(charge.totalAmount) || '$0'}</TableCell>
                       <TableCell align="right">{fCurrency(chargePaid(charge)) || '$0'}</TableCell>
                       <TableCell>
-                        <Label color={status.color}>{status.labelKey ? t(status.labelKey) : status.label}</Label>
+                        <Label color={status.color}>
+                          {status.labelKey ? t(status.labelKey) : status.label}
+                        </Label>
                       </TableCell>
                       <TableCell align="right">
                         <Tooltip title={t('label_finance_tournament_open_charge')}>

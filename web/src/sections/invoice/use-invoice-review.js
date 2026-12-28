@@ -77,7 +77,7 @@ export function useInvoiceReview(invoice) {
           id: invoice.id,
           submissionId,
           approve,
-          workspaceId: selectedWorkspace?.id,
+          workspaceId: invoice?.group || selectedWorkspace?.id,
           orderId: invoice.orderId,
           amount,
           accountId: bankAccountId,
@@ -100,7 +100,7 @@ export function useInvoiceReview(invoice) {
 
       return isReviewSettled(outcome);
     },
-    [invoice?.id, invoice?.orderId, selectedWorkspace?.id, t]
+    [invoice?.id, invoice?.group, invoice?.orderId, selectedWorkspace?.id, t]
   );
 
   return {

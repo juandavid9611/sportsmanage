@@ -209,14 +209,21 @@ test('tournaments stay out of the club month: linked rows and the Torneos catego
     { category: 'Entrenos', paid: 10 },
     { category: 'Torneos', tournamentId: 't1', paid: 20 },
     { category: 'Torneos', tournamentId: 't1', paid: 20, status: 'canceled' },
+    { id: 'suelto', category: 'Torneos', tournamentId: null, paid: 5 },
   ];
   assert.equal(clubOnly(expenses).length, 1);
   assert.deepEqual(
     clubOnly(charges).map((row) => row.category),
     ['Entrenos']
   );
+  const { looseCharges, ...aside } = tournamentsAside({
+    expenses,
+    paymentRequests: charges,
+    amountOf: (row) => row.paid,
+  });
+  assert.deepEqual(aside, { spent: 200000, received: 25, unlinked: 1 });
   assert.deepEqual(
-    tournamentsAside({ expenses, paymentRequests: charges, amountOf: (row) => row.paid }),
-    { spent: 200000, received: 20, unlinked: 1 }
+    looseCharges.map((row) => row.id),
+    ['suelto']
   );
 });
