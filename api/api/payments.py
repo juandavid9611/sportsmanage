@@ -25,6 +25,7 @@ from di import (
 )
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Query
 from api.schemas.payments import BulkPutPaymentRequest, ReviewPaymentRequest, SubmitPaymentRequest
+from repositories.user_repo_ddb import stored_name
 from services.account_service import AccountService
 from services.payment_request_service import PaymentRequestService
 from services.tournament_match_event_service import TournamentMatchEventService
@@ -379,13 +380,13 @@ async def create_tournament_match_charges(
         if owner_id:
             user = user_svc.repo.get(owner_id, account_id)
             if user:
-                recipient_by_team[tid] = (user["id"], user.get("email", ""), user.get("name") or team.get("name", "Equipo"))
+                recipient_by_team[tid] = (user["id"], user.get("email", ""), stored_name(user) or team.get("name", "Equipo"))
                 continue
         contact_email = (team.get("contact_email") or "").strip()
         if contact_email:
             user = user_svc.repo.get_by_email(contact_email)
             if user:
-                recipient_by_team[tid] = (user["id"], user.get("email", contact_email), user.get("name") or team.get("name", "Equipo"))
+                recipient_by_team[tid] = (user["id"], user.get("email", contact_email), stored_name(user) or team.get("name", "Equipo"))
             else:
                 recipient_by_team[tid] = (tid, contact_email, team.get("name", "Equipo"))
 
