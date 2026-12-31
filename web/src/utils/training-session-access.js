@@ -8,6 +8,19 @@ const EDITABLE_STATUSES = ['draft', 'rejected'];
 export const isTrainingStaff = (role) => STAFF_ROLES.includes(role);
 export const isTrainingReviewer = (role) => REVIEWER_ROLES.includes(role);
 
+// La semana sigue las mismas reglas; una aprobada solo la reabre su autor, como versión nueva.
+export function getWeekAccess(week, { role, userId, selfReviewEnabled = false }) {
+  const isAuthor = !!userId && week?.createdBy === userId;
+  const pendingReview = isTrainingReviewer(role) && week?.status === 'sent';
+
+  return {
+    canEdit: isTrainingStaff(role) && isAuthor && EDITABLE_STATUSES.includes(week?.status),
+    canReview: pendingReview && (!isAuthor || selfReviewEnabled),
+    selfReviewBlocked: pendingReview && isAuthor && !selfReviewEnabled,
+    canReopen: isTrainingStaff(role) && isAuthor && week?.status === 'approved',
+  };
+}
+
 export function getSessionAccess(session, { role, userId, selfReviewEnabled = false }) {
   const editable = EDITABLE_STATUSES.includes(session?.status);
   const isAuthor = !!userId && session?.createdBy === userId;

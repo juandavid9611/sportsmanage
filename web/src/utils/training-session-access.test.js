@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // Node ESM necesita la extensión (este archivo corre con `node --test`, no con Vite).
 /* eslint-disable import/extensions */
-import { getSessionAccess } from './training-session-access.js';
+import { getWeekAccess, getSessionAccess } from './training-session-access.js';
 
 const session = (status, createdBy = 'coach1') => ({ status, createdBy });
 
@@ -45,4 +45,20 @@ test('solo el admin reasigna, y no mientras está en revisión o aprobada', () =
 test('sin sesión cargada no se puede nada', () => {
   const access = getSessionAccess(null, { role: 'admin', userId: 'a' });
   assert.ok(Object.values(access).every((allowed) => allowed === false));
+});
+
+test('la semana: el autor edita y reabre, el admin revisa lo de otros', () => {
+  const can = (status, role, userId, extra) =>
+    Object.entries(getWeekAccess({ status, createdBy: 'coach1' }, { role, userId, ...extra }))
+      .filter(([, allowed]) => allowed)
+      .map(([key]) => key);
+  assert.deepEqual(can('draft', 'coach', 'coach1'), ['canEdit']);
+  assert.deepEqual(can('rejected', 'coach', 'coach1'), ['canEdit']);
+  assert.deepEqual(can('sent', 'coach', 'coach1'), []);
+  assert.deepEqual(can('approved', 'coach', 'coach1'), ['canReopen']);
+  assert.deepEqual(can('draft', 'coach', 'coach2'), []);
+  assert.deepEqual(can('sent', 'admin', 'admin1'), ['canReview']);
+  assert.deepEqual(can('sent', 'admin', 'coach1'), ['selfReviewBlocked']);
+  assert.deepEqual(can('sent', 'admin', 'coach1', { selfReviewEnabled: true }), ['canReview']);
+  assert.deepEqual(can('approved', 'user', 'coach1'), []);
 });

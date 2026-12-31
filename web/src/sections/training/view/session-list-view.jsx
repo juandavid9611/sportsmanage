@@ -202,7 +202,7 @@ export function SessionListView() {
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
-      {isCoach && <PlanningTabs value="sessions" />}
+      {isCoach && <PlanningTabs value="sessions" role={workspaceRole} />}
 
       {isCoach && (
         <Tabs
