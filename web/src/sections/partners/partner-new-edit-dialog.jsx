@@ -31,7 +31,6 @@ const optionalEmail = zod
 
 // Mismas reglas que el API (api/schemas/partners.py), para mostrar el error bajo el campo y no en un toast.
 const SITE = /^(@[A-Za-z0-9._]{1,30}|https?:\/\/[^\s/@]+\.[^\s]+|[^\s/@:]+\.[^\s]+)$/i;
-const HTTP_URL = /^https?:\/\/[^\s/$.?#][^\s]*\.[^\s]+$/i;
 
 const optionalMatching = (pattern, message) =>
   zod

@@ -203,6 +203,10 @@ class PartnerService:
             wanted = sorted(set(suspended) | {user_id}) if active else [u for u in suspended if u != user_id]
             if wanted != sorted(suspended):
                 self._links.update(link["id"], {"suspended_user_ids": wanted, "updated_at": self._now()})
+            if not active:
+                # A deactivation cut short may have left this membership active; nothing else would disable it now.
+                for m in memberships:
+                    self._memberships.disable_membership(user_id, account_id, m["workspace_id"])
             return self.get_for_account(account_id, partner_id)
         for m in memberships:
             if active:
