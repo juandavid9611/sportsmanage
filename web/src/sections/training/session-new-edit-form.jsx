@@ -49,7 +49,7 @@ function emptyExercise() {
     name: '',
     durationMinutes: '',
     instructions: '',
-    diagram: { pitchMode: 'half', tokens: [], arrows: [], zones: [] },
+    diagram: null,
   };
 }
 
@@ -170,11 +170,9 @@ export function SessionNewEditForm({ currentSession }) {
         })),
       };
 
-      // A session with several multi-step sequences, or any freehand-heavy
-      // diagram, can approach the API's payload-size limit — catch that
-      // here with a specific message instead of letting the save fail with
-      // a generic error after the fact.
-      const MAX_PAYLOAD_BYTES = 290 * 1024;
+      // Just under the API's limit for all the diagrams of a session (3.5 MB): only a very freehand-heavy
+      // session gets here. Say so instead of letting the save fail with a generic error after the fact.
+      const MAX_PAYLOAD_BYTES = 3400 * 1000;
       const payloadBytes = new Blob([JSON.stringify(payload)]).size;
       if (payloadBytes > MAX_PAYLOAD_BYTES) {
         toast.error(t('label_session_too_large', { size: Math.round(payloadBytes / 1024) }));

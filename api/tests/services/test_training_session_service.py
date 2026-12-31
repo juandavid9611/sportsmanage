@@ -61,7 +61,7 @@ class TestNormalizeExercises(unittest.TestCase):
 class TestServiceFlow(unittest.TestCase):
     def setUp(self):
         self.repo = MagicMock()
-        self.svc = TrainingSessionService(self.repo)
+        self.svc = TrainingSessionService(self.repo, MagicMock())
 
     def _item(self, status, workspace="ws1"):
         return {"id": "s1", "account_id": "a1", "workspace_id": workspace, "status": status, "exercises": []}

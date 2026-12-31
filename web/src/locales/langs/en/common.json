@@ -2858,5 +2858,6 @@
   "training_reassign_empty": "There is no other coach or admin in this category.",
   "training_reassign_success": "Author updated",
   "training_self_review_blocked": "This session is yours: someone else must review it. An admin can change this in Settings.",
-  "training_self_reviewed": "Reviewed by its author"
+  "training_self_reviewed": "Reviewed by its author",
+  "training_diagram_newer": "This drawing was made with a newer version of the app. Reload the page to see it."
 }

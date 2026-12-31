@@ -262,6 +262,8 @@ class SportsManageInfraStack(Stack):
             return table
 
         training_session_table = club_table("TrainingSession")
+        # Tactical-board diagrams (gzipped JSON), one row per exercise: id "{session_id}#{exercise_id}".
+        training_diagram_table = club_table("TrainingDiagram")
         club_tournament_table = club_table("ClubTournament")
         club_roster_table = club_table("ClubRosterEntry", [
             ("tournament_index", "tournament_id", "id"),
@@ -579,6 +581,7 @@ class SportsManageInfraStack(Stack):
                 "TOURNAMENT_INVITATION_TABLE_NAME": tournament_invitation_table.table_name,
                 "VOTATION_TABLE_NAME": votation_table.table_name,
                 "TRAINING_SESSION_TABLE_NAME": training_session_table.table_name,
+                "TRAINING_DIAGRAM_TABLE_NAME": training_diagram_table.table_name,
                 "CLUB_TOURNAMENT_TABLE_NAME": club_tournament_table.table_name,
                 "CLUB_ROSTER_TABLE_NAME": club_roster_table.table_name,
                 "MATCH_MATCHWEEK_GSI": "matchweek_index",
@@ -782,6 +785,7 @@ class SportsManageInfraStack(Stack):
         tournament_match_event_table.grant_read_write_data(api);
         tournament_invitation_table.grant_read_write_data(api);
         votation_table.grant_read_write_data(api);
+        training_diagram_table.grant_read_write_data(api)
         training_session_table.grant_read_write_data(api);
         club_tournament_table.grant_read_write_data(api);
         club_roster_table.grant_read_write_data(api);

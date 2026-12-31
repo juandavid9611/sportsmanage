@@ -54,6 +54,7 @@ from repositories.partner_repo_ddb import PartnerLinkRepo, PartnerRepo, PartnerU
 from core.partners import PARTNER_ROLES
 from services.tournament_invitations import TeamInvitations
 from repositories.tournament_invitation_repo_ddb import TournamentInvitationRepo
+from repositories.training_diagram_repo_ddb import TrainingDiagramRepo
 from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
@@ -417,7 +418,7 @@ def get_tournament_stats_service() -> TournamentStatsService:
 
 
 def get_training_session_service() -> TrainingSessionService:
-    return TrainingSessionService(TrainingSessionRepo())
+    return TrainingSessionService(TrainingSessionRepo(), TrainingDiagramRepo())
 
 
 def get_club_tournament_service() -> ClubTournamentService:
