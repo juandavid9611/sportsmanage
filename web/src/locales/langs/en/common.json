@@ -3305,6 +3305,7 @@
   "season_status_sent": "In review",
   "season_status_approved": "Approved",
   "season_status_rejected": "With changes",
+  "season_open_mesocycle": "See mesocycle",
   "season_whole": "The whole season",
   "season_weeks_planned": "{{count}} of {{total}} weeks planned",
   "season_mesocycle_empty": "No objective yet",
