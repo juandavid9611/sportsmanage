@@ -178,6 +178,18 @@ def test_repeating_a_deactivation_finishes_a_cut_short_loop(finance_db):
     assert world.memberships.role(user_id, CLUB) is None
 
 
+def test_removing_a_user_after_a_cut_short_deactivation_disables_the_membership(finance_db):
+    world = make_world()
+    partner = new_partner(world)
+    user_id = invite_and_accept(world, partner["id"], "fisio@motionlab.co")
+    world.svc.set_link_status(CLUB, partner["id"], "disabled")
+    world.memberships.enable_membership(user_id, CLUB, "ws_main")  # as if the loop had stopped before this user
+    world.svc.set_user_status(CLUB, partner["id"], user_id, active=False)
+    assert world.memberships.role(user_id, CLUB) is None
+    world.svc.set_link_status(CLUB, partner["id"], "active")
+    assert world.memberships.role(user_id, CLUB) is None
+
+
 def test_admin_can_clear_optional_fields_but_not_the_name(finance_db):
     world = make_world()
     partner = world.svc.create(CLUB, {"name": "La Oficina", "type": "comercial", "website": "laoficina.co",
