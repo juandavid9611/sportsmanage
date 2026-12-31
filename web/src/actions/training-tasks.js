@@ -56,6 +56,8 @@ export async function deleteTask(id, workspaceId) {
 // `share`: 'private' | 'proposed' | 'club'
 export async function shareTask(id, share, workspaceId) {
   const res = await axios.put(url(`/${id}/share`, workspaceId), { share });
+  // A task that goes back to its coach is no longer readable: the answer is only its id, and the page leaves.
+  if (res.data.name) await mutate(url(`/${id}`, workspaceId), res.data, { revalidate: false });
   await mutate(url('', workspaceId));
   return res.data;
 }
