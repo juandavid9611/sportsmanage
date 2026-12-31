@@ -3,6 +3,7 @@ import { useRef, useMemo, useState, useEffect, forwardRef, useCallback, useImper
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 
@@ -11,473 +12,700 @@ import { BoardToolbar } from './board/toolbar';
 import { boardToPng } from './board/export-image';
 import { BoardSummary } from './board/board-summary';
 import { MeasuredPitch, PitchBackground } from './board/pitch';
-import { PITCH, ARROW_TYPES, EMPTY_ARRAY } from './board/config';
+import { PITCH, EMPTY_ARRAY, PLAYER_TYPES } from './board/config';
+import { ViewMenu, ArrangeMenu, ZoomButtons } from './board/menus';
 import { undo, redo, record, EMPTY_HISTORY } from './board/history';
+import { WHOLE, panBy, zoomBy, viewBoxOf, pointFromEvent } from './board/view';
 import { ZoneShape, ArrowShape, TokenShape, DrawingShape } from './board/shapes';
-import { toViewBox, pathFromPoints, pointFromEvent, zoneHandlePoint, deleteBadgePoint } from './board/geometry';
+import { clamp, handlesOf, toViewBox, pathFromPoints, deleteBadgePoint } from './board/geometry';
+import { Handles, Marquee, ZoneDraft, ArrowDraft, DeleteBadge, PolygonDraft } from './board/overlays';
 import {
-  Marquee,
-  ZoneDraft,
-  ArrowDraft,
-  DeleteBadge,
-  PolygonDraft,
-  ResizeHandle,
-  TokenHandles,
-} from './board/overlays';
-import {
+  LAYERS,
+  snapTo,
   isEmpty,
   layersOf,
-  moveGroup,
+  unlockAll,
   createZone,
   resizeZone,
   updateZone,
+  withGroups,
+  straighten,
+  updateArrow,
   createArrow,
   createToken,
-  moveElement,
   resizeToken,
   rotateToken,
   updateToken,
-  tokensInside,
+  countLocked,
+  copyElements,
+  nearestToken,
+  reshapeArrow,
+  resolveLinks,
+  alignElements,
   createPolygon,
   closesPolygon,
+  patchElements,
+  pasteElements,
+  shiftElements,
   applyFormation,
+  elementsInside,
   removeElements,
   reorderElement,
   duplicateElements,
+  distributeElements,
 } from './board/model';
 
 // ----------------------------------------------------------------------
-// One drawing: what is on it lives in `value` ({ pitch, pitchMode, ...layers }), changes answer only its layers, and this component only keeps what the person is doing right now.
-// The rest is in board/: model (what can be done to a drawing), geometry, history, shapes, overlays and toolbar.
+// One drawing: what is on it lives in `value` ({ pitch, pitchMode, ...layers }), changes answer only its layers, and
+// this component only keeps what the person is doing right now.
+// The rest is in board/: model (what can be done to a drawing), geometry, view, history, shapes, overlays and toolbar.
 
-export const TacticalBoard = forwardRef(({ value, onChange, pitchControl, readOnly = false, fileName = 'diagrama' }, ref) => {
-  const { t } = useTranslation();
-  const svgRef = useRef(null);
-  const [tool, setTool] = useState('select');
-  const [selectedId, setSelectedId] = useState(null);
-  const [multiSelectedIds, setMultiSelectedIds] = useState(EMPTY_ARRAY);
-  const [history, setHistory] = useState(EMPTY_HISTORY);
-  // The pointer is down: { kind: 'move' | 'group' | 'resize-zone' | 'resize-token' | 'rotate-token' | 'marquee' |
-  // 'zone' | 'freehand', ... }
-  const [gesture, setGesture] = useState(null);
-  // Drawn click by click, with a preview up to the pointer.
-  const [arrowStart, setArrowStart] = useState(null);
-  const [polygonDraft, setPolygonDraft] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [freehandColor, setFreehandColor] = useState('#212121');
+// How the drawing is being looked at: never stored with it.
+export const DEFAULT_SETTINGS = { snap: false, hidden: EMPTY_ARRAY, view: WHOLE };
 
-  const pitchMode = value ? value.pitchMode : 'half';
-  // Kept while the pitch does not change, so dragging a piece does not draw the field or the other pieces again.
-  const pitchKey = JSON.stringify(value?.pitch || null);
-  const pitch = useMemo(() => JSON.parse(pitchKey), [pitchKey]);
-  const layout = useMemo(() => pitch && pitchLayout(pitch), [pitch]);
-  const dims = layout?.dims || PITCH[pitchMode] || PITCH.half;
-  const layers = layersOf(value);
-  const { tokens, arrows, zones, drawings } = layers;
-  const selection = multiSelectedIds.length ? multiSelectedIds : [selectedId].filter(Boolean);
+// What was copied, to paste it in another step or another exercise.
+let clipboard = null;
 
-  const select = (id, ids = EMPTY_ARRAY) => {
-    setSelectedId(id);
-    setMultiSelectedIds(ids);
-  };
+const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-  const remember = () => setHistory((prev) => record(prev, layers));
+const isTyping = (target) =>
+  ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) ||
+  target?.isContentEditable ||
+  !!target?.closest?.('[role="combobox"], [role="menu"], [role="listbox"], [role="dialog"]');
 
-  // A drag remembers the drawing once, when it starts; everything else is one step per change.
-  const change = (patch, { dragging = false } = {}) => {
-    if (!patch) return;
-    if (!dragging) remember();
-    onChange?.({ ...layers, ...patch });
-  };
+const drawsLines = (tool) => tool.startsWith('arrow_') || tool.startsWith('zone_') || tool === 'freehand';
 
-  const pointAt = (evt) => pointFromEvent(svgRef.current.getBoundingClientRect(), evt);
+export const TacticalBoard = forwardRef(
+  (
+    {
+      value,
+      onChange,
+      onCollapse,
+      onSettings,
+      pitchControl,
+      readOnly = false,
+      expanded = false,
+      fileName = 'diagrama',
+      settings = DEFAULT_SETTINGS,
+    },
+    ref
+  ) => {
+    const { t } = useTranslation();
+    const svgRef = useRef(null);
+    const toolbarRef = useRef(null);
+    // Several boards can be open: the keyboard belongs to the last one touched.
+    const activeRef = useRef(false);
+    const pointersRef = useRef(new Map());
+    const movedRef = useRef(false);
+    const [tool, setTool] = useState('select');
+    const [selection, setSelection] = useState(EMPTY_ARRAY);
+    const [history, setHistory] = useState(EMPTY_HISTORY);
+    // The pointer is down: { kind: 'move' | 'handle' | 'marquee' | 'zone' | 'freehand' | 'arrow' | 'tap' | 'pan' |
+    // 'pinch', start, at, origin (the layers when it started), ... }
+    const [gesture, setGesture] = useState(null);
+    // Drawn tap by tap, with a preview up to the pointer.
+    const [arrowStart, setArrowStart] = useState(null);
+    const [polygonDraft, setPolygonDraft] = useState(null);
+    const [preview, setPreview] = useState(null);
+    const [freehandColor, setFreehandColor] = useState('#212121');
 
-  const startDrag = (next) => {
-    remember();
-    setGesture(next);
-  };
+    const { view, snap, hidden } = settings;
+    const canMoveView = !!onSettings && (!readOnly || expanded);
+    const pitchMode = value ? value.pitchMode : 'half';
+    // Kept while the pitch does not change, so dragging a piece does not draw the field or the other pieces again.
+    const pitchKey = JSON.stringify(value?.pitch || null);
+    const pitch = useMemo(() => JSON.parse(pitchKey), [pitchKey]);
+    const layout = useMemo(() => pitch && pitchLayout(pitch), [pitch]);
+    const dims = layout?.dims || PITCH[pitchMode] || PITCH.half;
+    const layers = layersOf(value);
+    const { tokens, zones } = layers;
+    const visible = Object.fromEntries(LAYERS.map((key) => [key, hidden.includes(key) ? EMPTY_ARRAY : layers[key]]));
+    const everything = LAYERS.flatMap((key) => visible[key]);
+    const single = selection.length === 1 ? everything.find((item) => item.id === selection[0]) : null;
+    const selected = (kind) => (single && layers[kind].includes(single) ? single : undefined);
+    // One metre of the pitch, in percent.
+    const meter = snap
+      ? { x: 100 / (dims.width * dims.metersPerUnit), y: 100 / (dims.height * dims.metersPerUnit) }
+      : undefined;
 
-  // ----------------------------------------------------------------------
+    const remember = (drawing = layers) => setHistory((prev) => record(prev, drawing));
 
-  const deleteSelected = () => {
-    if (!selection.length) return;
-    change(removeElements(layers, selection));
-    select(null);
-  };
+    const change = (patch) => {
+      if (!patch) return;
+      remember();
+      onChange?.({ ...layers, ...patch });
+    };
 
-  const duplicateSelected = () => {
-    const copy = duplicateElements(layers, selection, uuidv4);
-    if (!copy) return;
-    change(copy.patch);
-    if (multiSelectedIds.length) setMultiSelectedIds(copy.ids);
-    else setSelectedId(copy.ids[0]);
-  };
+    // A drag remembers the drawing once, when it starts to move; everything else is one step per change.
+    const drag = (patch) => {
+      if (!patch) return;
+      if (!movedRef.current) remember(gesture.origin);
+      movedRef.current = true;
+      onChange?.({ ...layers, ...patch });
+    };
 
-  const travel = (step) => {
-    const result = step(history, layers);
-    if (!result) return;
-    setHistory(result.history);
-    select(null);
-    onChange?.(result.drawing);
-  };
+    const setView = (next) => onSettings?.((prev) => ({ ...prev, view: next(prev.view) }));
 
-  const clearBoard = () => {
-    if (isEmpty(layers) || !window.confirm(t('label_confirm_clear_board'))) return;
-    change({ tokens: [], arrows: [], zones: [], drawings: [] });
-    select(null);
-  };
+    const pointAt = (evt) => pointFromEvent(svgRef.current.getBoundingClientRect(), evt, view);
+    const snapped = (point) => ({ x: snapTo(point.x, meter?.x), y: snapTo(point.y, meter?.y) });
+    // How many units of the board are `pixels` of the screen.
+    const unitsOf = (pixels) => (pixels * dims.width) / view.zoom / svgRef.current.getBoundingClientRect().width;
 
-  const handleFormation = (formation) => {
-    change(applyFormation(layers, { ...formation, vertical: layout?.vertical }, uuidv4));
-    select(null);
-  };
+    // An arrow or a free zone that starts on a piece uses its centre.
+    const anchorAt = (point) => {
+      const people = tool === 'arrow_link';
+      const near = nearestToken(
+        people ? visible.tokens.filter((item) => PLAYER_TYPES.includes(item.type)) : visible.tokens,
+        point,
+        dims,
+        Math.max(16, unitsOf(people ? 22 : 12))
+      );
+      return near ? { x: near.x, y: near.y, tokenId: near.id } : snapped(point);
+    };
 
-  const handleToolChange = (_, next) => {
-    if (!next) return;
-    setTool(next);
-    setGesture(null);
-    setArrowStart(null);
-    setPolygonDraft(null);
-    setPreview(null);
-    setMultiSelectedIds(EMPTY_ARRAY);
-  };
+    // ----------------------------------------------------------------------
 
-  const getPngDataUrl = useCallback(() => boardToPng(svgRef.current, dims), [dims]);
+    const cancelDrafts = () => {
+      movedRef.current = false;
+      setGesture(null);
+      setArrowStart(null);
+      setPolygonDraft(null);
+      setPreview(null);
+    };
 
-  const handleExportImage = async () => {
-    const link = document.createElement('a');
-    link.href = await getPngDataUrl();
-    link.download = `${fileName}.png`;
-    link.click();
-  };
+    const paste = (copied) => {
+      const copy = copied && pasteElements(layers, copied, uuidv4);
+      if (!copy) return;
+      change(copy.patch);
+      setSelection(copy.ids);
+    };
 
-  useImperativeHandle(ref, () => ({ getPngDataUrl }), [getPngDataUrl]);
+    const actions = {
+      remove: () => {
+        if (!selection.length) return;
+        change(removeElements(layers, selection));
+        setSelection(EMPTY_ARRAY);
+      },
+      duplicate: () => {
+        const copy = duplicateElements(layers, selection, uuidv4);
+        if (!copy) return;
+        change(copy.patch);
+        setSelection(copy.ids);
+      },
+      copy: () => {
+        if (selection.length) clipboard = copyElements(layers, selection);
+      },
+      paste: () => paste(clipboard),
+      group: () => change(patchElements(layers, selection, { groupId: uuidv4() })),
+      ungroup: () => change(patchElements(layers, selection, { groupId: null })),
+      lock: () => {
+        change(patchElements(layers, selection, { locked: true }));
+        setSelection(EMPTY_ARRAY);
+      },
+      unlock: () => change(unlockAll(layers)),
+      align: (edge) => change(alignElements(layers, selection, edge)),
+      distribute: (axis) => change(distributeElements(layers, selection, axis)),
+      reorder: (toFront) => change(reorderElement(layers, selection[0], toFront)),
+      travel: (step) => {
+        const result = step(history, layers);
+        if (!result) return;
+        setHistory(result.history);
+        setSelection(EMPTY_ARRAY);
+        onChange?.(result.drawing);
+      },
+    };
 
-  // Delete/Backspace removes whatever is selected, unless the person is typing somewhere else on the page.
-  useEffect(() => {
-    if (readOnly) return undefined;
-    function handleKeyDown(evt) {
-      if (evt.key !== 'Delete' && evt.key !== 'Backspace') return;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(evt.target?.tagName) || evt.target?.isContentEditable) return;
-      if (evt.target?.closest?.('[role="combobox"]')) return;
-      // In the middle of a free zone, it takes back the last vertex instead.
-      if (polygonDraft) {
+    const clearBoard = () => {
+      if (isEmpty(layers) || !window.confirm(t('label_confirm_clear_board'))) return;
+      change({ tokens: [], arrows: [], zones: [], drawings: [] });
+      setSelection(EMPTY_ARRAY);
+    };
+
+    const handleFormation = (formation) => {
+      change(applyFormation(layers, { ...formation, vertical: layout?.vertical }, uuidv4));
+      setSelection(EMPTY_ARRAY);
+    };
+
+    const handleToolChange = (_, next) => {
+      if (!next) return;
+      setTool(next);
+      cancelDrafts();
+      setSelection(EMPTY_ARRAY);
+    };
+
+    const getPngDataUrl = useCallback(() => boardToPng(svgRef.current, dims), [dims]);
+
+    const handleExportImage = async () => {
+      const link = document.createElement('a');
+      link.href = await getPngDataUrl();
+      link.download = `${fileName}.png`;
+      link.click();
+    };
+
+    useImperativeHandle(ref, () => ({ getPngDataUrl }), [getPngDataUrl]);
+
+    // ----------------------------------------------------------------------
+
+    const handleKeyDown = (evt) => {
+      if (!activeRef.current || evt.defaultPrevented || isTyping(evt.target)) return;
+      const run = (action) => {
         evt.preventDefault();
-        setPolygonDraft(polygonDraft.length > 1 ? polygonDraft.slice(0, -1) : null);
+        action();
+      };
+      if (evt.key === 'Escape') {
+        if (gesture || arrowStart || polygonDraft) cancelDrafts();
+        else if (selection.length) setSelection(EMPTY_ARRAY);
+        else if (expanded) onCollapse?.();
         return;
       }
-      if (!selection.length) return;
-      evt.preventDefault();
-      deleteSelected();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  });
+      if (readOnly) return;
+      if (evt.metaKey || evt.ctrlKey) {
+        const key = evt.key.toLowerCase();
+        if (key === 'z') run(() => actions.travel(evt.shiftKey ? redo : undo));
+        else if (key === 'y') run(() => actions.travel(redo));
+        else if (key === 'a') run(() => setSelection(withGroups(visible, everything.map((item) => item.id))));
+        else if (key === 'v' && clipboard) run(actions.paste);
+        else if (key === 'c' && selection.length) run(actions.copy);
+        else if (key === 'd' && selection.length) run(actions.duplicate);
+        else if (key === 'g' && selection.length > 1) run(actions.group);
+        return;
+      }
+      if (evt.key === 'Delete' || evt.key === 'Backspace') {
+        // In the middle of a free zone, it takes back the last vertex instead.
+        if (polygonDraft) run(() => setPolygonDraft(polygonDraft.length > 1 ? polygonDraft.slice(0, -1) : null));
+        else if (selection.length) run(actions.remove);
+      } else if (NUDGE[evt.key] && selection.length) {
+        const [dx, dy] = NUDGE[evt.key];
+        const step = meter || { x: 1, y: 1 };
+        run(() => change(shiftElements(layers, selection, dx * step.x, dy * step.y)));
+      }
+    };
 
-  // ----------------------------------------------------------------------
+    useEffect(() => {
+      if (readOnly && !expanded) return undefined;
+      // The board itself says it is the one being used right after this (see onPointerDownCapture).
+      const release = () => {
+        activeRef.current = false;
+      };
+      window.addEventListener('pointerdown', release, true);
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        window.removeEventListener('pointerdown', release, true);
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    });
 
-  const registerArrowPoint = (point) => {
-    if (!arrowStart) {
-      setArrowStart(point);
-      return;
-    }
-    change({ arrows: [...arrows, createArrow(tool.replace('arrow_', ''), arrowStart, point, uuidv4())] });
-    setArrowStart(null);
-    setPreview(null);
-  };
+    useEffect(() => {
+      if (expanded) activeRef.current = true;
+    }, [expanded]);
 
-  const registerPolygonPoint = (point) => {
-    if (polygonDraft && closesPolygon(polygonDraft, point)) {
-      change({ zones: [...zones, createPolygon(polygonDraft, uuidv4())] });
-      setPolygonDraft(null);
-      return;
-    }
-    setPolygonDraft([...(polygonDraft || []), point]);
-  };
+    // Pinching a trackpad, or the wheel with Ctrl. React's own wheel listener cannot stop the page from zooming.
+    useEffect(() => {
+      const svg = svgRef.current;
+      if (!canMoveView || !svg) return undefined;
+      const handleWheel = (evt) => {
+        if (!evt.ctrlKey && !evt.metaKey) return;
+        evt.preventDefault();
+        const rect = svg.getBoundingClientRect();
+        const at = { x: (evt.clientX - rect.left) / rect.width, y: (evt.clientY - rect.top) / rect.height };
+        onSettings((prev) => ({ ...prev, view: zoomBy(prev.view, Math.exp(-clamp(evt.deltaY, -50, 50) / 100), at) }));
+      };
+      svg.addEventListener('wheel', handleWheel, { passive: false });
+      return () => svg.removeEventListener('wheel', handleWheel);
+    }, [canMoveView, onSettings]);
 
-  const handleBackgroundPointerDown = (evt) => {
-    if (readOnly) return;
-    const point = pointAt(evt);
-    if (tool === 'zone_rect' || tool === 'zone_circle') {
-      setGesture({ kind: 'zone', subtype: tool.replace('zone_', ''), start: point, end: point });
-    } else if (tool === 'freehand') {
-      setGesture({ kind: 'freehand', points: [point] });
-    } else if (tool === 'select') {
-      setGesture({ kind: 'marquee', start: point, end: point });
-    }
-  };
+    // ----------------------------------------------------------------------
 
-  const handleBackgroundClick = (evt) => {
-    if (readOnly || tool === 'zone_rect' || tool === 'zone_circle' || tool === 'freehand') return;
-    const point = pointAt(evt);
-    if (tool === 'zone_polygon') registerPolygonPoint(point);
-    else if (tool.startsWith('arrow_')) registerArrowPoint(point);
-    else {
-      if (tool !== 'select') change({ tokens: [...tokens, createToken(layers, tool, point, uuidv4())] });
-      select(null);
-    }
-  };
+    // What is under the pointer: { handle } of the selected element or { id }. A finger covers about 44 pixels, so it
+    // takes the closest handle or piece instead of asking for precision.
+    const targetOf = (evt, point) => {
+      const handle = evt.target.closest?.('[data-handle]')?.dataset.handle;
+      if (handle) return { handle };
+      if (evt.pointerType === 'touch' && !drawsLines(tool)) {
+        const finger = toViewBox(point, dims);
+        const reach = unitsOf(22);
+        const distance = ({ x, y }) => Math.hypot(x - finger.x, y - finger.y);
+        const closest = single && tool === 'select' && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
+        const token = nearestToken(visible.tokens, point, dims, reach);
+        const tokenDistance = token ? distance(toViewBox(token, dims)) : reach;
+        if (closest && distance(closest) < tokenDistance) return { handle: closest.handle };
+        if (token) return { id: token.id };
+      }
+      return { id: evt.target.closest?.('[data-id]')?.dataset.id };
+    };
 
-  // Pieces are grabbed with "select" and while placing more pieces. The drawing tools need that same click for
-  // themselves: an arrow starts or ends on the piece, a free zone puts a vertex on it (handleTokenClick).
-  const handleTokenPointerDown = (token, evt) => {
-    if (readOnly) return;
-    evt.stopPropagation();
-    if (tool.startsWith('arrow_') || tool.startsWith('zone_') || tool === 'freehand') return;
-    if (multiSelectedIds.length > 1 && multiSelectedIds.includes(token.id)) {
-      const group = tokens.filter((item) => multiSelectedIds.includes(item.id));
-      const positions = Object.fromEntries(group.map((item) => [item.id, { x: item.x, y: item.y }]));
-      startDrag({ kind: 'group', start: pointAt(evt), positions });
-      return;
-    }
-    select(token.id);
-    startDrag({ kind: 'move', id: token.id });
-  };
+    const startPinch = () => {
+      // The first finger may have started something: it goes back.
+      if (movedRef.current && gesture?.origin) {
+        onChange?.(gesture.origin);
+        setHistory((prev) => ({ ...prev, past: prev.past.slice(0, -1) }));
+      }
+      setGesture({ kind: 'pinch' });
+    };
 
-  const handleTokenClick = (token, evt) => {
-    if (readOnly) return;
-    evt.stopPropagation();
-    const point = { x: token.x, y: token.y };
-    if (tool.startsWith('arrow_')) registerArrowPoint(point);
-    else if (tool === 'zone_polygon') registerPolygonPoint(point);
-  };
+    const handlePointerDown = (evt) => {
+      if ((readOnly && !canMoveView) || evt.button > 0) return;
+      pointersRef.current.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+      evt.currentTarget.setPointerCapture(evt.pointerId);
+      if (pointersRef.current.size > 1) {
+        if (canMoveView) startPinch();
+        return;
+      }
+      movedRef.current = false;
+      const point = pointAt(evt);
+      const base = { start: point, at: point, origin: layers };
+      if (readOnly) {
+        setGesture({ ...base, kind: 'pan' });
+        return;
+      }
+      if (tool.startsWith('arrow_')) {
+        const anchor = anchorAt(point);
+        setGesture({ ...base, kind: 'arrow', from: arrowStart || anchor });
+        return;
+      }
+      if (tool === 'zone_rect' || tool === 'zone_circle') {
+        const start = snapped(point);
+        setGesture({ ...base, kind: 'zone', subtype: tool.replace('zone_', ''), start, at: start });
+        return;
+      }
+      if (tool === 'freehand') {
+        setGesture({ ...base, kind: 'freehand', points: [point] });
+        return;
+      }
+      if (tool === 'zone_polygon') {
+        setGesture({ ...base, kind: 'tap' });
+        return;
+      }
 
-  const handleZonePointerDown = (zone, evt) => {
-    if (readOnly) return;
-    evt.stopPropagation();
-    if (tool !== 'select') return;
-    select(zone.id);
-    startDrag({ kind: 'move', id: zone.id });
-  };
+      const { handle, id } = targetOf(evt, point);
+      if (handle === 'delete') {
+        actions.remove();
+      } else if (handle) {
+        setGesture({ ...base, kind: 'handle', handle, id: single.id });
+      } else if (id) {
+        const ids = withGroups(visible, [id]);
+        let next = selection.includes(id) ? selection : ids;
+        if (evt.shiftKey) {
+          next = selection.includes(id)
+            ? selection.filter((item) => !ids.includes(item))
+            : [...new Set([...selection, ...ids])];
+        }
+        setSelection(next);
+        if (next.includes(id)) setGesture({ ...base, kind: 'move', ids: next });
+      } else {
+        setGesture({ ...base, kind: tool === 'select' ? 'marquee' : 'tap', keep: evt.shiftKey ? selection : EMPTY_ARRAY });
+      }
+    };
 
-  const handleLinePointerDown = (line, evt) => {
-    if (readOnly || tool !== 'select') return;
-    evt.stopPropagation();
-    setSelectedId(line.id);
-  };
+    const movePinch = (evt) => {
+      const rect = svgRef.current.getBoundingClientRect();
+      const measure = () => {
+        const [a, b] = [...pointersRef.current.values()];
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+      };
+      const before = measure();
+      pointersRef.current.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+      const after = measure();
+      const at = { x: (before.x - rect.left) / rect.width, y: (before.y - rect.top) / rect.height };
+      setView((prev) =>
+        panBy(
+          zoomBy(prev, after.distance / before.distance, at),
+          (after.x - before.x) / rect.width,
+          (after.y - before.y) / rect.height
+        )
+      );
+    };
 
-  const startHandle = (kind, id) => (evt) => {
-    evt.stopPropagation();
-    setSelectedId(id);
-    startDrag({ kind, id });
-  };
-
-  const handlePointerMove = (evt) => {
-    if (readOnly || !(gesture || arrowStart || polygonDraft)) return;
-    const point = pointAt(evt);
-    const drag = (patch) => change(patch, { dragging: true });
-    switch (gesture?.kind) {
-      case 'move':
-        drag(moveElement(layers, gesture.id, point));
-        break;
-      case 'group':
-        drag(moveGroup(layers, gesture.positions, point.x - gesture.start.x, point.y - gesture.start.y));
-        break;
-      case 'resize-zone':
-        drag(resizeZone(layers, gesture.id, point));
-        break;
-      case 'resize-token':
-        drag(resizeToken(layers, gesture.id, point, dims));
-        break;
-      case 'rotate-token':
-        drag(rotateToken(layers, gesture.id, point, dims));
-        break;
-      case 'marquee':
-      case 'zone':
-        setGesture({ ...gesture, end: point });
-        break;
-      case 'freehand':
-        setGesture((prev) => ({ ...prev, points: [...prev.points, point] }));
-        break;
-      default:
+    const handlePointerMove = (evt) => {
+      const pointers = pointersRef.current;
+      if (gesture?.kind === 'pinch') {
+        if (pointers.size > 1 && pointers.has(evt.pointerId)) movePinch(evt);
+        return;
+      }
+      if (gesture?.kind === 'pan') {
+        const last = pointers.get(evt.pointerId);
+        if (!last) return;
+        const rect = svgRef.current.getBoundingClientRect();
+        pointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+        setView((prev) => panBy(prev, (evt.clientX - last.x) / rect.width, (evt.clientY - last.y) / rect.height));
+        return;
+      }
+      if (readOnly || !(gesture || arrowStart || polygonDraft)) return;
+      const point = pointAt(evt);
+      if (!gesture) {
         setPreview(point);
-    }
-  };
+        return;
+      }
+      // A finger always trembles a little: that is still a tap.
+      const down = pointers.get(evt.pointerId);
+      const reach = evt.pointerType === 'touch' ? 8 : 3;
+      if (!movedRef.current && down && Math.hypot(evt.clientX - down.x, evt.clientY - down.y) < reach) return;
 
-  const handlePointerUp = () => {
-    if (!gesture) return;
-    if (gesture.kind === 'marquee') select(null, tokensInside(layers, gesture.start, gesture.end));
-    if (gesture.kind === 'zone') {
-      change({ zones: [...zones, createZone(gesture.subtype, gesture.start, gesture.end, uuidv4())] });
-    }
-    if (gesture.kind === 'freehand' && gesture.points.length > 1) {
-      change({ drawings: [...drawings, { id: uuidv4(), points: gesture.points, color: freehandColor }] });
-    }
-    setGesture(null);
-  };
+      const { kind, id, start, origin } = gesture;
+      if (kind === 'move') {
+        drag(shiftElements(origin, gesture.ids, point.x - start.x, point.y - start.y, meter));
+      } else if (kind === 'handle') {
+        const zone = zones.some((item) => item.id === id);
+        if (gesture.handle === 'resize') {
+          drag(zone ? resizeZone(layers, id, snapped(point)) : resizeToken(layers, id, point, dims));
+        } else if (gesture.handle === 'rotate') drag(rotateToken(layers, id, point, dims));
+        else drag(reshapeArrow(layers, id, gesture.handle, gesture.handle === 'middle' ? point : anchorAt(point)));
+      } else {
+        movedRef.current = true;
+        if (kind === 'freehand') setGesture((prev) => prev && { ...prev, points: [...prev.points, point] });
+        else setGesture((prev) => prev && { ...prev, at: kind === 'zone' ? snapped(point) : point });
+        if (kind === 'arrow') setPreview(point);
+      }
+    };
 
-  // ----------------------------------------------------------------------
+    const finishArrow = (point, moved) => {
+      const { from } = gesture;
+      const to = anchorAt(point);
+      const type = tool.replace('arrow_', '');
+      if (type === 'link' && (!from.tokenId || !to.tokenId)) {
+        setArrowStart(null);
+      } else if (moved || arrowStart) {
+        const same = type === 'link' ? from.tokenId === to.tokenId : from.x === to.x && from.y === to.y;
+        if (!same) change({ arrows: [...layers.arrows, createArrow(type, from, to, uuidv4())] });
+        setArrowStart(null);
+      } else {
+        setArrowStart(from);
+      }
+      setPreview(null);
+    };
 
-  const showHandles = !readOnly && tool === 'select';
-  const deleteBadge =
-    !readOnly && !tool.startsWith('arrow_') && selectedId && !multiSelectedIds.length
-      ? deleteBadgePoint(selectedId, tokens, zones, arrows, drawings, dims)
-      : null;
+    const finishPolygonPoint = (point) => {
+      if (polygonDraft && closesPolygon(polygonDraft, point)) {
+        change({ zones: [...zones, createPolygon(polygonDraft, uuidv4())] });
+        setPolygonDraft(null);
+        setPreview(null);
+        return;
+      }
+      const { x, y } = anchorAt(point);
+      setPolygonDraft([...(polygonDraft || []), { x, y }]);
+    };
 
-  return (
-    <Stack spacing={1.5}>
-      {!readOnly && (
+    const placeToken = (point) => {
+      const token = createToken(layers, tool, snapped(point), uuidv4());
+      change({ tokens: [...tokens, token] });
+      // A text is written right after placing it.
+      if (tool === 'text') setTool('select');
+      setSelection(tool === 'text' ? [token.id] : EMPTY_ARRAY);
+    };
+
+    const handlePointerUp = (evt) => {
+      const pointers = pointersRef.current;
+      pointers.delete(evt.pointerId);
+      const moved = movedRef.current;
+      movedRef.current = false;
+      if (!gesture) return;
+      if (gesture.kind === 'pinch') {
+        if (!pointers.size) setGesture(null);
+        return;
+      }
+      setGesture(null);
+      if (evt.type === 'pointercancel') return;
+      const point = pointAt(evt);
+      const { kind, start, at, keep } = gesture;
+      if (kind === 'marquee') {
+        const inside = moved ? withGroups(visible, elementsInside(visible, start, at)) : EMPTY_ARRAY;
+        setSelection([...new Set([...keep, ...inside])]);
+      } else if (kind === 'zone' && moved) {
+        change({ zones: [...zones, createZone(gesture.subtype, start, at, uuidv4())] });
+      } else if (kind === 'freehand' && gesture.points.length > 1) {
+        change({ drawings: [...layers.drawings, { id: uuidv4(), points: gesture.points, color: freehandColor }] });
+      } else if (kind === 'arrow') finishArrow(point, moved);
+      else if (kind === 'tap') {
+        if (tool === 'zone_polygon') finishPolygonPoint(point);
+        else placeToken(point);
+      }
+    };
+
+    // ----------------------------------------------------------------------
+
+    const editing = !readOnly && tool === 'select';
+    // Only what the current tool can take listens to the pointer; the rest lets it through to the pitch.
+    const listens = (item, always = false) => ({
+      pointerEvents: !readOnly && !item.locked && (editing || always) ? 'auto' : 'none',
+    });
+    const isSelected = (item) => selection.includes(item.id);
+    const cursor = readOnly ? 'default' : 'crosshair';
+
+    // While something is being dragged the toolbar stays as it was: drawing it again on each move is what costs most.
+    if (!readOnly && !movedRef.current) {
+      toolbarRef.current = (
         <BoardToolbar
           tool={tool}
           onToolChange={handleToolChange}
           pitchControl={pitchControl}
+          menus={
+            <>
+              <ArrangeMenu
+                actions={actions}
+                count={selection.length}
+                grouped={everything.some((item) => isSelected(item) && item.groupId)}
+                locked={countLocked(layers)}
+              />
+              <ViewMenu settings={settings} onChange={(patch) => onSettings?.((prev) => ({ ...prev, ...patch }))} />
+              <ZoomButtons
+                zoom={view.zoom}
+                onZoom={(factor) => setView((prev) => zoomBy(prev, factor))}
+                onWhole={() => setView(() => WHOLE)}
+              />
+            </>
+          }
           formationFormat={pitch?.format}
           canUndo={!!history.past.length}
-          onUndo={() => travel(undo)}
+          onUndo={() => actions.travel(undo)}
           canRedo={!!history.future.length}
-          onRedo={() => travel(redo)}
+          onRedo={() => actions.travel(redo)}
           hasSelection={!!selection.length}
-          canReorder={!!selectedId}
-          selectedCount={multiSelectedIds.length}
-          onDuplicate={duplicateSelected}
-          onReorder={(toFront) => change(reorderElement(layers, selectedId, toFront))}
-          onDelete={deleteSelected}
+          selectedCount={selection.length > 1 ? selection.length : 0}
+          onDelete={actions.remove}
           onClear={clearBoard}
           onExportImage={handleExportImage}
           onFormation={handleFormation}
-          selectedToken={tokens.find((token) => token.id === selectedId)}
-          onTokenChange={(patch) => change(updateToken(layers, selectedId, patch))}
-          selectedZone={zones.find((zone) => zone.id === selectedId)}
-          onZoneChange={(patch) => change(updateZone(layers, selectedId, patch))}
+          selectedToken={selected('tokens')}
+          onTokenChange={(patch) => change(updateToken(layers, single.id, patch))}
+          selectedArrow={selected('arrows')}
+          onArrowChange={(patch) => change(updateArrow(layers, single.id, patch))}
+          onStraighten={() => change(straighten(layers, single.id))}
+          selectedZone={selected('zones')}
+          onZoneChange={(patch) => change(updateZone(layers, single.id, patch))}
           freehandColor={freehandColor}
           onFreehandColorChange={setFreehandColor}
         />
-      )}
+      );
+    }
 
-      <Box
-        sx={{
-          width: 1,
-          maxWidth: dims.width,
-          aspectRatio: `${dims.width} / ${dims.height}`,
-          borderRadius: 1,
-          overflow: 'hidden',
+    return (
+      <Stack
+        spacing={1.5}
+        onPointerDownCapture={() => {
+          activeRef.current = true;
         }}
       >
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${dims.width} ${dims.height}`}
-          width={dims.width}
-          height={dims.height}
-          style={{ width: '100%', height: '100%', display: 'block', cursor: readOnly ? 'default' : 'crosshair' }}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
-        >
-          <defs>
-            {ARROW_TYPES.map((item) => (
-              <marker
-                key={item.type}
-                id={`arrowhead-${item.type}`}
-                markerWidth={8}
-                markerHeight={8}
-                refX={6}
-                refY={4}
-                orient="auto"
-              >
-                <path d="M0,0 L8,4 L0,8 Z" fill={item.color} />
-              </marker>
-            ))}
-            <pattern id="zone-hatch" width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <line x1={0} y1={0} x2={0} y2={6} stroke="currentColor" strokeWidth={2} />
-            </pattern>
-          </defs>
+        {!readOnly && toolbarRef.current}
 
-          {pitch ? <MeasuredPitch pitch={pitch} /> : <PitchBackground mode={pitchMode} />}
-          <rect
-            x={0}
-            y={0}
+        {tool === 'arrow_link' && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('board_link_hint')}
+          </Typography>
+        )}
+
+        <Box
+          sx={{
+            width: 1,
+            // In full screen it grows as much as the height left by the toolbar allows.
+            maxWidth: expanded
+              ? `calc((100dvh - ${readOnly ? 130 : 250}px) * ${dims.width / dims.height})`
+              : dims.width,
+            aspectRatio: `${dims.width} / ${dims.height}`,
+            borderRadius: 1,
+            overflow: 'hidden',
+            ...(expanded && { minHeight: 0, alignSelf: 'center' }),
+          }}
+        >
+          <svg
+            ref={svgRef}
+            viewBox={viewBoxOf(view, dims)}
             width={dims.width}
             height={dims.height}
-            fill="transparent"
-            onPointerDown={handleBackgroundPointerDown}
-            onClick={handleBackgroundClick}
-          />
+            style={{
+              width: '100%',
+              height: '100%',
+              display: 'block',
+              cursor,
+              userSelect: 'none',
+              touchAction: readOnly && !expanded ? 'auto' : 'none',
+            }}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+          >
+            <defs>
+              <pattern id="zone-hatch" width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1={0} y1={0} x2={0} y2={6} stroke="currentColor" strokeWidth={2} />
+              </pattern>
+            </defs>
 
-          {/* A filled zone would swallow the clicks of the other tools: it only listens while "select" is active. */}
-          {zones.map((zone) => (
-            <g
-              key={zone.id}
-              onPointerDown={(evt) => handleZonePointerDown(zone, evt)}
-              style={{ pointerEvents: showHandles ? 'auto' : 'none' }}
-            >
-              <ZoneShape zone={zone} dims={dims} selected={zone.id === selectedId} />
-              {showHandles && zone.id === selectedId && zone.type !== 'zone_polygon' && (
-                <ResizeHandle point={zoneHandlePoint(zone, dims)} onPointerDown={startHandle('resize-zone', zone.id)} />
-              )}
-            </g>
-          ))}
+            {pitch ? <MeasuredPitch pitch={pitch} /> : <PitchBackground mode={pitchMode} />}
+            <rect x={0} y={0} width={dims.width} height={dims.height} fill="transparent" />
 
-          {gesture?.kind === 'zone' && <ZoneDraft {...gesture} dims={dims} />}
-          {polygonDraft && <PolygonDraft points={polygonDraft} preview={preview} dims={dims} />}
-
-          {arrows.map((arrow) => (
-            <g key={arrow.id} onPointerDown={(evt) => handleLinePointerDown(arrow, evt)}>
-              <ArrowShape arrow={arrow} dims={dims} selected={arrow.id === selectedId} />
-            </g>
-          ))}
-
-          {drawings.map((drawing) => (
-            <g key={drawing.id} onPointerDown={(evt) => handleLinePointerDown(drawing, evt)}>
-              <DrawingShape drawing={drawing} dims={dims} selected={drawing.id === selectedId} />
-            </g>
-          ))}
-
-          {gesture?.kind === 'freehand' && gesture.points.length > 1 && (
-            <path
-              d={pathFromPoints(gesture.points, dims)}
-              fill="none"
-              stroke={freehandColor}
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={0.7}
-            />
-          )}
-
-          {arrowStart && preview && <ArrowDraft start={arrowStart} end={preview} dims={dims} />}
-
-          {tokens.map((token) => {
-            const center = toViewBox(token, dims);
-            return (
-              <g
-                key={token.id}
-                onPointerDown={(evt) => handleTokenPointerDown(token, evt)}
-                onClick={(evt) => handleTokenClick(token, evt)}
-                style={{ cursor: readOnly ? 'default' : 'pointer' }}
-              >
-                <g
-                  transform={`translate(${center.x} ${center.y}) rotate(${token.rotation || 0}) scale(${token.scale || 1}) translate(${-center.x} ${-center.y})`}
-                >
-                  <TokenShape
-                    token={token}
-                    dims={dims}
-                    selected={token.id === selectedId || multiSelectedIds.includes(token.id)}
-                  />
-                </g>
-                {showHandles && token.id === selectedId && (
-                  <TokenHandles
-                    token={token}
-                    center={center}
-                    onResizeStart={startHandle('resize-token', token.id)}
-                    onRotateStart={startHandle('rotate-token', token.id)}
-                  />
-                )}
+            {visible.zones.map((zone) => (
+              <g key={zone.id} data-id={zone.id} style={listens(zone)}>
+                <ZoneShape zone={zone} dims={dims} selected={isSelected(zone)} />
               </g>
-            );
-          })}
+            ))}
 
-          {gesture?.kind === 'marquee' && <Marquee {...gesture} dims={dims} />}
-          {deleteBadge && (
-            <DeleteBadge point={deleteBadge} label={t('label_delete_selected')} onDelete={deleteSelected} />
-          )}
-        </svg>
-      </Box>
+            {gesture?.kind === 'zone' && (
+              <ZoneDraft subtype={gesture.subtype} start={gesture.start} end={gesture.at} dims={dims} />
+            )}
+            {polygonDraft && <PolygonDraft points={polygonDraft} preview={preview} dims={dims} />}
 
-      {layout && (
-        <BoardSummary layout={layout} tokens={tokens} zone={zones.find((zone) => zone.id === selectedId)} />
-      )}
-    </Stack>
-  );
-});
+            {resolveLinks({ arrows: visible.arrows, tokens }).map((arrow) => (
+              <g key={arrow.id} data-id={arrow.id} style={listens(arrow)}>
+                <ArrowShape arrow={arrow} dims={dims} selected={isSelected(arrow)} />
+              </g>
+            ))}
+
+            {visible.drawings.map((drawing) => (
+              <g key={drawing.id} data-id={drawing.id} style={listens(drawing)}>
+                <DrawingShape drawing={drawing} dims={dims} selected={isSelected(drawing)} />
+              </g>
+            ))}
+
+            {gesture?.kind === 'freehand' && gesture.points.length > 1 && (
+              <path
+                d={pathFromPoints(gesture.points, dims)}
+                fill="none"
+                stroke={freehandColor}
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.7}
+              />
+            )}
+
+            {(gesture?.from || arrowStart) && preview && (
+              <ArrowDraft start={gesture?.from || arrowStart} end={preview} dims={dims} />
+            )}
+
+            {visible.tokens.map((token) => {
+              const center = toViewBox(token, dims);
+              return (
+                <g
+                  key={token.id}
+                  data-id={token.id}
+                  style={{ cursor: readOnly ? 'default' : 'pointer', ...listens(token, !drawsLines(tool)) }}
+                >
+                  <g
+                    transform={`translate(${center.x} ${center.y}) rotate(${token.rotation || 0}) scale(${token.scale || 1}) translate(${-center.x} ${-center.y})`}
+                  >
+                    <TokenShape token={token} dims={dims} selected={isSelected(token)} />
+                  </g>
+                </g>
+              );
+            })}
+
+            {gesture?.kind === 'marquee' && <Marquee start={gesture.start} end={gesture.at} dims={dims} />}
+            {editing && single && (
+              <>
+                <Handles item={single} dims={dims} />
+                <DeleteBadge
+                  point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
+                  label={t('label_delete_selected')}
+                />
+              </>
+            )}
+          </svg>
+        </Box>
+
+        {layout && <BoardSummary layout={layout} tokens={tokens} zone={selected('zones')} />}
+      </Stack>
+    );
+  }
+);
 
 TacticalBoard.displayName = 'TacticalBoard';

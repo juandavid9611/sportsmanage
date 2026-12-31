@@ -1,9 +1,4 @@
-import {
-  toViewBox,
-  tokenHandlePoint,
-  tokenRotateAnchor,
-  tokenRotateHandlePoint,
-} from './geometry';
+import { toViewBox, handlesOf, tokenRotateAnchor } from './geometry';
 
 // ----------------------------------------------------------------------
 // What is only seen while editing: handles, drafts of what is being drawn and the selection box.
@@ -11,39 +6,54 @@ import {
 const DASHED = { fill: 'none', stroke: '#fff', strokeDasharray: '4 3', strokeWidth: 2 };
 const HANDLE = { fill: '#fff', stroke: '#212121', strokeWidth: 1.5 };
 
-export function ResizeHandle({ point, onPointerDown }) {
-  return (
-    <rect
-      x={point.x - 5}
-      y={point.y - 5}
-      width={10}
-      height={10}
-      {...HANDLE}
-      style={{ cursor: 'nwse-resize' }}
-      onPointerDown={onPointerDown}
-    />
-  );
-}
+const CURSOR = { resize: 'nwse-resize', rotate: 'grab', start: 'move', end: 'move', middle: 'grab' };
 
-export function TokenHandles({ token, center, onResizeStart, onRotateStart }) {
-  const { type, scale = 1 } = token;
-  const rotation = token.facing ?? token.rotation ?? 0;
-  const anchor = tokenRotateAnchor(center, type, scale, rotation);
-  const rotate = tokenRotateHandlePoint(center, type, scale, rotation);
+// The board knows which one was pressed by its data-handle (see tactical-board).
+export function Handles({ item, dims }) {
+  const handles = handlesOf(item, dims);
+  const rotate = handles.find(({ handle }) => handle === 'rotate');
+  const anchor =
+    rotate &&
+    tokenRotateAnchor(toViewBox(item, dims), item.type, item.scale || 1, item.facing ?? item.rotation ?? 0);
   return (
-    <>
-      <line
-        x1={anchor.x}
-        y1={anchor.y}
-        x2={rotate.x}
-        y2={rotate.y}
-        stroke="#212121"
-        strokeWidth={1}
-        strokeDasharray="2 2"
-      />
-      <circle cx={rotate.x} cy={rotate.y} r={5} {...HANDLE} style={{ cursor: 'grab' }} onPointerDown={onRotateStart} />
-      <ResizeHandle point={tokenHandlePoint(center, type, scale)} onPointerDown={onResizeStart} />
-    </>
+    <g data-editing>
+      {anchor && (
+        <line
+          x1={anchor.x}
+          y1={anchor.y}
+          x2={rotate.x}
+          y2={rotate.y}
+          stroke="#212121"
+          strokeWidth={1}
+          strokeDasharray="2 2"
+        />
+      )}
+      {handles.map(({ handle, x, y }) =>
+        handle === 'resize' ? (
+          <rect
+            key={handle}
+            data-handle={handle}
+            x={x - 5}
+            y={y - 5}
+            width={10}
+            height={10}
+            {...HANDLE}
+            style={{ cursor: CURSOR[handle] }}
+          />
+        ) : (
+          <circle
+            key={handle}
+            data-handle={handle}
+            cx={x}
+            cy={y}
+            r={handle === 'middle' ? 6 : 5}
+            {...HANDLE}
+            fill={handle === 'middle' ? '#ffca28' : '#fff'}
+            style={{ cursor: CURSOR[handle] }}
+          />
+        )
+      )}
+    </g>
   );
 }
 
@@ -100,6 +110,7 @@ export function Marquee({ start, end, dims }) {
   const p1 = toViewBox({ x: Math.max(start.x, end.x), y: Math.max(start.y, end.y) }, dims);
   return (
     <rect
+      data-editing
       x={p0.x}
       y={p0.y}
       width={p1.x - p0.x}
@@ -112,20 +123,10 @@ export function Marquee({ start, end, dims }) {
   );
 }
 
-export function DeleteBadge({ point: { x, y }, label, onDelete }) {
+export function DeleteBadge({ point: { x, y }, label }) {
   const line = { stroke: '#fff', strokeWidth: 1.6, strokeLinecap: 'round' };
   return (
-    <g
-      role="button"
-      aria-label={label}
-      tabIndex={-1}
-      style={{ cursor: 'pointer' }}
-      onPointerDown={(evt) => evt.stopPropagation()}
-      onClick={(evt) => {
-        evt.stopPropagation();
-        onDelete();
-      }}
-    >
+    <g data-editing data-handle="delete" role="button" aria-label={label} style={{ cursor: 'pointer' }}>
       <title>{label}</title>
       <circle cx={x} cy={y} r={9} fill="#d32f2f" stroke="#fff" strokeWidth={1.5} />
       <line x1={x - 3.5} y1={y - 3.5} x2={x + 3.5} y2={y + 3.5} {...line} />

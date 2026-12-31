@@ -6,6 +6,7 @@ import Box from '@mui/material/Box';
 import Tabs from '@mui/material/Tabs';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
+import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import ToggleButton from '@mui/material/ToggleButton';
@@ -13,6 +14,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { Iconify } from 'src/components/iconify';
 
+import { ArrowFields } from './arrow-fields';
 import { PlayerFields } from './player-fields';
 import { FormationPicker } from './formation-picker';
 import { HsvColorPicker } from '../hsv-color-picker';
@@ -25,28 +27,29 @@ import {
 
 // ----------------------------------------------------------------------
 
-const COLORED_MATERIAL = ['marker', 'plate', 'bibs'];
+const COLORED_MATERIAL = ['marker', 'plate', 'bibs', 'text'];
 
 export function BoardToolbar({
   tool,
   onToolChange,
   pitchControl,
+  menus,
   formationFormat,
   canUndo,
   onUndo,
   canRedo,
   onRedo,
   hasSelection,
-  canReorder,
   selectedCount,
-  onDuplicate,
-  onReorder,
   onDelete,
   onClear,
   onExportImage,
   onFormation,
   selectedToken,
   onTokenChange,
+  selectedArrow,
+  onArrowChange,
+  onStraighten,
   selectedZone,
   onZoneChange,
   freehandColor,
@@ -72,6 +75,8 @@ export function BoardToolbar({
         <Tabs
           value={activeCategory}
           onChange={(_, next) => setActiveCategory(next)}
+          variant="scrollable"
+          allowScrollButtonsMobile
           sx={{ minHeight: 32 }}
         >
           {CATEGORIES.map((cat) => (
@@ -102,33 +107,7 @@ export function BoardToolbar({
           </span>
         </Tooltip>
 
-        <Tooltip title={t('label_duplicate_selected')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={!hasSelection}
-              onClick={onDuplicate}
-            >
-              <Iconify icon="mdi:content-duplicate" />
-            </IconButton>
-          </span>
-        </Tooltip>
-
-        <Tooltip title={t('label_bring_to_front')}>
-          <span>
-            <IconButton size="small" disabled={!canReorder} onClick={() => onReorder(true)}>
-              <Iconify icon="mdi:flip-to-front" />
-            </IconButton>
-          </span>
-        </Tooltip>
-
-        <Tooltip title={t('label_send_to_back')}>
-          <span>
-            <IconButton size="small" disabled={!canReorder} onClick={() => onReorder(false)}>
-              <Iconify icon="mdi:flip-to-back" />
-            </IconButton>
-          </span>
-        </Tooltip>
+        {menus}
 
         <Tooltip title={t('label_delete_selected')}>
           <span>
@@ -193,6 +172,21 @@ export function BoardToolbar({
               onChange={(color) => onTokenChange({ color })}
             />
           </Stack>
+        )}
+
+        {selectedToken?.type === 'text' && (
+          <TextField
+            autoFocus
+            size="small"
+            label={t('label_text')}
+            value={selectedToken.label || ''}
+            onChange={(event) => onTokenChange({ label: event.target.value.slice(0, 40) })}
+            sx={{ width: 220 }}
+          />
+        )}
+
+        {selectedArrow && (
+          <ArrowFields key={selectedArrow.id} arrow={selectedArrow} onChange={onArrowChange} onStraighten={onStraighten} />
         )}
 
         {selectedZone && (

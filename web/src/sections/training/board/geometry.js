@@ -15,33 +15,8 @@ export function round2(value) {
   return Math.round(value * 100) / 100;
 }
 
-// `rect`: the board on screen (getBoundingClientRect).
-export function pointFromEvent(rect, evt) {
-  return {
-    x: round2(clamp(((evt.clientX - rect.left) / rect.width) * 100, 0, 100)),
-    y: round2(clamp(((evt.clientY - rect.top) / rect.height) * 100, 0, 100)),
-  };
-}
-
 export function toViewBox(point, dims) {
   return { x: (point.x / 100) * dims.width, y: (point.y / 100) * dims.height };
-}
-
-export function zigzagPath(x1, y1, x2, y2, segments = 6, amplitude = 6) {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const px = -dy / len;
-  const py = dx / len;
-  let d = `M ${x1} ${y1}`;
-  for (let i = 1; i <= segments; i += 1) {
-    const t = i / segments;
-    const bx = x1 + dx * t;
-    const by = y1 + dy * t;
-    const offset = i === segments ? 0 : i % 2 === 0 ? -amplitude : amplitude;
-    d += ` L ${bx + px * offset} ${by + py * offset}`;
-  }
-  return d;
 }
 
 export function pathFromPoints(points, dims) {
@@ -88,36 +63,6 @@ export function tokenFootprint(type) {
   return TOKEN_FOOTPRINT[type] || TOKEN_RADIUS + 5;
 }
 
-// Where the quick-delete badge sits for whichever single element is
-// selected, so removing a piece never requires reaching for the toolbar's
-// trash icon — a fixed spot near the piece itself (top-left of a token,
-// opposite the resize handle on a zone, the midpoint of an arrow, the first
-// point of a freehand line), not following token rotation on purpose: it's
-// a UI control, not part of the diagram.
-export function deleteBadgePoint(selectedId, tokens, zones, arrows, drawings, dims) {
-  const token = tokens.find((item) => item.id === selectedId);
-  if (token) {
-    const center = toViewBox(token, dims);
-    const offset = tokenFootprint(token.type) * (token.scale || 1);
-    return { x: center.x - offset * 0.75, y: center.y - offset * 0.75 };
-  }
-  const zone = zones.find((item) => item.id === selectedId);
-  if (zone) {
-    return toViewBox({ x: zone.x, y: zone.y }, dims);
-  }
-  const arrow = arrows.find((item) => item.id === selectedId);
-  if (arrow) {
-    const p1 = toViewBox({ x: arrow.x1, y: arrow.y1 }, dims);
-    const p2 = toViewBox({ x: arrow.x2, y: arrow.y2 }, dims);
-    return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 - 16 };
-  }
-  const drawing = drawings.find((item) => item.id === selectedId);
-  if (drawing?.points?.length) {
-    return toViewBox(drawing.points[0], dims);
-  }
-  return null;
-}
-
 export function tokenHandlePoint(center, type, scale) {
   const offset = tokenFootprint(type) * scale * Math.SQRT1_2;
   return { x: center.x + offset, y: center.y + offset };
@@ -144,4 +89,98 @@ export function pentagonPoints(cx, cy, r, rotationDeg = -90) {
     pts.push([cx + r * Math.cos(angle), cy + r * Math.sin(angle)]);
   }
   return pts;
+}
+
+// ----------------------------------------------------------------------
+// Lines. An arrow may have a control point (cx, cy): then it is a quadratic curve.
+
+const pointOnCurve = ({ start, control, end }, t) => ({
+  x: (1 - t) ** 2 * start.x + 2 * (1 - t) * t * control.x + t ** 2 * end.x,
+  y: (1 - t) ** 2 * start.y + 2 * (1 - t) * t * control.y + t ** 2 * end.y,
+});
+
+// Its ends and control in viewBox units. A straight one has its control in the middle.
+export function arrowCurve(arrow, dims) {
+  const start = toViewBox({ x: arrow.x1, y: arrow.y1 }, dims);
+  const end = toViewBox({ x: arrow.x2, y: arrow.y2 }, dims);
+  const curved = typeof arrow.cx === 'number';
+  const control = curved
+    ? toViewBox({ x: arrow.cx, y: arrow.cy }, dims)
+    : { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  return { start, control, end, curved };
+}
+
+export const curveMiddle = (curve) => pointOnCurve(curve, 0.5);
+
+// Degrees of the line where it ends, for its head.
+export function endAngle({ start, control, end, curved }) {
+  const from = curved ? control : start;
+  return (Math.atan2(end.y - from.y, end.x - from.x) * 180) / Math.PI;
+}
+
+export const curvePath = ({ start, control, end, curved }) =>
+  curved
+    ? `M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`
+    : `M ${start.x} ${start.y} L ${end.x} ${end.y}`;
+
+export function zigzagPath(curve, segments = 6, amplitude = 6) {
+  let d = `M ${curve.start.x} ${curve.start.y}`;
+  for (let i = 1; i <= segments; i += 1) {
+    const t = i / segments;
+    const p = pointOnCurve(curve, t);
+    const next = pointOnCurve(curve, Math.min(1, t + 0.01));
+    const before = pointOnCurve(curve, t - 0.01);
+    const length = Math.hypot(next.x - before.x, next.y - before.y) || 1;
+    const side = i === segments ? 0 : (i % 2 === 0 ? -1 : 1) * amplitude;
+    d += ` L ${p.x - ((next.y - before.y) / length) * side} ${p.y + ((next.x - before.x) / length) * side}`;
+  }
+  return d;
+}
+
+// Control point that makes the curve pass through `middle` (percent of the pitch).
+export const controlThrough = (arrow, middle) => ({
+  cx: round2(2 * middle.x - (arrow.x1 + arrow.x2) / 2),
+  cy: round2(2 * middle.y - (arrow.y1 + arrow.y2) / 2),
+});
+
+// Where the shadow a defender covers falls: a wedge in front of them.
+export function coverShadowPath(center, length = 120, halfAngle = 16) {
+  const rad = (halfAngle * Math.PI) / 180;
+  const [dx, dy] = [length * Math.sin(rad), length * Math.cos(rad)];
+  return `M ${center.x} ${center.y} L ${center.x - dx} ${center.y - dy} A ${length} ${length} 0 0 1 ${center.x + dx} ${center.y - dy} Z`;
+}
+
+// ----------------------------------------------------------------------
+
+// Every handle of the selected element: [{ handle, x, y }] in viewBox units.
+export function handlesOf(item, dims) {
+  if (item.type === 'link') return [];
+  if ('x1' in item) {
+    const curve = arrowCurve(item, dims);
+    return [
+      { handle: 'start', ...curve.start },
+      { handle: 'end', ...curve.end },
+      { handle: 'middle', ...curveMiddle(curve) },
+    ];
+  }
+  if (item.type === 'zone_rect' || item.type === 'zone_circle') return [{ handle: 'resize', ...zoneHandlePoint(item, dims) }];
+  if (item.points) return [];
+  const center = toViewBox(item, dims);
+  const scale = item.scale || 1;
+  return [
+    { handle: 'rotate', ...tokenRotateHandlePoint(center, item.type, scale, item.facing ?? item.rotation ?? 0) },
+    { handle: 'resize', ...tokenHandlePoint(center, item.type, scale) },
+  ];
+}
+
+export function deleteBadgePoint(item, dims) {
+  if ('x1' in item) {
+    const middle = curveMiddle(arrowCurve(item, dims));
+    return { x: middle.x, y: middle.y - 24 };
+  }
+  if (item.points) return toViewBox(item.points[0], dims);
+  if (item.type.startsWith('zone_')) return toViewBox(item, dims);
+  const center = toViewBox(item, dims);
+  const offset = tokenFootprint(item.type) * (item.scale || 1) * 0.75;
+  return { x: center.x - offset, y: center.y - offset };
 }

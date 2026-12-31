@@ -14,11 +14,12 @@ import { uuidv4 } from 'src/utils/uuidv4';
 
 import { Iconify } from 'src/components/iconify';
 
+import { WHOLE } from './board/view';
 import { PITCH } from './board/config';
 import { layersOf } from './board/model';
-import { TacticalBoard } from './tactical-board';
 import { PitchSettings } from './board/pitch-settings';
 import { pitchLayout, turnDrawing } from './board/pitches';
+import { TacticalBoard, DEFAULT_SETTINGS } from './tactical-board';
 import { readDiagram, writeDiagram, isNewerDiagram } from './diagram-schema';
 
 // ----------------------------------------------------------------------
@@ -66,6 +67,9 @@ export const SequenceBoard = forwardRef(
     const [isPlaying, setIsPlaying] = useState(false);
     const [speed, setSpeed] = useState(1);
     const [playbackFrame, setPlaybackFrame] = useState(null);
+    const [expanded, setExpanded] = useState(false);
+    // How the person is looking at the drawing. It is not part of it, and it stays the same from one step to another.
+    const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
     const { pitchMode, pitch, frames, activeFrameId, extra } = useMemo(() => readDiagram(value), [value]);
     const activeIndex = Math.max(
@@ -131,6 +135,7 @@ export const SequenceBoard = forwardRef(
       const vertical = next.orientation === 'vertical';
       const before = pitch ? pitchLayout(pitch).dims : PITCH[pitchMode];
       const turned = vertical !== (pitch?.orientation === 'vertical');
+      if (turned || next.area !== pitch?.area) setSettings((prev) => ({ ...prev, view: WHOLE }));
       const nextFrames = turned
         ? frames.map((frame) => ({ ...frame, ...turnDrawing(layersOf(frame), vertical, before, pitchLayout(next).dims) }))
         : frames;
@@ -179,12 +184,24 @@ export const SequenceBoard = forwardRef(
     if (isNewerDiagram(value)) return <Alert severity="warning">{t('training_diagram_newer')}</Alert>;
 
     const playbackDiagram = playbackFrame ? { pitchMode, pitch, ...playbackFrame } : null;
-    const showFilmstrip = frames.length > 1 || !readOnly;
 
     return (
-      <Stack spacing={1.5}>
-        {showFilmstrip && (
-          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Stack
+        spacing={1.5}
+        sx={
+          expanded
+            ? {
+                inset: 0,
+                p: { xs: 1.5, md: 3 },
+                position: 'fixed',
+                overflow: 'auto',
+                bgcolor: 'background.default',
+                zIndex: (theme) => theme.zIndex.drawer + 1,
+              }
+            : undefined
+        }
+      >
+        <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
             <Iconify icon="mdi:movie-open-outline" width={16} sx={{ color: 'text.disabled', flexShrink: 0 }} />
 
             {frames.map((frame, index) => (
@@ -257,8 +274,21 @@ export const SequenceBoard = forwardRef(
                 </ToggleButtonGroup>
               </>
             )}
-          </Stack>
-        )}
+
+            <Tooltip title={t(expanded ? 'board_collapse' : 'board_expand')}>
+              <IconButton
+                size="small"
+                aria-label={t(expanded ? 'board_collapse' : 'board_expand')}
+                onClick={() => {
+                  setExpanded(!expanded);
+                  setSettings((prev) => ({ ...prev, view: WHOLE }));
+                }}
+                sx={{ ml: 'auto' }}
+              >
+                <Iconify icon={expanded ? 'mdi:fullscreen-exit' : 'mdi:fullscreen'} />
+              </IconButton>
+            </Tooltip>
+        </Stack>
 
         <Box sx={{ display: isPlaying ? 'none' : 'block' }}>
           {/* Remounts the editor per frame — without this it kept its own
@@ -273,10 +303,14 @@ export const SequenceBoard = forwardRef(
             readOnly={readOnly}
             fileName={fileName}
             onChange={handleEditorChange}
+            expanded={expanded}
+            onCollapse={() => setExpanded(false)}
+            settings={settings}
+            onSettings={setSettings}
           />
         </Box>
 
-        {isPlaying && playbackDiagram && <TacticalBoard value={playbackDiagram} readOnly fileName={fileName} />}
+        {isPlaying && playbackDiagram && <TacticalBoard value={playbackDiagram} readOnly fileName={fileName} expanded={expanded} />}
       </Stack>
     );
   }

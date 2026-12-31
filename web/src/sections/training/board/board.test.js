@@ -4,24 +4,38 @@ import assert from 'node:assert/strict';
 // Node ESM necesita la extensión (este archivo corre con `node --test`, no con Vite).
 /* eslint-disable import/extensions */
 import { PITCH, TOKEN_TYPES } from './config.js';
+import { arrowCurve, curveMiddle } from './geometry.js';
 import { undo, redo, record, EMPTY_HISTORY } from './history.js';
+import { WHOLE, panBy, zoomBy, viewBoxOf, pointFromEvent } from './view.js';
 import { formationNames, formationSlots, FORMATION_FORMATS } from './formations.js';
 import {
   layersOf,
-  moveGroup,
+  unlockAll,
   createZone,
   resizeZone,
+  straighten,
+  withGroups,
   createToken,
-  moveElement,
   resizeToken,
   rotateToken,
-  tokensInside,
+  countLocked,
+  createArrow,
+  nearestToken,
+  reshapeArrow,
+  resolveLinks,
+  copyElements,
   createPolygon,
   closesPolygon,
+  alignElements,
+  patchElements,
+  pasteElements,
+  shiftElements,
   applyFormation,
   removeElements,
   reorderElement,
+  elementsInside,
   duplicateElements,
+  distributeElements,
 } from './model.js';
 
 const token = (id, x, y, extra) => ({ id, type: 'player_own', x, y, label: '1', ...extra });
@@ -50,11 +64,69 @@ test('numera cada equipo por aparte', () => {
   assert.equal(createToken(BASE, 'cone', at, 'x').label, '');
 });
 
-test('mover un polígono mueve su forma y nada sale de la cancha', () => {
-  const [, polygon] = moveElement(BASE, 'p', { x: 95, y: 0 }).zones;
-  assert.deepEqual(polygon.points, [{ x: 95, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 10 }]);
-  assert.deepEqual(moveGroup(BASE, { a: { x: 10, y: 10 } }, -50, 5).tokens[0].x, 0);
-  assert.equal(moveElement(BASE, 'f', { x: 1, y: 1 }), null);
+test('mover conserva las formas y nada sale de la cancha', () => {
+  const [, polygon] = shiftElements(BASE, ['p'], 95, 0).zones;
+  assert.deepEqual(polygon.points, [{ x: 90, y: 0 }, { x: 100, y: 0 }, { x: 95, y: 10 }]);
+  const both = shiftElements(BASE, ['a', 'b'], -50, 5).tokens;
+  assert.deepEqual([both[0].x, both[1].x, both[0].y, both[2].x], [0, 40, 15, 90]);
+  const [arrow] = shiftElements(BASE, ['f'], 50, 0).arrows;
+  assert.deepEqual([arrow.x1, arrow.x2], [12, 100]);
+  assert.equal(shiftElements(BASE, ['nada'], 1, 1), null);
+  // con cuadrícula, la primera cae en ella y las demás la siguen
+  const onGrid = shiftElements(BASE, ['a', 'b'], 1.3, 0, { x: 3, y: 3 }).tokens;
+  assert.deepEqual([onGrid[0].x, onGrid[1].x], [12, 52]);
+});
+
+test('una flecha se curva por donde se arrastra y se puede enderezar', () => {
+  const curved = { ...BASE, ...reshapeArrow(BASE, 'f', 'middle', { x: 54, y: 40 }) };
+  const { start, control, end } = arrowCurve(curved.arrows[0], { width: 100, height: 100 });
+  const middle = curveMiddle({ start, control, end });
+  assert.deepEqual([Math.round(middle.x), Math.round(middle.y)], [54, 40]);
+  assert.equal(reshapeArrow(curved, 'f', 'end', { x: 60, y: 70 }).arrows[0].y2, 70);
+  assert.deepEqual(straighten(curved, 'f').arrows, BASE.arrows);
+});
+
+test('la línea entre dos jugadores los sigue, se copia con ellos y se borra con ellos', () => {
+  const link = createArrow('link', { x: 10, y: 10, tokenId: 'a' }, { x: 50, y: 50, tokenId: 'b' }, 'l');
+  const linked = { ...BASE, arrows: [link] };
+  const moved = { ...linked, ...shiftElements(linked, ['a'], 5, 0) };
+  assert.equal(resolveLinks(moved)[0].x1, 15);
+  assert.equal(copyElements(linked, ['a', 'l']).arrows.length, 0);
+  const { patch } = pasteElements(linked, copyElements(linked, ['a', 'b', 'l']), ids());
+  assert.deepEqual([patch.arrows[1].from, patch.arrows[1].to], [patch.tokens[3].id, patch.tokens[4].id]);
+  assert.equal(removeElements(linked, ['b']).arrows.length, 0);
+});
+
+test('un grupo se elige completo, se copia como otro grupo y lo bloqueado no se toca', () => {
+  const grouped = { ...BASE, ...patchElements(BASE, ['a', 'z'], { groupId: 'g' }) };
+  assert.deepEqual(withGroups(grouped, ['a']), ['a', 'z']);
+  assert.deepEqual(withGroups(grouped, ['b']), ['b']);
+  const { patch } = duplicateElements(grouped, ['a', 'z'], ids());
+  assert.equal(patch.tokens[3].groupId, patch.zones[2].groupId);
+  assert.notEqual(patch.tokens[3].groupId, 'g');
+  const locked = { ...BASE, ...patchElements(BASE, ['a'], { locked: true }) };
+  assert.deepEqual([withGroups(locked, ['a', 'b']), countLocked(locked)], [['b'], 1]);
+  assert.equal(nearestToken(locked.tokens, { x: 10, y: 10 }, PITCH.full, 20), undefined);
+  assert.equal(countLocked(unlockAll(locked)), 0);
+});
+
+test('alinear y repartir', () => {
+  assert.deepEqual(alignElements(BASE, ['a', 'b', 'c'], 'left').tokens.map((t) => [t.x, t.y]), [[10, 10], [10, 50], [10, 90]]);
+  const right = alignElements(BASE, ['a', 'z'], 'right');
+  assert.deepEqual([right.tokens[0].x, right.zones[0].x], [30, 20]);
+  const uneven = { ...BASE, tokens: [token('a', 10, 1), token('b', 20, 2), token('c', 90, 3)] };
+  assert.deepEqual(distributeElements(uneven, ['c', 'a', 'b'], 'x').tokens.map((t) => t.x), [10, 50, 90]);
+  assert.equal(distributeElements(uneven, ['a', 'b'], 'x'), null);
+});
+
+test('acercar deja quieto el punto elegido y nunca se sale del tablero', () => {
+  const rect = { left: 0, top: 0, width: 200, height: 100 };
+  const evt = { clientX: 50, clientY: 50 };
+  const near = zoomBy(WHOLE, 2, { x: 0.25, y: 0.5 });
+  assert.deepEqual(pointFromEvent(rect, evt, near), pointFromEvent(rect, evt, WHOLE));
+  assert.deepEqual(zoomBy(near, 0.1), WHOLE);
+  assert.deepEqual(panBy(near, 5, -5), { zoom: 2, x: 0, y: 50 });
+  assert.equal(viewBoxOf(WHOLE, { width: 680, height: 440 }), '0 0 680 440');
 });
 
 test('cambiar de tamaño respeta los límites', () => {
@@ -76,10 +148,10 @@ test('una zona dibujada hacia atrás queda bien ubicada', () => {
 test('duplicar copia cualquier elemento con id nuevo y lo corre un poco', () => {
   const copy = duplicateElements(BASE, ['a', 'f', 'p', 'd'], ids());
   assert.equal(copy.ids.length, 4);
-  assert.equal(copy.patch.tokens[3].x, 14);
-  assert.equal(copy.patch.arrows[1].x2, 100);
-  assert.deepEqual(copy.patch.zones[2].points[0], { x: 4, y: 4 });
-  assert.deepEqual(copy.patch.drawings[1].points[1], { x: 6, y: 6 });
+  assert.equal(copy.patch.tokens[3].x, 12); // la flecha está a 2 del borde y todo se corre junto
+  assert.equal(copy.patch.arrows[1].x2 - copy.patch.arrows[1].x1, 88);
+  assert.deepEqual(copy.patch.zones[2].points[0], { x: 2, y: 4 });
+  assert.deepEqual(copy.patch.drawings[1].points[1], { x: 4, y: 6 });
   assert.equal(duplicateElements(BASE, ['nada'], ids()), null);
 });
 
@@ -89,7 +161,7 @@ test('borrar, ordenar y seleccionar con el recuadro', () => {
   assert.equal(left.arrows.length, 0);
   assert.deepEqual(reorderElement(BASE, 'a', true).tokens.map((t) => t.id), ['b', 'c', 'a']);
   assert.deepEqual(reorderElement(BASE, 'c', false).tokens.map((t) => t.id), ['c', 'a', 'b']);
-  assert.deepEqual(tokensInside(BASE, { x: 60, y: 60 }, { x: 0, y: 0 }), ['a', 'b']);
+  assert.deepEqual(elementsInside(BASE, { x: 60, y: 60 }, { x: 0, y: 0 }), ['a', 'b', 'z', 'p', 'd']);
 });
 
 const PLAYERS = { f11: 11, f9: 9, f8: 8, f7: 7, f5: 5 };

@@ -1,14 +1,62 @@
 import { memo } from 'react';
 
 import { ARROW_MAP, TOKEN_MAP, BALL_RADIUS, TOKEN_RADIUS } from './config';
-import { toViewBox, zigzagPath, pathFromPoints, pentagonPoints } from './geometry';
+import {
+  endAngle,
+  curvePath,
+  toViewBox,
+  arrowCurve,
+  zigzagPath,
+  curveMiddle,
+  pathFromPoints,
+  pentagonPoints,
+  coverShadowPath,
+} from './geometry';
 
 // ----------------------------------------------------------------------
 // Memoized: while one piece is dragged, the rest of the board keeps its drawing.
 
+// 0 (black) to 1 (white), enough to choose an outline that contrasts.
+const luminance = (hex) =>
+  [0.299, 0.587, 0.114].reduce((sum, weight, i) => sum + (weight * parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) / 255, 0);
+
 export const TokenShape = memo(({ token, dims, selected }) => {
   const config = TOKEN_MAP[token.type];
   const { x: cx, y: cy } = toViewBox(token, dims);
+
+  if (token.type === 'text') {
+    const text = token.label || '…';
+    return (
+      <g>
+        <text
+          x={cx}
+          y={cy}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={token.color || config.color}
+          stroke={token.color && luminance(token.color) < 0.4 ? '#ffffff' : '#212121'}
+          strokeWidth={3}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          fontSize={15}
+          fontWeight={700}
+        >
+          {text}
+        </text>
+        {selected && (
+          <rect
+            x={cx - text.length * 4.5 - 6}
+            y={cy - 13}
+            width={text.length * 9 + 12}
+            height={26}
+            fill="none"
+            stroke="#212121"
+            strokeDasharray="3 2"
+          />
+        )}
+      </g>
+    );
+  }
 
   if (token.type === 'cone') {
     const s = 11;
@@ -308,6 +356,15 @@ export const TokenShape = memo(({ token, dims, selected }) => {
 
   return (
     <g>
+      {token.shadow && (
+        <path
+          d={coverShadowPath({ x: cx, y: cy })}
+          transform={`rotate(${token.facing || 0} ${cx} ${cy})`}
+          fill={dims.dark ? '#ffffff' : '#000000'}
+          fillOpacity={0.25}
+          pointerEvents="none"
+        />
+      )}
       {typeof token.facing === 'number' && (
         <path
           d={`M ${cx - 7} ${cy - TOKEN_RADIUS - 1} L ${cx} ${cy - TOKEN_RADIUS - 10} L ${cx + 7} ${cy - TOKEN_RADIUS - 1} Z`}
@@ -425,6 +482,51 @@ export const ZoneShape = memo(({ zone, dims, selected }) => {
   );
 });
 
+function LineLabel({ at, text }) {
+  return (
+    <>
+      <rect
+        x={at.x - text.length * 3.4 - 4}
+        y={at.y - 9}
+        width={text.length * 6.8 + 8}
+        height={15}
+        rx={3}
+        fill="rgba(255,255,255,0.92)"
+      />
+      <text
+        x={at.x}
+        y={at.y + 1}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={10}
+        fontWeight={700}
+        fill="#212121"
+      >
+        {text}
+      </text>
+    </>
+  );
+}
+
+function LineNumber({ at, number, color }) {
+  return (
+    <>
+      <circle cx={at.x} cy={at.y} r={9} fill="#fff" stroke={color} strokeWidth={2} />
+      <text
+        x={at.x}
+        y={at.y + 0.5}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={11}
+        fontWeight={700}
+        fill="#212121"
+      >
+        {number}
+      </text>
+    </>
+  );
+}
+
 export const DrawingShape = memo(({ drawing, dims, selected }) => {
   const d = pathFromPoints(drawing.points, dims);
   return (
@@ -433,7 +535,7 @@ export const DrawingShape = memo(({ drawing, dims, selected }) => {
       <path
         d={d}
         fill="none"
-        stroke={selected ? '#fff' : drawing.color}
+        stroke={selected ? '#fff' : dims.dark && drawing.color === '#212121' ? '#ffffff' : drawing.color}
         strokeWidth={selected ? 4.5 : 2.5}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -442,56 +544,59 @@ export const DrawingShape = memo(({ drawing, dims, selected }) => {
   );
 });
 
+const HEAD = { triangle: 'M -6 -4 L 2 0 L -6 4 Z', bar: 'M 0 -5 V 5' };
+
+// `arrow` comes with its ends already in place (see resolveLinks).
 export const ArrowShape = memo(({ arrow, dims, selected }) => {
   const config = ARROW_MAP[arrow.type];
-  const p1 = toViewBox({ x: arrow.x1, y: arrow.y1 }, dims);
-  const p2 = toViewBox({ x: arrow.x2, y: arrow.y2 }, dims);
-  const d = config.zigzag
-    ? zigzagPath(p1.x, p1.y, p2.x, p2.y)
-    : `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`;
+  const curve = arrowCurve(arrow, dims);
+  const d = config.zigzag ? zigzagPath(curve) : curvePath(curve);
+  const own = arrow.color || (dims.dark && config.color === '#212121' ? '#ffffff' : config.color);
 
   if (arrow.type === 'measure') {
+    const { start: p1, end: p2 } = curve;
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
     const len = Math.hypot(dx, dy) || 1;
     const nx = (-dy / len) * 5;
     const ny = (dx / len) * 5;
-    const mx = (p1.x + p2.x) / 2;
-    const my = (p1.y + p2.y) / 2;
     const label = `${(len * dims.metersPerUnit).toFixed(1)} m`;
-    const color = selected ? '#fff' : config.color;
+    const color = selected ? '#fff' : own;
     return (
       <g>
         <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
         <path d={d} fill="none" stroke={color} strokeWidth={selected ? 3 : 2} strokeDasharray={config.dash} />
         <line x1={p1.x - nx} y1={p1.y - ny} x2={p1.x + nx} y2={p1.y + ny} stroke={color} strokeWidth={2} />
         <line x1={p2.x - nx} y1={p2.y - ny} x2={p2.x + nx} y2={p2.y + ny} stroke={color} strokeWidth={2} />
-        <rect
-          x={mx - label.length * 3.4 - 4}
-          y={my - 9}
-          width={label.length * 6.8 + 8}
-          height={15}
-          rx={3}
-          fill="rgba(255,255,255,0.92)"
-        />
-        <text x={mx} y={my + 1} textAnchor="middle" dominantBaseline="central" fontSize={10} fontWeight={700} fill="#212121">
-          {label}
-        </text>
+        <LineLabel at={curveMiddle(curve)} text={label} />
       </g>
     );
   }
 
+  const width = arrow.width || config.width || 2.5;
+  const drawn = selected ? width + 2 : width;
+  const head = config.head || 'triangle';
   return (
     <g>
       <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
       <path
         d={d}
         fill="none"
-        stroke={selected ? '#fff' : config.color}
-        strokeWidth={selected ? 4.5 : 2.5}
+        stroke={selected ? '#fff' : own}
+        strokeWidth={drawn}
         strokeDasharray={config.dash}
-        markerEnd={`url(#arrowhead-${arrow.type})`}
+        strokeLinecap={arrow.type === 'air_pass' ? 'round' : undefined}
       />
+      {head !== 'none' && (
+        <path
+          d={HEAD[head]}
+          transform={`translate(${curve.end.x} ${curve.end.y}) rotate(${endAngle(curve)}) scale(${Math.min(drawn, 3.5)})`}
+          fill={head === 'triangle' ? own : 'none'}
+          stroke={head === 'bar' ? own : 'none'}
+          strokeWidth={1.4}
+        />
+      )}
+      {!!arrow.number && <LineNumber at={curveMiddle(curve)} number={arrow.number} color={own} />}
     </g>
   );
 });

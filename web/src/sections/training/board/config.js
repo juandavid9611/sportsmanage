@@ -97,10 +97,25 @@ export const ARROW_TYPES = [
     icon: 'mdi:soccer',
     labelKey: 'label_arrow_dribble',
   },
+  {
+    type: 'air_pass',
+    color: '#1565c0',
+    dash: '2 5',
+    icon: 'mdi:arrow-top-right-bold-outline',
+    labelKey: 'label_arrow_air_pass',
+  },
+  { type: 'shot', color: '#c62828', width: 4, icon: 'mdi:arrow-right-bold', labelKey: 'label_arrow_shot' },
+  { type: 'press', color: '#6a1b9a', head: 'bar', icon: 'mdi:arrow-collapse-right', labelKey: 'label_arrow_press' },
+  // Joins two people and follows them.
+  { type: 'link', color: '#fdd835', head: 'none', icon: 'mdi:vector-line', labelKey: 'label_arrow_link' },
   { type: 'measure', color: '#455a64', dash: '5 4', icon: 'mdi:ruler', labelKey: 'label_arrow_measure' },
 ];
 
 
+export const ARROW_WIDTHS = [1.5, 2.5, 4];
+
+// Stored as one more token: it moves, turns and grows like the rest.
+export const TEXT_CONFIG = { type: 'text', color: '#ffffff', icon: 'mdi:format-text', labelKey: 'label_text' };
 
 export const FREEHAND_CONFIG = { type: 'freehand', color: '#212121', icon: 'solar:pen-bold', labelKey: 'label_freehand' };
 
@@ -111,11 +126,11 @@ export const CATEGORIES = [
   {
     key: 'arrows',
     labelKey: 'label_category_arrows',
-    tools: [...ARROW_TYPES.map((i) => `arrow_${i.type}`), 'freehand'],
+    tools: [...ARROW_TYPES.map((i) => `arrow_${i.type}`), 'freehand', 'text'],
   },
 ];
 
-export const TOKEN_MAP = Object.fromEntries(TOKEN_TYPES.map((item) => [item.type, item]));
+export const TOKEN_MAP = Object.fromEntries([...TOKEN_TYPES, TEXT_CONFIG].map((item) => [item.type, item]));
 export const ZONE_MAP = Object.fromEntries(ZONE_TYPES.map((item) => [item.type, item]));
 export const ARROW_MAP = Object.fromEntries(ARROW_TYPES.map((item) => [item.type, item]));
 export const ZONE_STYLE_OPTIONS = [

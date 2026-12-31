@@ -2,13 +2,12 @@
 // What can be done to a drawing. Pure functions: they take its layers ({ tokens, arrows, zones, drawings }) and answer
 // only the layers that change, or null when there is nothing to do. New ids come from `newId`.
 import { formationSlots } from './formations.js';
-import { clamp, round2, toViewBox, tokenFootprint, MAX_TOKEN_SCALE, MIN_TOKEN_SCALE } from './geometry.js';
 import { PLAYER_TYPES, DEFAULT_ZONE_COLOR, DEFAULT_MARKER_COLOR, POLYGON_CLOSE_THRESHOLD } from './config.js';
+import { clamp, round2, toViewBox, controlThrough, tokenFootprint, MAX_TOKEN_SCALE, MIN_TOKEN_SCALE } from './geometry.js';
 
 export const LAYERS = ['tokens', 'arrows', 'zones', 'drawings'];
 
-const DUPLICATE_OFFSET = 4;
-const inside = (value) => clamp(value, 0, 100);
+const COPY_OFFSET = 4;
 
 export const layersOf = (diagram) => Object.fromEntries(LAYERS.map((key) => [key, diagram?.[key] || []]));
 
@@ -43,7 +42,16 @@ export function createToken(layers, type, point, id) {
   };
 }
 
-export const createArrow = (type, start, end, id) => ({ id, type, x1: start.x, y1: start.y, x2: end.x, y2: end.y });
+// `start` and `end` may come from a token: a link remembers which.
+export const createArrow = (type, start, end, id) => ({
+  id,
+  type,
+  x1: start.x,
+  y1: start.y,
+  x2: end.x,
+  y2: end.y,
+  ...(type === 'link' && { from: start.tokenId, to: end.tokenId }),
+});
 
 // The zone dragged from one point to another.
 export function createZone(subtype, start, end, id) {
@@ -82,30 +90,148 @@ export const closesPolygon = (points, point) =>
 export const updateToken = (layers, id, change) => updateIn(layers, 'tokens', id, () => change);
 export const updateZone = (layers, id, change) => updateIn(layers, 'zones', id, () => change);
 
-export function moveElement(layers, id, point) {
-  const key = layerWith(layers, id);
-  if (key === 'tokens') return updateIn(layers, key, id, () => point);
-  if (key !== 'zones') return null;
-  return updateIn(layers, key, id, (zone) => ({
-    x: point.x,
-    y: point.y,
-    ...(zone.type === 'zone_polygon' && {
-      points: zone.points.map((p) => ({
-        x: round2(inside(p.x + point.x - zone.x)),
-        y: round2(inside(p.y + point.y - zone.y)),
-      })),
-    }),
-  }));
+// Each point of an element: what has to stay inside the pitch when it moves.
+function pointsOf(item) {
+  if ('x1' in item) return [{ x: item.x1, y: item.y1 }, { x: item.x2, y: item.y2 }];
+  if (item.points) return item.points;
+  return [{ x: item.x, y: item.y }];
 }
 
-// `positions`: where each token of the group was when the drag started.
-export const moveGroup = (layers, positions, dx, dy) => ({
-  tokens: layers.tokens.map((item) =>
-    positions[item.id]
-      ? { ...item, x: inside(positions[item.id].x + dx), y: inside(positions[item.id].y + dy) }
-      : item
-  ),
+const elementsOf = (layers, ids) => LAYERS.flatMap((key) => layers[key].filter((item) => ids.includes(item.id)));
+
+// A link has no place of its own: it goes wherever its two people are.
+const movable = (layers, ids) => elementsOf(layers, ids).filter((item) => item.type !== 'link');
+
+const mapAll = (layers, change) => Object.fromEntries(LAYERS.map((key) => [key, layers[key].map(change)]));
+
+function displaced(item, dx, dy) {
+  const x = (value) => round2(value + dx);
+  const y = (value) => round2(value + dy);
+  return {
+    ...item,
+    ...('x' in item && { x: x(item.x), y: y(item.y) }),
+    ...('x1' in item && { x1: x(item.x1), y1: y(item.y1), x2: x(item.x2), y2: y(item.y2) }),
+    ...('cx' in item && { cx: x(item.cx), cy: y(item.cy) }),
+    // the shape of a polygon or a stroke lives in its points
+    ...(item.points && { points: item.points.map((p) => ({ ...p, x: x(p.x), y: y(p.y) })) }),
+  };
+}
+
+export const snapTo = (value, step) => (step ? round2(Math.round(value / step) * step) : value);
+
+// Moves elements together, stopping at the edge without deforming them. `original`: the layers when the drag started.
+// With `grid` ({ x, y } in percent) the first one lands on it.
+export function shiftElements(original, ids, dx, dy, grid) {
+  const points = movable(original, ids).flatMap(pointsOf);
+  if (!points.length) return null;
+  const limit = (delta, axis) => {
+    const values = points.map((p) => p[axis]);
+    const wanted = grid ? snapTo(values[0] + delta, grid[axis]) - values[0] : delta;
+    return clamp(wanted, Math.min(0, -Math.min(...values)), Math.max(0, 100 - Math.max(...values)));
+  };
+  const [moveX, moveY] = [limit(dx, 'x'), limit(dy, 'y')];
+  return mapAll(original, (item) => (ids.includes(item.id) ? displaced(item, moveX, moveY) : item));
+}
+
+// ----------------------------------------------------------------------
+
+// The arrows as they are drawn: a link follows the two people it joins.
+export function resolveLinks({ arrows, tokens }) {
+  return arrows.map((arrow) => {
+    if (arrow.type !== 'link') return arrow;
+    const from = tokens.find((token) => token.id === arrow.from);
+    const to = tokens.find((token) => token.id === arrow.to);
+    return { ...arrow, ...(from && { x1: from.x, y1: from.y }), ...(to && { x2: to.x, y2: to.y }) };
+  });
+}
+
+export const updateArrow = (layers, id, change) => updateIn(layers, 'arrows', id, () => change);
+
+// Drags one end of an arrow, or its middle to curve it.
+export function reshapeArrow(layers, id, handle, point) {
+  const arrow = layers.arrows.find((item) => item.id === id);
+  if (!arrow) return null;
+  if (handle === 'start') return updateArrow(layers, id, { x1: point.x, y1: point.y });
+  if (handle === 'end') return updateArrow(layers, id, { x2: point.x, y2: point.y });
+  return updateArrow(layers, id, controlThrough(arrow, point));
+}
+
+export const straighten = (layers, id) => ({
+  arrows: layers.arrows.map((arrow) => {
+    if (arrow.id !== id) return arrow;
+    const { cx, cy, ...rest } = arrow;
+    return rest;
+  }),
 });
+
+// ----------------------------------------------------------------------
+
+export const patchElements = (layers, ids, change) =>
+  mapAll(layers, (item) => (ids.includes(item.id) ? { ...item, ...change } : item));
+
+// Choosing one of a group chooses all of it. What is locked stays out.
+export function withGroups(layers, ids) {
+  const groups = elementsOf(layers, ids)
+    .map((item) => item.groupId)
+    .filter(Boolean);
+  return LAYERS.flatMap((key) => layers[key])
+    .filter((item) => !item.locked && (ids.includes(item.id) || groups.includes(item.groupId)))
+    .map((item) => item.id);
+}
+
+export const countLocked = (layers) => LAYERS.flatMap((key) => layers[key]).filter((item) => item.locked).length;
+
+export const unlockAll = (layers) => mapAll(layers, (item) => (item.locked ? { ...item, locked: false } : item));
+
+// ----------------------------------------------------------------------
+
+function boundsOf(item) {
+  if (item.type === 'zone_rect') return { x: [item.x, item.x + item.w], y: [item.y, item.y + item.h] };
+  const points = pointsOf(item);
+  const range = (axis) => {
+    const values = points.map((p) => p[axis]);
+    return [Math.min(...values), Math.max(...values)];
+  };
+  return { x: range('x'), y: range('y') };
+}
+
+// Which part of an element lines up: 0 its start, 0.5 its middle, 1 its end.
+const EDGES = {
+  left: ['x', 0],
+  center: ['x', 0.5],
+  right: ['x', 1],
+  top: ['y', 0],
+  middle: ['y', 0.5],
+  bottom: ['y', 1],
+};
+const partOf = ([from, to], part) => from + (to - from) * part;
+
+// `moves`: { id: how far along the axis }.
+const moveEach = (layers, axis, moves) =>
+  mapAll(layers, (item) =>
+    item.id in moves ? displaced(item, axis === 'x' ? moves[item.id] : 0, axis === 'y' ? moves[item.id] : 0) : item
+  );
+
+export function alignElements(layers, ids, edge) {
+  const [axis, part] = EDGES[edge];
+  const items = movable(layers, ids).map((item) => ({ id: item.id, range: boundsOf(item)[axis] }));
+  if (items.length < 2) return null;
+  const ends = items.flatMap((item) => item.range);
+  const target = partOf([Math.min(...ends), Math.max(...ends)], part);
+  return moveEach(layers, axis, Object.fromEntries(items.map(({ id, range }) => [id, target - partOf(range, part)])));
+}
+
+// The same distance between their middles; the first and the last stay where they are.
+export function distributeElements(layers, ids, axis) {
+  const items = movable(layers, ids)
+    .map((item) => ({ id: item.id, at: partOf(boundsOf(item)[axis], 0.5) }))
+    .sort((a, b) => a.at - b.at);
+  if (items.length < 3) return null;
+  const step = (items[items.length - 1].at - items[0].at) / (items.length - 1);
+  return moveEach(layers, axis, Object.fromEntries(items.map(({ id, at }, i) => [id, items[0].at + step * i - at])));
+}
+
+// ----------------------------------------------------------------------
 
 export function resizeZone(layers, id, point) {
   const zone = layers.zones.find((item) => item.id === id);
@@ -143,34 +269,42 @@ export function rotateToken(layers, id, point, dims) {
 
 // ----------------------------------------------------------------------
 
-export const removeElements = (layers, ids) =>
-  Object.fromEntries(LAYERS.map((key) => [key, layers[key].filter((item) => !ids.includes(item.id))]));
+// A link disappears with any of the people it joins.
+export function removeElements(layers, ids) {
+  const left = Object.fromEntries(LAYERS.map((key) => [key, layers[key].filter((item) => !ids.includes(item.id))]));
+  return { ...left, arrows: left.arrows.filter((arrow) => !ids.includes(arrow.from) && !ids.includes(arrow.to)) };
+}
 
-function shifted(item, offset) {
-  const move = (value) => inside(value + offset);
-  return {
+// A link is only copied with both of its people.
+export function copyElements(layers, ids) {
+  const complete = (item) => item.type !== 'link' || (ids.includes(item.from) && ids.includes(item.to));
+  return Object.fromEntries(
+    LAYERS.map((key) => [key, layers[key].filter((item) => ids.includes(item.id) && complete(item))])
+  );
+}
+
+// Adds what was copied with ids of its own, a little below. Answers { patch, ids } with the new ids.
+export function pasteElements(layers, copied, newId) {
+  const source = layersOf(copied);
+  const items = LAYERS.flatMap((key) => source[key]);
+  if (!items.length) return null;
+  const oldIds = items.flatMap((item) => [item.id, item.groupId].filter(Boolean));
+  const renamed = Object.fromEntries([...new Set(oldIds)].map((id) => [id, newId()]));
+  const itemIds = items.map((item) => item.id);
+  const moved = shiftElements(source, itemIds, COPY_OFFSET, COPY_OFFSET);
+  const rename = (item) => ({
     ...item,
-    ...('x' in item && { x: move(item.x), y: move(item.y) }),
-    ...('x1' in item && { x1: move(item.x1), y1: move(item.y1), x2: move(item.x2), y2: move(item.y2) }),
-    // The shape of a polygon or a stroke lives in its points: without moving them the copy would hide the original.
-    ...(item.points && { points: item.points.map((p) => ({ ...p, x: move(p.x), y: move(p.y) })) }),
+    id: renamed[item.id],
+    ...(item.groupId && { groupId: renamed[item.groupId] }),
+    ...(item.from && { from: renamed[item.from], to: renamed[item.to] }),
+  });
+  return {
+    ids: itemIds.map((id) => renamed[id]),
+    patch: Object.fromEntries(LAYERS.map((key) => [key, [...layers[key], ...moved[key].map(rename)]])),
   };
 }
 
-// Copies of the elements, a little below. Answers { patch, ids } with the ids of the copies.
-export function duplicateElements(layers, ids, newId) {
-  const patch = {};
-  const copies = [];
-  LAYERS.forEach((key) => {
-    const clones = layers[key]
-      .filter((item) => ids.includes(item.id))
-      .map((item) => ({ ...shifted(item, DUPLICATE_OFFSET), id: newId() }));
-    if (!clones.length) return;
-    patch[key] = [...layers[key], ...clones];
-    copies.push(...clones.map((item) => item.id));
-  });
-  return copies.length ? { patch, ids: copies } : null;
-}
+export const duplicateElements = (layers, ids, newId) => pasteElements(layers, copyElements(layers, ids), newId);
 
 // To the front or the back of its own layer.
 export function reorderElement(layers, id, toFront) {
@@ -203,9 +337,27 @@ export function applyFormation(layers, { format, name, team = 'player_own', vert
   return { tokens: [...layers.tokens.filter((token) => !replaced.includes(token.type)), ...placed] };
 }
 
-export function tokensInside(layers, start, end) {
+// What is whole inside the selection box, except what is locked.
+export function elementsInside(layers, start, end) {
   const between = (value, a, b) => value >= Math.min(a, b) && value <= Math.max(a, b);
-  return layers.tokens
-    .filter((token) => between(token.x, start.x, end.x) && between(token.y, start.y, end.y))
-    .map((token) => token.id);
+  const holds = (item) => {
+    const { x, y } = boundsOf(item);
+    return x.every((value) => between(value, start.x, end.x)) && y.every((value) => between(value, start.y, end.y));
+  };
+  return LAYERS.flatMap((key) => layers[key])
+    .filter((item) => !item.locked && item.type !== 'link' && holds(item))
+    .map((item) => item.id);
+}
+
+// The token closest to a point, no farther than `reach` (viewBox units).
+export function nearestToken(tokens, point, dims, reach) {
+  const target = toViewBox(point, dims);
+  return tokens
+    .filter((token) => !token.locked)
+    .map((token) => {
+      const center = toViewBox(token, dims);
+      return { token, distance: Math.hypot(center.x - target.x, center.y - target.y) };
+    })
+    .filter(({ distance }) => distance <= reach)
+    .sort((a, b) => a.distance - b.distance)[0]?.token;
 }

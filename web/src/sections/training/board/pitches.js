@@ -96,7 +96,7 @@ export function pitchLayout(pitch) {
   const short = Math.round(shown.width * scale);
   const vertical = pitch.orientation === 'vertical';
   return {
-    dims: { width: vertical ? short : long, height: vertical ? long : short, metersPerUnit: 1 / scale },
+    dims: { width: vertical ? short : long, height: vertical ? long : short, metersPerUnit: 1 / scale, dark: pitch.style === 'board' },
     view,
     shown,
     scale,
@@ -191,10 +191,10 @@ export function turnDrawing(layers, toVertical, from, to) {
     tokens: layers.tokens.map((token) => ({
       ...token,
       ...turn(token),
-      // material turns with the board; people keep their number upright
+      // material turns with the board; people and texts stay upright
       ...(token.facing !== undefined && token.facing !== null
         ? { facing: angle(token.facing) }
-        : !PLAYER_TYPES.includes(token.type) && { rotation: angle(token.rotation) }),
+        : ![...PLAYER_TYPES, 'text'].includes(token.type) && { rotation: angle(token.rotation) }),
     })),
     arrows: layers.arrows.map((arrow) => {
       const start = turn({ x: arrow.x1, y: arrow.y1 });

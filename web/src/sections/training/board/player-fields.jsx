@@ -6,6 +6,7 @@ import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import Autocomplete from '@mui/material/Autocomplete';
+import ToggleButton from '@mui/material/ToggleButton';
 
 import { useGetUsers } from 'src/actions/user';
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -70,6 +71,17 @@ export function PlayerFields({ token, onChange }) {
         onChange={(event) => onChange({ position: event.target.value.slice(0, 5) })}
         sx={{ width: 90 }}
       />
+      <Tooltip title={t('board_shadow')}>
+        <ToggleButton
+          size="small"
+          value="shadow"
+          selected={!!token.shadow}
+          onChange={() => onChange({ shadow: !token.shadow })}
+          aria-label={t('board_shadow')}
+        >
+          <Iconify icon="mdi:angle-acute" />
+        </ToggleButton>
+      </Tooltip>
       {color('label_color', 'color', TOOL_CONFIG[token.type].color, 'board_color_reset')}
       {color('label_bib_color', 'bibColor', DEFAULT_MARKER_COLOR, 'label_remove_bib')}
     </>

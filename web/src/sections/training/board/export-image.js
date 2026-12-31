@@ -1,10 +1,12 @@
 // The board as a PNG data url. Selection rings, handles and the marquee only make sense while editing: they are left out.
 const EDITING_ONLY =
-  '[stroke-dasharray="3 2"], [stroke-dasharray="2 2"], [style*="nwse-resize"], [style*="grab"], [fill="rgba(21,101,192,0.15)"]';
+  '[data-editing], [stroke-dasharray="3 2"]';
 
 export async function boardToPng(svg, dims) {
   if (!svg) throw new Error('Board not mounted');
   const clone = svg.cloneNode(true);
+  // The whole board, even while only a part is being looked at.
+  clone.setAttribute('viewBox', `0 0 ${dims.width} ${dims.height}`);
   clone.querySelectorAll(EDITING_ONLY).forEach((element) => element.remove());
   const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
