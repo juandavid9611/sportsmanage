@@ -502,6 +502,12 @@ class Notifications:
             logger.exception("partner_order_status_changed: in-app failed")
             return {"in_app": e}
 
+    def training_week(self, *, user_emails: list[str], title: str, content: str, category: str,
+                      action_url_path: str) -> str:
+        """In-app notice of a training week; its texts are in services/training_notices.py."""
+        return self._send_bulk_in_app_notification(user_emails=user_emails, title=title, content=content,
+                                                   category=category, action_url_path=action_url_path)
+
     def votation_opened(
         self,
         *,

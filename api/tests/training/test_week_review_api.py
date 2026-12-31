@@ -9,7 +9,7 @@ from tests.training.test_training_sessions_api import BODY, OTHER_WS, ROLES, WS,
 
 class Names:
     def batch_get(self, ids):
-        return [{"id": i, "user_name": i.title()} for i in ids]
+        return [{"id": i, "user_name": i.title(), "email": f"{i}@x.co"} for i in ids]
 
 
 class Workspaces:
@@ -17,18 +17,32 @@ class Workspaces:
         return [{"id": WS, "name": "Sub 15"}, {"id": OTHER_WS, "name": "Sub 17"}]
 
 
+class Inbox:
+    """Stands for Notifications: keeps what would be sent."""
+    def __init__(self):
+        self.sent, self.broken = [], False
+
+    def training_week(self, *, user_emails, title, content, category, action_url_path):
+        if self.broken:
+            raise RuntimeError("OneSignal down")
+        self.sent.append((user_emails, category, content, action_url_path))
+
+
 class ReviewApi(WeekApi):
     def __init__(self):
         super().__init__()
+        self.inbox = Inbox()
         self.http.app.dependency_overrides[di.get_week_review_service] = self.service
 
     def service(self):
         from repositories.microcycle_repo_ddb import MicrocycleRepo
         from repositories.plan_review_repo_ddb import PlanReviewRepo
         from repositories.training_session_repo_ddb import TrainingSessionRepo
+        from services.training_notices import TrainingNotices
         from services.week_review_service import WeekReviewService
         return WeekReviewService(di.get_microcycle_service(), MicrocycleRepo(), TrainingSessionRepo(),
-                                 PlanReviewRepo(), Members(ROLES), Workspaces(), Names())
+                                 PlanReviewRepo(), Members(ROLES), Workspaces(), Names(),
+                                 TrainingNotices(self.inbox, Names(), Members(ROLES)))
 
     def planned(self, user="coach1", sessions=2):
         week = self.new_week(user)
@@ -240,3 +254,35 @@ def test_the_deadline_is_a_club_setting(api):
     for bad in ({"deadlineWeekday": 7}, {"deadlineTime": "25:00"}):
         assert api("admin1", "PUT", "/settings", bad).status_code == 422
     assert microcycle_table().scan()["Items"] == training_session_table().scan()["Items"] == []
+
+
+def test_each_step_notifies_the_other_side_once(api):
+    week = api.submitted()
+    emails, category, text, path = api.inbox.sent.pop()
+    assert (emails, category) == (["admin1@x.co", "admin2@x.co"], "training_week_submitted")
+    assert text == "Coach1 entregó la semana del 11 al 17 de enero."
+    assert path == f"dashboard/training-sessions/week?date=2027-01-11&id={week['id']}"
+    api.act("coach1", week, "submit")  # double click
+    assert api.inbox.sent == []
+    back = api.act("admin1", week, "review", approved=False,
+                   sessions=[{"id": week["sessionIds"][0], "comment": "x"}]).json()
+    emails, category, text, _ = api.inbox.sent.pop()
+    assert (emails, category) == (["coach1@x.co"], "training_week_changes") and "1 sesión por corregir" in text
+    again = api.act("coach1", back, "submit").json()
+    api.act("admin1", again, "review", approved=True)
+    assert [s[1] for s in api.inbox.sent] == ["training_week_submitted", "training_week_approved"]
+
+
+def test_a_notice_that_fails_does_not_break_the_submission(api):
+    api.inbox.broken = True
+    week = api.submitted()
+    assert week["status"] == "sent"
+    assert api.act("admin1", week, "review", approved=True).status_code == 200
+
+
+def test_reviewing_my_own_week_sends_me_nothing(api):
+    api.accounts.settings["training_self_review_enabled"] = True
+    own = api.submitted("admin1")
+    assert [s[0] for s in api.inbox.sent] == [["admin2@x.co"]]
+    api.act("admin1", own, "review", approved=True)
+    assert len(api.inbox.sent) == 1

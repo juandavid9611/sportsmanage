@@ -666,6 +666,37 @@ class SportsManageInfraStack(Stack):
             targets=[targets.LambdaFunction(payment_scheduler)]
         )
 
+        # ── Training week reminders ─────────────────────────────────────────
+        # Hourly, because each club chooses its deadline in its own timezone. Each notice is sent once.
+        training_reminders = lambda_.Function(self, "TrainingReminders",
+            function_name=f"jmanage-training-reminders-{env_name}",
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            code=lambda_.Code.from_asset("../api/lambda_function.zip"),
+            handler="services.training_reminders.handler",
+            timeout=Duration.seconds(300),
+            memory_size=256,
+            environment={
+                "ACCOUNT_TABLE_NAME": account_table.table_name,
+                "WORKSPACE_TABLE_NAME": workspace_table.table_name,
+                "MEMBERSHIPS_TABLE_NAME": memberships_table.table_name,
+                "USER_TABLE_NAME": user_table.table_name,
+                "MICROCYCLE_TABLE_NAME": microcycle_table.table_name,
+                "PLAN_REVIEW_TABLE_NAME": plan_review_table.table_name,
+                "NOTIFICATION_TABLE_NAME": notification_table.table_name,
+                **{k: environment[k] for k in ("ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY", "BASE_ACTION_URL")},
+                "ENV": env_name,
+            }
+        )
+        for table in (account_table, workspace_table, memberships_table, user_table, microcycle_table):
+            table.grant_read_data(training_reminders)
+        plan_review_table.grant_read_write_data(training_reminders)
+        notification_table.grant_read_write_data(training_reminders)
+
+        events.Rule(self, "TrainingRemindersRule",
+            schedule=events.Schedule.cron(minute="0"),
+            targets=[targets.LambdaFunction(training_reminders)]
+        )
+
         CfnOutput(self, "PaymentRequestTableName",
             value=payment_request_table.table_name,
             description="Name of the PaymentRequest table")

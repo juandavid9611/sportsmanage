@@ -21,7 +21,7 @@ def _now() -> str:
 
 class WeekReviewService:
     def __init__(self, weeks: MicrocycleService, repo: MicrocycleRepo, sessions: TrainingSessionRepo,
-                 reviews: PlanReviewRepo, memberships, workspaces, users):
+                 reviews: PlanReviewRepo, memberships, workspaces, users, notices):
         self.weeks = weeks
         self.repo = repo
         self.sessions = sessions
@@ -29,6 +29,7 @@ class WeekReviewService:
         self.memberships = memberships
         self.workspaces = workspaces
         self.users = users
+        self.notices = notices
 
     # ── the three steps ──
 
@@ -62,6 +63,7 @@ class WeekReviewService:
             self.reviews.put_op(self._row(item, "submitted", user_id, now, late=late,
                                           sessions=[{"id": s["id"], "title": s["title"]} for s in pending])),
         ])
+        self.notices.submitted(item, self._names({user_id}).get(user_id, ""))
         return self.weeks.get_week(week_id, workspace_id, account_id, tz)
 
     def review(self, week_id: str, workspace_id: str, account_id: str, body: WeekReviewIn, user_id: str, tz: str,
@@ -104,6 +106,7 @@ class WeekReviewService:
                 self_reviewed=own,
                 sessions=[{"id": i, "title": sent[i]["title"], "comment": c} for i, c in flagged.items()])),
         ])
+        self.notices.reviewed(item, approved=body.approved, changes=len(flagged), reviewer_id=user_id)
         return self.weeks.get_week(week_id, workspace_id, account_id, tz)
 
     def new_version(self, week_id: str, workspace_id: str, account_id: str, body: NewVersionIn, user_id: str,

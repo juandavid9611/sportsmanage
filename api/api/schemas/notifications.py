@@ -8,3 +8,4 @@ class NotificationOut(BaseModel):
     isUnRead: bool
     createdAt: int  # epoch ms
     type: str
+    actionUrl: str = ""
