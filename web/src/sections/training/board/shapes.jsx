@@ -544,6 +544,9 @@ export const DrawingShape = memo(({ drawing, dims, selected }) => {
   );
 });
 
+// The head grows less than the line.
+const headSize = (width) => (width <= 2.5 ? width : 2.5 + (width - 2.5) * 0.3);
+
 const HEAD = { triangle: 'M -6 -4 L 2 0 L -6 4 Z', bar: 'M 0 -5 V 5' };
 
 // `arrow` comes with its ends already in place (see resolveLinks).
@@ -590,7 +593,7 @@ export const ArrowShape = memo(({ arrow, dims, selected }) => {
       {head !== 'none' && (
         <path
           d={HEAD[head]}
-          transform={`translate(${curve.end.x} ${curve.end.y}) rotate(${endAngle(curve)}) scale(${Math.min(drawn, 3.5)})`}
+          transform={`translate(${curve.end.x} ${curve.end.y}) rotate(${endAngle(curve)}) scale(${headSize(drawn)})`}
           fill={head === 'triangle' ? own : 'none'}
           stroke={head === 'bar' ? own : 'none'}
           strokeWidth={1.4}
