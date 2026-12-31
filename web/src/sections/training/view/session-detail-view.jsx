@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams, useNavigate } from 'react-router-dom';
 
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
@@ -12,6 +13,7 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import { paths } from 'src/routes/paths';
 
 import { fDate } from 'src/utils/format-time';
+import { isTrainingStaff, getSessionAccess, isTrainingReviewer } from 'src/utils/training-session-access';
 
 import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -21,6 +23,7 @@ import {
   deleteTrainingSession,
   reviewTrainingSession,
   useGetTrainingSession,
+  useGetTrainingSettings,
 } from 'src/actions/training-sessions';
 
 import { Label } from 'src/components/label';
@@ -30,7 +33,10 @@ import { ConfirmDialog } from 'src/components/custom-dialog';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { useAuthContext } from 'src/auth/hooks';
+
 import { ExerciseCard } from '../exercise-card';
+import { SessionReassignDialog } from '../session-reassign-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -45,6 +51,7 @@ export function SessionDetailView() {
   const { t } = useTranslation();
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuthContext();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
 
   const { session, sessionLoading, sessionError, sessionNotFound } = useGetTrainingSession(
@@ -59,8 +66,13 @@ export function SessionDetailView() {
   const [rejectComment, setRejectComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const isCoach = workspaceRole === 'coach' || workspaceRole === 'admin' || workspaceRole === 'team_owner';
-  const isReviewer = workspaceRole === 'admin' || workspaceRole === 'team_owner';
+  const [reassignDialog, setReassignDialog] = useState(false);
+
+  const isCoach = isTrainingStaff(workspaceRole);
+  const { settings, settingsLoading } = useGetTrainingSettings(
+    selectedWorkspace,
+    isTrainingReviewer(workspaceRole)
+  );
 
   const handleDelete = useCallback(async () => {
     setSubmitting(true);
@@ -154,9 +166,12 @@ export function SessionDetailView() {
     );
   }
 
-  const canEdit = isCoach && (session.status === 'draft' || session.status === 'rejected');
+  const { canEdit, canReview, canReassign, selfReviewBlocked } = getSessionAccess(session, {
+    role: workspaceRole,
+    userId: user?.id,
+    selfReviewEnabled: settings.selfReviewEnabled,
+  });
   const canSend = canEdit;
-  const canReview = isReviewer && session.status === 'sent';
 
   return (
     <DashboardContent>
@@ -168,7 +183,17 @@ export function SessionDetailView() {
           { name: session.title },
         ]}
         action={
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+            {canReassign && (
+              <Button
+                variant="soft"
+                color="inherit"
+                startIcon={<Iconify icon="solar:user-id-bold" />}
+                onClick={() => setReassignDialog(true)}
+              >
+                {t('training_reassign')}
+              </Button>
+            )}
             {canEdit && (
               <Button
                 variant="outlined"
@@ -226,6 +251,10 @@ export function SessionDetailView() {
       />
 
       <Stack spacing={3}>
+        {selfReviewBlocked && !settingsLoading && (
+          <Alert severity="info">{t('training_self_review_blocked')}</Alert>
+        )}
+
         <Card sx={{ p: 3 }}>
           <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 2 }}>
             <Label variant="soft" color={STATUS_COLOR[session.status]}>
@@ -235,6 +264,11 @@ export function SessionDetailView() {
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                 {`${t('label_created_by')}: ${authorName}`}
               </Typography>
+            )}
+            {session.selfReviewed && (
+              <Label variant="soft" color="info">
+                {t('training_self_reviewed')}
+              </Label>
             )}
           </Stack>
 
@@ -286,6 +320,16 @@ export function SessionDetailView() {
           />
         ))}
       </Stack>
+
+      {canReassign && (
+        <SessionReassignDialog
+          open={reassignDialog}
+          onClose={() => setReassignDialog(false)}
+          session={session}
+          users={users}
+          workspaceId={selectedWorkspace?.id}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteDialog}

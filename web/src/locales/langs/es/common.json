@@ -1946,7 +1946,7 @@
   "label_bib_color": "Peto",
   "label_remove_bib": "Quitar peto",
   "label_club_tournaments": "Torneos del Club",
-  "label_no_approved_sessions_hint": "Todavía no hay sesiones de entrenamiento aprobadas para mostrar.",
+  "label_no_approved_sessions_hint": "El club todavía no comparte sesiones aprobadas con los jugadores.",
   "label_session_not_found": "Sesión de entrenamiento no encontrada",
   "label_session_load_error": "No se pudieron cargar las sesiones de entrenamiento. Intenta de nuevo.",
   "label_session_action_error": "Algo salió mal. Intenta de nuevo.",
@@ -2809,5 +2809,18 @@
   "label_profile_incomplete_admin": "A este perfil le faltan datos: {{fields}}.",
   "label_profile_emergency_contact_name": "Nombre del contacto de emergencia",
   "label_profile_emergency_contact_phone": "Teléfono del contacto de emergencia",
-  "label_profile_emergency_contact_relationship": "Parentesco del contacto de emergencia"
+  "label_profile_emergency_contact_relationship": "Parentesco del contacto de emergencia",
+  "training_settings": "Ajustes de sesiones del club",
+  "training_settings_button": "Ajustes",
+  "training_setting_visible": "Los jugadores ven las sesiones aprobadas",
+  "training_setting_visible_hint": "Aplica a todas las categorías. Nunca ven borradores ni comentarios de revisión.",
+  "training_setting_self_review": "Permitir revisar la sesión propia",
+  "training_setting_self_review_hint": "Útil si una sola persona planifica y aprueba. Queda marcado en la sesión.",
+  "training_reassign": "Cambiar autor",
+  "training_new_author": "Nuevo autor",
+  "training_reassign_hint": "Solo esa persona podrá editarla y enviarla.",
+  "training_reassign_empty": "No hay otro entrenador o administrador en esta categoría.",
+  "training_reassign_success": "Autor actualizado",
+  "training_self_review_blocked": "Esta sesión es tuya: otra persona debe revisarla. El administrador puede cambiarlo en Ajustes.",
+  "training_self_reviewed": "Revisada por su autor"
 }

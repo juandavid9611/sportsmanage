@@ -1946,7 +1946,7 @@
   "label_bib_color": "Bib",
   "label_remove_bib": "Remove bib",
   "label_club_tournaments": "Club Tournaments",
-  "label_no_approved_sessions_hint": "There are no approved training sessions to show yet.",
+  "label_no_approved_sessions_hint": "The club is not sharing approved sessions with players yet.",
   "label_session_not_found": "Training session not found",
   "label_session_load_error": "Could not load the training sessions. Try again.",
   "label_session_action_error": "Something went wrong. Try again.",
@@ -2809,5 +2809,18 @@
   "label_profile_incomplete_admin": "This profile is missing: {{fields}}.",
   "label_profile_emergency_contact_name": "Emergency contact name",
   "label_profile_emergency_contact_phone": "Emergency contact phone",
-  "label_profile_emergency_contact_relationship": "Emergency contact relationship"
+  "label_profile_emergency_contact_relationship": "Emergency contact relationship",
+  "training_settings": "Club session settings",
+  "training_settings_button": "Settings",
+  "training_setting_visible": "Players can see approved sessions",
+  "training_setting_visible_hint": "Applies to every category. They never see drafts or review comments.",
+  "training_setting_self_review": "Allow reviewing your own session",
+  "training_setting_self_review_hint": "Useful when one person plans and approves. It is recorded on the session.",
+  "training_reassign": "Change author",
+  "training_new_author": "New author",
+  "training_reassign_hint": "Only that person will be able to edit and send it.",
+  "training_reassign_empty": "There is no other coach or admin in this category.",
+  "training_reassign_success": "Author updated",
+  "training_self_review_blocked": "This session is yours: someone else must review it. An admin can change this in Settings.",
+  "training_self_reviewed": "Reviewed by its author"
 }
