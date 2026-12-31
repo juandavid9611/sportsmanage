@@ -47,6 +47,7 @@ import {
   upsertLine,
   spentByLine,
   draftToBudget,
+  isLocalLineId,
   canOfferDelete,
   newLocalLineId,
   priceToBreakEven,
@@ -132,9 +133,17 @@ export function FinanceTournamentPanel({ tournament }) {
     }
   };
 
+  // Un costo ya guardado puede tener egresos; si el resumen no ha cargado, se trata como si los tuviera.
+  const mayHaveExpenses = (line) => !isLocalLineId(line.id) && (!real || spent[line.id]?.count > 0);
+
   const dropLine = (line) => {
     change((prev) => ({ lines: removeLine(prev.lines, line.id) }));
     setRemovingLine(null);
+    // Sin "Deshacer" si tenía egresos (ya se pidió confirmar): el costo volvería con otro id y sin ellos.
+    if (mayHaveExpenses(line)) {
+      toast.success(t('label_finance_tournament_cost_removed'));
+      return;
+    }
     toast.success(t('label_finance_tournament_cost_removed'), {
       action: {
         label: t('label_budget_undo'),
@@ -180,7 +189,7 @@ export function FinanceTournamentPanel({ tournament }) {
           totals={totals}
           onChange={change}
           onEditLine={setEditingLine}
-          onRemoveLine={(line) => (spent[line.id]?.count ? setRemovingLine(line) : dropLine(line))}
+          onRemoveLine={(line) => (mayHaveExpenses(line) ? setRemovingLine(line) : dropLine(line))}
         />
       </Stack>
       <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
@@ -410,7 +419,12 @@ export function FinanceTournamentPanel({ tournament }) {
         open={!!removingLine}
         onClose={() => setRemovingLine(null)}
         title={t('label_finance_tournament_remove_cost')}
-        content={t('label_finance_tournament_remove_cost_confirm', { name: removingLine?.name })}
+        content={t(
+          real
+            ? 'label_finance_tournament_remove_cost_confirm'
+            : 'label_finance_tournament_remove_cost_unknown',
+          { name: removingLine?.name }
+        )}
         action={
           <Button variant="contained" color="error" onClick={() => dropLine(removingLine)}>
             {t('label_finance_tournament_remove_cost')}

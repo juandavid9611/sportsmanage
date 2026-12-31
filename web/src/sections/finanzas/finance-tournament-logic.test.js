@@ -544,4 +544,10 @@ test('suggestions come from other tournaments; saved ids replace the local ones'
     adoptLineIds(now, draft, saved).lines.map((line) => line.id),
     ['ftl_1', 'x', 'new_2']
   );
+  // El diálogo se abrió cuando el costo aún tenía su id local: se actualiza el mismo, no se agrega otro.
+  const { lines } = adoptLineIds(now, draft, saved);
+  const local = draft.lines.find((line) => isLocalLineId(line.id));
+  const edited = upsertLine(lines, { ...local, amount: 999 });
+  assert.equal(edited.length, lines.length);
+  assert.deepEqual([edited[0].id, edited[0].amount], ['ftl_1', 999]);
 });

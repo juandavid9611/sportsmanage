@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -24,10 +25,18 @@ import { clubOnly, trackPlan, rowsToPlan, expenseMovements } from './budget-logi
 
 export function BudgetMonthCard({ month, categoryId, sx }) {
   const { t } = useTranslation();
-  const { budgetItems } = useGetBudgetItems();
-  const { budgetQuantities, budgetQuantitiesLoaded } = useGetBudgetQuantities(month);
-  const { expenses, expensesLoading } = useGetExpenses(true, month);
-  if (!budgetQuantitiesLoaded || expensesLoading) return null;
+  const { budgetItems, budgetItemsLoading, budgetItemsError } = useGetBudgetItems();
+  const { budgetQuantities, budgetQuantitiesLoading, budgetQuantitiesError } =
+    useGetBudgetQuantities(month);
+  const { expenses, expensesLoading, expensesError } = useGetExpenses(true, month);
+  if (budgetItemsError || budgetQuantitiesError || expensesError) {
+    return (
+      <Alert severity="warning" sx={sx}>
+        {t('label_budget_card_error')}
+      </Alert>
+    );
+  }
+  if (budgetItemsLoading || budgetQuantitiesLoading || expensesLoading) return null;
 
   const items = clubOnly(filterByCategory(budgetItems, categoryId));
   const { totals } = trackPlan({

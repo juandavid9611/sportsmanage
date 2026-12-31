@@ -1,6 +1,10 @@
+import dayjs from 'dayjs';
+import { useTranslation } from 'react-i18next';
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import { saveBudgetQuantities } from 'src/actions/budgets';
+
+import { toast } from 'src/components/snackbar';
 
 import { rowsToPlan, planToRows } from './budget-logic';
 
@@ -11,6 +15,9 @@ import { rowsToPlan, planToRows } from './budget-logic';
 const SAVE_DELAY = 600;
 
 export function useBudgetPlan({ month, rows, items }) {
+  const { t } = useTranslation();
+  const translate = useRef(t);
+  translate.current = t;
   const saved = useMemo(() => rowsToPlan(rows, items), [rows, items]);
   const [draft, setDraft] = useState({});
   const [saveStatus, setSaveStatus] = useState('idle'); // idle | saving | saved | error
@@ -60,12 +67,18 @@ export function useBudgetPlan({ month, rows, items }) {
     [flush, updateDraft]
   );
 
-  // Al salir del mes o de la página se guarda lo que falte.
+  // Al salir del mes o de la página se guarda lo que falte. Aquí ya no hay pantalla donde reintentar: se avisa.
   useEffect(
     () => () => {
-      flush().catch(() => {});
+      flush().catch(() =>
+        toast.error(
+          translate.current('label_budget_save_lost', {
+            month: dayjs(`${month}-01`).format('MMMM'),
+          })
+        )
+      );
     },
-    [flush]
+    [flush, month]
   );
 
   const plan = useMemo(

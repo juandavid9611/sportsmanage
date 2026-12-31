@@ -10,7 +10,10 @@ import {
   planToRows,
   shiftMonth,
   roundMoney,
+  findConcept,
   closedMonths,
+  foreignConcept,
+  expenseDateFor,
   PLAYER_CHARGES,
   adjustProposal,
   proposalTotals,
@@ -20,6 +23,7 @@ import {
   expenseMovements,
   tournamentsAside,
   proposeFromHistory,
+  proposedExpenseTotal,
 } from './budget-logic.js';
 /* eslint-enable import/extensions */
 
@@ -226,4 +230,73 @@ test('tournaments stay out of the club month: linked rows and the Torneos catego
     looseCharges.map((row) => row.id),
     ['suelto']
   );
+});
+
+test('with a category filter, a concept of another category is never written', () => {
+  const mine = item('mine', PLAYER_CHARGES, 'Torneo', { kind: 'income', workspace_id: 'B' });
+  const theirs = item('theirs', PLAYER_CHARGES, 'Mensualidad', {
+    kind: 'income',
+    workspace_id: 'A',
+  });
+  const items = [theirs, mine];
+  // Los cobros de B se llaman como el concepto de A: la propuesta lo enlaza por nombre.
+  const billed = incomeMovements({
+    paymentRequests: [{ category: 'mensualidad', group: 'B' }],
+    incomes: [],
+    amountOf: () => 90000,
+  });
+  const lines = proposeFromHistory({ kind: 'income', items, months: [billed] });
+  assert.equal(lines[0].itemId, 'theirs');
+  assert.equal(foreignConcept({ lines, items, workspaceId: 'B' }), theirs);
+  assert.equal(foreignConcept({ lines, items, workspaceId: 'A' }), null);
+  assert.equal(foreignConcept({ lines, items, workspaceId: '' }), null);
+
+  // Agregar a mano un nombre que ya es de otra categoría; uno nuevo sí se puede.
+  const typed = (name) => [{ kind: 'income', category: PLAYER_CHARGES, name }];
+  assert.equal(foreignConcept({ lines: typed(' MENSUALIDAD '), items, workspaceId: 'B' }), theirs);
+  assert.equal(foreignConcept({ lines: typed('Otra'), items, workspaceId: 'B' }), null);
+});
+
+test('findConcept prefers the active concept and keeps income apart from expenses', () => {
+  const old = item('old', 'Otros', 'Aseo', { is_active: false });
+  const now = item('now', 'Otros', 'aseo');
+  const find = (items, kind) => findConcept(items, { kind, category: 'Otros', name: 'Aseo' });
+  assert.equal(find([old, now], 'expense'), now);
+  assert.equal(find([old], 'expense'), old);
+  assert.equal(find([old, now], 'income'), null);
+});
+
+test('exact charges keep the billed total', () => {
+  const lines = (amounts) =>
+    proposeFromHistory({
+      kind: 'income',
+      items: ITEMS,
+      exact: true,
+      months: [
+        incomeMovements({
+          paymentRequests: amounts.map((totalAmount) => ({ category: 'Entrenos', totalAmount })),
+          incomes: [],
+          amountOf: (request) => request.totalAmount,
+        }),
+      ],
+    }).map((line) => [line.quantity, line.unit_cost]);
+  assert.deepEqual(lines(Array(45).fill(125000)), [[45, 125000]]);
+  assert.deepEqual(lines([100000, 125000]), [[2, 112500]]);
+  assert.deepEqual(lines([100000, 125000, 125000]), [[1, 350000]]);
+});
+
+test('proposedExpenseTotal never replaces a total typed by hand', () => {
+  const base = { price: 80000, quantity: 2 };
+  assert.equal(proposedExpenseTotal({ ...base, total: 0, proposed: 0 }), 160000);
+  assert.equal(proposedExpenseTotal({ ...base, total: 80000, proposed: 80000 }), 160000);
+  assert.equal(proposedExpenseTotal({ ...base, total: 95000, proposed: 80000 }), null);
+  assert.equal(proposedExpenseTotal({ total: 0, proposed: 0, quantity: 1 }), null);
+});
+
+test('expenseDateFor: the last day of a past month, otherwise today', () => {
+  assert.equal(expenseDateFor('2026-09', '2026-12-30'), '2026-09-30');
+  assert.equal(expenseDateFor('2028-02', '2028-03-01'), '2028-02-29');
+  assert.equal(expenseDateFor('2026-12', '2026-12-30'), '2026-12-30');
+  assert.equal(expenseDateFor('2027-01', '2026-12-30'), '2026-12-30');
+  assert.equal(expenseDateFor(null, '2026-12-30'), '2026-12-30');
 });

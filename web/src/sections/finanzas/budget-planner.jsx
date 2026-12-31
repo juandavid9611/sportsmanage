@@ -33,6 +33,7 @@ export function BudgetPlanner({
   plan,
   totals,
   averages,
+  lastPrices,
   notice,
   initialOpen,
   suggestionsOf,
@@ -61,7 +62,8 @@ export function BudgetPlanner({
       .filter((item) => !plan[item.id])
       .map((item) => ({
         name: item.name,
-        unit_cost: item.unit_cost,
+        // El del mes anterior; el del catálogo es el de cuando se creó el concepto.
+        unit_cost: lastPrices?.[item.id] ?? item.unit_cost,
         hint: item.is_active ? '' : t('label_budget_item_inactive'),
       })),
     ...(suggestionsOf?.(kind, category) || []),

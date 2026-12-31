@@ -350,7 +350,13 @@ export function adoptLineIds(draft, sent, saved) {
   sent.lines.forEach((line, index) => {
     if (isLocalLineId(line.id) && saved.lines?.[index]) ids[line.id] = saved.lines[index].id;
   });
-  return { ...draft, lines: draft.lines.map((line) => ({ ...line, id: ids[line.id] || line.id })) };
+  // `localId`: quien abrió el costo antes de guardarse todavía lo conoce por ese id (ver upsertLine).
+  return {
+    ...draft,
+    lines: draft.lines.map((line) =>
+      ids[line.id] ? { ...line, id: ids[line.id], localId: line.id } : line
+    ),
+  };
 }
 
 // ----------------------------------------------------------------------
@@ -379,9 +385,9 @@ export function lineError(line, categories) {
 
 export function upsertLine(lines, line) {
   const list = lines || [];
-  const index = list.findIndex((item) => item.id === line.id);
+  const index = list.findIndex((item) => item.id === line.id || item.localId === line.id);
   if (index === -1) return [...list, line];
-  return list.map((item, i) => (i === index ? line : item));
+  return list.map((item, i) => (i === index ? { ...line, id: item.id } : item));
 }
 
 export function removeLine(lines, id) {

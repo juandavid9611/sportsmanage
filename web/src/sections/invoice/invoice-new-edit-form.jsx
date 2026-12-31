@@ -245,6 +245,9 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     [t]
   );
 
+  // La categoría del cobro, no la activa: desde Finanzas se abren cobros de cualquiera.
+  const chargeWorkspaceId = currentInvoice?.group || selectedWorkspace?.id;
+
   const handleUploadFiles = useCallback(
     async (event) => {
       // Evita el doble envío: con los reintentos (hasta ~4 s) un segundo toque
@@ -274,7 +277,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         );
 
         // Step 2: Request pre-signed URLs for each file from the backend
-        const response = await generatePresignedUrls(values.id, files, selectedWorkspace?.id);
+        const response = await generatePresignedUrls(values.id, files, chargeWorkspaceId);
 
         // Step 3: Upload each file to its respective pre-signed URL
         // allSettled: se espera a todos y, si alguno falla, se dice CUÁL (sin el prefijo de fecha).
@@ -299,7 +302,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         await submitPaymentProof(
           values.id,
           { fileNames },
-          selectedWorkspace?.id,
+          chargeWorkspaceId,
           currentInvoice?.orderId
         );
         router.push(paths.dashboard.user.invoice.invoiceList);
@@ -316,7 +319,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
       values.images,
       values.id,
       router,
-      selectedWorkspace?.id,
+      chargeWorkspaceId,
       currentInvoice?.orderId,
       uploadErrorMessage,
       t,

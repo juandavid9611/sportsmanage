@@ -59,15 +59,16 @@ import {
   expensesLink,
 } from '../finance-summary-params';
 import {
-  nameKey,
   clubOnly,
   isIncome,
   trackPlan,
   shiftMonth,
   rowsToPlan,
   planTotals,
+  findConcept,
   closedMonths,
   previousMonth,
+  foreignConcept,
   PLAYER_CHARGES,
   adjustProposal,
   proposalTotals,
@@ -104,7 +105,7 @@ export function BudgetView() {
   const quantities = useGetBudgetQuantities(month);
   const expenses = useGetExpenses(true, month);
   const charges = useGetClubPaymentRequests(true, month);
-  const { incomes, incomesLoading } = useGetIncomes();
+  const { incomes, incomesLoading, incomesError } = useGetIncomes();
 
   const loading =
     items.budgetItemsLoading ||
@@ -138,6 +139,7 @@ export function BudgetView() {
         allCharges={charges.paymentRequests}
         chargesError={!!charges.paymentRequestsError}
         allIncomes={incomes}
+        incomesError={!!incomesError}
       />
     );
   };
@@ -212,6 +214,7 @@ function BudgetMonth({
   allCharges,
   chargesError,
   allIncomes,
+  incomesError,
 }) {
   const { t } = useTranslation();
   const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
@@ -267,34 +270,50 @@ function BudgetMonth({
 
   // ── historia: propuestas y promedios ──
   const baseMonths = useMemo(() => closedMonths(month, currentMonth), [month, currentMonth]);
-  const { history, historyLoading } = useBudgetHistory({
+  const {
+    history,
+    historyLoading,
+    historyError: monthsError,
+  } = useBudgetHistory({
     months: baseMonths,
     incomes: allIncomes,
     categoryId,
   });
+  const historyError = !!monthsError || incomesError; // con datos a medias no se promedia ni se propone
   const averages = useMemo(() => {
+    if (historyError) return { byItem: {}, byCategory: {} };
     const expense = monthlyAverages({
       items: allItems.filter((item) => !isIncome(item)),
       months: history.expenses,
     });
     const income = monthlyAverages({ items: allItems.filter(isIncome), months: history.incomes });
     return { byItem: { ...income.byItem, ...expense.byItem }, byCategory: expense.byCategory };
-  }, [allItems, history]);
+  }, [allItems, history, historyError]);
 
   const lastMonth = previousMonth(month);
-  const { budgetQuantities: lastRows, budgetQuantitiesLoading: lastLoading } =
-    useGetBudgetQuantities(lastMonth);
+  const {
+    budgetQuantities: lastRows,
+    budgetQuantitiesLoading: lastLoading,
+    budgetQuantitiesError: lastError,
+  } = useGetBudgetQuantities(lastMonth);
+  const lastPlan = useMemo(() => rowsToPlan(lastRows, items), [lastRows, items]);
+  const lastPrices = useMemo(
+    () => Object.fromEntries(Object.entries(lastPlan).map(([id, line]) => [id, line.unit_cost])),
+    [lastPlan]
+  );
 
   const baseLines = useMemo(() => {
     const historic = (kind, months) => proposeFromHistory({ kind, items: allItems, months });
     const incomeLines = historic('income', history.incomes);
-    const repeated = proposeFromPlan(items, rowsToPlan(lastRows, items));
+    const repeated = proposeFromPlan(items, lastPlan);
     const repeatsIncome = repeated.some((line) => line.kind === 'income');
+    // Sin la historia completa solo se puede repetir un mes que ya traía sus ingresos.
+    if (historyError) return { previous: repeatsIncome ? repeated : [], history: [] };
     return {
       previous: repeated.length && !repeatsIncome ? [...incomeLines, ...repeated] : repeated,
       history: [...incomeLines, ...historic('expense', history.expenses)],
     };
-  }, [allItems, items, history, lastRows]);
+  }, [allItems, items, history, historyError, lastPlan]);
 
   const usedMonths = baseMonths.filter((_, index) => history.expenses[index].length);
   const sources = [
@@ -323,7 +342,11 @@ function BudgetMonth({
   const proposal = adjustProposal(baseLines[source] || [], percent);
   const isSelected = (line) => toggled[line.key] ?? line.recurring;
   const chosenLines = proposal.filter(isSelected);
-  const showProposal = proposing && (historyLoading || lastLoading || sources.length > 0);
+  // Las propuestas y los cobros del mes son de todo el club: con el filtro en una categoría podrían escribir en
+  // conceptos de otra que se llamen igual y no se están viendo. Por eso solo se ofrecen con "Todas".
+  const filteredId = categoryId === ALL_CATEGORIES ? '' : categoryId;
+  const showProposal =
+    proposing && !filteredId && (historyLoading || lastLoading || sources.length > 0);
   const proposed = proposalTotals(chosenLines);
   const shownTotals = showProposal
     ? { ...proposed, income: proposed.income || billedAmount }
@@ -331,34 +354,39 @@ function BudgetMonth({
 
   // ── guardar ──
   const newConceptWorkspace = (preferred) =>
-    preferred ||
-    (categoryId !== ALL_CATEGORIES
-      ? categoryId
-      : defaultCategoryId({ selectedId: selectedWorkspaceId, categories }));
+    preferred || filteredId || defaultCategoryId({ selectedId: selectedWorkspaceId, categories });
 
   // El concepto con ese nombre: el activo, el archivado (se reactiva) o uno nuevo.
   const ensureItem = async ({ kind, category, name, unit_cost, workspaceId }) => {
-    const same = allItems.filter(
-      (item) =>
-        isIncome(item) === (kind === 'income') &&
-        item.category === category &&
-        nameKey(item.name) === nameKey(name)
-    );
-    const active = same.find((item) => item.is_active);
-    if (active) return active;
-    if (same.length) {
-      const archived = same[0];
-      return updateBudgetItem(archived.id, {
-        category: archived.category,
-        name: archived.name,
-        unit_cost: archived.unit_cost,
+    const found = findConcept(allItems, { kind, category, name });
+    if (found?.is_active) return found;
+    if (found) {
+      return updateBudgetItem(found.id, {
+        category: found.category,
+        name: found.name,
+        unit_cost: found.unit_cost,
         is_active: true,
       });
     }
     return createBudgetItem({ kind, category, name, unit_cost }, newConceptWorkspace(workspaceId));
   };
 
+  // Nunca se escribe en un concepto que el filtro esconde.
+  const assertVisible = (lines) => {
+    const foreign = foreignConcept({ lines, items: allItems, workspaceId: filteredId });
+    if (foreign) {
+      throw new Error(
+        t('label_budget_concept_elsewhere', {
+          name: foreign.name,
+          category: categoryNameOf(foreign.workspace_id) || t('label_budget_other_category'),
+          interpolation: { escapeValue: false },
+        })
+      );
+    }
+  };
+
   const saveLines = async (lines, { replace = [] } = {}) => {
+    assertVisible(lines);
     const next = Object.fromEntries(
       replace.filter((id) => plan[id]).map((id) => [id, { ...plan[id], quantity: 0 }])
     );
@@ -401,6 +429,7 @@ function BudgetMonth({
 
   const handleAdd = async ({ kind, category, name, unit_cost }) => {
     try {
+      assertVisible([{ kind, category, name }]);
       const item = await ensureItem({ kind, category, name, unit_cost });
       setLines({ [item.id]: { quantity: plan[item.id]?.quantity || 1, unit_cost } });
       return true;
@@ -413,12 +442,14 @@ function BudgetMonth({
   const plannedCharges = items
     .filter((item) => isIncome(item) && item.category === PLAYER_CHARGES && plan[item.id])
     .reduce((sum, item) => sum + plan[item.id].quantity * plan[item.id].unit_cost, 0);
+  // Lo cobrado tal cual, sin redondear: el aviso dice cuánto es y "Usar" planea ese mismo total.
   const chargeLines = useMemo(
-    () => proposeFromHistory({ kind: 'income', items: allItems, months: [billed] }),
+    () => proposeFromHistory({ kind: 'income', items: allItems, months: [billed], exact: true }),
     [allItems, billed]
   );
   const chargeLinesAmount = chargeLines.reduce((sum, row) => sum + row.quantity * row.unit_cost, 0);
-  const chargesOffer = billedAmount > 0 &&
+  const chargesOffer = !filteredId &&
+    billedAmount > 0 &&
     plannedCharges !== chargeLinesAmount && {
       count: billed.length,
       amount: billedAmount,
@@ -497,6 +528,9 @@ function BudgetMonth({
     >
       <Stack spacing={3} sx={{ minWidth: 0 }}>
         <BudgetSummaryStrip totals={shownTotals} />
+        {filteredId && sources.length > 0 && (
+          <Alert severity="info">{t('label_budget_filter_hint')}</Alert>
+        )}
         {showProposal && (historyLoading || lastLoading) && <LoadingScreen sx={{ py: 10 }} />}
         {showProposal && !historyLoading && !lastLoading && (
           <BudgetProposal
@@ -520,6 +554,7 @@ function BudgetMonth({
             plan={plan}
             totals={totals}
             averages={averages}
+            lastPrices={lastPrices}
             notice={
               chargesOffer && (
                 <Alert
@@ -581,6 +616,7 @@ function BudgetMonth({
               </Button>
             </>
           ) : (
+            !filteredId &&
             sources.length > 0 && (
               <Button
                 variant="soft"
@@ -630,6 +666,16 @@ function BudgetMonth({
           {t('label_budget_collections_error')}
         </Alert>
       )}
+      {incomesError && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          {t('label_budget_incomes_error')}
+        </Alert>
+      )}
+      {(monthsError || lastError) && view === 'plan' && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          {t('label_budget_history_error')}
+        </Alert>
+      )}
 
       {view === 'plan' && planView}
       {view === 'track' && !hasPlan && (
@@ -652,7 +698,7 @@ function BudgetMonth({
           expectedIncome={totals.income}
           resultLabel={t('label_budget_result')}
           detailOf={detailOf}
-          registerHref={(id) => `${paths.dashboard.finanzas.new}?budget_item_id=${id}`}
+          registerHref={(id) => `${paths.dashboard.finanzas.new}?budget_item_id=${id}&mes=${month}`}
           aside={
             <BudgetTournamentsNote
               {...tournamentsAside({
