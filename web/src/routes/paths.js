@@ -136,6 +136,7 @@ export const paths = {
     trainingSessions: {
       root: `${ROOTS.DASHBOARD}/training-sessions`,
       list: `${ROOTS.DASHBOARD}/training-sessions`,
+      week: `${ROOTS.DASHBOARD}/training-sessions/week`,
       new: `${ROOTS.DASHBOARD}/training-sessions/new`,
       details: (id) => `${ROOTS.DASHBOARD}/training-sessions/${id}`,
       edit: (id) => `${ROOTS.DASHBOARD}/training-sessions/${id}/edit`,

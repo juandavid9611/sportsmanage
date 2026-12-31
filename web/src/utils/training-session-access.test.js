@@ -26,6 +26,15 @@ test('nadie revisa lo suyo, salvo que el club lo permita', () => {
   assert.equal(getSessionAccess(own, { role: 'coach', userId: 'coach1' }).canReview, false);
 });
 
+test('una sesión de una semana se edita, pero no se envía, revisa ni reasigna suelta', () => {
+  const inWeek = (status) => ({ ...session(status), microcycleId: 'w' });
+  const author = getSessionAccess(inWeek('draft'), { role: 'coach', userId: 'coach1' });
+  assert.deepEqual([author.canEdit, author.canSend], [true, false]);
+  assert.equal(getSessionAccess(session('draft'), { role: 'coach', userId: 'coach1' }).canSend, true);
+  assert.equal(getSessionAccess(inWeek('sent'), { role: 'admin', userId: 'a' }).canReview, false);
+  assert.equal(getSessionAccess(inWeek('draft'), { role: 'admin', userId: 'a' }).canReassign, false);
+});
+
 test('solo el admin reasigna, y no mientras está en revisión o aprobada', () => {
   assert.equal(getSessionAccess(session('draft'), { role: 'admin', userId: 'a' }).canReassign, true);
   assert.equal(getSessionAccess(session('draft'), { role: 'coach', userId: 'coach1' }).canReassign, false);

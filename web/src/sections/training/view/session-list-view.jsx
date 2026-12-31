@@ -27,6 +27,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { PlanningTabs } from '../planning-tabs';
 import { TrainingSettingsDialog } from '../training-settings-dialog';
 
 // ----------------------------------------------------------------------
@@ -200,6 +201,8 @@ export function SessionListView() {
         }
         sx={{ mb: { xs: 3, md: 5 } }}
       />
+
+      {isCoach && <PlanningTabs value="sessions" />}
 
       {isCoach && (
         <Tabs

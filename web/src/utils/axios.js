@@ -80,6 +80,7 @@ export const endpoints = {
   notifications: '/notifications',
   votations: '/votations',
   trainingSessions: '/training-sessions',
+  microcycles: '/microcycles',
   clubTournaments: '/club-tournaments',
   career: '/career',
   financeTournaments: '/finance-tournaments',

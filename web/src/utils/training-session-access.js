@@ -13,13 +13,16 @@ export function getSessionAccess(session, { role, userId, selfReviewEnabled = fa
   const isAuthor = !!userId && session?.createdBy === userId;
   // Una sesión guardada sin autor queda abierta para el cuerpo técnico.
   const ownsIt = isAuthor || (!!session && !session.createdBy);
-  const pendingReview = isTrainingReviewer(role) && session?.status === 'sent';
+  // Una sesión de una semana se entrega y se revisa con su semana, no suelta.
+  const alone = !session?.microcycleId;
+  const pendingReview = alone && isTrainingReviewer(role) && session?.status === 'sent';
 
   return {
     canEdit: isTrainingStaff(role) && editable && ownsIt,
+    canSend: alone && isTrainingStaff(role) && editable && ownsIt,
     canReview: pendingReview && (!isAuthor || selfReviewEnabled),
     // Le tocaría revisarla, pero es suya y el club no lo permite.
     selfReviewBlocked: pendingReview && isAuthor && !selfReviewEnabled,
-    canReassign: role === 'admin' && editable,
+    canReassign: alone && role === 'admin' && editable,
   };
 }
