@@ -37,6 +37,10 @@ def diagram_row(session_id: str, exercise_id: str, account_id: str, diagram: Any
             "exercise_id": exercise_id, "body": body}
 
 
+def load_diagram(row: dict[str, Any]) -> Any:
+    return json.loads(gzip.decompress(bytes(row["body"])))
+
+
 class TrainingDiagramRepo:
     def get_for_session(self, session_id: str, exercise_ids: list[str], account_id: str) -> dict[str, Any]:
         """{exercise_id: diagram} for the exercises that have a stored diagram."""
@@ -49,6 +53,6 @@ class TrainingDiagramRepo:
             consistent_read=True,
         )
         return {
-            row["exercise_id"]: json.loads(gzip.decompress(bytes(row["body"])))
+            row["exercise_id"]: load_diagram(row)
             for row in rows if row.get("account_id") == account_id
         }

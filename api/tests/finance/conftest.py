@@ -72,6 +72,10 @@ TABLES = {
     ]),
     "TrainingSession": ("TRAINING_SESSION_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "TrainingDiagram": ("TRAINING_DIAGRAM_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "Microcycle": ("MICROCYCLE_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("workspace_start_index", "workspace_id", "start_date", S),
+    ]),
     # Partners ("aliados"): the company, its links to clubs, its users.
     "Partner": ("PARTNER_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "PartnerLink": ("PARTNER_LINK_TABLE_NAME", [

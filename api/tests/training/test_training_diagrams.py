@@ -6,6 +6,7 @@ import pytest
 
 from api.schemas.training_sessions import SessionIn
 from repositories.ddb_session import training_diagram_table, training_session_table
+from repositories.microcycle_repo_ddb import MicrocycleRepo
 from repositories.training_diagram_repo_ddb import DiagramTooLarge, TrainingDiagramRepo, diagram_row
 from repositories.training_session_repo_ddb import StatusConflict, TrainingSessionRepo
 from services.training_session_service import MAX_DIAGRAMS_BYTES, TrainingSessionService
@@ -15,7 +16,7 @@ BOARD = {"schemaVersion": 1, "pitchMode": "half", "tokens": [{"id": "t", "x": 12
 
 @pytest.fixture
 def svc(finance_db):
-    return TrainingSessionService(TrainingSessionRepo(), TrainingDiagramRepo())
+    return TrainingSessionService(TrainingSessionRepo(), TrainingDiagramRepo(), MicrocycleRepo())
 
 
 def body(*exercises):

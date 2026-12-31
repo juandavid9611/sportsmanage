@@ -2,6 +2,8 @@ from typing import Any, Iterable
 
 from boto3.dynamodb.conditions import Attr, Key
 
+from . import ddb_session
+from .ddb_batch import batch_get_items
 from .ddb_session import training_diagram_table, training_session_table
 from .ddb_transactions import TransactionConflict, query_all, transact_write, tx_put, tx_update
 
@@ -32,11 +34,33 @@ class TrainingSessionRepo:
             FilterExpression=Attr("workspace_id").eq(workspace_id),
         )
 
-    def put(self, item: dict[str, Any], diagrams: Iterable[dict[str, Any]] = ()) -> None:
+    def get_many(self, session_ids: list[str], account_id: str) -> list[dict[str, Any]]:
+        if not session_ids:
+            return []
+        rows = batch_get_items(lambda request: ddb_session.dynamodb.batch_get_item(RequestItems=request),
+                               self._table.name, [{"id": i} for i in session_ids], consistent_read=True)
+        return [row for row in rows if row.get("account_id") == account_id]
+
+    def put(self, item: dict[str, Any], diagrams: Iterable[dict[str, Any]] = (),
+            extra_ops: Iterable[dict[str, Any]] = ()) -> None:
         """Store a new session together with its diagram rows."""
+        self.write([*self.create_ops(item, diagrams), *extra_ops])
+
+    def create_ops(self, item: dict[str, Any], diagrams: Iterable[dict[str, Any]] = ()) -> list[dict[str, Any]]:
         if "account_id" not in item:
             raise ValueError("account_id is required")
-        self._write([tx_put(self._table, item, condition="attribute_not_exists(id)"), *self._diagram_puts(diagrams)])
+        return [tx_put(self._table, item, condition="attribute_not_exists(id)"), *self._diagram_puts(diagrams)]
+
+    def link_op(self, session: dict[str, Any], microcycle_id: str, now: str) -> dict[str, Any]:
+        """Put a session in a week, only if it is still as read and in no week."""
+        return tx_update(self._table, {"id": session["id"]}, "SET microcycle_id = :week, updated_at = :now",
+                         condition="updated_at = :read AND attribute_not_exists(microcycle_id)",
+                         values={":week": microcycle_id, ":now": now, ":read": session["updated_at"]})
+
+    def unlink_op(self, session_id: str, microcycle_id: str, now: str) -> dict[str, Any]:
+        return tx_update(self._table, {"id": session_id}, "SET updated_at = :now REMOVE microcycle_id",
+                         condition="microcycle_id = :week AND #s IN (:draft, :rejected)", names={"#s": "status"},
+                         values={":week": microcycle_id, ":now": now, ":draft": "draft", ":rejected": "rejected"})
 
     def update(
         self,
@@ -55,20 +79,21 @@ class TrainingSessionRepo:
         condition, names, values = self._condition(account_id, expected_statuses, expected_updated_at)
         names.update({f"#{k}": k for k in updates})
         values.update({f":{k}": v for k, v in updates.items()})
-        self._write([
+        self.write([
             tx_update(self._table, {"id": session_id}, "SET " + ", ".join(f"#{k} = :{k}" for k in updates),
                       condition=condition, names=names, values=values),
             *self._diagram_puts(diagrams),
         ])
 
     def delete(self, session_id: str, account_id: str, expected_statuses: list[str] | None = None,
-               diagram_ids: Iterable[str] = ()) -> None:
+               diagram_ids: Iterable[str] = (), extra_ops: Iterable[dict[str, Any]] = ()) -> None:
         """Delete a session and its diagrams; fails with StatusConflict if it left `expected_statuses` meanwhile."""
         condition, names, values = self._condition(account_id, expected_statuses)
-        self._write([
+        self.write([
             {"Delete": {"TableName": self._table.name, "Key": {"id": session_id}, "ConditionExpression": condition,
                         "ExpressionAttributeNames": names, "ExpressionAttributeValues": values}},
             *({"Delete": {"TableName": training_diagram_table().name, "Key": {"id": i}}} for i in diagram_ids),
+            *extra_ops,
         ])
 
     @staticmethod
@@ -97,7 +122,7 @@ class TrainingSessionRepo:
         return " AND ".join(parts), names, values
 
     @staticmethod
-    def _write(ops: list[dict[str, Any]]) -> None:
+    def write(ops: list[dict[str, Any]]) -> None:
         try:
             transact_write(ops)
         except TransactionConflict as e:
