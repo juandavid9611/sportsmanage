@@ -1,14 +1,16 @@
 import { useTranslation } from 'react-i18next';
-import { useRef, useMemo, useState, useEffect, forwardRef, useCallback, useImperativeHandle } from 'react';
+import { useRef, useMemo, useState, forwardRef, useCallback, useImperativeHandle } from 'react';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
+import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Typography from '@mui/material/Typography';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 
@@ -19,55 +21,28 @@ import { PITCH } from './board/config';
 import { layersOf } from './board/model';
 import { PitchSettings } from './board/pitch-settings';
 import { pitchLayout, turnDrawing } from './board/pitches';
+import { usePlayback, PlayerControls } from './board/player';
 import { TacticalBoard, DEFAULT_SETTINGS } from './tactical-board';
 import { readDiagram, writeDiagram, isNewerDiagram } from './diagram-schema';
+import { stepAt, frameAt, stepAfter, timelineOf, DURATION_OPTIONS } from './board/animation';
 
 // ----------------------------------------------------------------------
 // A "sequence" is several tactical-board snapshots (frames) played back in
 // order, so a coach can animate a play instead of only drawing one static
-// diagram. tactical-board.jsx stays a single-diagram editor, untouched —
-// this wrapper manages the frame list and, for playback, feeds it a tweened
-// snapshot as a read-only `value` instead of reaching into its internals.
-
-const FRAME_HOLD_MS = 450;
-const TRANSITION_MS = 850;
-const SPEED_OPTIONS = [0.5, 1, 2];
+// diagram. tactical-board.jsx stays a single-diagram editor: this wrapper
+// manages the frame list and, for playback, feeds it the drawing at each
+// moment (board/animation.js) as a read-only `value`.
 
 function emptyFrame(id) {
   return { id, tokens: [], arrows: [], zones: [], drawings: [] };
-}
-
-function clamp01(value) {
-  return Math.min(1, Math.max(0, value));
-}
-
-// Player/equipment positions glide between frames; arrows, zones and
-// freehand drawings are per-step annotations, so they just swap once the
-// movement finishes rather than morphing mid-transition.
-function tweenFrame(from, to, t) {
-  if (t >= 1) return to;
-  const toMap = Object.fromEntries(to.tokens.map((token) => [token.id, token]));
-  return {
-    tokens: from.tokens.map((token) => {
-      const target = toMap[token.id];
-      if (!target) return token;
-      return { ...token, x: token.x + (target.x - token.x) * t, y: token.y + (target.y - token.y) * t };
-    }),
-    arrows: from.arrows,
-    zones: from.zones,
-    drawings: from.drawings,
-  };
 }
 
 export const SequenceBoard = forwardRef(
   ({ value, onChange, readOnly = false, fileName = 'diagrama' }, ref) => {
     const { t } = useTranslation();
     const editorRef = useRef(null);
-    const rafRef = useRef(null);
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [speed, setSpeed] = useState(1);
-    const [playbackFrame, setPlaybackFrame] = useState(null);
     const [expanded, setExpanded] = useState(false);
+    const [trails, setTrails] = useState(false);
     // How the person is looking at the drawing. It is not part of it, and it stays the same from one step to another.
     const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
@@ -78,45 +53,12 @@ export const SequenceBoard = forwardRef(
     );
     const activeFrame = frames[activeIndex] || emptyFrame(activeFrameId);
 
-    useEffect(
-      () => () => {
-        if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      },
-      []
-    );
-
-    const stopPlayback = useCallback(() => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      setIsPlaying(false);
-      setPlaybackFrame(null);
-    }, []);
-
-    const playSequence = useCallback(() => {
-      if (frames.length < 2 || isPlaying) return;
-      setIsPlaying(true);
-      const segmentDuration = (FRAME_HOLD_MS + TRANSITION_MS) / speed;
-      const holdMs = FRAME_HOLD_MS / speed;
-      const transitionMs = TRANSITION_MS / speed;
-      const totalDuration = segmentDuration * (frames.length - 1) + holdMs;
-      const start = performance.now();
-
-      const tick = (now) => {
-        const elapsed = now - start;
-        if (elapsed >= totalDuration) {
-          setPlaybackFrame(frames[frames.length - 1]);
-          setIsPlaying(false);
-          rafRef.current = null;
-          return;
-        }
-        const segIndex = Math.min(Math.floor(elapsed / segmentDuration), frames.length - 2);
-        const segElapsed = elapsed - segIndex * segmentDuration;
-        const progress = segElapsed <= holdMs ? 0 : clamp01((segElapsed - holdMs) / transitionMs);
-        setPlaybackFrame(tweenFrame(frames[segIndex], frames[segIndex + 1], progress));
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    }, [frames, isPlaying, speed]);
+    const dims = pitch ? pitchLayout(pitch).dims : PITCH[pitchMode] || PITCH.half;
+    const { starts, total } = timelineOf(frames);
+    const player = usePlayback(total, readOnly ? 'stay' : 'leave');
+    // A drawing with a single step has nothing to play.
+    const moment = frames.length > 1 ? player.time : null;
+    const shownIndex = moment === null ? activeIndex : stepAt(frames, moment).index;
 
     const handleEditorChange = useCallback(
       (edited) => {
@@ -144,17 +86,26 @@ export const SequenceBoard = forwardRef(
 
     const handleSelectFrame = useCallback(
       (id) => {
-        if (id === activeFrameId) return;
-        onChange?.(writeDiagram({ pitchMode, pitch, frames, activeFrameId: id, extra }));
+        if (id !== activeFrameId) onChange?.(writeDiagram({ pitchMode, pitch, frames, activeFrameId: id, extra }));
       },
       [frames, activeFrameId, pitchMode, pitch, extra, onChange]
     );
 
-    const handleAddFrame = useCallback(() => {
-      const newFrame = { ...activeFrame, id: uuidv4() };
-      const nextFrames = [...frames.slice(0, activeIndex + 1), newFrame, ...frames.slice(activeIndex + 1)];
-      onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId: newFrame.id, extra }));
-    }, [frames, activeIndex, activeFrame, pitchMode, pitch, extra, onChange]);
+    const handleAddFrame = () => {
+      const next = stepAfter({ ...activeFrame, ...layersOf(activeFrame) }, dims, uuidv4());
+      const nextFrames = [...frames.slice(0, activeIndex + 1), next, ...frames.slice(activeIndex + 1)];
+      onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId: next.id, extra }));
+    };
+
+    const handleDuration = (evt) => {
+      const seconds = Number(evt.target.value);
+      const nextFrames = frames.map((frame) => {
+        if (frame.id !== activeFrameId) return frame;
+        const { duration, ...rest } = frame;
+        return seconds ? { ...rest, duration: seconds } : rest;
+      });
+      onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId, extra }));
+    };
 
     const handleDuplicateFrame = useCallback(
       (id) => {
@@ -183,7 +134,18 @@ export const SequenceBoard = forwardRef(
 
     if (isNewerDiagram(value)) return <Alert severity="warning">{t('training_diagram_newer')}</Alert>;
 
-    const playbackDiagram = playbackFrame ? { pitchMode, pitch, ...playbackFrame } : null;
+    // Looking at it without editing, a step is a moment of the play: choosing it does not change what is stored.
+    const chooseStep = (index) => {
+      if (readOnly) {
+        player.seek(starts[index]);
+        return;
+      }
+      player.leave();
+      handleSelectFrame(frames[index].id);
+    };
+    const editing = !readOnly && moment === null;
+    const isLast = activeIndex === frames.length - 1;
+    const duration = activeFrame.duration || '';
 
     return (
       <Stack
@@ -208,71 +170,86 @@ export const SequenceBoard = forwardRef(
             {frames.map((frame, index) => (
               <Chip
                 key={frame.id}
-                size="small"
                 label={index + 1}
-                color={frame.id === activeFrameId && !isPlaying ? 'primary' : 'default'}
-                variant={frame.id === activeFrameId && !isPlaying ? 'filled' : 'outlined'}
-                onClick={isPlaying ? undefined : () => handleSelectFrame(frame.id)}
-                onDelete={
-                  !readOnly && frames.length > 1 && !isPlaying ? () => handleDeleteFrame(frame.id) : undefined
+                aria-label={t('board_step', { number: index + 1 })}
+                color={index === shownIndex ? 'primary' : 'default'}
+                variant={index === shownIndex ? 'filled' : 'outlined'}
+                onClick={() => chooseStep(index)}
+                onDelete={editing && frames.length > 1 ? () => handleDeleteFrame(frame.id) : undefined}
+                deleteIcon={
+                  <Iconify icon="mingcute:close-line" aria-label={t('board_delete_step', { number: index + 1 })} />
                 }
               />
             ))}
 
             {!readOnly && (
-              <Tooltip title={t('label_add_frame')}>
+              <Tooltip title={t('board_next_step_hint')}>
                 <span>
-                  <IconButton
+                  <Button
                     size="small"
-                    aria-label={t('label_add_frame')}
+                    variant="soft"
+                    color="primary"
+                    disabled={!editing}
                     onClick={handleAddFrame}
-                    disabled={isPlaying}
+                    startIcon={<Iconify icon="mingcute:add-line" />}
                   >
-                    <Iconify icon="mdi:plus-box-outline" />
-                  </IconButton>
+                    {t('board_next_step')}
+                  </Button>
                 </span>
               </Tooltip>
             )}
 
             {!readOnly && frames.length > 1 && (
-              <Tooltip title={t('label_duplicate_frame')}>
-                <span>
-                  <IconButton
-                    size="small"
-                    aria-label={t('label_duplicate_frame')}
-                    onClick={() => handleDuplicateFrame(activeFrameId)}
-                    disabled={isPlaying}
-                  >
-                    <Iconify icon="mdi:content-duplicate" />
-                  </IconButton>
-                </span>
-              </Tooltip>
-            )}
-
-            {frames.length > 1 && (
               <>
-                <Box
-                  sx={{ height: 20, borderLeft: (theme) => `1px solid ${theme.palette.divider}`, mx: 0.5 }}
-                />
-
-                <Tooltip title={t(isPlaying ? 'label_stop_sequence' : 'label_play_sequence')}>
-                  <IconButton
-                    size="small"
-                    color="primary"
-                    aria-label={t(isPlaying ? 'label_stop_sequence' : 'label_play_sequence')}
-                    onClick={isPlaying ? stopPlayback : playSequence}
-                  >
-                    <Iconify icon={isPlaying ? 'solar:stop-bold' : 'solar:play-bold'} />
-                  </IconButton>
+                <Tooltip title={t('label_duplicate_frame')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label={t('label_duplicate_frame')}
+                      onClick={() => handleDuplicateFrame(activeFrameId)}
+                      disabled={!editing}
+                    >
+                      <Iconify icon="mdi:content-duplicate" />
+                    </IconButton>
+                  </span>
                 </Tooltip>
-
-                <ToggleButtonGroup exclusive size="small" value={speed} onChange={(_, next) => next && setSpeed(next)}>
-                  {SPEED_OPTIONS.map((option) => (
-                    <ToggleButton key={option} value={option} sx={{ px: 1, fontSize: 11, lineHeight: 1 }}>
-                      {`${option}x`}
-                    </ToggleButton>
-                  ))}
-                </ToggleButtonGroup>
+                <Tooltip title={t('board_trails')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      color={trails ? 'primary' : 'default'}
+                      aria-pressed={trails}
+                      aria-label={t('board_trails')}
+                      onClick={() => setTrails(!trails)}
+                      disabled={!editing}
+                    >
+                      <Iconify icon="mdi:map-marker-path" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                {!isLast && (
+                  <TextField
+                    select
+                    size="small"
+                    value={duration}
+                    disabled={!editing}
+                    onChange={handleDuration}
+                    label={t('board_step_time', { number: activeIndex + 2 })}
+                    InputLabelProps={{ shrink: true }}
+                    SelectProps={{ displayEmpty: true }}
+                    sx={{ minWidth: 170 }}
+                  >
+                    <MenuItem value="">{t('board_step_time_normal')}</MenuItem>
+                    {/* One stored with another time keeps it. */}
+                    {[...new Set([...DURATION_OPTIONS, ...(duration ? [duration] : [])])]
+                      .sort((a, b) => a - b)
+                      .map((seconds) => (
+                        <MenuItem key={seconds} value={seconds}>
+                          {t('board_seconds', { value: seconds })}
+                        </MenuItem>
+                      ))}
+                  </TextField>
+                )}
               </>
             )}
 
@@ -291,7 +268,20 @@ export const SequenceBoard = forwardRef(
             </Tooltip>
         </Stack>
 
-        <Box sx={{ display: isPlaying ? 'none' : 'block' }}>
+        {!readOnly && frames.length === 1 && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('board_animate_hint')}
+          </Typography>
+        )}
+
+        {frames.length > 1 && <PlayerControls player={player} starts={starts} />}
+        {!readOnly && moment !== null && !player.playing && (
+          <Button size="small" variant="soft" onClick={player.leave} sx={{ alignSelf: 'flex-start' }}>
+            {t('board_keep_editing')}
+          </Button>
+        )}
+
+        <Box sx={{ display: moment === null ? 'block' : 'none' }}>
           {/* Remounts the editor per frame — without this it kept its own
               undo/redo history across frame switches, so an Undo after
               switching frames silently overwrote the new frame with the
@@ -301,6 +291,7 @@ export const SequenceBoard = forwardRef(
             pitchControl={!readOnly && <PitchSettings pitch={pitch} onChange={handlePitchChange} />}
             ref={editorRef}
             value={{ pitchMode, pitch, ...activeFrame }}
+            previous={trails && !readOnly ? frames[activeIndex - 1] : undefined}
             readOnly={readOnly}
             fileName={fileName}
             onChange={handleEditorChange}
@@ -311,7 +302,16 @@ export const SequenceBoard = forwardRef(
           />
         </Box>
 
-        {isPlaying && playbackDiagram && <TacticalBoard value={playbackDiagram} readOnly fileName={fileName} expanded={expanded} />}
+        {moment !== null && (
+          <TacticalBoard
+            readOnly
+            expanded={expanded}
+            fileName={fileName}
+            settings={{ ...settings, view: WHOLE }}
+            onCollapse={() => setExpanded(false)}
+            value={{ pitchMode, pitch, ...frameAt(frames, moment, dims) }}
+          />
+        )}
       </Stack>
     );
   }

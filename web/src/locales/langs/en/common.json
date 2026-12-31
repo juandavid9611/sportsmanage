@@ -3382,5 +3382,20 @@
   "season_mesocycles_count_other": "{{count}} mesocycles",
   "season_mesocycle_position": "Mesocycle {{count}} of {{total}}",
   "season_see_summary": "See game model and objectives",
-  "season_hide_summary": "Hide game model and objectives"
+  "season_hide_summary": "Hide game model and objectives",
+  "board_next_step": "Next step",
+  "board_next_step_hint": "Creates the following step: each piece appears at the end of its arrow",
+  "board_animate_hint": "To animate the play: draw the pass, run or dribble arrows and tap \"Next step\". Each piece moves to the end of its arrow.",
+  "board_step": "Step {{number}}",
+  "board_delete_step": "Delete step {{number}}",
+  "board_step_time": "Time to step {{number}}",
+  "board_step_time_normal": "Normal",
+  "board_seconds": "{{value}} s",
+  "board_trails": "See where each piece comes from",
+  "board_play": "Play",
+  "board_pause": "Pause",
+  "board_loop": "Repeat non-stop",
+  "board_speed": "Speed",
+  "board_timeline": "Moment of the play",
+  "board_keep_editing": "Keep editing"
 }

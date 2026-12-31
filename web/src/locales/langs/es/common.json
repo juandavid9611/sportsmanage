@@ -3381,5 +3381,20 @@
   "season_mesocycles_count_other": "{{count}} mesociclos",
   "season_mesocycle_position": "Mesociclo {{count}} de {{total}}",
   "season_see_summary": "Ver modelo de juego y objetivos",
-  "season_hide_summary": "Ocultar modelo de juego y objetivos"
+  "season_hide_summary": "Ocultar modelo de juego y objetivos",
+  "board_next_step": "Siguiente paso",
+  "board_next_step_hint": "Crea el paso que sigue: cada pieza aparece al final de su flecha",
+  "board_animate_hint": "Para animar la jugada: dibuja las flechas de pase, carrera o conducción y toca \"Siguiente paso\". Cada pieza se mueve al final de su flecha.",
+  "board_step": "Paso {{number}}",
+  "board_delete_step": "Borrar paso {{number}}",
+  "board_step_time": "Tiempo hasta el paso {{number}}",
+  "board_step_time_normal": "Normal",
+  "board_seconds": "{{value}} s",
+  "board_trails": "Ver de dónde viene cada pieza",
+  "board_play": "Reproducir",
+  "board_pause": "Pausar",
+  "board_loop": "Repetir sin parar",
+  "board_speed": "Velocidad",
+  "board_timeline": "Momento de la jugada",
+  "board_keep_editing": "Seguir editando"
 }

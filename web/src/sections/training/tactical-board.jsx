@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 
+import { trailsOf } from './board/animation';
 import { pitchLayout } from './board/pitches';
 import { BoardToolbar } from './board/toolbar';
 import { boardToPng } from './board/export-image';
@@ -16,8 +17,8 @@ import { ViewMenu, ArrangeMenu, ZoomButtons } from './board/menus';
 import { undo, redo, record, EMPTY_HISTORY } from './board/history';
 import { WHOLE, panBy, zoomBy, viewBoxOf, pointFromEvent } from './board/view';
 import { ZoneShape, ArrowShape, TokenShape, DrawingShape } from './board/shapes';
-import { Handles, Marquee, ZoneDraft, ArrowDraft, DeleteBadge, PolygonDraft } from './board/overlays';
 import { clamp, handlesOf, stopShort, toViewBox, pathFromPoints, deleteBadgePoint } from './board/geometry';
+import { Trails, Handles, Marquee, ZoneDraft, ArrowDraft, DeleteBadge, PolygonDraft } from './board/overlays';
 import {
   LAYERS,
   snapTo,
@@ -78,6 +79,8 @@ export const TacticalBoard = forwardRef(
   (
     {
       value,
+      // The step before, to see where each piece comes from.
+      previous,
       onChange,
       onCollapse,
       onSettings,
@@ -629,7 +632,7 @@ export const TacticalBoard = forwardRef(
             <rect x={0} y={0} width={dims.width} height={dims.height} fill="transparent" />
 
             {visible.zones.map((zone) => (
-              <g key={zone.id} data-id={zone.id} style={listens(zone)}>
+              <g key={zone.id} data-id={zone.id} opacity={zone.fade} style={listens(zone)}>
                 <ZoneShape zone={zone} dims={dims} selected={isSelected(zone)} />
               </g>
             ))}
@@ -640,13 +643,13 @@ export const TacticalBoard = forwardRef(
             {polygonDraft && <PolygonDraft points={polygonDraft} preview={preview} dims={dims} />}
 
             {resolveLinks({ arrows: visible.arrows, tokens }).map((arrow) => (
-              <g key={arrow.id} data-id={arrow.id} style={listens(arrow)}>
+              <g key={arrow.id} data-id={arrow.id} opacity={arrow.fade} style={listens(arrow)}>
                 <ArrowShape arrow={arrow} dims={dims} selected={isSelected(arrow)} />
               </g>
             ))}
 
             {visible.drawings.map((drawing) => (
-              <g key={drawing.id} data-id={drawing.id} style={listens(drawing)}>
+              <g key={drawing.id} data-id={drawing.id} opacity={drawing.fade} style={listens(drawing)}>
                 <DrawingShape drawing={drawing} dims={dims} selected={isSelected(drawing)} />
               </g>
             ))}
@@ -667,12 +670,15 @@ export const TacticalBoard = forwardRef(
               <ArrowDraft start={gesture?.from || arrowStart} end={preview} dims={dims} />
             )}
 
+            {previous && <Trails trails={trailsOf(previous, visible.tokens, dims)} dims={dims} />}
+
             {visible.tokens.map((token) => {
               const center = toViewBox(token, dims);
               return (
                 <g
                   key={token.id}
                   data-id={token.id}
+                  opacity={token.fade}
                   style={{ cursor: readOnly ? 'default' : 'pointer', ...listens(token, !drawsLines(tool)) }}
                 >
                   <g

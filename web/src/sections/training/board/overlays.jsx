@@ -1,3 +1,4 @@
+import { TokenShape } from './shapes';
 import { toViewBox, handlesOf, tokenRotateAnchor } from './geometry';
 
 // ----------------------------------------------------------------------
@@ -133,4 +134,28 @@ export function DeleteBadge({ point: { x, y }, label }) {
       <line x1={x + 3.5} y1={y - 3.5} x2={x - 3.5} y2={y + 3.5} {...line} />
     </g>
   );
+}
+
+// Where each piece was in the step before, and the way it took.
+export function Trails({ trails, dims }) {
+  return trails.map(({ token, target, control }) => {
+    const [from, to] = [toViewBox(token, dims), toViewBox(target, dims)];
+    const middle = control && toViewBox(control, dims);
+    return (
+      <g key={token.id} data-editing opacity={0.4} pointerEvents="none">
+        <path
+          d={`M ${from.x} ${from.y} ${middle ? `Q ${middle.x} ${middle.y}` : 'L'} ${to.x} ${to.y}`}
+          fill="none"
+          stroke={dims.dark ? '#ffffff' : '#212121'}
+          strokeWidth={2}
+          strokeDasharray="2 4"
+        />
+        <g
+          transform={`translate(${from.x} ${from.y}) rotate(${token.rotation || 0}) scale(${token.scale || 1}) translate(${-from.x} ${-from.y})`}
+        >
+          <TokenShape token={token} dims={dims} />
+        </g>
+      </g>
+    );
+  });
 }
