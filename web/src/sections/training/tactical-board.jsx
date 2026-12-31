@@ -334,11 +334,12 @@ export const TacticalBoard = forwardRef(
     };
 
     const startPinch = () => {
-      // The first finger may have started something: it goes back.
-      if (movedRef.current && gesture?.origin) {
+      // The first finger may have moved something: it goes back.
+      if (movedRef.current && (gesture?.kind === 'move' || gesture?.kind === 'handle')) {
         onChange?.(gesture.origin);
         setHistory((prev) => ({ ...prev, past: prev.past.slice(0, -1) }));
       }
+      movedRef.current = false;
       setGesture({ kind: 'pinch' });
     };
 
