@@ -18,6 +18,8 @@ const BALL_REACH = 40;
 const PERSON_ARROWS = ['run', 'press', 'dribble'];
 const BALL_ARROWS = ['pass', 'air_pass', 'shot', 'dribble'];
 
+export const MOVING_ARROWS = [...new Set([...PERSON_ARROWS, ...BALL_ARROWS])];
+
 const isPerson = (token) => PLAYER_TYPES.includes(token.type);
 const arrowsOf = (token) => {
   if (isPerson(token)) return PERSON_ARROWS;

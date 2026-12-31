@@ -9,8 +9,10 @@ import { uuidv4 } from 'src/utils/uuidv4';
 import { trailsOf } from './board/animation';
 import { pitchLayout } from './board/pitches';
 import { BoardToolbar } from './board/toolbar';
+import { WIDE, Palette } from './board/palette';
 import { boardToPng } from './board/export-image';
 import { BoardSummary } from './board/board-summary';
+import { FormationPicker } from './board/formation-picker';
 import { MeasuredPitch, PitchBackground } from './board/pitch';
 import { PITCH, EMPTY_ARRAY, PLAYER_TYPES } from './board/config';
 import { ViewMenu, ArrangeMenu, ZoomButtons } from './board/menus';
@@ -66,6 +68,9 @@ export const DEFAULT_SETTINGS = { snap: false, hidden: EMPTY_ARRAY, view: WHOLE 
 // What was copied, to paste it in another step or another exercise.
 let clipboard = null;
 
+const PIECES = ['players', 'equipment', 'zones'];
+const LINES = ['arrows'];
+
 const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 const isTyping = (target) =>
@@ -110,6 +115,8 @@ export const TacticalBoard = forwardRef(
     const [arrowStart, setArrowStart] = useState(null);
     const [polygonDraft, setPolygonDraft] = useState(null);
     const [preview, setPreview] = useState(null);
+    // Without a keyboard there is no Shift: each tap adds to what was already chosen.
+    const [multiple, setMultiple] = useState(false);
     const [freehandColor, setFreehandColor] = useState('#212121');
 
     const { view, snap, hidden } = settings;
@@ -189,6 +196,15 @@ export const TacticalBoard = forwardRef(
         change(removeElements(layers, selection));
         setSelection(EMPTY_ARRAY);
       },
+      selectAll: () => {
+        setTool('select');
+        setSelection(
+          withGroups(
+            visible,
+            everything.map((item) => item.id)
+          )
+        );
+      },
       duplicate: () => {
         const copy = duplicateElements(layers, selection, uuidv4);
         if (!copy) return;
@@ -232,6 +248,7 @@ export const TacticalBoard = forwardRef(
     const handleToolChange = (_, next) => {
       if (!next) return;
       setTool(next);
+      setMultiple(false);
       cancelDrafts();
       setSelection(EMPTY_ARRAY);
     };
@@ -258,6 +275,7 @@ export const TacticalBoard = forwardRef(
       if (evt.key === 'Escape') {
         if (gesture || arrowStart || polygonDraft) cancelDrafts();
         else if (selection.length) setSelection(EMPTY_ARRAY);
+        else if (tool !== 'select') setTool('select');
         else if (expanded) onCollapse?.();
         return;
       }
@@ -266,7 +284,7 @@ export const TacticalBoard = forwardRef(
         const key = evt.key.toLowerCase();
         if (key === 'z') run(() => actions.travel(evt.shiftKey ? redo : undo));
         else if (key === 'y') run(() => actions.travel(redo));
-        else if (key === 'a') run(() => setSelection(withGroups(visible, everything.map((item) => item.id))));
+        else if (key === 'a') run(actions.selectAll);
         else if (key === 'v' && clipboard) run(actions.paste);
         else if (key === 'c' && selection.length) run(actions.copy);
         else if (key === 'd' && selection.length) run(actions.duplicate);
@@ -328,7 +346,8 @@ export const TacticalBoard = forwardRef(
         const finger = toViewBox(point, dims);
         const reach = unitsOf(22);
         const distance = ({ x, y }) => Math.hypot(x - finger.x, y - finger.y);
-        const closest = single && tool === 'select' && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
+        const closest =
+          single && tool === 'select' && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
         const token = nearestToken(visible.tokens, point, dims, reach);
         const tokenDistance = token ? distance(toViewBox(token, dims)) : reach;
         if (closest && distance(closest) < tokenDistance) return { handle: closest.handle };
@@ -381,6 +400,7 @@ export const TacticalBoard = forwardRef(
         return;
       }
 
+      const adding = evt.shiftKey || multiple;
       const { handle, id } = targetOf(evt, point);
       if (handle === 'delete') {
         actions.remove();
@@ -388,16 +408,13 @@ export const TacticalBoard = forwardRef(
         setGesture({ ...base, kind: 'handle', handle, id: single.id });
       } else if (id) {
         const ids = withGroups(visible, [id]);
-        let next = selection.includes(id) ? selection : ids;
-        if (evt.shiftKey) {
-          next = selection.includes(id)
-            ? selection.filter((item) => !ids.includes(item))
-            : [...new Set([...selection, ...ids])];
-        }
+        const chosen = selection.includes(id);
+        const next = adding && !chosen ? [...new Set([...selection, ...ids])] : (chosen && selection) || ids;
         setSelection(next);
-        if (next.includes(id)) setGesture({ ...base, kind: 'move', ids: next });
+        // One already chosen can still be the start of a drag of them all: it is only taken out if it does not move.
+        setGesture({ ...base, kind: 'move', ids: next, out: adding && chosen ? ids : EMPTY_ARRAY });
       } else {
-        setGesture({ ...base, kind: tool === 'select' ? 'marquee' : 'tap', keep: evt.shiftKey ? selection : EMPTY_ARRAY });
+        setGesture({ ...base, kind: tool === 'select' ? 'marquee' : 'tap', keep: adding ? selection : EMPTY_ARRAY });
       }
     };
 
@@ -470,7 +487,18 @@ export const TacticalBoard = forwardRef(
         setArrowStart(null);
       } else if (moved || arrowStart) {
         const same = type === 'link' ? from.tokenId === to.tokenId : from.x === to.x && from.y === to.y;
-        if (!same) change({ arrows: [...layers.arrows, createArrow(type, from, to.tokenId && type !== 'link' && type !== 'measure' ? stopShort(from, to, dims) : to, uuidv4())] });
+        if (!same)
+          change({
+            arrows: [
+              ...layers.arrows,
+              createArrow(
+                type,
+                from,
+                to.tokenId && type !== 'link' && type !== 'measure' ? stopShort(from, to, dims) : to,
+                uuidv4()
+              ),
+            ],
+          });
         setArrowStart(null);
       } else {
         setArrowStart(from);
@@ -510,12 +538,15 @@ export const TacticalBoard = forwardRef(
       setGesture(null);
       if (evt.type === 'pointercancel') return;
       const point = pointAt(evt);
-      const { kind, start, at, keep } = gesture;
-      if (kind === 'marquee') {
-        const inside = moved ? withGroups(visible, elementsInside(visible, start, at)) : EMPTY_ARRAY;
+      // Where it was released, and not the last move drawn: a quick drag may end before that one is on screen.
+      const { kind, start, keep } = gesture;
+      if (kind === 'move' && !moved && gesture.out.length) {
+        setSelection(selection.filter((item) => !gesture.out.includes(item)));
+      } else if (kind === 'marquee') {
+        const inside = moved ? withGroups(visible, elementsInside(visible, start, point)) : EMPTY_ARRAY;
         setSelection([...new Set([...keep, ...inside])]);
       } else if (kind === 'zone' && moved) {
-        change({ zones: [...zones, createZone(gesture.subtype, start, at, uuidv4())] });
+        change({ zones: [...zones, createZone(gesture.subtype, start, snapped(point), uuidv4())] });
       } else if (kind === 'freehand' && gesture.points.length > 1) {
         change({ drawings: [...layers.drawings, { id: uuidv4(), points: gesture.points, color: freehandColor }] });
       } else if (kind === 'arrow') finishArrow(point, moved);
@@ -537,170 +568,201 @@ export const TacticalBoard = forwardRef(
 
     // While something is being dragged the toolbar stays as it was: drawing it again on each move is what costs most.
     if (!readOnly && !movedRef.current) {
-      toolbarRef.current = (
-        <BoardToolbar
-          tool={tool}
-          onToolChange={handleToolChange}
-          pitchControl={pitchControl}
-          menus={
-            <>
-              <ArrangeMenu
-                actions={actions}
-                count={selection.length}
-                grouped={everything.some((item) => isSelected(item) && item.groupId)}
-                locked={countLocked(layers)}
-              />
-              <ViewMenu settings={settings} onChange={(patch) => onSettings?.((prev) => ({ ...prev, ...patch }))} />
-              <ZoomButtons
-                zoom={view.zoom}
-                onZoom={(factor) => setView((prev) => zoomBy(prev, factor))}
-                onWhole={() => setView(() => WHOLE)}
-              />
-            </>
-          }
-          formationFormat={pitch?.format}
-          canUndo={!!history.past.length}
-          onUndo={() => actions.travel(undo)}
-          canRedo={!!history.future.length}
-          onRedo={() => actions.travel(redo)}
-          hasSelection={!!selection.length}
-          selectedCount={selection.length > 1 ? selection.length : 0}
-          onDelete={actions.remove}
-          onClear={clearBoard}
-          onExportImage={handleExportImage}
-          onFormation={handleFormation}
-          selectedToken={selected('tokens')}
-          onTokenChange={(patch) => change(updateToken(layers, single.id, patch))}
-          selectedArrow={selected('arrows')}
-          onArrowChange={(patch) => change(updateArrow(layers, single.id, patch))}
-          onStraighten={() => change(straighten(layers, single.id))}
-          selectedZone={selected('zones')}
-          onZoneChange={(patch) => change(updateZone(layers, single.id, patch))}
-          freehandColor={freehandColor}
-          onFreehandColorChange={setFreehandColor}
-        />
-      );
+      toolbarRef.current = {
+        pieces: (
+          <Palette
+            tool={tool}
+            onChoose={handleToolChange}
+            categories={PIECES}
+            extra={{ players: <FormationPicker format={pitch?.format} onChoose={handleFormation} /> }}
+          />
+        ),
+        lines: <Palette tool={tool} onChoose={handleToolChange} categories={LINES} />,
+        bar: (
+          <BoardToolbar
+            tool={tool}
+            onToolChange={handleToolChange}
+            pitchControl={pitchControl}
+            menus={
+              <>
+                <ArrangeMenu
+                  actions={actions}
+                  count={selection.length}
+                  grouped={everything.some((item) => isSelected(item) && item.groupId)}
+                  locked={countLocked(layers)}
+                />
+                <ViewMenu settings={settings} onChange={(patch) => onSettings?.((prev) => ({ ...prev, ...patch }))} />
+                <ZoomButtons
+                  zoom={view.zoom}
+                  onZoom={(factor) => setView((prev) => zoomBy(prev, factor))}
+                  onWhole={() => setView(() => WHOLE)}
+                />
+              </>
+            }
+            multiple={multiple}
+            onMultiple={setMultiple}
+            onSelectAll={actions.selectAll}
+            onDuplicate={actions.duplicate}
+            canUndo={!!history.past.length}
+            onUndo={() => actions.travel(undo)}
+            canRedo={!!history.future.length}
+            onRedo={() => actions.travel(redo)}
+            selectedCount={selection.length}
+            onDelete={actions.remove}
+            onClear={clearBoard}
+            onExportImage={handleExportImage}
+            selectedToken={selected('tokens')}
+            onTokenChange={(patch) => change(updateToken(layers, single.id, patch))}
+            selectedArrow={selected('arrows')}
+            onArrowChange={(patch) => change(updateArrow(layers, single.id, patch))}
+            onStraighten={() => change(straighten(layers, single.id))}
+            selectedZone={selected('zones')}
+            onZoneChange={(patch) => change(updateZone(layers, single.id, patch))}
+            freehandColor={freehandColor}
+            onFreehandColorChange={setFreehandColor}
+          />
+        ),
+      };
     }
 
     return (
       <Stack
         spacing={1.5}
+        sx={{ containerType: 'inline-size' }}
         onPointerDownCapture={() => {
           activeRef.current = true;
         }}
       >
-        {!readOnly && toolbarRef.current}
+        {!readOnly && toolbarRef.current.bar}
 
         <Box
           sx={{
-            width: 1,
-            // In full screen it grows as much as the height left by the toolbar allows.
-            maxWidth: expanded
-              ? `calc((100dvh - ${readOnly ? 190 : 310}px) * ${dims.width / dims.height})`
-              : dims.width,
-            aspectRatio: `${dims.width} / ${dims.height}`,
-            borderRadius: 1,
-            overflow: 'hidden',
-            ...(expanded && { minHeight: 0, alignSelf: 'center' }),
+            gap: 1.5,
+            display: 'flex',
+            flexDirection: 'column',
+            [WIDE]: { gap: 2, flexDirection: 'row', justifyContent: 'center' },
           }}
         >
-          <svg
-            ref={svgRef}
-            viewBox={viewBoxOf(view, dims)}
-            width={dims.width}
-            height={dims.height}
-            style={{
-              width: '100%',
-              height: '100%',
-              display: 'block',
-              cursor,
-              userSelect: 'none',
-              touchAction: readOnly && !expanded ? 'auto' : 'none',
+          {!readOnly && toolbarRef.current.pieces}
+          <Box
+            sx={{
+              width: 1,
+              // In full screen it grows as much as the height left by the toolbar allows.
+              maxWidth: expanded
+                ? `calc((100dvh - ${readOnly ? 190 : 310}px) * ${dims.width / dims.height})`
+                : dims.width,
+              aspectRatio: `${dims.width} / ${dims.height}`,
+              borderRadius: 1,
+              overflow: 'hidden',
+              ...(expanded && { minHeight: 0, alignSelf: 'center' }),
+              [WIDE]: { order: 1, minWidth: 0, alignSelf: 'flex-start' },
             }}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
           >
-            <defs>
-              <pattern id="zone-hatch" width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1={0} y1={0} x2={0} y2={6} stroke="currentColor" strokeWidth={2} />
-              </pattern>
-            </defs>
-
-            {pitch ? <MeasuredPitch pitch={pitch} /> : <PitchBackground mode={pitchMode} />}
-            <rect x={0} y={0} width={dims.width} height={dims.height} fill="transparent" />
-
-            {visible.zones.map((zone) => (
-              <g key={zone.id} data-id={zone.id} opacity={zone.fade} style={listens(zone)}>
-                <ZoneShape zone={zone} dims={dims} selected={isSelected(zone)} />
-              </g>
-            ))}
-
-            {gesture?.kind === 'zone' && (
-              <ZoneDraft subtype={gesture.subtype} start={gesture.start} end={gesture.at} dims={dims} />
-            )}
-            {polygonDraft && <PolygonDraft points={polygonDraft} preview={preview} dims={dims} />}
-
-            {resolveLinks({ arrows: visible.arrows, tokens }).map((arrow) => (
-              <g key={arrow.id} data-id={arrow.id} opacity={arrow.fade} style={listens(arrow)}>
-                <ArrowShape arrow={arrow} dims={dims} selected={isSelected(arrow)} />
-              </g>
-            ))}
-
-            {visible.drawings.map((drawing) => (
-              <g key={drawing.id} data-id={drawing.id} opacity={drawing.fade} style={listens(drawing)}>
-                <DrawingShape drawing={drawing} dims={dims} selected={isSelected(drawing)} />
-              </g>
-            ))}
-
-            {gesture?.kind === 'freehand' && gesture.points.length > 1 && (
-              <path
-                d={pathFromPoints(gesture.points, dims)}
-                fill="none"
-                stroke={freehandColor}
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.7}
-              />
-            )}
-
-            {(gesture?.from || arrowStart) && preview && (
-              <ArrowDraft start={gesture?.from || arrowStart} end={preview} dims={dims} />
-            )}
-
-            {previous && <Trails trails={trailsOf(previous, visible.tokens, dims)} dims={dims} />}
-
-            {visible.tokens.map((token) => {
-              const center = toViewBox(token, dims);
-              return (
-                <g
-                  key={token.id}
-                  data-id={token.id}
-                  opacity={token.fade}
-                  style={{ cursor: readOnly ? 'default' : 'pointer', ...listens(token, !drawsLines(tool)) }}
+            <svg
+              ref={svgRef}
+              viewBox={viewBoxOf(view, dims)}
+              width={dims.width}
+              height={dims.height}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                cursor,
+                userSelect: 'none',
+                touchAction: readOnly && !expanded ? 'auto' : 'none',
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+            >
+              <defs>
+                <pattern
+                  id="zone-hatch"
+                  width={6}
+                  height={6}
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(45)"
                 >
-                  <g
-                    transform={`translate(${center.x} ${center.y}) rotate(${token.rotation || 0}) scale(${token.scale || 1}) translate(${-center.x} ${-center.y})`}
-                  >
-                    <TokenShape token={token} dims={dims} selected={isSelected(token)} />
-                  </g>
-                </g>
-              );
-            })}
+                  <line x1={0} y1={0} x2={0} y2={6} stroke="currentColor" strokeWidth={2} />
+                </pattern>
+              </defs>
 
-            {gesture?.kind === 'marquee' && <Marquee start={gesture.start} end={gesture.at} dims={dims} />}
-            {editing && single && (
-              <>
-                <Handles item={single} dims={dims} />
-                <DeleteBadge
-                  point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
-                  label={t('label_delete_selected')}
+              {pitch ? <MeasuredPitch pitch={pitch} /> : <PitchBackground mode={pitchMode} />}
+              <rect x={0} y={0} width={dims.width} height={dims.height} fill="transparent" />
+
+              {visible.zones.map((zone) => (
+                <g key={zone.id} data-id={zone.id} opacity={zone.fade} style={listens(zone)}>
+                  <ZoneShape zone={zone} dims={dims} selected={isSelected(zone)} />
+                </g>
+              ))}
+
+              {gesture?.kind === 'zone' && (
+                <ZoneDraft subtype={gesture.subtype} start={gesture.start} end={gesture.at} dims={dims} />
+              )}
+              {polygonDraft && <PolygonDraft points={polygonDraft} preview={preview} dims={dims} />}
+
+              {resolveLinks({ arrows: visible.arrows, tokens }).map((arrow) => (
+                <g key={arrow.id} data-id={arrow.id} opacity={arrow.fade} style={listens(arrow)}>
+                  <ArrowShape arrow={arrow} dims={dims} selected={isSelected(arrow)} />
+                </g>
+              ))}
+
+              {visible.drawings.map((drawing) => (
+                <g key={drawing.id} data-id={drawing.id} opacity={drawing.fade} style={listens(drawing)}>
+                  <DrawingShape drawing={drawing} dims={dims} selected={isSelected(drawing)} />
+                </g>
+              ))}
+
+              {gesture?.kind === 'freehand' && gesture.points.length > 1 && (
+                <path
+                  d={pathFromPoints(gesture.points, dims)}
+                  fill="none"
+                  stroke={freehandColor}
+                  strokeWidth={2.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={0.7}
                 />
-              </>
-            )}
-          </svg>
+              )}
+
+              {(gesture?.from || arrowStart) && preview && (
+                <ArrowDraft start={gesture?.from || arrowStart} end={preview} dims={dims} />
+              )}
+
+              {previous && <Trails trails={trailsOf(previous, visible.tokens, dims)} dims={dims} />}
+
+              {visible.tokens.map((token) => {
+                const center = toViewBox(token, dims);
+                return (
+                  <g
+                    key={token.id}
+                    data-id={token.id}
+                    opacity={token.fade}
+                    style={{ cursor: readOnly ? 'default' : 'pointer', ...listens(token, !drawsLines(tool)) }}
+                  >
+                    <g
+                      transform={`translate(${center.x} ${center.y}) rotate(${token.rotation || 0}) scale(${token.scale || 1}) translate(${-center.x} ${-center.y})`}
+                    >
+                      <TokenShape token={token} dims={dims} selected={isSelected(token)} />
+                    </g>
+                  </g>
+                );
+              })}
+
+              {gesture?.kind === 'marquee' && <Marquee start={gesture.start} end={gesture.at} dims={dims} />}
+              {editing && single && (
+                <>
+                  <Handles item={single} dims={dims} />
+                  <DeleteBadge
+                    point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
+                    label={t('label_delete_selected')}
+                  />
+                </>
+              )}
+            </svg>
+          </Box>
+          {!readOnly && toolbarRef.current.lines}
         </Box>
 
         {layout && summary && <BoardSummary layout={layout} tokens={tokens} zone={selected('zones')} />}

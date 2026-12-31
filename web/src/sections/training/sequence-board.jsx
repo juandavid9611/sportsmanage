@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 
+import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
 import { WHOLE } from './board/view';
@@ -24,7 +25,7 @@ import { pitchLayout, turnDrawing } from './board/pitches';
 import { usePlayback, PlayerControls } from './board/player';
 import { TacticalBoard, DEFAULT_SETTINGS } from './tactical-board';
 import { readDiagram, writeDiagram, isNewerDiagram } from './diagram-schema';
-import { stepAt, frameAt, stepAfter, timelineOf, DURATION_OPTIONS } from './board/animation';
+import { stepAt, frameAt, stepAfter, timelineOf, MOVING_ARROWS, DURATION_OPTIONS } from './board/animation';
 
 // ----------------------------------------------------------------------
 // A "sequence" is several tactical-board snapshots (frames) played back in
@@ -93,6 +94,7 @@ export const SequenceBoard = forwardRef(
 
     const handleAddFrame = () => {
       const next = stepAfter({ ...activeFrame, ...layersOf(activeFrame) }, dims, uuidv4());
+      if (next.arrows.some((arrow) => MOVING_ARROWS.includes(arrow.type))) toast.info(t('board_arrows_unused'));
       const nextFrames = [...frames.slice(0, activeIndex + 1), next, ...frames.slice(activeIndex + 1)];
       onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId: next.id, extra }));
     };
