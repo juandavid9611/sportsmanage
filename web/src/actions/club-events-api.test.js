@@ -289,7 +289,17 @@ test('the gallery of a match: presign with type and size, append keys, remove on
     calls[2].url,
     '/events/e1/media?workspace_id=ws1&key=dev%2Faccounts%2Fa%2Fevents%2Fe1%2Fmedia%2Ft-gol.mov'
   );
-  assert.equal(counters.revalidate, 2);
+  // the answered gallery goes into the cached lists at once (no re-read that could bring the old one back)
+  assert.equal(counters.revalidate, 0);
+  assert.equal(counters.patchLists.length, 2);
+  const cached = [
+    { id: 'e1', media: [{ key: 'k1' }] },
+    { id: 'e2', media: [{ key: 'k2' }] },
+  ];
+  assert.deepEqual(counters.patchLists[1](cached), [
+    { id: 'e1', media: [] },
+    { id: 'e2', media: [{ key: 'k2' }] },
+  ]);
 });
 
 test('the create screen makes a normal event without a notice; Torneos del Club stays competition-only', async () => {

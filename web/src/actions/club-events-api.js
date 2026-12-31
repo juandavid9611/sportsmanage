@@ -139,17 +139,24 @@ export function createClubEventsApi({
     return res.data.uploads;
   }
 
+  // The gallery the API answers goes straight into the cached lists: a list read right after the write can still
+  // come from the index before it (seconds), and would show the old gallery. Only these two calls change `media`.
+  const showMedia = (id, media) =>
+    patchLists((events) =>
+      Array.isArray(events) ? events.map((e) => (e.id === id ? { ...e, media } : e)) : events
+    );
+
   // Appends the uploaded keys to the match's gallery; answers the gallery [{ key, url, kind }].
   async function addClubEventMedia(id, keys, workspaceId) {
     const res = await http.post(itemUrl(`/${id}/media`, workspaceId), { keys });
-    revalidate();
+    showMedia(id, res.data.media);
     return res.data.media;
   }
 
   // Removes one file from the match's gallery (and from storage); answers the gallery.
   async function removeClubEventMedia(id, key, workspaceId) {
     const res = await http.delete(itemUrl(`/${id}/media`, workspaceId, { key }));
-    revalidate();
+    showMedia(id, res.data.media);
     return res.data.media;
   }
 
