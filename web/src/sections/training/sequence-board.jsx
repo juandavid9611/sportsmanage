@@ -188,6 +188,7 @@ export const SequenceBoard = forwardRef(
     return (
       <Stack
         spacing={1.5}
+        data-board-expanded={expanded || undefined}
         sx={
           expanded
             ? {
