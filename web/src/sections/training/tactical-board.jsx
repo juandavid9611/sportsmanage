@@ -596,7 +596,7 @@ export const TacticalBoard = forwardRef(
             width: 1,
             // In full screen it grows as much as the height left by the toolbar allows.
             maxWidth: expanded
-              ? `calc((100dvh - ${readOnly ? 130 : 250}px) * ${dims.width / dims.height})`
+              ? `calc((100dvh - ${readOnly ? 190 : 310}px) * ${dims.width / dims.height})`
               : dims.width,
             aspectRatio: `${dims.width} / ${dims.height}`,
             borderRadius: 1,
