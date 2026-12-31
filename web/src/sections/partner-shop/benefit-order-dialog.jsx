@@ -61,7 +61,8 @@ export function BenefitOrderDialog({ item, onClose, onOrdered }) {
       const order = await createBenefitOrder({
         partnerId,
         workspaceId: selectedWorkspace?.id,
-        lines: [{ productId: product.id, quantity }],
+        // Con el precio que la persona está viendo: si cambió, el API responde 409 y el diálogo se pone al día.
+        lines: [{ productId: product.id, quantity, unitPrice: final }],
         notes: notes.trim() || undefined,
         contactConsent: true,
       });

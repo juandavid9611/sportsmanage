@@ -36,13 +36,21 @@ export function uploadErrorKey(error, { online = true } = {}) {
   return 'label_upload_error_server';
 }
 
+// Los textos base hablan del comprobante de pago. Para fotos (productos), estos los reemplazan.
+export const PHOTO_ERROR_KEYS = {
+  label_upload_error_heic: 'label_photo_upload_error_heic',
+  label_upload_error_offline: 'label_photo_upload_error_offline',
+  label_upload_error_network: 'label_photo_upload_error_network',
+  label_upload_error_expired: 'label_photo_upload_error_expired',
+};
+
 // Mensaje listo para mostrar: el motivo (traducido) y, si se sabe, CUÁLES archivos
 // fallaron. `t` se inyecta para poder probarlo sin i18n. null si el error no es de
 // la subida (p. ej. un 409 del backend, que ya trae su propio mensaje).
-export function describeUploadFailure(error, { online = true, t }) {
+export function describeUploadFailure(error, { online = true, t, keys = {} }) {
   const key = uploadErrorKey(error, { online });
   if (!key) return null;
-  const reason = t(key);
+  const reason = t(keys[key] || key);
   if (!error.fileNames?.length) return reason;
   return `${t('label_upload_failed_files', { names: error.fileNames.join(', ') })} ${reason}`;
 }

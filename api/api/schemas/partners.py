@@ -178,6 +178,7 @@ class PlayerPriceIn(CamelModel):
 class OrderLineIn(CamelModel):
     product_id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     quantity: int = Field(ge=1, le=50)
+    unit_price: Optional[Money] = None  # the price the buyer saw: a change since then is refused (409)
 
 
 class PartnerOrderIn(CamelModel):

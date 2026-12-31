@@ -398,6 +398,19 @@ def test_a_raise_of_the_club_price_needs_a_new_approval_and_a_cut_does_not(shop)
     assert out.player_price is None  # the player would pay more than the regular price
 
 
+def test_an_order_is_refused_when_the_price_changed_after_the_buyer_saw_it(shop):
+    product = _product(shop, stock=3)  # player price 170000
+    line = {"product_id": product.id, "quantity": 1, "unit_price": 170000}
+    order = {"partner_id": shop["fl"]["id"], "workspace_id": WS[CLUB], "contact_consent": True, "lines": [line]}
+    _approve(shop, product, price=180000)
+    with pytest.raises(PartnerError) as exc:
+        shop["svc"].create_order("player1", CLUB, order)
+    assert exc.value.kind == "conflict" and "precio" in str(exc.value)
+    assert _available(product.id) == 3
+    line["unit_price"] = 180000
+    assert shop["svc"].create_order("player1", CLUB, order)["total"] == 180000
+
+
 def test_the_order_keeps_its_prices_and_the_margin_counts_when_delivered(shop):
     product = _whey(shop)
     _approve(shop, product, 180000, partner="vass")

@@ -16,7 +16,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import InputAdornment from '@mui/material/InputAdornment';
 
-import { describeUploadFailure } from 'src/utils/upload-errors';
+import { PHOTO_ERROR_KEYS, describeUploadFailure } from 'src/utils/upload-errors';
 import {
   needsApproval,
   productPayload,
@@ -60,7 +60,7 @@ const ProductSchema = zod
 const PESOS = { startAdornment: <InputAdornment position="start">$</InputAdornment> };
 
 // `product` es la fila viva de la lista: tras un 409 de stock se refresca y `stockBase` queda al día, sin perder lo
-// que la persona ya escribió (keepDirtyValues). `onSaved(product)`: el producto ya existe aunque fallen las fotos.
+// que la persona ya escribió (keepDirtyValues; por eso las fotos se marcan con shouldDirty). `onSaved(product)`: el producto ya existe aunque fallen las fotos.
 export function PartnerProductDialog({ open, onClose, product, onSaved }) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -101,7 +101,8 @@ export function PartnerProductDialog({ open, onClose, product, onSaved }) {
       if (error?.imageUploadFailed) {
         onSaved?.(error.product); // pasa a editar lo guardado: reintentar sube las fotos, no crea otro producto
         const reason =
-          describeUploadFailure(error, { online: navigator.onLine, t }) || error.message;
+          describeUploadFailure(error, { online: navigator.onLine, t, keys: PHOTO_ERROR_KEYS }) ||
+          error.message;
         toast.error(
           `El producto se guardó, pero las fotos no subieron. ${reason} Pulsa Guardar para reintentar.`
         );
@@ -128,10 +129,11 @@ export function PartnerProductDialog({ open, onClose, product, onSaved }) {
                 onRemove={(file) =>
                   setValue(
                     'images',
-                    images.filter((f) => f !== file)
+                    images.filter((f) => f !== file),
+                    { shouldDirty: true }
                   )
                 }
-                onRemoveAll={() => setValue('images', [])}
+                onRemoveAll={() => setValue('images', [], { shouldDirty: true })}
                 accept={{ 'image/jpeg': [], 'image/png': [], 'image/webp': [] }}
               />
             </Stack>

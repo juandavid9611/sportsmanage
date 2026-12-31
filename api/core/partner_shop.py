@@ -120,11 +120,14 @@ def build_lines(lines: list[dict], products: dict[str, dict], approvals: dict[st
     if not lines:
         raise ShopRuleError("invalid", "El pedido no tiene productos")
     quantities: Counter = Counter()
+    seen_prices: dict[str, set] = {}  # unit prices the buyer saw, when the client sends them
     for line in lines:
         qty = int(line.get("quantity") or 0)
         if qty < 1 or qty > MAX_QTY:
             raise ShopRuleError("invalid", f"La cantidad debe estar entre 1 y {MAX_QTY}")
         quantities[line["product_id"]] += qty
+        if line.get("unit_price") is not None:
+            seen_prices.setdefault(line["product_id"], set()).add(money(line["unit_price"]))
     if len(quantities) > MAX_LINES:
         raise ShopRuleError("invalid", f"Máximo {MAX_LINES} productos distintos por pedido")
     items = []
@@ -135,6 +138,9 @@ def build_lines(lines: list[dict], products: dict[str, dict], approvals: dict[st
         unit = player_price(product, approvals.get(product_id))
         if unit is None:
             raise ShopRuleError("conflict", "Uno de los productos ya no está disponible")
+        if seen_prices.get(product_id, set()) - {unit}:
+            raise ShopRuleError("conflict", f"El precio de {product['name']} cambió mientras pedías; "
+                                            "revisa el total y envía el pedido de nuevo")
         if qty > MAX_QTY:
             raise ShopRuleError("invalid", f"La cantidad debe estar entre 1 y {MAX_QTY}")
         if not is_unlimited(product) and int(product.get("available") or 0) < qty:
