@@ -36,3 +36,12 @@ class SessionIn(CamelModel):
 class ReviewIn(CamelModel):
     approved: bool
     comment: str = Field(default="", max_length=2000)
+
+
+class AuthorIn(CamelModel):
+    user_id: str = Field(min_length=1, max_length=100)
+
+
+class TrainingSettingsIn(CamelModel):
+    visible_to_players: bool | None = None
+    self_review_enabled: bool | None = None

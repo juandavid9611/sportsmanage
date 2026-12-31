@@ -17,11 +17,12 @@ function revalidateSessions() {
 
 // ----------------------------------------------------------------------
 
+// The list comes without instructions nor diagrams; the detail hook brings them.
 export function useGetTrainingSessions(selectedWorkspace) {
   const workspaceId = selectedWorkspace?.id;
 
   const { data, isLoading, error } = useSWR(
-    workspaceId ? withWorkspace(TRAINING_ENDPOINT, workspaceId) : null,
+    workspaceId ? `${withWorkspace(TRAINING_ENDPOINT, workspaceId)}&view=summary` : null,
     fetcher
   );
 
@@ -64,6 +65,47 @@ export function useGetTrainingSession(selectedWorkspace, id) {
     }),
     [data, error, isLoading, workspaceId]
   );
+}
+
+// ----------------------------------------------------------------------
+
+// Club-wide settings of the module. `enabled`: only the staff may read them (players get a 403).
+export function useGetTrainingSettings(selectedWorkspace, enabled) {
+  const workspaceId = selectedWorkspace?.id;
+
+  const { data, isLoading, error } = useSWR(
+    workspaceId && enabled ? withWorkspace(`${TRAINING_ENDPOINT}/settings`, workspaceId) : null,
+    fetcher
+  );
+
+  return useMemo(
+    () => ({
+      settings: {
+        visibleToPlayers: data?.visibleToPlayers !== false,
+        selfReviewEnabled: data?.selfReviewEnabled === true,
+      },
+      settingsLoading: isLoading,
+      settingsError: error,
+    }),
+    [data, error, isLoading]
+  );
+}
+
+// ----------------------------------------------------------------------
+
+export async function updateTrainingSettings(settings, workspaceId) {
+  const res = await axios.put(withWorkspace(`${TRAINING_ENDPOINT}/settings`, workspaceId), settings);
+  await revalidateSessions();
+  return res.data;
+}
+
+// ----------------------------------------------------------------------
+
+// Admin only: hands a draft or rejected session over to another coach or admin of the category.
+export async function reassignTrainingSession(id, userId, workspaceId) {
+  const res = await axios.put(withWorkspace(`${TRAINING_ENDPOINT}/${id}/author`, workspaceId), { userId });
+  await revalidateSessions();
+  return res.data;
 }
 
 // ----------------------------------------------------------------------

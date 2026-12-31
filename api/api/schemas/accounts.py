@@ -12,6 +12,10 @@ class AccountSettings(BaseModel):
     account_type: Literal["club", "tournament"] | None = "club"
     # Opt-in for the unauthenticated GET /public/clubs/{id}/overview (3D club world). Off unless true.
     public_world_enabled: bool | None = None
+    # Training planning (club accounts). Players read approved sessions unless this is false; a reviewer may review a
+    # session they authored only if this is true (recorded on the session as `self_reviewed`).
+    training_visible_to_players: bool | None = None
+    training_self_review_enabled: bool | None = None
 
 
 class AccountSubscription(BaseModel):

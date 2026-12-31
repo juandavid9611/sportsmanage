@@ -11,12 +11,41 @@ DRAFT, SENT, APPROVED, REJECTED = "draft", "sent", "approved", "rejected"
 EDITABLE_STATUSES = (DRAFT, REJECTED)
 SENDABLE_STATUSES = (DRAFT, REJECTED)
 
+# Workspace roles that work on sessions. Anyone else (players) reads approved sessions only, unless the club hides them.
+STAFF_ROLES = frozenset({"admin", "coach", "team_owner"})
+# Internal to the staff: always present on the wire (existing fields are never removed) but empty for players.
+REVIEW_FIELDS = ("reviewComment", "reviewedBy", "reviewedAt")
+
+# Wire name -> key in the account `settings` map, and its value while the club has not chosen.
+SETTINGS = {
+    "visibleToPlayers": "training_visible_to_players",
+    "selfReviewEnabled": "training_self_review_enabled",
+}
+SETTINGS_DEFAULTS = {"visibleToPlayers": True, "selfReviewEnabled": False}
+
 # DynamoDB items are capped at 400KB; keep headroom for the other attributes.
 MAX_EXERCISES_BYTES = 300_000
 
 
 class InvalidTransition(Exception):
     """The requested action is not allowed from the session's current status."""
+
+
+class NotAllowed(Exception):
+    """The caller may use the feature, but not on this session."""
+
+
+def training_settings(account: dict[str, Any] | None) -> dict[str, bool]:
+    stored = (account or {}).get("settings") or {}
+    chosen = {name: stored.get(key) for name, key in SETTINGS.items()}
+    return {name: value if isinstance(value, bool) else SETTINGS_DEFAULTS[name] for name, value in chosen.items()}
+
+
+def ensure_author(item: dict[str, Any], user_id: str) -> None:
+    """Only the author changes a session. A session stored without an author stays open to the staff."""
+    author = item.get("created_by")
+    if author and author != user_id:
+        raise NotAllowed("Only the author can change this session")
 
 
 def ensure_editable(status: str) -> None:
@@ -59,10 +88,26 @@ class TrainingSessionService:
     def __init__(self, repo: TrainingSessionRepo):
         self.repo = repo
 
-    def list_sessions(self, workspace_id: str, account_id: str) -> list[dict[str, Any]]:
+    def list_sessions(self, workspace_id: str, account_id: str, *, summary: bool = False) -> list[dict[str, Any]]:
+        """Every session of the workspace. `summary` leaves out the heavy part of each exercise."""
         items = self.repo.list_by_workspace(workspace_id, account_id)
         items.sort(key=lambda i: i.get("created_at", ""), reverse=True)
-        return [self._map(i) for i in items]
+        return [self._map(i, summary=summary) for i in items]
+
+    def list_for_player(
+        self, workspace_id: str, account_id: str, *, visible: bool, summary: bool = False
+    ) -> list[dict[str, Any]]:
+        if not visible:
+            return []
+        sessions = self.list_sessions(workspace_id, account_id, summary=summary)
+        return [self._player_view(s) for s in sessions if s["status"] == APPROVED]
+
+    def get_for_player(
+        self, session_id: str, workspace_id: str, account_id: str, *, visible: bool
+    ) -> dict[str, Any] | None:
+        """None (404) for anything a player may not read, so its existence is not revealed either."""
+        session = self.get_session(session_id, workspace_id, account_id) if visible else None
+        return self._player_view(session) if session and session["status"] == APPROVED else None
 
     def get_session(self, session_id: str, workspace_id: str, account_id: str) -> dict[str, Any] | None:
         item = self._get_raw(session_id, workspace_id, account_id)
@@ -92,11 +137,12 @@ class TrainingSessionService:
         return self._map(item)
 
     def update_session(
-        self, session_id: str, workspace_id: str, account_id: str, body: SessionIn
+        self, session_id: str, workspace_id: str, account_id: str, body: SessionIn, user_id: str
     ) -> dict[str, Any] | None:
         item = self._get_raw(session_id, workspace_id, account_id)
         if not item:
             return None
+        ensure_author(item, user_id)
         ensure_editable(item["status"])
         self.repo.update(
             session_id,
@@ -114,16 +160,42 @@ class TrainingSessionService:
         )
         return self.get_session(session_id, workspace_id, account_id)
 
-    def delete_session(self, session_id: str, workspace_id: str, account_id: str) -> bool:
-        if not self._get_raw(session_id, workspace_id, account_id):
+    def delete_session(self, session_id: str, workspace_id: str, account_id: str, user_id: str) -> bool:
+        item = self._get_raw(session_id, workspace_id, account_id)
+        if not item:
             return False
-        self.repo.delete(session_id, account_id)
+        ensure_author(item, user_id)
+        if item["status"] not in EDITABLE_STATUSES:
+            raise InvalidTransition(f"A session in status '{item['status']}' cannot be deleted")
+        self.repo.delete(session_id, account_id, expected_statuses=list(EDITABLE_STATUSES))
         return True
 
-    def send_session(self, session_id: str, workspace_id: str, account_id: str) -> dict[str, Any] | None:
+    def reassign_author(
+        self, session_id: str, workspace_id: str, account_id: str, new_author_id: str, actor_id: str
+    ) -> dict[str, Any] | None:
+        """Hand a session over (its coach left). Not while it is under review or approved: whoever sent it for
+        review must stay its author, or a reviewer could hand over their own session and approve it."""
         item = self._get_raw(session_id, workspace_id, account_id)
         if not item:
             return None
+        if item["status"] not in EDITABLE_STATUSES:
+            raise InvalidTransition(f"A session in status '{item['status']}' cannot change its author")
+        now = _now()
+        self.repo.update(
+            session_id,
+            account_id,
+            {"created_by": new_author_id, "reassigned_by": actor_id, "reassigned_at": now, "updated_at": now},
+            expected_statuses=list(EDITABLE_STATUSES),
+        )
+        return self.get_session(session_id, workspace_id, account_id)
+
+    def send_session(
+        self, session_id: str, workspace_id: str, account_id: str, user_id: str
+    ) -> dict[str, Any] | None:
+        item = self._get_raw(session_id, workspace_id, account_id)
+        if not item:
+            return None
+        ensure_author(item, user_id)
         ensure_sendable(item["status"])
         # A resubmission starts a fresh review cycle.
         self.repo.update(
@@ -141,11 +213,15 @@ class TrainingSessionService:
         return self.get_session(session_id, workspace_id, account_id)
 
     def review_session(
-        self, session_id: str, workspace_id: str, account_id: str, body: ReviewIn, reviewer_id: str
+        self, session_id: str, workspace_id: str, account_id: str, body: ReviewIn, reviewer_id: str,
+        *, allow_self_review: bool = False,
     ) -> dict[str, Any] | None:
         item = self._get_raw(session_id, workspace_id, account_id)
         if not item:
             return None
+        self_reviewed = item.get("created_by") == reviewer_id
+        if self_reviewed and not allow_self_review:
+            raise NotAllowed("You cannot review your own session")
         new_status, comment = resolve_review(item["status"], body.approved, body.comment)
         now = _now()
         self.repo.update(
@@ -156,6 +232,7 @@ class TrainingSessionService:
                 "review_comment": comment,
                 "reviewed_by": reviewer_id,
                 "reviewed_at": now,
+                "self_reviewed": self_reviewed,
                 "updated_at": now,
             },
             expected_statuses=[SENT],
@@ -169,7 +246,11 @@ class TrainingSessionService:
         return item
 
     @staticmethod
-    def _map(item: dict[str, Any]) -> dict[str, Any]:
+    def _player_view(session: dict[str, Any]) -> dict[str, Any]:
+        return {**session, **dict.fromkeys(REVIEW_FIELDS), "selfReviewed": False}
+
+    @staticmethod
+    def _map(item: dict[str, Any], *, summary: bool = False) -> dict[str, Any]:
         return {
             "id": item["id"],
             "workspaceId": item.get("workspace_id"),
@@ -184,14 +265,14 @@ class TrainingSessionService:
                     "id": e.get("id"),
                     "name": e.get("name"),
                     "durationMinutes": e.get("duration_minutes", 0),
-                    "instructions": e.get("instructions", ""),
-                    "diagram": e.get("diagram"),
+                    **({} if summary else {"instructions": e.get("instructions", ""), "diagram": e.get("diagram")}),
                 }
                 for e in item.get("exercises", [])
             ],
             "reviewComment": item.get("review_comment"),
             "reviewedBy": item.get("reviewed_by"),
             "reviewedAt": item.get("reviewed_at"),
+            "selfReviewed": item.get("self_reviewed", False),
             "createdBy": item.get("created_by"),
             "createdAt": item.get("created_at"),
             "updatedAt": item.get("updated_at"),

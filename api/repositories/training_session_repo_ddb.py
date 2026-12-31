@@ -79,8 +79,14 @@ class TrainingSessionRepo:
                 raise StatusConflict(session_id)
             raise
 
-    def delete(self, session_id: str, account_id: str) -> None:
-        self._table.delete_item(
-            Key={"id": session_id},
-            ConditionExpression=Attr("account_id").eq(account_id),
-        )
+    def delete(self, session_id: str, account_id: str, expected_statuses: list[str] | None = None) -> None:
+        """Delete; fails with StatusConflict if the session left `expected_statuses` meanwhile."""
+        condition = Attr("account_id").eq(account_id)
+        if expected_statuses:
+            condition = condition & Attr("status").is_in(expected_statuses)
+        try:
+            self._table.delete_item(Key={"id": session_id}, ConditionExpression=condition)
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                raise StatusConflict(session_id)
+            raise

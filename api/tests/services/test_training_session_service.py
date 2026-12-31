@@ -74,7 +74,7 @@ class TestServiceFlow(unittest.TestCase):
         self.repo.get.return_value = self._item("sent")
         body = SessionIn(title="T", date="2026-10-07", exercises=[ExerciseIn(name="A")])
         with self.assertRaises(InvalidTransition):
-            self.svc.update_session("s1", "ws1", "a1", body)
+            self.svc.update_session("s1", "ws1", "a1", body, "u1")
         self.repo.update.assert_not_called()
 
     def test_review_stores_reviewer_and_status(self):
@@ -88,7 +88,7 @@ class TestServiceFlow(unittest.TestCase):
 
     def test_send_clears_previous_review(self):
         self.repo.get.return_value = self._item("rejected")
-        self.svc.send_session("s1", "ws1", "a1")
+        self.svc.send_session("s1", "ws1", "a1", "u1")
         updates = self.repo.update.call_args.args[2]
         self.assertEqual(updates["status"], "sent")
         self.assertIsNone(updates["review_comment"])

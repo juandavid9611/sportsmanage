@@ -19,13 +19,15 @@ import { fDate } from 'src/utils/format-time';
 import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { useGetTrainingSessions } from 'src/actions/training-sessions';
+import { useGetTrainingSessions, useGetTrainingSettings } from 'src/actions/training-sessions';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
+
+import { TrainingSettingsDialog } from '../training-settings-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -93,6 +95,9 @@ export function SessionListView() {
 
   const { sessions, countsByStatus, sessionsLoading, sessionsError } =
     useGetTrainingSessions(selectedWorkspace);
+  const isAdmin = workspaceRole === 'admin';
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { settings, settingsLoading, settingsError } = useGetTrainingSettings(selectedWorkspace, isAdmin);
   const { users } = useGetUsers(selectedWorkspace);
   const authorNames = useMemo(
     () => Object.fromEntries(users.map((item) => [item.id, item.name])),
@@ -171,13 +176,26 @@ export function SessionListView() {
         ]}
         action={
           isCoach && (
-            <Button
-              variant="contained"
-              startIcon={<Iconify icon="mingcute:add-line" />}
-              onClick={() => navigate(paths.dashboard.trainingSessions.new)}
-            >
-              {t('label_new_session')}
-            </Button>
+            <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1}>
+              {isAdmin && (
+                <Button
+                  variant="soft"
+                  color="inherit"
+                  startIcon={<Iconify icon="solar:settings-bold" />}
+                  onClick={() => setSettingsOpen(true)}
+                  disabled={settingsLoading || !!settingsError}
+                >
+                  {t('training_settings_button')}
+                </Button>
+              )}
+              <Button
+                variant="contained"
+                startIcon={<Iconify icon="mingcute:add-line" />}
+                onClick={() => navigate(paths.dashboard.trainingSessions.new)}
+              >
+                {t('label_new_session')}
+              </Button>
+            </Stack>
           )
         }
         sx={{ mb: { xs: 3, md: 5 } }}
@@ -310,6 +328,15 @@ export function SessionListView() {
           </Card>
         ))}
       </Box>
+
+      {isAdmin && (
+        <TrainingSettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          settings={settings}
+          workspaceId={selectedWorkspace?.id}
+        />
+      )}
     </DashboardContent>
   );
 }
