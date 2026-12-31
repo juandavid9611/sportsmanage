@@ -14,7 +14,11 @@ const PREVIEWABLE_ROLES = ['coach', 'user'];
 // Create a provider component
 export const WorkspaceProvider = ({ children }) => {
   const { authenticated, user } = useAuthContext();
-  const { workspaces, isLoading, error } = useGetWorkspaces(authenticated);
+  const {
+    workspaces,
+    workspacesLoading: isLoading,
+    workspacesError: error,
+  } = useGetWorkspaces(authenticated);
   const { allWorkspaces } = useGetAllWorkspaces(authenticated);
   const [selectedWorkspace, setSelectedWorkspace] = useState(null);
 

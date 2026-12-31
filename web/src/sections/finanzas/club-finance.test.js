@@ -10,8 +10,6 @@ import {
   financeCategories,
   defaultCategoryId,
   isClubFinanceAdmin,
-  replaceSelectionFor,
-  changedQuantityLines,
 } from './club-finance.js';
 /* eslint-enable import/extensions */
 
@@ -84,31 +82,4 @@ test('default category of a form: the row, else the current one, else the first'
   assert.equal(defaultCategoryId({ selectedId: 'ws_other_club', categories }), 'ws_fem');
   assert.equal(defaultCategoryId({ selectedId: 'ws_fem', categories: [] }), 'ws_fem');
   assert.equal(defaultCategoryId({ categories: [] }), '');
-});
-
-test('replaceSelectionFor only touches the items of the filtered category', () => {
-  const current = { fem_cancha: 4, master_arb: 2 };
-  const previous = { fem_cancha: 1, fem_dt: 1, master_arb: 9 };
-  assert.deepEqual(replaceSelectionFor(current, previous, ['fem_cancha', 'fem_dt']), {
-    master_arb: 2,
-    fem_cancha: 1,
-    fem_dt: 1,
-  });
-  assert.deepEqual(replaceSelectionFor(current, {}, ['fem_cancha']), { master_arb: 2 });
-});
-
-test('changedQuantityLines sends only what changed, active items only', () => {
-  const items = [
-    { id: 'a', is_active: true },
-    { id: 'b', is_active: true },
-    { id: 'c', is_active: true },
-    { id: 'old', is_active: false },
-  ];
-  const saved = { a: 2, b: 1, old: 3 };
-  const draft = { a: 2, c: 4, old: 5 };
-  assert.deepEqual(changedQuantityLines(draft, saved, items), [
-    { item_id: 'b', quantity: 0 },
-    { item_id: 'c', quantity: 4 },
-  ]);
-  assert.deepEqual(changedQuantityLines(saved, saved, items), []);
 });

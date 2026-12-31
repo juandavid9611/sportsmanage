@@ -11,109 +11,111 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 
-import { createBudgetItem, updateBudgetItem } from 'src/actions/budgets';
+import { updateBudgetItem } from 'src/actions/budgets';
 
 import { toast } from 'src/components/snackbar';
-import { NumberField } from 'src/components/number-input';
 
-import { defaultCategoryId } from './club-finance';
+import { categoryLabel } from './budget-labels';
+import { INCOME_CATEGORIES } from './income-logic';
 import { useClubFinance } from './use-club-finance';
+import { isIncome, PLAYER_CHARGES } from './budget-logic';
 import { EXPENSE_CATEGORY_OPTIONS } from './expense-categories';
 
 // ----------------------------------------------------------------------
-// Alta / edición de un ítem fijo del catálogo (categoría del club, categoría de gasto, nombre, costo
-// mensual). El catálogo es del club: la categoría del club es una etiqueta (por defecto la actual).
+// Editar un concepto: nombre, categoría y categoría del club (una etiqueta). El precio se cambia en el mes.
 
-export function BudgetItemDialog({ open, onClose, item }) {
+export function BudgetItemDialog({ item, onClose }) {
   const { t } = useTranslation();
-  const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
-  const [workspaceId, setWorkspaceId] = useState(() =>
-    defaultCategoryId({ current: item?.workspace_id, selectedId: selectedWorkspaceId, categories })
-  );
-  const [category, setCategory] = useState(item?.category || EXPENSE_CATEGORY_OPTIONS[0]);
-  const [name, setName] = useState(item?.name || '');
-  const [unitCost, setUnitCost] = useState(item?.unit_cost || 0);
+  const { categories, categoryNameOf } = useClubFinance();
+  const [workspaceId, setWorkspaceId] = useState(item.workspace_id);
+  const [category, setCategory] = useState(item.category);
+  const [name, setName] = useState(item.name);
   const [submitting, setSubmitting] = useState(false);
+  const options = isIncome(item)
+    ? [PLAYER_CHARGES, ...INCOME_CATEGORIES]
+    : EXPENSE_CATEGORY_OPTIONS;
 
-  const handleSubmit = async () => {
-    if (!name.trim() || !(unitCost > 0) || !workspaceId) {
-      toast.error(t('label_budget_item_required'));
-      return;
-    }
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSubmitting(true);
     try {
-      setSubmitting(true);
-      const data = { category, name: name.trim(), unit_cost: unitCost };
-      // Al editar, workspace_id en el cuerpo = moverlo de categoría (si no cambió, no pasa nada).
-      if (item) await updateBudgetItem(item.id, { ...data, workspace_id: workspaceId });
-      else await createBudgetItem(data, workspaceId);
-      toast.success(t(item ? 'update_success' : 'create_success'));
+      // workspace_id en el cuerpo = moverlo de categoría del club (si no cambió, no pasa nada).
+      await updateBudgetItem(item.id, {
+        category,
+        name: name.trim(),
+        unit_cost: item.unit_cost,
+        workspace_id: workspaceId,
+      });
+      toast.success(t('update_success'));
       onClose();
     } catch (error) {
       toast.error(error.message);
-    } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{t(item ? 'label_budget_item_edit' : 'label_budget_item_add')}</DialogTitle>
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <form onSubmit={handleSubmit}>
+        <DialogTitle>{t('label_budget_item_edit')}</DialogTitle>
 
-      <DialogContent>
-        <Stack spacing={3} sx={{ pt: 1 }}>
-          <TextField
-            select
-            label={t('label_finance_category')}
-            helperText={t('label_finance_category_helper')}
-            value={workspaceId}
-            onChange={(event) => setWorkspaceId(event.target.value)}
+        <DialogContent>
+          <Stack spacing={3} sx={{ pt: 1 }}>
+            <TextField
+              autoFocus
+              label={t('label_budget_item_name')}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+
+            <TextField
+              select
+              label={t('label_expense_category')}
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              {options.map((option) => (
+                <MenuItem key={option} value={option}>
+                  {categoryLabel(t, option)}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              select
+              label={t('label_finance_category')}
+              helperText={t('label_finance_category_helper')}
+              value={workspaceId}
+              onChange={(event) => setWorkspaceId(event.target.value)}
+            >
+              {categories.map((option) => (
+                <MenuItem key={option.id} value={option.id}>
+                  {option.name}
+                </MenuItem>
+              ))}
+              {!categories.some((option) => option.id === workspaceId) && (
+                <MenuItem value={workspaceId}>
+                  {categoryNameOf(workspaceId) || workspaceId}
+                </MenuItem>
+              )}
+            </TextField>
+          </Stack>
+        </DialogContent>
+
+        <DialogActions>
+          <Button variant="soft" color="inherit" onClick={onClose}>
+            {t('label_close')}
+          </Button>
+          <LoadingButton
+            type="submit"
+            variant="contained"
+            loading={submitting}
+            disabled={!name.trim()}
           >
-            {categories.map((option) => (
-              <MenuItem key={option.id} value={option.id}>
-                {option.name}
-              </MenuItem>
-            ))}
-            {workspaceId && !categories.some((option) => option.id === workspaceId) && (
-              <MenuItem value={workspaceId}>{categoryNameOf(workspaceId) || workspaceId}</MenuItem>
-            )}
-          </TextField>
-
-          <TextField
-            select
-            label={t('label_expense_category')}
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-          >
-            {EXPENSE_CATEGORY_OPTIONS.map((option) => (
-              <MenuItem key={option} value={option}>
-                {option}
-              </MenuItem>
-            ))}
-          </TextField>
-
-          <TextField
-            autoFocus
-            label={t('label_budget_item_name')}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-
-          <NumberField
-            label={t('label_budget_item_cost')}
-            value={unitCost}
-            onChange={setUnitCost}
-          />
-        </Stack>
-      </DialogContent>
-
-      <DialogActions>
-        <Button variant="soft" color="inherit" onClick={onClose}>
-          {t('label_close')}
-        </Button>
-        <LoadingButton variant="contained" loading={submitting} onClick={handleSubmit}>
-          {t('label_save')}
-        </LoadingButton>
-      </DialogActions>
+            {t('label_save')}
+          </LoadingButton>
+        </DialogActions>
+      </form>
     </Dialog>
   );
 }

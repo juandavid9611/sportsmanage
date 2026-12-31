@@ -57,6 +57,14 @@ def test_budget_item_must_exist_in_this_club(env):
     fails(422, lambda: make_expense(env, budget_item_id="bgi_1", budget_quantity=0))
 
 
+def test_an_income_concept_cannot_be_linked_to_an_expense(env):
+    env.budget.items["bgi_income"] = {"id": "bgi_income", "account_id": ACC, "workspace_id": WS, "kind": "income"}
+    env.budget.items["bgi_expense"] = {"id": "bgi_expense", "account_id": ACC, "workspace_id": WS, "kind": "expense"}
+    fails(422, lambda: make_expense(env, budget_item_id="bgi_income"))
+    exp = make_expense(env, budget_item_id="bgi_expense")
+    fails(422, lambda: env.expenses.update(exp["id"], UpdateExpense(budget_item_id="bgi_income"), WS, ACC, "u1"))
+
+
 def test_tenant_isolation_is_404(env):
     # Changed 2026-11-18 (finance is club-wide): calls from another workspace of the club were 404 before; they work
     # now (see test_club_finance_scope.py). Another club is still a 404.

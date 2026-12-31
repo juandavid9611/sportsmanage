@@ -5,12 +5,20 @@ every item and every month's quantities. Each item keeps the `workspace_id` (cat
 filter, the target category on create (a workspace of the account, else 422) and movable on update.
 Names are unique per expense category among the ACTIVE items of the whole club for new names; items of different
 workspaces that already shared a name before this change keep coexisting (editing them without renaming is allowed).
+
+Expected income: an item with `kind = "income"` is money the club expects to receive (e.g. 45 fees x 120,000). It uses
+the same quantities. Items without `kind` are expenses, and lists leave income items out unless they are asked for,
+so older clients never see them.
+
+Price per month: a quantity row may store its own `unit_cost`; without it the month follows the catalog price. That
+way a new price this month does not rewrite the months already budgeted.
 """
 import re
 from datetime import datetime, timezone
 from typing import Any
 
-from api.schemas.finance_constants import EXPENSE_CATEGORIES, ID_PREFIXES, MAX_NAME
+from api.schemas.finance_constants import (BUDGET_INCOME_CATEGORIES, BUDGET_KINDS, EXPENSE_CATEGORIES, ID_PREFIXES,
+                                           MAX_NAME)
 from core.finance_money import MoneyError, new_id, parse_money, plain_number
 from repositories.budget_item_repo_ddb import BudgetItemRepo
 from repositories.budget_quantity_repo_ddb import BudgetQuantityRepo, quantity_id
@@ -36,8 +44,26 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def item_kind(item: dict[str, Any]) -> str:
+    return item.get("kind") or "expense"
+
+
+def _quantity_out(row: dict[str, Any]) -> dict[str, Any]:
+    out = {"item_id": row["item_id"], "quantity": int(row["quantity"])}
+    if row.get("unit_cost") is not None:
+        out["unit_cost"] = plain_number(row["unit_cost"])
+    return out
+
+
+def _money(value: Any):
+    try:
+        return parse_money(value)
+    except MoneyError as exc:
+        raise BudgetValidationError(f"unit_cost: {exc}") from None
+
+
 def _item_out(item: dict[str, Any]) -> dict[str, Any]:
-    return {
+    out = {
         "id": item["id"],
         "workspace_id": item["workspace_id"],
         "category": item["category"],
@@ -47,6 +73,9 @@ def _item_out(item: dict[str, Any]) -> dict[str, Any]:
         "created_at": item.get("created_at"),
         "updated_at": item.get("updated_at"),
     }
+    if item_kind(item) != "expense":
+        out["kind"] = item_kind(item)
+    return out
 
 
 def _name_key(name: str) -> str:
@@ -71,42 +100,45 @@ class BudgetService:
         return workspace_id
 
     # ------------------------------------------------------------------ items
-    def list_items(self, account_id: str, workspace_id: str | None = None) -> list[dict[str, Any]]:
-        """Every item of the club (active and inactive); `workspace_id` keeps only one category."""
-        items = self._items.list_by_account(account_id, workspace_id)
+    def list_items(self, account_id: str, workspace_id: str | None = None,
+                   include_income: bool = False) -> list[dict[str, Any]]:
+        """Every expense item of the club (active and inactive), plus the income ones if `include_income`;
+        `workspace_id` keeps only one category."""
+        items = [i for i in self._items.list_by_account(account_id, workspace_id)
+                 if include_income or item_kind(i) == "expense"]
         items.sort(key=lambda i: (i["category"], _name_key(i["name"]), i["id"]))
         return [_item_out(i) for i in items]
 
-    def _clean(self, category: Any, name: Any, unit_cost: Any) -> tuple[str, str, Any]:
-        if category not in EXPENSE_CATEGORIES:
-            raise BudgetValidationError(f"category must be one of: {', '.join(EXPENSE_CATEGORIES)}")
+    def _clean(self, kind: str, category: Any, name: Any, unit_cost: Any) -> tuple[str, str, Any]:
+        categories = BUDGET_INCOME_CATEGORIES if kind == "income" else EXPENSE_CATEGORIES
+        if category not in categories:
+            raise BudgetValidationError(f"category must be one of: {', '.join(categories)}")
         name = " ".join(name.split()) if isinstance(name, str) else ""
         if not name or len(name) > MAX_NAME:
             raise BudgetValidationError(f"name is required and at most {MAX_NAME} characters")
-        try:
-            cost = parse_money(unit_cost)
-        except MoneyError as exc:
-            raise BudgetValidationError(f"unit_cost: {exc}") from None
-        return category, name, cost
+        return category, name, _money(unit_cost)
 
-    def _ensure_unique(self, account_id: str, category: str, name: str, exclude_id: str | None):
-        """No other ACTIVE item of the club with the same (category, name)."""
+    def _ensure_unique(self, account_id: str, kind: str, category: str, name: str, exclude_id: str | None):
+        """No other ACTIVE item of the club with the same (kind, category, name)."""
         key = _name_key(name)
         for other in self._items.list_by_account(account_id):
             if (
                 other["id"] != exclude_id
                 and other.get("is_active", True)
+                and item_kind(other) == kind
                 and other["category"] == category
                 and _name_key(other["name"]) == key
             ):
                 raise BudgetConflict("An active budget item with this name already exists in this category in the club")
 
     def create_item(self, account_id: str, workspace_id: str | None, category: Any, name: Any,
-                    unit_cost: Any) -> dict[str, Any]:
+                    unit_cost: Any, kind: str = "expense") -> dict[str, Any]:
         """`workspace_id` = category the item is filed under (default in the web: the current one)."""
         self._club_workspace(account_id, workspace_id)
-        category, name, cost = self._clean(category, name, unit_cost)
-        self._ensure_unique(account_id, category, name, None)
+        if kind not in BUDGET_KINDS:
+            raise BudgetValidationError(f"kind must be one of: {', '.join(BUDGET_KINDS)}")
+        category, name, cost = self._clean(kind, category, name, unit_cost)
+        self._ensure_unique(account_id, kind, category, name, None)
         now = _now()
         item = {
             "id": new_id(ID_PREFIXES["budget_item"]),
@@ -119,6 +151,8 @@ class BudgetService:
             "created_at": now,
             "updated_at": now,
         }
+        if kind != "expense":
+            item["kind"] = kind
         self._items.create(item)
         return _item_out(item)
 
@@ -129,14 +163,15 @@ class BudgetService:
         current = self._items.get(item_id, account_id)
         if not current:
             raise BudgetNotFound("Budget item not found")
-        category, name, cost = self._clean(category, name, unit_cost)
+        kind = item_kind(current)
+        category, name, cost = self._clean(kind, category, name, unit_cost)
         active = current.get("is_active", True) if is_active is None else is_active
         was_active = current.get("is_active", True)
         same_name = current["category"] == category and _name_key(current["name"]) == _name_key(name)
         if active and not (was_active and same_name):
             # renamed, re-categorised or re-activated: unique in the club. An unchanged active name is left alone
             # so duplicates that already existed in two workspaces stay editable.
-            self._ensure_unique(account_id, category, name, item_id)
+            self._ensure_unique(account_id, kind, category, name, item_id)
         target_ws = current["workspace_id"]
         if new_workspace_id and new_workspace_id != target_ws:
             target_ws = self._club_workspace(account_id, new_workspace_id)
@@ -166,11 +201,12 @@ class BudgetService:
             ids = {i["id"] for i in self._items.list_by_account(account_id, workspace_id)}
             rows = [r for r in rows if r["item_id"] in ids]
         rows.sort(key=lambda r: r["item_id"])
-        return [{"item_id": r["item_id"], "quantity": int(r["quantity"])} for r in rows]
+        return [_quantity_out(r) for r in rows]
 
     def set_quantities(self, account_id: str, workspace_id: str | None, month: str,
                        entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Upsert the listed items for the month; unlisted ones are untouched; quantity 0 deletes.
+        """Upsert the listed items for the month; unlisted ones are untouched; quantity 0 deletes. An entry without
+        `unit_cost` keeps the price already stored for the month.
 
         Any item of the club may be listed (the row id `bgq_<item_id>_<month>` is unique club-wide, so an item can
         only appear once per month). Everything is validated before the first write. `workspace_id` only filters
@@ -195,19 +231,30 @@ class BudgetService:
         if unknown:
             raise BudgetValidationError(f"Unknown item_id for this club: {', '.join(unknown)}")
 
+        # Prices first: a bad one must fail before any write.
+        prices = {e["item_id"]: _money(e["unit_cost"]) for e in entries
+                  if e["quantity"] and e.get("unit_cost") is not None}
+        if any(e["quantity"] and e["item_id"] not in prices for e in entries):
+            stored = {r["item_id"]: r.get("unit_cost")
+                      for r in self._quantities.list_for_month(account_id, None, month)}
+            prices = {**stored, **prices}
+
         puts, deletes = [], []
         for entry in entries:
             row_id = quantity_id(entry["item_id"], month)
             if entry["quantity"] == 0:
                 deletes.append(row_id)
             else:
-                puts.append({
+                row = {
                     "id": row_id,
                     "account_id": account_id,
                     "workspace_id": known[entry["item_id"]]["workspace_id"],  # the row follows its item
                     "item_id": entry["item_id"],
                     "month": month,
                     "quantity": entry["quantity"],
-                })
+                }
+                if prices.get(entry["item_id"]) is not None:
+                    row["unit_cost"] = prices[entry["item_id"]]
+                puts.append(row)
         self._quantities.apply(puts, deletes)
         return self.list_quantities(account_id, workspace_id, month)

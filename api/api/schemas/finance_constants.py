@@ -30,6 +30,11 @@ INCOME_CATEGORIES = (
     "Otros",
 )
 
+# Expected income of the monthly budget: what is charged to the players (payment requests) + the income categories.
+BUDGET_PLAYER_CHARGES = "Cobros a jugadores"
+BUDGET_INCOME_CATEGORIES = (BUDGET_PLAYER_CHARGES, *INCOME_CATEGORIES)
+BUDGET_KINDS = ("expense", "income")
+
 BANK_ACCOUNT_TYPES = ("personal_bank", "club_bank", "cash", "other")
 
 EXPENSE_STATUSES = ("pendiente", "aprobado", "rechazado", "pagado")
