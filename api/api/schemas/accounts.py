@@ -16,6 +16,9 @@ class AccountSettings(BaseModel):
     # session they authored only if this is true (recorded on the session as `self_reviewed`).
     training_visible_to_players: bool | None = None
     training_self_review_enabled: bool | None = None
+    # When a training week must be submitted, in the club timezone: weekday (Monday is 0) and "HH:MM".
+    training_deadline_weekday: int | None = None
+    training_deadline_time: str | None = None
 
 
 class AccountSubscription(BaseModel):

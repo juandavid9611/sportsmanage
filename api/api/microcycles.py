@@ -1,12 +1,22 @@
 """Training weeks API. Only the staff of a category reads them; club accounts only."""
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.schemas.microcycles import WeekCreateIn, WeekUpdateIn
-from api.training_sessions import AUTHORS, run_service
+from api.schemas.microcycles import (
+    CommentIn,
+    NewVersionIn,
+    ResolvedIn,
+    SubmitIn,
+    WeekCreateIn,
+    WeekReviewIn,
+    WeekUpdateIn,
+)
+from api.training_sessions import AUTHORS, REVIEWERS, run_service
 from auth import ClubAccountChecker, get_account_id, get_current_user
-from di import get_account_service, get_microcycle_service
+from di import get_account_service, get_microcycle_service, get_week_review_service
 from services.account_service import AccountService
 from services.microcycle_service import MicrocycleService, account_timezone
+from services.training_session_service import training_settings
+from services.week_review_service import WeekReviewService
 
 router = APIRouter(prefix="/microcycles", tags=["microcycles"],
                    dependencies=[Depends(ClubAccountChecker()), Depends(AUTHORS)])
@@ -19,6 +29,11 @@ def _run(fn):
 def club_timezone(account_id: str = Depends(get_account_id),
                   accounts: AccountService = Depends(get_account_service)) -> str:
     return account_timezone(accounts.get(account_id))
+
+
+def club_settings(account_id: str = Depends(get_account_id),
+                  accounts: AccountService = Depends(get_account_service)) -> dict:
+    return training_settings(accounts.get(account_id))
 
 
 @router.get("")
@@ -45,6 +60,21 @@ async def calendar(
 ):
     """The match-day label, matches and trainings of each day, before any week is planned."""
     return _run(lambda: svc.calendar(workspace_id, account_id, tz, since, until))
+
+
+@router.get("/inbox", dependencies=[Depends(REVIEWERS)])
+async def inbox(
+    workspace_id: str = Query(...),
+    since: str = Query(...),
+    until: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    tz: str = Depends(club_timezone),
+    settings: dict = Depends(club_settings),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    """The weeks to review in the dates, in every category the caller reviews (not only `workspace_id`)."""
+    return _run(lambda: svc.inbox(account_id, user["sub"], since, until, tz, settings))
 
 
 @router.post("")
@@ -119,3 +149,80 @@ async def remove_session(
     svc: MicrocycleService = Depends(get_microcycle_service),
 ):
     return _run(lambda: svc.remove_session(week_id, session_id, workspace_id, account_id, user["sub"], tz))
+
+
+@router.post("/{week_id}/submit")
+async def submit_week(
+    week_id: str,
+    body: SubmitIn,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    tz: str = Depends(club_timezone),
+    settings: dict = Depends(club_settings),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    return _run(lambda: svc.submit(week_id, workspace_id, account_id, body, user["sub"], tz, settings))
+
+
+@router.post("/{week_id}/review", dependencies=[Depends(REVIEWERS)])
+async def review_week(
+    week_id: str,
+    body: WeekReviewIn,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    tz: str = Depends(club_timezone),
+    settings: dict = Depends(club_settings),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    return _run(lambda: svc.review(week_id, workspace_id, account_id, body, user["sub"], tz,
+                                   allow_self_review=settings["selfReviewEnabled"]))
+
+
+@router.post("/{week_id}/new-version")
+async def new_version(
+    week_id: str,
+    body: NewVersionIn,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    tz: str = Depends(club_timezone),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    return _run(lambda: svc.new_version(week_id, workspace_id, account_id, body, user["sub"], tz))
+
+
+@router.get("/{week_id}/history")
+async def week_history(
+    week_id: str,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    return _run(lambda: svc.history(week_id, workspace_id, account_id))
+
+
+@router.post("/{week_id}/comments")
+async def add_comment(
+    week_id: str,
+    body: CommentIn,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    return _run(lambda: svc.comment(week_id, workspace_id, account_id, body, user["sub"]))
+
+
+@router.put("/{week_id}/comments/{comment_id}")
+async def resolve_comment(
+    week_id: str,
+    comment_id: str,
+    body: ResolvedIn,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    svc: WeekReviewService = Depends(get_week_review_service),
+):
+    return _run(lambda: svc.resolve(week_id, comment_id, workspace_id, account_id, body.resolved, user["sub"]))

@@ -46,3 +46,35 @@ class WeekCreateIn(WeekFields):
 
 class WeekUpdateIn(WeekFields):
     updated_at: str = Field(min_length=1, max_length=40)  # of the version being edited: 409 if somebody saved after it
+
+
+class SubmitIn(CamelModel):
+    updated_at: str = Field(min_length=1, max_length=40)
+
+
+class FlaggedSessionIn(CamelModel):
+    id: str = Field(min_length=1, max_length=100)
+    comment: str = Field(min_length=1, max_length=2000)
+
+
+class WeekReviewIn(SubmitIn):
+    approved: bool
+    comment: str = Field(default="", max_length=2000)
+    sessions: list[FlaggedSessionIn] = Field(default_factory=list, max_length=30)
+
+
+class NewVersionIn(SubmitIn):
+    session_ids: list[str] = Field(default_factory=list, max_length=30)
+
+
+class CommentIn(CamelModel):
+    """About the whole week, one of its days, a session or an exercise; or the answer to a comment."""
+    text: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    day: str | None = Field(default=None, pattern=DATE)
+    session_id: str | None = Field(default=None, max_length=100)
+    exercise_id: str | None = Field(default=None, max_length=100)
+    reply_to: str | None = Field(default=None, max_length=200)
+
+
+class ResolvedIn(CamelModel):
+    resolved: bool

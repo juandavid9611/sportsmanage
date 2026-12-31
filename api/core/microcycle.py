@@ -3,8 +3,9 @@
 A label is computed from the club's matches every time, never stored: "MD" is a match day, "MD-n" n days before the
 next match, "MD+1"/"MD+2" the two days after one. Between two matches the nearest wins, and a tie is "MD-n".
 """
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable
+from zoneinfo import ZoneInfo
 
 TYPES = ("introductory", "loading", "impact", "competitive", "recovery", "congested", "no_match")
 ORIENTATIONS = ("recovery", "strength", "endurance", "speed", "activation", "technical", "rest")
@@ -34,6 +35,12 @@ def parse_week(start: str, end: str) -> tuple[date, date]:
 
 def days_between(first: date, last: date) -> list[date]:
     return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+
+
+def submission_deadline(start: date, weekday: int, at: str, tz: str) -> datetime:
+    """When a week must be submitted: the last `weekday` (Monday is 0) before its first day, at the club's `at`."""
+    days_before = (start.weekday() - weekday) % 7 or 7
+    return datetime.combine(start - timedelta(days=days_before), time.fromisoformat(at), ZoneInfo(tz))
 
 
 def match_offset(day: date, matches: Iterable[date]) -> int | None:

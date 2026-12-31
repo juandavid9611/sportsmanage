@@ -96,7 +96,7 @@ class MicrocycleService:
         return [self._map(i) for i in self.repo.list_overlapping(workspace_id, account_id, since, until)]
 
     def get_week(self, week_id: str, workspace_id: str, account_id: str, tz: str) -> dict[str, Any] | None:
-        item = self._get_raw(week_id, workspace_id, account_id)
+        item = self.repo.get_in(week_id, workspace_id, account_id)
         if not item:
             return None
         planned = {d["date"]: d for d in item.get("days", [])}
@@ -111,7 +111,9 @@ class MicrocycleService:
             sessions.append({**session, "day": event_start_to_local_date(raw["date"], tz),
                              "eventStart": self._event_start(raw.get("event_id"), workspace_id, account_id)})
         sessions.sort(key=lambda s: (s["day"], s["date"], s["id"]))
-        return {**self._map(item), "days": days, "sessions": sessions}
+        matches = {m["id"] + "@" + day["date"] for day in days for m in day["matches"]}
+        moved = item["status"] in ("sent", "approved") and matches != set(item.get("submitted_matches") or [])
+        return {**self._map(item), "days": days, "sessions": sessions, "matchesChanged": moved}
 
     def _event_start(self, event_id: str | None, workspace_id: str, account_id: str) -> str | None:
         event = self.events.get(event_id, account_id) if event_id else None
@@ -129,7 +131,7 @@ class MicrocycleService:
             SessionIn(title=s.title, date=s.date, location=s.location, objective=s.objective, event_id=s.event_id)
             for s in body.sessions]
         if body.copy_from:
-            source = self._get_raw(body.copy_from, workspace_id, account_id)
+            source = self.repo.get_in(body.copy_from, workspace_id, account_id)
             if not source:
                 return None
             copied_fields, planned = self._copy(source, first, last, account_id, tz)
@@ -251,12 +253,8 @@ class MicrocycleService:
         days = {d["date"]: d for d in fields["days"] if fields["start_date"] <= d["date"] <= fields["end_date"]}
         return {**fields, "days": [days[k] for k in sorted(days)]}
 
-    def _get_raw(self, week_id: str, workspace_id: str, account_id: str) -> dict[str, Any] | None:
-        item = self.repo.get(week_id, account_id)
-        return item if item and item.get("workspace_id") == workspace_id else None
-
     def _editable(self, week_id: str, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any] | None:
-        item = self._get_raw(week_id, workspace_id, account_id)
+        item = self.repo.get_in(week_id, workspace_id, account_id)
         if not item:
             return None
         if item["created_by"] != user_id:
@@ -282,5 +280,8 @@ class MicrocycleService:
             "matchPlan": item.get("match_plan", ""), "principles": item.get("principles", ""),
             "setPieces": item.get("set_pieces", ""), "status": item["status"], "version": int(item.get("version", 1)),
             "sessionIds": sorted(item.get("session_ids") or []), "submittedAt": item.get("submitted_at"),
+            "late": item.get("late", False), "reviewComment": item.get("review_comment"),
+            "reviewedBy": item.get("reviewed_by"), "reviewedAt": item.get("reviewed_at"),
+            "selfReviewed": item.get("self_reviewed", False),
             "createdBy": item["created_by"], "createdAt": item["created_at"], "updatedAt": item["updated_at"],
         }

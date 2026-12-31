@@ -48,3 +48,5 @@ class AuthorIn(CamelModel):
 class TrainingSettingsIn(CamelModel):
     visible_to_players: bool | None = None
     self_review_enabled: bool | None = None
+    deadline_weekday: int | None = Field(default=None, ge=0, le=6)  # Monday is 0
+    deadline_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

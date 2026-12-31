@@ -1,9 +1,16 @@
 """Match-day labels and the dates of a week."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from core.microcycle import days_between, describe_day, match_label, match_offset, parse_week
+from core.microcycle import (
+    days_between,
+    describe_day,
+    match_label,
+    match_offset,
+    parse_week,
+    submission_deadline,
+)
 
 MON = date(2027, 1, 4)
 
@@ -47,3 +54,11 @@ def test_a_week_lasts_3_to_14_days():
     for end in ("2027-01-05", "2027-01-18", "2027-01-01", "mañana"):
         with pytest.raises(ValueError):
             parse_week("2027-01-04", end)
+
+
+def test_the_deadline_is_the_day_before_the_week_in_the_club_timezone():
+    due = submission_deadline(MON, 6, "20:00", "America/Bogota")
+    assert due.astimezone(timezone.utc) == datetime(2027, 1, 4, 1, 0, tzinfo=timezone.utc)
+    assert submission_deadline(MON, 4, "18:30", "America/Bogota").date() == date(2027, 1, 1)
+    # a week that starts on the deadline's weekday is due the week before
+    assert submission_deadline(MON, 0, "08:00", "America/Bogota").date() == date(2026, 12, 28)

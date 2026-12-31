@@ -176,7 +176,7 @@ def test_only_an_admin_changes_the_settings_and_the_rest_is_kept(api):
     for user, code in (("player1", 403), ("coach1", 403), ("admin1", 200)):
         assert api(user, "PUT", "/settings", {"visibleToPlayers": False}).status_code == code
     assert api("player1", "GET", "/settings").status_code == 403
-    assert api("coach1", "GET", "/settings").json() == {"visibleToPlayers": False, "selfReviewEnabled": False}
+    assert api("coach1", "GET", "/settings").json() == {"visibleToPlayers": False, "selfReviewEnabled": False, "deadlineWeekday": 6, "deadlineTime": "20:00"}
     assert api.accounts.settings["timezone"] == "America/Bogota"
     assert api("admin1", "PUT", "/settings", {"visibleToPlayers": True}).json()["visibleToPlayers"] is True
 
