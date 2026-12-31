@@ -188,6 +188,19 @@ export function getNavData(t, language) {
           icon: ICONS.user,
           roles: ['admin'],
         },
+        {
+          title: t('nav_partners'),
+          path: paths.dashboard.partners.root,
+          icon: <Iconify icon="solar:hand-shake-bold-duotone" />,
+          roles: ['admin'],
+          clubOnly: true,
+          children: [
+            { title: t('nav_partners_list'), path: paths.dashboard.partners.root },
+            { title: t('nav_partners_prices'), path: paths.dashboard.partners.prices },
+            { title: t('nav_partners_orders'), path: paths.dashboard.partners.orders },
+            { title: t('nav_partners_accounts'), path: paths.dashboard.partners.settlements },
+          ],
+        },
       ],
     },
     /**

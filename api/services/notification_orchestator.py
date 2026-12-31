@@ -25,6 +25,8 @@ class Notifications:
     COURIER_TEMPLATE_TEAM_REGISTERED = "PH45YYJWG8MGEBMG02E4CDZSV256"
     COURIER_TEMPLATE_TEAM_OWNER_INVITE: str | None = "RP0NPER4FXMH75N0Z0JKT0MY61B6"
     COURIER_TEMPLATE_ADMIN_INVITE: str | None = "0D8ZTXVXND4QMWNKAXB2HKDGN5EB"
+    # Partner ("aliado") invitation. Not created in Courier yet: until it is, the club admin shares the link by hand.
+    COURIER_TEMPLATE_PARTNER_INVITE: str | None = None
     COURIER_TEMPLATE_ORDER_CREATED: str | None = None
     COURIER_TEMPLATE_ORDER_STATUS_CHANGED: str | None = None
 
@@ -430,6 +432,75 @@ class Notifications:
             results["email"] = e
             logger.exception("admin_invited: Courier send failed for %s", email)
         return results
+
+    def partner_invited(
+        self,
+        *,
+        email: str,
+        partner_name: str,
+        club_name: str,
+        redirect_url: str,
+    ) -> dict[str, str | Exception]:
+        """Send the invitation of a partner's user. No-op (with a warning) while the Courier template is not set."""
+        if not self.COURIER_TEMPLATE_PARTNER_INVITE:
+            logger.warning("COURIER_TEMPLATE_PARTNER_INVITE not configured; skipping email for %s", email)
+            return {}
+        results: dict[str, str | Exception] = {}
+        try:
+            results["email"] = self._email_sender.send_template(
+                template_id=self.COURIER_TEMPLATE_PARTNER_INVITE,
+                to_email=email,
+                data={"partner_name": partner_name, "club_name": club_name, "redirect_url": redirect_url},
+            )
+        except Exception as e:
+            results["email"] = e
+            logger.exception("partner_invited: Courier send failed for %s", email)
+        return results
+
+    def partner_order_created(
+        self,
+        *,
+        partner_emails: list[str],
+        partner_name: str,
+        buyer_name: str,
+        order_number: str,
+        total: float,
+    ) -> dict[str, str | Exception]:
+        """In-app notice to the partner's users of a new order request."""
+        if not partner_emails:
+            return {}
+        try:
+            return {"in_app": self._in_app_sender.publish_bulk(
+                user_emails=partner_emails,
+                title=f"Nuevo pedido {order_number}",
+                content=f"{buyer_name} hizo un pedido a {partner_name} por ${total:,.0f}.",
+                category="partner_order_created",
+                action_url_path="aliados/pedidos",
+            )}
+        except Exception as e:
+            logger.exception("partner_order_created: in-app failed")
+            return {"in_app": e}
+
+    def partner_order_status_changed(
+        self,
+        *,
+        email: str,
+        partner_name: str,
+        order_number: str,
+        status_label: str,
+    ) -> dict[str, str | Exception]:
+        """In-app notice to the buyer when the partner changes the status of the order."""
+        try:
+            return {"in_app": self._send_in_app_notification(
+                user_email=email,
+                title="Tu pedido cambió de estado",
+                content=f"Tu pedido {order_number} a {partner_name} ahora está: {status_label}.",
+                category="partner_order_status_changed",
+                action_url_path="dashboard/beneficios/mis-pedidos",
+            )}
+        except Exception as e:
+            logger.exception("partner_order_status_changed: in-app failed")
+            return {"in_app": e}
 
     def votation_opened(
         self,

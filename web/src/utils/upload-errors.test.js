@@ -13,6 +13,7 @@ import {
   rejectionError,
   uploadErrorKey,
   acceptedFormats,
+  PHOTO_ERROR_KEYS,
   describeUploadFailure,
 } from './upload-errors.js';
 
@@ -56,17 +57,32 @@ test('uploadErrorKey: sin conexión gana sobre cualquier otro error', () => {
 });
 
 test('uploadErrorKey: fallo de red con conexión', () => {
-  assert.equal(uploadErrorKey(new UploadError('network'), { online: true }), 'label_upload_error_network');
+  assert.equal(
+    uploadErrorKey(new UploadError('network'), { online: true }),
+    'label_upload_error_network'
+  );
 });
 
 test('uploadErrorKey: enlace vencido o rechazado (400/403) pide reintentar', () => {
-  assert.equal(uploadErrorKey(new UploadError('http', 403), { online: true }), 'label_upload_error_expired');
-  assert.equal(uploadErrorKey(new UploadError('http', 400), { online: true }), 'label_upload_error_expired');
+  assert.equal(
+    uploadErrorKey(new UploadError('http', 403), { online: true }),
+    'label_upload_error_expired'
+  );
+  assert.equal(
+    uploadErrorKey(new UploadError('http', 400), { online: true }),
+    'label_upload_error_expired'
+  );
 });
 
 test('uploadErrorKey: archivo demasiado grande (413) y errores del servidor', () => {
-  assert.equal(uploadErrorKey(new UploadError('http', 413), { online: true }), 'label_upload_error_too_large');
-  assert.equal(uploadErrorKey(new UploadError('http', 503), { online: true }), 'label_upload_error_server');
+  assert.equal(
+    uploadErrorKey(new UploadError('http', 413), { online: true }),
+    'label_upload_error_too_large'
+  );
+  assert.equal(
+    uploadErrorKey(new UploadError('http', 503), { online: true }),
+    'label_upload_error_server'
+  );
 });
 
 test('uploadErrorKey: errores ajenos (p. ej. el 409 del backend) no se enmascaran', () => {
@@ -155,7 +171,8 @@ test('uploadAll: un error que no es de subida igual dice qué archivo falló', a
     uploadAll([{ name: 'x.jpg' }], async () => {
       throw new Error('boom');
     }),
-    (error) => error instanceof UploadError && error.fileNames[0] === 'x.jpg' && error.message === 'boom'
+    (error) =>
+      error instanceof UploadError && error.fileNames[0] === 'x.jpg' && error.message === 'boom'
   );
 });
 
@@ -168,6 +185,13 @@ test('describeUploadFailure: motivo + archivos que fallaron', () => {
     'label_upload_failed_files:{"names":"a.jpg, b.jpg"} label_upload_error_expired'
   );
   assert.equal(describeUploadFailure(new Error('409'), { t: fakeT }), null);
+});
+
+test('describeUploadFailure: una foto no habla del comprobante', () => {
+  const describe = (error) => describeUploadFailure(error, { t: fakeT, keys: PHOTO_ERROR_KEYS });
+  assert.equal(describe(new UploadError('network')), 'label_photo_upload_error_network');
+  assert.equal(describe(new UploadError('http', 403)), 'label_photo_upload_error_expired');
+  assert.equal(describe(new UploadError('http', 500)), 'label_upload_error_server');
 });
 
 // --- Lectura previa y reintentos ---------------------------------------------
@@ -301,6 +325,12 @@ test('si no se puede leer el archivo: error "read" y fetch nunca se llama', asyn
 });
 
 test('uploadErrorKey: lectura fallida tiene su propio aviso, incluso sin conexión', () => {
-  assert.equal(uploadErrorKey(new UploadError('read'), { online: true }), 'label_upload_error_unreadable');
-  assert.equal(uploadErrorKey(new UploadError('read'), { online: false }), 'label_upload_error_unreadable');
+  assert.equal(
+    uploadErrorKey(new UploadError('read'), { online: true }),
+    'label_upload_error_unreadable'
+  );
+  assert.equal(
+    uploadErrorKey(new UploadError('read'), { online: false }),
+    'label_upload_error_unreadable'
+  );
 });

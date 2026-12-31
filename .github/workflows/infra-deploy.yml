@@ -48,7 +48,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22' # the current CDK CLI needs >= 22; on 20 npm installs one too old for aws-cdk-lib
 
       - name: Install CDK
         run: npm install -g aws-cdk

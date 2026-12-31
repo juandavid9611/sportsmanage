@@ -7,10 +7,8 @@ import axiosInstance, { fetcher, endpoints } from 'src/utils/axios';
 // Presupuesto mensual del club, en dos piezas (ver docs/plans/finance-backend.md, parte 3):
 //
 // 1. Catálogo de ítems fijos (ej. "Cancha" $800.000) — se define una vez.
-// 2. Cantidades por mes: cada mes solo se marcan los ítems que aplican (quantity >= 1).
-//
-// El costo unitario siempre se lee del catálogo actual; presupuestado = unit_cost x quantity se
-// calcula en el cliente (ver sections/finanzas/budget-logic.js).
+// 2. Cantidades por mes: cada mes solo van los ítems que aplican (quantity >= 1), con el precio de ese mes
+//    (`unit_cost`; una fila vieja sin precio sigue el del catálogo). Cuentas en sections/finanzas/budget-logic.js.
 //
 // El presupuesto es DEL CLUB (2026-11-18): ítems y cantidades de todas las categorías, sin la
 // categoría seleccionada en la clave de SWR. Cada ítem guarda su categoría (`workspace_id`), que se
@@ -23,8 +21,10 @@ const revalidate = (baseUrl) => mutate((key) => typeof key === 'string' && key.s
 
 // ── Catálogo de ítems ──────────────────────────────────────────────────
 
-export function useGetBudgetItems(enabled = true) {
-  const { data, isLoading, error, isValidating } = useSWR(enabled ? ITEMS_URL : null, fetcher);
+// Con `includeIncome` también trae los ingresos esperados (`kind: 'income'`), que solo usa el presupuesto.
+export function useGetBudgetItems({ includeIncome = false } = {}) {
+  const url = includeIncome ? `${ITEMS_URL}?include_income=true` : ITEMS_URL;
+  const { data, isLoading, error, isValidating } = useSWR(url, fetcher);
 
   return useMemo(
     () => ({
@@ -42,21 +42,21 @@ export async function createBudgetItem(itemData, workspaceId) {
   const res = await axiosInstance.post(ITEMS_URL, itemData, {
     params: { workspace_id: workspaceId },
   });
-  revalidate(ITEMS_URL);
+  await revalidate(ITEMS_URL);
   return res.data;
 }
 
 // itemData: { category, name, unit_cost, is_active?, workspace_id? } (workspace_id = moverlo de categoría)
 export async function updateBudgetItem(id, itemData) {
   const res = await axiosInstance.put(`${ITEMS_URL}/${id}`, itemData);
-  revalidate(ITEMS_URL);
+  await revalidate(ITEMS_URL);
   return res.data;
 }
 
 // Borrado lógico (is_active=false): el histórico de meses pasados queda legible.
 export async function deactivateBudgetItem(id) {
   const res = await axiosInstance.delete(`${ITEMS_URL}/${id}`);
-  revalidate(ITEMS_URL);
+  await revalidate(ITEMS_URL);
   return res.data;
 }
 
@@ -82,7 +82,7 @@ export function useGetBudgetQuantities(month) {
   );
 }
 
-// lines: [{item_id, quantity}] — quantity 0 quita el ítem del mes; los ítems que no se listan no
+// lines: [{item_id, quantity, unit_cost}] — quantity 0 quita el ítem del mes; los ítems que no se listan no
 // se tocan. Devuelve la lista del mes (de todo el club) ya guardada y la deja en la caché de SWR.
 export async function saveBudgetQuantities(month, lines) {
   const url = quantitiesUrl(month);

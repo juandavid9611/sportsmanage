@@ -149,3 +149,23 @@ def local_dynamodb(endpoint: str):
             aws_access_key_id="local", aws_secret_access_key="local",
         )
     return _local_resources[endpoint]
+
+
+def partner_table():
+    """Partner companies ("aliados"); `account_id` is the club that created the partner."""
+    return dynamodb.Table(os.getenv("PARTNER_TABLE_NAME"))
+
+
+def partner_link_table():
+    """One row per (partner, club): which clubs a partner works with, and whether that link is active."""
+    return dynamodb.Table(os.getenv("PARTNER_LINK_TABLE_NAME"))
+
+
+def partner_user_table():
+    """One row per partner user (id = Cognito sub): the partner that user belongs to."""
+    return dynamodb.Table(os.getenv("PARTNER_USER_TABLE_NAME"))
+
+
+def partner_order_table():
+    """Order requests to partners ("aliados"): one row per order; `account_id` is the buyer's club."""
+    return dynamodb.Table(os.getenv("PARTNER_ORDER_TABLE_NAME"))

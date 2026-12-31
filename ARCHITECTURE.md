@@ -154,6 +154,40 @@ implement `InvitationKind`, register it in the `kinds` map in `api/di.py`, and
 call `InvitationService.issue(kind_name, account_id=..., email=..., target=...,
 existing=...)` from the new feature's service.
 
+### Partners ("aliados")
+
+Companies with an agreement with a club (shops and a physiotherapy lab) get their own users and portal, separate
+from the club's users. Phase 1 (roles, auth, club management); plan and the open decisions in
+`docs/superpowers/plans/2026-12-21-portal-aliados.md`.
+
+- **Storage** (three `club_table`s): `Partner` (the company; `account_id` = the club that created it, the only one
+  that edits its data), `PartnerLink` (one row per (partner, club), id `{partner_id}#{account_id}`, `status`
+  `active`/`disabled`, GSI `partner_index`), `PartnerUser` (one row per partner user, id = Cognito sub,
+  `partner_id`, GSI `partner_index`). Rules in `api/core/partners.py`, service `api/services/partner_service.py`.
+- **Roles.** A partner user has a Membership in each club it works with, in the club's default workspace, with role
+  `aliado_comercial` or `aliado_salud` (from the partner's type). These roles are tier 0 (outside
+  admin > coach > user, like `team_owner`): they pass only guards that name them. `api/tests/partners/
+  test_partner_route_gates.py` walks every route and fails if a partner role reaches anything outside its allowlist
+  (`/accounts/my-accounts`, its own `/users/{id}` through `RolesOrSelf`, its own notifications and memberships,
+  `/partner-portal/*`). The membership listings (`list_by_account`, `get_workspace_memberships`) leave partner rows
+  out, so partners never show up as club members (users page, charges, insights, public counts); only
+  `PartnerService` asks for them (`include_partners=True`).
+- **Separate users.** An email with any club membership (any status) cannot be invited or accept as a partner user,
+  and a user belongs to one partner.
+- **Invitations.** `PartnerKind` (one per partner role) on the platform `InvitationService`; the row carries
+  `partner_id`. `check_open` refuses before any user is created when the link is not active; `before_accept`
+  refuses a club user before any membership is written. Email template `COURIER_TEMPLATE_PARTNER_INVITE` (unset:
+  no email); the admin screen shows the link to copy or send by WhatsApp.
+- **Routes.** `/partners` (club admin, `ClubAccountChecker`): list, create, edit, `PUT /{id}/link` (deactivating
+  disables every membership of its users in that club, so they lose access at once), invitations (create, resend,
+  revoke), `PUT /{id}/users/{user_id}/status`. `/partner-portal/me` (partner roles): its company and active clubs;
+  every portal route resolves the partner from `PartnerUser` and refuses an inactive link (second lock).
+- **Web.** Admin: `/dashboard/aliados`. Portal: `/aliados` (same layout, own menu `layouts/config-nav-partner.jsx`),
+  `/aliados/login` (the regular sign-in with `?portal=aliados`). `PartnerRedirectGuard` sends partner users from
+  `/dashboard` to `/aliados`; `PartnerOnlyGuard` keeps everybody else out of `/aliados`.
+- **Seeds.** `api/migrations/seed_partners.py --account-id <id> [--execute]`: the four partners of CD Vittoria,
+  idempotent, refuses production.
+
 ### Event (canonical)
 
 A club event (training, match or other) is ONE record, an **Event**, in the `ClubEvent` table (env

@@ -27,10 +27,14 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useClubFinance } from '../use-club-finance';
+import { BudgetSplitBar } from '../budget-summary-card';
+import { planTotals, TOURNAMENT_BLOCKS } from '../budget-logic';
 import { FinanceTournamentNewDialog } from '../finance-tournament-new-dialog';
 import {
   percentOf,
   profitColor,
+  draftToBudget,
+  tournamentToDraft,
   tournamentStatusOption,
   financeTournamentsErrorMessage,
 } from '../finance-tournament-logic';
@@ -82,8 +86,11 @@ export function FinanceTournamentListView() {
           { name: t('label_finanzas_tournaments') },
         ]}
         action={newButton}
-        sx={{ mb: { xs: 3, md: 5 } }}
+        sx={{ mb: 1 }}
       />
+      <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
+        {t('label_finance_tournament_page_hint')}
+      </Typography>
 
       {financeTournamentsError ? (
         <EmptyContent
@@ -136,13 +143,16 @@ export function FinanceTournamentListView() {
 function FinanceTournamentCard({ row }) {
   const { t } = useTranslation();
   const { categoryNameOf } = useClubFinance();
-  const totals = row.totals || {};
   const status = tournamentStatusOption(row.status);
-  const income = Number(totals.expected_income) || 0;
-  const profit = Number(totals.expected_profit) || 0;
+  const real = row.totals || {};
+  const { items, plan } = draftToBudget(tournamentToDraft(row), '');
+  const totals = planTotals(items, plan);
+  const left = totals.income - totals.expense;
   const subtitle = [
     categoryNameOf(row.workspace_id),
     row.start_date && `${fDate(row.start_date)}${row.end_date ? ` – ${fDate(row.end_date)}` : ''}`,
+    row.expected_players > 0 &&
+      t('label_finance_tournament_n_players_plain', { count: row.expected_players }),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -152,90 +162,71 @@ function FinanceTournamentCard({ row }) {
       component={RouterLink}
       href={paths.dashboard.finanzas.tournament(row.id)}
       sx={{
-        p: 2.5,
+        p: 3,
         height: 1,
         display: 'block',
         color: 'inherit',
         textDecoration: 'none',
-        boxShadow: 'none',
-        border: (theme) => `1px solid ${theme.palette.divider}`,
-        transition: (theme) => theme.transitions.create(['border-color', 'box-shadow']),
-        '&:hover': { boxShadow: (theme) => theme.customShadows?.z8 },
+        transition: (theme) => theme.transitions.create('box-shadow'),
+        '&:hover': { boxShadow: (theme) => theme.customShadows?.z20 },
       }}
     >
       <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle1" noWrap>
+          <Typography variant="h6" noWrap>
             {row.name}
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
-            {subtitle ||
-              t('label_finance_tournament_price_per_player_short', { price: fCurrency(row.price_per_player) || '$0' })}
+          <Typography variant="body2" sx={{ color: 'text.secondary' }} noWrap>
+            {subtitle}
           </Typography>
         </Box>
         <Chip size="small" variant="soft" color={status.color} label={t(status.labelKey)} />
       </Stack>
 
-      <Stack spacing={2} sx={{ mt: 2.5 }}>
-        <Box
-          sx={{
-            display: 'grid',
-            gap: 2,
-            gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' },
-          }}
-        >
-          <Metric label={t('label_finance_tournament_expected_players')} value={String(row.expected_players ?? 0)} />
-          <Metric label={t('label_finance_tournament_expected_income')} value={fCurrency(income) || '$0'} />
-          <Metric label={t('label_finance_tournament_costs')} value={fCurrency(totals.costs) || '$0'} />
-          <Metric
-            label={t('label_finance_tournament_expected_profit')}
-            value={fCurrency(profit) || '$0'}
-            color={profitColor(profit)}
-          />
-        </Box>
-
-        <Box>
-          <Stack direction="row" justifyContent="space-between" spacing={2}>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {t('label_finance_tournament_collected')}
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {t('label_finance_tournament_collected_of', {
-                collected: fCurrency(totals.collected) || '$0',
-                total: fCurrency(income) || '$0',
-              })}
-            </Typography>
-          </Stack>
-          <LinearProgress
-            variant="determinate"
-            color="success"
-            value={percentOf(totals.collected, income)}
-            sx={{ height: 8, borderRadius: 1, mt: 0.5 }}
-          />
-          {Number(totals.spent) > 0 && (
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {t('label_finance_tournament_spent_amount', { amount: fCurrency(totals.spent) })}
-              {' · '}
-              {t('label_finance_tournament_real_profit_lower')}{' '}
-              <Box component="span" sx={{ color: profitColor(totals.real_profit) }}>
-                {fCurrency(totals.real_profit) || '$0'}
-              </Box>
-            </Typography>
-          )}
-        </Box>
+      <Stack direction="row" alignItems="baseline" spacing={1} sx={{ mt: 2.5, mb: 1.5 }}>
+        <Typography variant="h4" sx={{ color: profitColor(left) }}>
+          {fCurrency(Math.abs(left))}
+        </Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t(left < 0 ? 'label_finance_tournament_short' : 'label_finance_tournament_left')}
+        </Typography>
       </Stack>
+      <BudgetSplitBar totals={totals} blocks={TOURNAMENT_BLOCKS} height={8} />
+
+      <Box sx={{ mt: 2.5, gap: 2, display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+        <Progress
+          color="success"
+          label={t('label_budget_received')}
+          actual={real.collected}
+          planned={totals.income}
+        />
+        <Progress
+          color={Number(real.spent) > totals.expense ? 'error' : 'primary'}
+          label={t('label_budget_spent')}
+          actual={real.spent}
+          planned={totals.expense}
+        />
+      </Box>
     </Card>
   );
 }
 
-function Metric({ label, value, color = 'text.primary' }) {
+function Progress({ label, color, actual, planned }) {
+  const { t } = useTranslation();
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }} noWrap>
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
         {label}
       </Typography>
-      <Typography variant="subtitle2" sx={{ color }} noWrap>
-        {value}
+      <Typography variant="subtitle2">{fCurrency(actual || 0)}</Typography>
+      <LinearProgress
+        variant="determinate"
+        color={color}
+        value={percentOf(actual, planned)}
+        sx={{ my: 0.75, height: 6, borderRadius: 1 }}
+      />
+      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+        {t('label_budget_of', { amount: fCurrency(planned) })}
       </Typography>
     </Box>
   );

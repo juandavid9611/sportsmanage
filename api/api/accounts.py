@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from auth import PermissionChecker, get_account_id, get_current_user
+from core.partners import PARTNER_ROLES
 from di import get_account_service
 from services.account_service import AccountService, ProductChangeError
 from api.schemas.accounts import CreateAccount, UpdateAccount
@@ -47,7 +48,7 @@ async def create_account(
     return account
 
 
-@router.get("/my-accounts", dependencies=[Depends(PermissionChecker(required_permissions=['admin', 'user', 'team_owner']))])
+@router.get("/my-accounts", dependencies=[Depends(PermissionChecker(required_permissions=['admin', 'user', 'team_owner', *sorted(PARTNER_ROLES)]))])
 async def get_my_accounts(
     user: dict = Depends(get_current_user),
     svc: AccountService = Depends(get_account_service)

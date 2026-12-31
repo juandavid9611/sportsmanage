@@ -142,6 +142,10 @@ class InvitationService:
             raise ValueError("Invitation expired")
 
         kind = self._kind_of(inv)
+        # A kind may refuse the invitation itself before any user is created (partner kinds: a disabled link).
+        check_open = getattr(kind, "check_open", None)
+        if check_open:
+            check_open(inv)
         user_id: str
 
         if authenticated_user_id and authenticated_email:
@@ -176,6 +180,11 @@ class InvitationService:
                 "name": resolved_name,
                 "user_status": UserStatus.ACTIVE,
             })
+
+        # A kind may refuse the user before anything is written to the account (partner kinds do).
+        before_accept = getattr(kind, "before_accept", None)
+        if before_accept:
+            before_accept(inv, user_id)
 
         # Fetch the account to resolve the default workspace (required by MembershipService).
         account = self._accounts.get(inv["account_id"]) or {}

@@ -213,6 +213,25 @@ class PermissionChecker:
             )
         return True
 
+class RolesOrSelf(PermissionChecker):
+    """`required_permissions` as PermissionChecker, plus `self_roles` that pass only when the path's `user_id` is
+    the caller. Lets a partner user ("aliado") read its own user row at login without reading anybody else's."""
+
+    def __init__(self, required_permissions: list[str], self_roles: list[str]) -> None:
+        super().__init__(required_permissions)
+        self.self_roles = list(self_roles)
+
+    def __call__(
+        self,
+        user_id: str,
+        account_role: str = Depends(get_account_role),
+        user_accounts: dict = Depends(get_user_accounts),
+    ) -> bool:
+        if account_role in self.self_roles and user_id == user_accounts.get("user_id"):
+            return True
+        return super().__call__(account_role)
+
+
 class RequireAnyAccountAdmin:
     def __call__(self, user_accounts: dict = Depends(get_user_accounts)) -> bool:
         if not any(role == 'admin' for role in user_accounts['accounts_roles'].values()):

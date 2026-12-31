@@ -13,8 +13,8 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
-import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
+import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
@@ -45,6 +45,8 @@ export function getSignInSchema(t) {
 export function AmplifySignInView() {
   const router = useRouter();
   const { t } = useTranslation();
+  // /aliados/login llega aquí con ?portal=aliados: mismo inicio de sesión, presentado como portal de aliados.
+  const isPartnerPortal = useSearchParams().get('portal') === 'aliados';
 
   const password = useBoolean();
 
@@ -98,7 +100,14 @@ export function AmplifySignInView() {
 
   const renderLogo = <AnimateLogo1 sx={{ mb: 3, mx: 'auto' }} />;
 
-  const renderHead = (
+  const renderHead = isPartnerPortal ? (
+    <Stack alignItems="center" spacing={1.5} sx={{ mb: 5 }}>
+      <Typography variant="h5">{t('partner_portal_title')}</Typography>
+      <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center' }}>
+        {t('partner_portal_sign_in_help')}
+      </Typography>
+    </Stack>
+  ) : (
     <Stack alignItems="center" spacing={1.5} sx={{ mb: 5 }}>
       <Typography variant="h5">{t('sign_in_heading')}</Typography>
 
