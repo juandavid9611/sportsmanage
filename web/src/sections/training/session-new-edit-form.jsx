@@ -19,6 +19,7 @@ import { uuidv4 } from 'src/utils/uuidv4';
 import { localDay } from 'src/utils/training-week';
 import { fTimestamp } from 'src/utils/format-time';
 
+import { createTask } from 'src/actions/training-tasks';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
   sendTrainingSession,
@@ -31,7 +32,9 @@ import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
 import { ExerciseCard } from './exercise-card';
+import { exerciseToTask } from './library/library';
 import { useTrainingPdf } from './pdf/use-training-pdf';
+import { TaskPickerDialog } from './library/task-picker-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -44,6 +47,16 @@ export function getSessionSchema(t) {
     objective: zod.string().optional(),
   });
 }
+
+const ADD_BUTTON = {
+  py: 1.75,
+  borderRadius: 2.5,
+  borderStyle: 'dashed',
+  borderWidth: 2,
+  borderColor: 'divider',
+  color: 'text.secondary',
+  '&:hover': { borderColor: 'primary.main', bgcolor: 'primary.lighter' },
+};
 
 function emptyExercise() {
   return {
@@ -69,6 +82,8 @@ export function SessionNewEditForm({ currentSession }) {
 
   const [exercises, setExercises] = useState(currentSession?.exercises?.length ? currentSession.exercises : [emptyExercise()]);
 
+  const [picking, setPicking] = useState(false);
+
   const SessionSchema = useMemo(() => getSessionSchema(t), [t]);
 
   const methods = useForm({
@@ -93,6 +108,24 @@ export function SessionNewEditForm({ currentSession }) {
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
   }, []);
+
+  // From the library: it takes the place of the empty exercise a new session starts with.
+  const handlePickTask = useCallback((exercise) => {
+    setExercises((prev) => [...prev.filter((item) => item.name || item.instructions || item.diagram), exercise]);
+  }, []);
+
+  const handleSaveTask = useCallback(
+    async (exercise) => {
+      try {
+        await createTask(exerciseToTask(exercise), selectedWorkspace?.id);
+        toast.success(t('task_saved_from_exercise', { name: exercise.name.trim() }));
+      } catch (error) {
+        console.error(error);
+        toast.error(error.message || t('label_session_action_error'));
+      }
+    },
+    [selectedWorkspace?.id, t]
+  );
 
   const handleChangeExercise = useCallback((updated) => {
     setExercises((prev) => prev.map((exercise) => (exercise.id === updated.id ? updated : exercise)));
@@ -268,29 +301,37 @@ export function SessionNewEditForm({ currentSession }) {
             onChange={handleChangeExercise}
             onRemove={() => handleRemoveExercise(exercise.id)}
             onDuplicate={() => handleDuplicateExercise(exercise.id)}
+            onSaveToLibrary={() => handleSaveTask(exercise)}
           />
         ))}
 
-        <Button
-          type="button"
-          fullWidth
-          size="large"
-          color="inherit"
-          startIcon={<Iconify icon="mingcute:add-line" />}
-          onClick={handleAddExercise}
-          sx={{
-            py: 1.75,
-            borderRadius: 2.5,
-            borderStyle: 'dashed',
-            borderWidth: 2,
-            borderColor: 'divider',
-            color: 'text.secondary',
-            '&:hover': { borderColor: 'primary.main', bgcolor: 'primary.lighter' },
-          }}
-          variant="outlined"
-        >
-          {t('label_add_exercise')}
-        </Button>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <Button
+            type="button"
+            fullWidth
+            size="large"
+            color="inherit"
+            variant="outlined"
+            startIcon={<Iconify icon="mingcute:add-line" />}
+            onClick={handleAddExercise}
+            sx={ADD_BUTTON}
+          >
+            {t('label_add_exercise')}
+          </Button>
+          <Button
+            type="button"
+            fullWidth
+            size="large"
+            color="inherit"
+            variant="outlined"
+            startIcon={<Iconify icon="solar:notes-bold" />}
+            onClick={() => setPicking(true)}
+            sx={ADD_BUTTON}
+          >
+            {t('task_add_from_library')}
+          </Button>
+        </Stack>
+        <TaskPickerDialog open={picking} onClose={() => setPicking(false)} onPick={handlePickTask} />
 
         <Stack direction="row" spacing={2} useFlexGap justifyContent="flex-end" sx={{ flexWrap: 'wrap' }}>
           <LoadingButton

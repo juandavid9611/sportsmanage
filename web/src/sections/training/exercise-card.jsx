@@ -26,6 +26,7 @@ export function ExerciseCard({
   onChange,
   onRemove,
   onDuplicate,
+  onSaveToLibrary,
 }) {
   const { t } = useTranslation();
   const expanded = useBoolean(defaultExpanded);
@@ -95,6 +96,20 @@ export function ExerciseCard({
             <Iconify icon={expanded.value ? 'eva:arrow-ios-downward-fill' : 'eva:arrow-ios-forward-fill'} />
           </IconButton>
         </Tooltip>
+
+        {!readOnly && onSaveToLibrary && (
+          <Tooltip title={t(exercise.name?.trim() ? 'task_save_exercise' : 'task_save_exercise_name')}>
+            <span>
+              <IconButton
+                aria-label={t('task_save_exercise')}
+                disabled={!exercise.name?.trim()}
+                onClick={onSaveToLibrary}
+              >
+                <Iconify icon="solar:notes-bold" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        )}
 
         {!readOnly && onDuplicate && (
           <Tooltip title={t('label_duplicate_exercise')}>
