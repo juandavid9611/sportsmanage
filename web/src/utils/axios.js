@@ -94,4 +94,5 @@ export const endpoints = {
   publicPlayerCards: '/public/player-cards',
   partners: '/partners',
   partnerPortal: '/partner-portal',
+  partnerShop: '/partner-shop',
 };

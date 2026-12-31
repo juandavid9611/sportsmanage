@@ -48,6 +48,8 @@ from services.votation_service import VotationService
 from services.invitation_kinds import AdminKind, PartnerKind, TeamOwnerKind
 from services.invitation_service import InvitationService
 from services.partner_service import PartnerService
+from services.partner_shop_service import PartnerShopService
+from repositories.partner_order_repo_ddb import PartnerOrderRepo
 from repositories.partner_repo_ddb import PartnerLinkRepo, PartnerRepo, PartnerUserRepo
 from core.partners import PARTNER_ROLES
 from services.tournament_invitations import TeamInvitations
@@ -174,6 +176,22 @@ def get_partner_service() -> PartnerService | None:
         user_repo=UserRepo(),
         invitation_svc=invitations,
         invitation_repo=TournamentInvitationRepo(),
+    )
+
+
+def get_partner_shop_service() -> PartnerShopService | None:
+    """None (the shop routes answer 503) until the partner and partner order tables exist in this environment."""
+    partners = get_partner_service()
+    if partners is None or not os.environ.get("PARTNER_ORDER_TABLE_NAME"):
+        return None
+    return PartnerShopService(
+        partner_svc=partners,
+        product_svc=get_product_service(),
+        order_repo=PartnerOrderRepo(),
+        user_repo=UserRepo(),
+        workspace_repo=WorkspaceRepo(),
+        membership_svc=get_membership_service(),
+        notifier=get_notification_orchestator(),
     )
 
 

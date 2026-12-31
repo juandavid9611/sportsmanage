@@ -7,12 +7,14 @@ import { DashboardLayout } from 'src/layouts/dashboard';
 import { LoadingScreen } from 'src/components/loading-screen';
 
 import { AuthGuard } from 'src/auth/guard';
-import { PartnerOnlyGuard } from 'src/auth/guard/partner-guards';
+import { CommercialOnly, PartnerOnlyGuard } from 'src/auth/guard/partner-guards';
 
 // ----------------------------------------------------------------------
 
 const PartnerPortalHomePage = lazy(() => import('src/pages/partner-portal/home'));
 const PartnerPortalLoginPage = lazy(() => import('src/pages/partner-portal/login'));
+const PartnerPortalProductsPage = lazy(() => import('src/pages/partner-portal/products'));
+const PartnerPortalOrdersPage = lazy(() => import('src/pages/partner-portal/orders'));
 
 const layoutContent = (
   <DashboardLayout>
@@ -41,6 +43,10 @@ export const partnerPortalRoutes = [
   {
     path: 'aliados',
     element: CONFIG.auth.skip ? layoutContent : guarded,
-    children: [{ element: <PartnerPortalHomePage />, index: true }],
+    children: [
+      { element: <PartnerPortalHomePage />, index: true },
+      { path: 'productos', element: <CommercialOnly page={<PartnerPortalProductsPage />} /> },
+      { path: 'pedidos', element: <CommercialOnly page={<PartnerPortalOrdersPage />} /> },
+    ],
   },
 ];
