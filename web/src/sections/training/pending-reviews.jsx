@@ -28,7 +28,7 @@ import { usePendingReviews } from './use-pending-reviews';
 const routes = paths.dashboard.trainingSessions;
 
 const KIND = {
-  season: { label: 'season_title', color: 'primary' },
+  season: { label: 'season_macrocycle', color: 'primary' },
   mesocycle: { label: 'season_mesocycle', color: 'info' },
   week: { label: 'training_tab_week', color: 'success' },
   session: { label: 'planning_session', color: 'warning' },

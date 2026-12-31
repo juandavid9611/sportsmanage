@@ -56,10 +56,10 @@ function Row({ label, height, children }) {
   );
 }
 
-const bars = (blocks) =>
+const bars = (blocks, color) =>
   blocks.map((block) => (
     <View key={block.id} style={[s.block, place(block)]}>
-      <View style={{ flex: 1, borderRadius: 2, backgroundColor: BLOCK_COLOR[block.type] }}>
+      <View style={{ flex: 1, borderRadius: 2, backgroundColor: color || BLOCK_COLOR[block.type] }}>
         <Text style={s.blockText}>{block.name}</Text>
       </View>
     </View>
@@ -84,9 +84,14 @@ export function SeasonPdfDocument({ club, title, subtitle, status, season, t }) 
               </Text>
             ))}
           </Row>
+          <Row label={t('season_macrocycle')} height={16}>
+            <View style={{ flex: 1, borderRadius: 2, backgroundColor: C.text }}>
+              <Text style={[s.blockText, { color: '#FFFFFF' }]}>{title}</Text>
+            </View>
+          </Row>
           {periods.length > 0 && (
             <Row label={t('season_periods')} height={16}>
-              {bars(periods)}
+              {bars(periods, C.soft)}
             </Row>
           )}
           <Row label={t('season_mesocycles')} height={20}>

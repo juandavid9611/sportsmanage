@@ -166,6 +166,12 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
     <Stack spacing={3}>
       <Card sx={{ p: { xs: 2, md: 3 } }}>
         <Stack spacing={3}>
+          <Typography variant="overline" sx={{ color: 'text.secondary' }}>
+            {`${t('season_mesocycle_position', {
+              count: plan.mesocycles.indexOf(block) + 1,
+              total: plan.mesocycles.length,
+            })} · ${t('season_macrocycle')}: ${plan.name}`}
+          </Typography>
           <Stack
             direction="row"
             alignItems="center"

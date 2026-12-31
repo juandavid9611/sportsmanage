@@ -43,7 +43,7 @@ export function SeasonTimeline({
 }) {
   const { t } = useTranslation();
   const scaleRef = useRef(null);
-  const { startDate, endDate, periods, mesocycles } = plan;
+  const { name, startDate, endDate, periods, mesocycles } = plan;
   const days = countDays(startDate, endDate);
   const today = localDay(Date.now());
 
@@ -78,7 +78,8 @@ export function SeasonTimeline({
     </Box>
   );
 
-  const bar = (block, text, onClick) => (
+  // `color`: [text, background]; the one of its type if there is none.
+  const bar = (block, text, onClick, color) => (
     <Tooltip key={block.id} title={`${text} · ${rangeText(block)}`}>
       <ButtonBase
         disableRipple={!onClick}
@@ -102,8 +103,8 @@ export function SeasonTimeline({
             borderRadius: 0.75,
             overflow: 'hidden',
             alignItems: 'center',
-            color: `${BLOCK_COLOR[block.type]}.darker`,
-            bgcolor: `${BLOCK_COLOR[block.type]}.light`,
+            color: color ? color[0] : `${BLOCK_COLOR[block.type]}.darker`,
+            bgcolor: color ? color[1] : `${BLOCK_COLOR[block.type]}.light`,
           }}
         >
           {isLocked(block) && <Iconify icon="solar:lock-bold" width={12} sx={{ flexShrink: 0 }} />}
@@ -189,9 +190,23 @@ export function SeasonTimeline({
           ))
         )}
 
+        {row(
+          t('season_macrocycle'),
+          34,
+          bar(
+            { id: 'macro', startDate, endDate },
+            [name?.trim(), t('season_week_count', { count: allWeeks.length })].filter(Boolean).join(' · '),
+            undefined,
+            ['background.paper', 'text.primary']
+          )
+        )}
+
+        {/* Muted: they are stages of the macrocycle, and look like mesocycles otherwise. */}
         {periods.length > 0 &&
-          row(t('season_periods'), 30, [
-            ...periods.map((period) => bar(period, t(`season_period_${period.type}`))),
+          row(t('season_periods'), 26, [
+            ...periods.map((period) =>
+              bar(period, t(`season_period_${period.type}`), undefined, ['text.secondary', 'background.neutral'])
+            ),
             cuts('periods', periods, PERIOD_DAYS),
           ])}
 

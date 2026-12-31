@@ -7,6 +7,7 @@ import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import Collapse from '@mui/material/Collapse';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -39,12 +40,13 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { STATUS_COLOR } from '../week/week-options';
+import { LevelHeader } from '../season/level-header';
 import { NextStepCard } from '../season/next-step-card';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { SeasonHistory } from '../season/season-history';
 import { SeasonActions } from '../season/season-actions';
-import { SeasonSummary } from '../season/season-summary';
 import { SeasonTimeline } from '../season/season-timeline';
+import { hasSummary, SeasonSummary } from '../season/season-summary';
 import { blockRange, BLOCK_COLOR, mesocycleName } from '../season/season-options';
 
 // ----------------------------------------------------------------------
@@ -163,6 +165,8 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
   const [busy, setBusy] = useState(false);
 
   const isAuthor = plan.createdBy === userId;
+  // Open for who has to review it.
+  const [open, setOpen] = useState(plan.status === 'sent' && !isAuthor);
   const weeks = allWeeks.filter((week) => week.createdBy === plan.createdBy);
   const { canEdit } = getWeekAccess(plan, { role, userId });
   const neverSubmitted = ![plan, ...plan.mesocycles].some((part) => part.submittedAt);
@@ -186,6 +190,7 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
 
       <Card sx={{ p: { xs: 2, md: 3 } }}>
         <Stack spacing={2}>
+          <LevelHeader level="macro" />
           <Stack
             direction="row"
             alignItems="center"
@@ -259,9 +264,29 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
             userId={userId}
             settings={settings}
           />
+
+          {hasSummary(plan) && (
+            <div>
+              <Button
+                size="small"
+                color="inherit"
+                aria-expanded={open}
+                endIcon={<Iconify icon={open ? 'eva:arrow-ios-upward-fill' : 'eva:arrow-ios-downward-fill'} />}
+                onClick={() => setOpen(!open)}
+              >
+                {t(open ? 'season_hide_summary' : 'season_see_summary')}
+              </Button>
+              <Collapse in={open} unmountOnExit>
+                <Box sx={{ pt: 2 }}>
+                  <SeasonSummary plan={plan} />
+                </Box>
+              </Collapse>
+            </div>
+          )}
         </Stack>
       </Card>
 
+      {plan.mesocycles.length > 0 && <LevelHeader level="meso" count={plan.mesocycles.length} />}
       {plan.mesocycles.length > 0 && (
         <Box
           sx={{
@@ -270,10 +295,11 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
             gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' },
           }}
         >
-          {plan.mesocycles.map((block) => (
+          {plan.mesocycles.map((block, index) => (
             <MesocycleCard
               key={block.id}
               block={block}
+              position={t('season_mesocycle_position', { count: index + 1, total: plan.mesocycles.length })}
               weeks={weeks}
               href={routes.mesocycle(plan.id, block.id)}
             />
@@ -281,7 +307,6 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
         </Box>
       )}
 
-      <SeasonSummary plan={plan} />
       <SeasonHistory plan={plan} workspaceId={workspaceId} />
 
       <ConfirmDialog
@@ -299,16 +324,19 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
   );
 }
 
-function MesocycleCard({ block, weeks, href }) {
+function MesocycleCard({ block, position, weeks, href }) {
   const { t } = useTranslation();
   const own = weeksOf(block.startDate, block.endDate);
   const planned = own.filter((week) =>
     weeks.some((item) => item.startDate <= week.endDate && item.endDate >= week.startDate)
   ).length;
   return (
-    <Card>
+    <Card sx={{ borderTop: (theme) => `solid 6px ${theme.palette[BLOCK_COLOR[block.type]].light}` }}>
       <CardActionArea component={RouterLink} href={href} sx={{ p: 2, height: 1 }}>
         <Stack spacing={1} sx={{ height: 1 }}>
+          <Typography variant="overline" sx={{ color: 'text.secondary' }}>
+            {position}
+          </Typography>
           <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
             <Label color={BLOCK_COLOR[block.type]}>{t(`season_mesocycle_${block.type}`)}</Label>
             <Label color={STATUS_COLOR[block.status]}>{t(`season_status_${block.status}`)}</Label>
