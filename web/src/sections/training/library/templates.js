@@ -691,7 +691,7 @@ export const TEMPLATES = [
       variants: 'Inswinging and outswinging kicks. Two second balls in a row. A quick three-player break after the clearance.',
     },
     board: {
-      rival: [[44, 10], [52, 32], [52, 41], [52, 50], [52, 59], [52, 68]],
+      rival: [[44, 10], [47, 32], [47, 41], [47, 50], [47, 59], [47, 68]],
       own: [[58, 30], [58, 38], [58, 46], [58, 54], [58, 62], [58, 70], [50, 18]],
       gk: [[90, 50]],
       ball: [47, 11],

@@ -12,9 +12,11 @@ const LETTER = { joker: 'C' };
 
 export function templateDiagram({ id, board, space, area = 'free' }) {
   const [length, width] = space;
+  // En un tercio de cancha todo se ve más lejos: con las fichas de siempre quedarían unas encima de otras.
+  const scale = area === 'free' ? undefined : 0.65;
   const tokens = [];
   const add = (type, [x, y, rotation], label = '') =>
-    tokens.push({ id: `${id}-t${tokens.length}`, type, x, y, label, ...(rotation && { rotation }) });
+    tokens.push({ id: `${id}-t${tokens.length}`, type, x, y, label, ...(rotation && { rotation }), ...(scale && { scale }) });
 
   Object.entries(MATERIAL).forEach(([key, type]) => (board[key] || []).forEach((spot) => add(type, spot)));
   Object.entries(PEOPLE).forEach(([key, type]) =>
