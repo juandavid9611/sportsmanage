@@ -2947,5 +2947,6 @@
   "training_load_high": "High",
   "training_md_before": "{{count}} days to the match",
   "training_md_after": "{{count}} days after the match",
-  "training_md_today": "Match day"
+  "training_md_today": "Match day",
+  "training_week_day_hint": "If you train: {{orientation}}, {{load}} load"
 }

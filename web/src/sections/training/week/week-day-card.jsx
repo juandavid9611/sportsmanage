@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
 
-import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -30,6 +29,9 @@ export function WeekDayCard({ day, plan, sessions, canEdit, busy, onChange, onNe
   const { t } = useTranslation();
   const isMatch = day.matchOffset === 0;
   const pending = day.trainings.filter((training) => !sessions.some((session) => session.eventId === training.id));
+
+  // Nobody has to fill in the days without training.
+  const editPlan = canEdit && !isMatch && (sessions.length > 0 || !!plan.orientation || !!plan.load);
 
   const select = (name, label, options, prefix, suggestion) => (
     <TextField
@@ -76,11 +78,19 @@ export function WeekDayCard({ day, plan, sessions, canEdit, busy, onChange, onNe
           </Stack>
         ))}
 
-        {canEdit && !isMatch && (
-          <Box sx={{ gap: 1, display: 'grid', gridTemplateColumns: '3fr 2fr' }}>
+        {editPlan && (
+          <Stack spacing={1.5}>
             {select('orientation', 'training_week_orientation', ORIENTATIONS, 'training_orientation', day.suggestedOrientation)}
             {select('load', 'training_week_load', LOADS, 'training_load', day.suggestedLoad)}
-          </Box>
+          </Stack>
+        )}
+        {canEdit && !isMatch && !editPlan && day.suggestedOrientation && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('training_week_day_hint', {
+              orientation: t(`training_orientation_${day.suggestedOrientation}`),
+              load: t(`training_load_${day.suggestedLoad}`).toLowerCase(),
+            })}
+          </Typography>
         )}
         {!canEdit && (plan.orientation || plan.load) && (
           <Stack direction="row" spacing={1}>

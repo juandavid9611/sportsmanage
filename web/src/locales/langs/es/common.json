@@ -2946,5 +2946,6 @@
   "training_load_high": "Alta",
   "training_md_before": "Faltan {{count}} días para el partido",
   "training_md_after": "{{count}} días después del partido",
-  "training_md_today": "Día de partido"
+  "training_md_today": "Día de partido",
+  "training_week_day_hint": "Si entrenas: {{orientation}}, carga {{load}}"
 }

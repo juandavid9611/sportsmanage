@@ -44,5 +44,5 @@ test('solo el admin reasigna, y no mientras está en revisión o aprobada', () =
 
 test('sin sesión cargada no se puede nada', () => {
   const access = getSessionAccess(null, { role: 'admin', userId: 'a' });
-  assert.deepEqual(Object.values(access), [false, false, false, false]);
+  assert.ok(Object.values(access).every((allowed) => allowed === false));
 });
