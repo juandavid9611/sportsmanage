@@ -15,6 +15,8 @@ import { toast } from 'src/components/snackbar';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { TacticalBoard } from '../tactical-board';
+import { blockRange } from '../season/season-options';
+import { seasonPdfData } from '../season/season-pdf-data';
 import { readDiagram, isNewerDiagram } from '../diagram-schema';
 
 // ----------------------------------------------------------------------
@@ -238,8 +240,31 @@ export function useTrainingPdf() {
       download(blob, pdfFileName(`${t('training_pdf_week_file')}_${week.startDate}`, 'semana'));
     });
 
+  // `matches`: the ones of the calendar, as useGetSeasonMatches answers them.
+  const exportSeason = (plan, matches, authorName) =>
+    run(async () => {
+      const [{ pdf }, { SeasonPdfDocument }, club] = await Promise.all([
+        import('@react-pdf/renderer'),
+        import('./season-pdf-document'),
+        getClub(),
+      ]);
+      const blob = await pdf(
+        <SeasonPdfDocument
+          t={t}
+          club={club}
+          title={plan.name}
+          subtitle={[blockRange(plan), authorName, plan.stage && t(`season_stage_${plan.stage}`)]
+            .filter(Boolean)
+            .join(' · ')}
+          status={t(`training_week_status_${plan.status}`)}
+          season={seasonPdfData(plan, matches, t)}
+        />
+      ).toBlob();
+      download(blob, pdfFileName(plan.name, 'temporada'));
+    });
+
   const handleDone = useCallback((error, images) => job?.onDone(error, images), [job]);
   const printer = job && <BoardPrinter boards={job.boards} onDone={handleDone} />;
 
-  return { exporting, exportWeek, exportSession, printer };
+  return { exporting, exportWeek, exportSeason, exportSession, printer };
 }

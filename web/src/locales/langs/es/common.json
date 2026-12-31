@@ -3351,5 +3351,6 @@
   "season_week_count_one": "{{count}} semana",
   "season_week_count_other": "{{count}} semanas",
   "season_check_unusual_length_one": "\"{{name}}\" dura {{count}} semana; lo habitual es de 2 a 8",
-  "season_check_unusual_length_other": "\"{{name}}\" dura {{count}} semanas; lo habitual es de 2 a 8"
+  "season_check_unusual_length_other": "\"{{name}}\" dura {{count}} semanas; lo habitual es de 2 a 8",
+  "season_pdf": "Descargar PDF"
 }

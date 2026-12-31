@@ -8,7 +8,14 @@ import ButtonBase from '@mui/material/ButtonBase';
 
 import { fDate, fDateRangeShortLabel } from 'src/utils/format-time';
 import { addDays, mondayOf, localDay, countDays } from 'src/utils/training-week';
-import { weeksOf, moveCut, isLocked, PERIOD_DAYS, MESOCYCLE_DAYS } from 'src/utils/training-season';
+import {
+  weeksOf,
+  moveCut,
+  monthsOf,
+  isLocked,
+  PERIOD_DAYS,
+  MESOCYCLE_DAYS,
+} from 'src/utils/training-season';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -22,17 +29,6 @@ const LABEL_WIDTH = 92;
 const LOAD_HEIGHT = { low: 8, medium: 16, high: 24 };
 
 const rangeText = (block) => fDateRangeShortLabel(noon(block.startDate), noon(block.endDate), true);
-
-function monthsOf(startDate, endDate) {
-  const months = [];
-  for (let first = startDate; first <= endDate; ) {
-    const [year, month] = first.split('-').map(Number);
-    const next = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, '0')}-01`;
-    months.push({ startDate: first, endDate: next > endDate ? endDate : addDays(next, -1) });
-    first = next;
-  }
-  return months;
-}
 
 // The season as rows over the same scale. `onChange({ periods } | { mesocycles })` makes the cuts draggable;
 // `weeks`: the planned weeks, `onWeek(monday)` opens one.

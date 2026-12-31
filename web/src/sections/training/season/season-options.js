@@ -1,3 +1,7 @@
+import { fDateRangeShortLabel } from 'src/utils/format-time';
+
+// ----------------------------------------------------------------------
+
 // Values the API accepts; their texts are `season_period_*`, `season_mesocycle_*`, `season_dimension_*`...
 export const PERIOD_TYPES = ['general', 'specific', 'competitive', 'transition'];
 export const MESOCYCLE_TYPES = [
@@ -31,6 +35,9 @@ export const BLOCK_COLOR = {
 };
 
 export const noon = (day) => `${day}T12:00:00`;
+
+export const blockRange = (block) =>
+  fDateRangeShortLabel(noon(block.startDate), noon(block.endDate), true);
 
 export const mesocycleName = (block, t) =>
   block.name?.trim() || t(`season_mesocycle_${block.type}`);

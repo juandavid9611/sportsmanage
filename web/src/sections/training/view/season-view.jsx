@@ -17,7 +17,6 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
-import { fDateRangeShortLabel } from 'src/utils/format-time';
 import { mondayOf, localDay } from 'src/utils/training-week';
 import { weeksOf, seasonAt, checkSeason } from 'src/utils/training-season';
 import { getWeekAccess, isTrainingStaff } from 'src/utils/training-session-access';
@@ -42,16 +41,16 @@ import { useAuthContext } from 'src/auth/hooks';
 import { PlanningTabs } from '../planning-tabs';
 import { STATUS_COLOR } from '../week/week-options';
 import { NextStepCard } from '../season/next-step-card';
+import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { SeasonHistory } from '../season/season-history';
 import { SeasonActions } from '../season/season-actions';
 import { SeasonSummary } from '../season/season-summary';
 import { SeasonTimeline } from '../season/season-timeline';
-import { noon, BLOCK_COLOR, mesocycleName } from '../season/season-options';
+import { blockRange, BLOCK_COLOR, mesocycleName } from '../season/season-options';
 
 // ----------------------------------------------------------------------
 
 const routes = paths.dashboard.trainingSessions;
-const rangeText = (block) => fDateRangeShortLabel(noon(block.startDate), noon(block.endDate), true);
 
 // The seasons of the category. `id`: the one in the address; without it, the current one of whoever looks.
 export function SeasonView({ id }) {
@@ -162,6 +161,7 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
   const { settings } = useGetTrainingSettings({ id: workspaceId }, true);
   const { matches } = useGetSeasonMatches(workspaceId, plan.startDate, plan.endDate);
   const { weeks: allWeeks, weeksLoading } = useGetWeeks(workspaceId, plan.startDate, plan.endDate);
+  const { exporting, exportSeason } = useTrainingPdf();
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -207,7 +207,7 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
             )}
           </Stack>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {[rangeText(plan), authorName, plan.stage && t(`season_stage_${plan.stage}`)]
+            {[blockRange(plan), authorName, plan.stage && t(`season_stage_${plan.stage}`)]
               .filter(Boolean)
               .join(' · ')}
           </Typography>
@@ -237,6 +237,16 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
                 {t('season_edit')}
               </Button>
             )}
+            <LoadingButton
+              size="small"
+              variant="soft"
+              color="inherit"
+              loading={exporting}
+              startIcon={<Iconify icon="solar:file-download-bold" />}
+              onClick={() => exportSeason(plan, matches, authorName)}
+            >
+              {t('season_pdf')}
+            </LoadingButton>
             {canEdit && neverSubmitted && (
               <Button size="small" variant="soft" color="error" onClick={() => setDeleting(true)}>
                 {t('season_delete')}
@@ -308,7 +318,7 @@ function MesocycleCard({ block, weeks, href }) {
           </Stack>
           <Typography variant="subtitle1">{mesocycleName(block, t)}</Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {`${rangeText(block)} · ${t('season_weeks_planned', { count: planned, total: own.length })}`}
+            {`${blockRange(block)} · ${t('season_weeks_planned', { count: planned, total: own.length })}`}
           </Typography>
           <Typography
             variant="body2"

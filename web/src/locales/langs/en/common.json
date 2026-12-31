@@ -3352,5 +3352,6 @@
   "season_week_count_one": "{{count}} week",
   "season_week_count_other": "{{count}} weeks",
   "season_check_unusual_length_one": "\"{{name}}\" lasts {{count}} week; 2 to 8 is usual",
-  "season_check_unusual_length_other": "\"{{name}}\" lasts {{count}} weeks; 2 to 8 is usual"
+  "season_check_unusual_length_other": "\"{{name}}\" lasts {{count}} weeks; 2 to 8 is usual",
+  "season_pdf": "Download PDF"
 }

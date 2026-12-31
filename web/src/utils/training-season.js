@@ -306,3 +306,15 @@ export function nextStep({ plan, weeks, today }) {
     ? { key: 'submit_week', monday, week }
     : { key: 'ready' };
 }
+
+// The months the season touches, cut to its dates.
+export function monthsOf(startDate, endDate) {
+  const months = [];
+  for (let first = startDate; first <= endDate; ) {
+    const [year, month] = first.split('-').map(Number);
+    const next = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, '0')}-01`;
+    months.push({ startDate: first, endDate: next > endDate ? endDate : addDays(next, -1) });
+    first = next;
+  }
+  return months;
+}

@@ -6,6 +6,7 @@ import { addDays, countDays } from './training-week.js';
 import {
   weeksOf,
   moveCut,
+  monthsOf,
   nextStep,
   fitBlocks,
   splitBlock,
@@ -199,4 +200,12 @@ test('el próximo paso', () => {
   // El viernes ya toca la semana siguiente.
   assert.equal(at(approved, '2027-01-08', [{ ...week, status: 'approved' }]), 'plan_week');
   assert.equal(nextStep({ plan: approved, weeks: [], today: '2027-01-08' }).monday, '2027-01-11');
+});
+
+test('los meses se cortan en las fechas de la temporada', () => {
+  assert.deepEqual(monthsOf('2027-11-20', '2028-01-05'), [
+    { startDate: '2027-11-20', endDate: '2027-11-30' },
+    { startDate: '2027-12-01', endDate: '2027-12-31' },
+    { startDate: '2028-01-01', endDate: '2028-01-05' },
+  ]);
 });
