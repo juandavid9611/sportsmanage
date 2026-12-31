@@ -25,7 +25,8 @@ const labelHint = (offset) => {
   return offset > 0 ? 'training_md_after' : 'training_md_before';
 };
 
-export function WeekDayCard({ day, plan, sessions, canEdit, busy, onChange, onNewSession, onOpen, onRemove }) {
+// `simple`: the youngest categories, without match-day labels or loads.
+export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, onChange, onNewSession, onOpen, onRemove }) {
   const { t } = useTranslation();
   const isMatch = day.matchOffset === 0;
   const pending = day.trainings.filter((training) => !sessions.some((session) => session.eventId === training.id));
@@ -62,7 +63,7 @@ export function WeekDayCard({ day, plan, sessions, canEdit, busy, onChange, onNe
           <Typography variant="subtitle1" sx={{ textTransform: 'capitalize' }}>
             {fDate(`${day.date}T12:00:00`, 'ddd D MMM')}
           </Typography>
-          {day.matchLabel && (
+          {day.matchLabel && !simple && (
             <Tooltip title={t(labelHint(day.matchOffset), { count: Math.abs(day.matchOffset) })}>
               <Label color={LABEL_COLOR(day.matchOffset)}>{day.matchLabel}</Label>
             </Tooltip>
@@ -80,11 +81,11 @@ export function WeekDayCard({ day, plan, sessions, canEdit, busy, onChange, onNe
 
         {editPlan && (
           <Stack spacing={1.5}>
-            {select('orientation', 'training_week_orientation', ORIENTATIONS, 'training_orientation', day.suggestedOrientation)}
-            {select('load', 'training_week_load', LOADS, 'training_load', day.suggestedLoad)}
+            {select('orientation', 'training_week_orientation', ORIENTATIONS, 'training_orientation', simple ? null : day.suggestedOrientation)}
+            {!simple && select('load', 'training_week_load', LOADS, 'training_load', day.suggestedLoad)}
           </Stack>
         )}
-        {canEdit && !isMatch && !editPlan && day.suggestedOrientation && (
+        {canEdit && !simple && !isMatch && !editPlan && day.suggestedOrientation && (
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
             {t('training_week_day_hint', {
               orientation: t(`training_orientation_${day.suggestedOrientation}`),
@@ -95,7 +96,7 @@ export function WeekDayCard({ day, plan, sessions, canEdit, busy, onChange, onNe
         {!canEdit && (plan.orientation || plan.load) && (
           <Stack direction="row" spacing={1}>
             {plan.orientation && <Label>{t(`training_orientation_${plan.orientation}`)}</Label>}
-            {plan.load && <Label color={LOAD_COLOR[plan.load]}>{`${t('training_week_load')}: ${t(`training_load_${plan.load}`)}`}</Label>}
+            {plan.load && !simple && <Label color={LOAD_COLOR[plan.load]}>{`${t('training_week_load')}: ${t(`training_load_${plan.load}`)}`}</Label>}
           </Stack>
         )}
 

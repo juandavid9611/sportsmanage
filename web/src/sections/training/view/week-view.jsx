@@ -10,12 +10,14 @@ import Button from '@mui/material/Button';
 
 import { paths } from 'src/routes/paths';
 
+import { seasonAt } from 'src/utils/training-season';
 import { fDateRangeShortLabel } from 'src/utils/format-time';
 import { isTrainingStaff } from 'src/utils/training-session-access';
 import { isDay, addDays, mondayOf, localDay } from 'src/utils/training-week';
 
 import { useGetUsers } from 'src/actions/user';
 import { useGetWeeks } from 'src/actions/microcycles';
+import { useGetSeasons } from 'src/actions/season-plans';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
@@ -30,6 +32,7 @@ import { WeekBoard } from '../week/week-board';
 import { PlanningTabs } from '../planning-tabs';
 import { WeekNavigator } from '../week/week-navigator';
 import { WeekCreateDialog } from '../week/week-create-dialog';
+import { SeasonContext, mesocycleObjective } from '../season/season-context';
 
 // ----------------------------------------------------------------------
 
@@ -48,6 +51,7 @@ export function WeekView() {
 
   const { weeks, weeksLoading, weeksError } = useGetWeeks(isStaff ? workspaceId : null, monday, sunday);
   const { users } = useGetUsers(selectedWorkspace);
+  const { seasons } = useGetSeasons(isStaff ? workspaceId : null);
   const [creating, setCreating] = useState(false);
 
   if (!selectedWorkspace || !workspaceRole) return <LoadingScreen />;
@@ -56,6 +60,10 @@ export function WeekView() {
   const mine = weeks.filter((item) => item.createdBy === user?.id);
   const current = weeks.find((item) => item.id === params.get('id')) || mine[0] || weeks[0];
   const authorName = (id) => users.find((item) => item.id === id)?.name || t('training_week_unknown_author');
+
+  // The season of whoever planned the week (or is about to). It can start or end in the middle of the week.
+  const coachId = current?.createdBy || user?.id;
+  const season = seasonAt(seasons, coachId, monday) || seasonAt(seasons, coachId, sunday);
 
   const createButton = (
     <Button
@@ -101,6 +109,8 @@ export function WeekView() {
         </Tabs>
       )}
 
+      {season && !weeksLoading && <SeasonContext plan={season} monday={monday} sx={{ mb: 3 }} />}
+
       {weeksLoading && <LoadingScreen />}
       {weeksError && <Alert severity="error">{t('training_week_load_error')}</Alert>}
 
@@ -122,6 +132,7 @@ export function WeekView() {
           role={workspaceRole}
           userId={user?.id}
           authorName={authorName(current.createdBy)}
+          simple={season?.stage === 'initiation'}
         />
       )}
 
@@ -132,6 +143,7 @@ export function WeekView() {
           workspaceId={workspaceId}
           userId={user?.id}
           startDate={monday}
+          suggestedObjective={mesocycleObjective(season, monday)}
         />
       )}
     </DashboardContent>

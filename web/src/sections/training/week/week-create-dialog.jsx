@@ -31,12 +31,12 @@ import { LABEL_COLOR } from './week-options';
 
 // ----------------------------------------------------------------------
 
-export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, startDate }) {
+export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, startDate, suggestedObjective = '' }) {
   const { t } = useTranslation();
 
   const [start, setStart] = useState(startDate);
   const [end, setEnd] = useState(addDays(startDate, 6));
-  const [objective, setObjective] = useState('');
+  const [objective, setObjective] = useState(suggestedObjective);
   const [picked, setPicked] = useState(null); // null: still the suggestion
   const [copyId, setCopyId] = useState(null);
   const [saving, setSaving] = useState(false);

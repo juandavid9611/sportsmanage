@@ -84,6 +84,10 @@ const BenefitsMyOrdersPage = lazy(() => import('src/pages/dashboard/benefits/my-
 const TrainingSessionListPage = lazy(() => import('src/pages/dashboard/training-sessions/list'));
 const TrainingWeekInboxPage = lazy(() => import('src/pages/dashboard/training-sessions/week-inbox'));
 const TrainingWeekPage = lazy(() => import('src/pages/dashboard/training-sessions/week'));
+const TrainingSeasonPage = lazy(() => import('src/pages/dashboard/training-sessions/season'));
+const TrainingSeasonNewPage = lazy(() => import('src/pages/dashboard/training-sessions/season-new'));
+const TrainingSeasonEditPage = lazy(() => import('src/pages/dashboard/training-sessions/season-edit'));
+const TrainingMesocyclePage = lazy(() => import('src/pages/dashboard/training-sessions/mesocycle'));
 const TrainingLibraryPage = lazy(() => import('src/pages/dashboard/training-sessions/library'));
 const TrainingTaskNewPage = lazy(() => import('src/pages/dashboard/training-sessions/task-new'));
 const TrainingTaskEditPage = lazy(() => import('src/pages/dashboard/training-sessions/task-edit'));
@@ -319,6 +323,11 @@ export const dashboardRoutes = [
           { element: <TrainingSessionListPage />, index: true },
           { path: 'week', element: <TrainingWeekPage /> },
           { path: 'inbox', element: <TrainingWeekInboxPage /> },
+          { path: 'season', element: <TrainingSeasonPage /> },
+          { path: 'season/new', element: <TrainingSeasonNewPage /> },
+          { path: 'season/:id', element: <TrainingSeasonPage /> },
+          { path: 'season/:id/edit', element: <TrainingSeasonEditPage /> },
+          { path: 'season/:id/mesocycles/:mesocycleId', element: <TrainingMesocyclePage /> },
           { path: 'library', element: <TrainingLibraryPage /> },
           { path: 'library/new', element: <TrainingTaskNewPage /> },
           { path: 'library/:id', element: <TrainingTaskPage /> },
