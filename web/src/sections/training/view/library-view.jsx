@@ -16,7 +16,6 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { PlanningTabs } from '../planning-tabs';
 import { useLibrary } from '../library/use-library';
 import { TaskBrowser } from '../library/task-browser';
 
@@ -33,7 +32,6 @@ function Library() {
         heading={t('task_library')}
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('label_training_sessions'), href: paths.dashboard.trainingSessions.list },
           { name: t('task_library') },
         ]}
         action={
@@ -48,7 +46,6 @@ function Library() {
         }
         sx={{ mb: { xs: 3, md: 5 } }}
       />
-      <PlanningTabs value="library" role={library.role} />
       <TaskBrowser
         library={library}
         onOpen={(task) => router.push(paths.dashboard.trainingSessions.task(task.id))}

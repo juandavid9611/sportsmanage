@@ -1,14 +1,14 @@
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
-import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
-import Tabs from '@mui/material/Tabs';
+import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
-import { alpha } from '@mui/material/styles';
+import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
@@ -19,7 +19,7 @@ import { fDate } from 'src/utils/format-time';
 import { useGetUsers } from 'src/actions/user';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useWorkspace } from 'src/workspace/workspace-provider';
-import { useGetTrainingSessions, useGetTrainingSettings } from 'src/actions/training-sessions';
+import { useGetTrainingSessions } from 'src/actions/training-sessions';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -27,8 +27,6 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { PlanningTabs } from '../planning-tabs';
-import { TrainingSettingsDialog } from '../training-settings-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -72,12 +70,9 @@ export function SessionListView() {
   const navigate = useNavigate();
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   const isCoach = workspaceRole === 'coach' || workspaceRole === 'admin' || workspaceRole === 'team_owner';
-  const isReviewer = workspaceRole === 'admin' || workspaceRole === 'team_owner';
 
   // Coming back from "save as draft"/"send" carries ?status= so the list lands
-  // on the tab that actually has the session just saved — otherwise a
-  // reviewer who saves a draft gets bounced to their default "sent" tab,
-  // which is empty, and the save looks like it silently failed.
+  // on the filter that actually has the session just saved.
   const [searchParams] = useSearchParams();
   const requestedStatus = searchParams.get('status');
   // Ignore unknown values (e.g. a hand-edited URL) so the tabs never get a
@@ -86,19 +81,10 @@ export function SessionListView() {
     ? requestedStatus
     : '';
 
-  // Reviewers land on the pending ("sent") tab; workspaceRole arrives async, so
-  // seed it once it is known and only if the user hasn't picked a filter yet.
   const [statusFilter, setStatusFilter] = useState(statusFromNav);
-  const filterTouchedRef = useRef(!!statusFromNav);
-  useEffect(() => {
-    if (isReviewer && !filterTouchedRef.current) setStatusFilter('sent');
-  }, [isReviewer]);
 
   const { sessions, countsByStatus, sessionsLoading, sessionsError } =
     useGetTrainingSessions(selectedWorkspace);
-  const isAdmin = workspaceRole === 'admin';
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const { settings, settingsLoading, settingsError } = useGetTrainingSettings(selectedWorkspace, isAdmin);
   const { users } = useGetUsers(selectedWorkspace);
   const authorNames = useMemo(
     () => Object.fromEntries(users.map((item) => [item.id, item.name])),
@@ -151,11 +137,10 @@ export function SessionListView() {
     [statusFilteredSessions, activeMonth]
   );
 
-  const handleStatusChange = useCallback((_, newValue) => {
-    filterTouchedRef.current = true;
-    setStatusFilter(newValue);
+  const handleStatusChange = (status) => {
+    setStatusFilter(status);
     setSelectedMonth(null);
-  }, []);
+  };
 
   const getCount = (status) => {
     if (!status) return Object.values(countsByStatus).reduce((a, b) => a + b, 0);
@@ -177,18 +162,6 @@ export function SessionListView() {
         ]}
         action={
           isCoach && (
-            <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1}>
-              {isAdmin && (
-                <Button
-                  variant="soft"
-                  color="inherit"
-                  startIcon={<Iconify icon="solar:settings-bold" />}
-                  onClick={() => setSettingsOpen(true)}
-                  disabled={settingsLoading || !!settingsError}
-                >
-                  {t('training_settings_button')}
-                </Button>
-              )}
               <Button
                 variant="contained"
                 startIcon={<Iconify icon="mingcute:add-line" />}
@@ -196,78 +169,40 @@ export function SessionListView() {
               >
                 {t('label_new_session')}
               </Button>
-            </Stack>
           )
         }
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
-      {isCoach && <PlanningTabs value="sessions" role={workspaceRole} />}
 
-      {isCoach && (
-        <Tabs
-          value={statusFilter}
-          onChange={handleStatusChange}
-          sx={{
-            mb: { xs: 3, md: 5 },
-            px: 2.5,
-            boxShadow: (theme) => `inset 0 -2px 0 0 ${alpha(theme.palette.grey[500], 0.08)}`,
-          }}
-        >
-          {STATUS_OPTIONS.map((opt) => (
-            <Tab
+      <Stack direction="row" useFlexGap spacing={1} alignItems="center" sx={{ mb: 3, flexWrap: 'wrap' }}>
+        {isCoach &&
+          STATUS_OPTIONS.map((opt) => (
+            <Chip
               key={opt.value}
-              value={opt.value}
-              label={t(opt.label)}
-              iconPosition="end"
-              icon={
-                <Label
-                  variant={statusFilter === opt.value ? 'filled' : 'soft'}
-                  color={STATUS_COLOR[opt.value] || 'default'}
-                >
-                  {getCount(opt.value)}
-                </Label>
-              }
+              label={`${t(opt.label)} (${getCount(opt.value)})`}
+              variant={statusFilter === opt.value ? 'filled' : 'outlined'}
+              onClick={() => handleStatusChange(opt.value)}
             />
           ))}
-        </Tabs>
-      )}
-
-      {months.length > 0 && (
-        <Tabs
-          value={activeMonth}
-          onChange={(_, v) => setSelectedMonth(v)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{ mb: 3, borderBottom: (theme) => `1px solid ${theme.palette.divider}` }}
-        >
-          <Tab
-            value="all"
-            label={
-              <span>
-                {t('all')}{' '}
-                <Label color="default" sx={{ ml: 0.75 }}>
-                  {statusFilteredSessions.length}
-                </Label>
-              </span>
-            }
-          />
-          {months.map((m) => (
-            <Tab
-              key={m.key}
-              value={m.key}
-              label={
-                <span>
-                  {m.label}{' '}
-                  <Label color="default" sx={{ ml: 0.75 }}>
-                    {countForMonth(m.key)}
-                  </Label>
-                </span>
-              }
-            />
-          ))}
-        </Tabs>
-      )}
+        {months.length > 0 && (
+          <TextField
+            select
+            size="small"
+            label={t('planning_month')}
+            value={activeMonth}
+            onChange={(event) => setSelectedMonth(event.target.value)}
+            sx={{ width: 200, ml: { sm: 'auto' } }}
+          >
+            <MenuItem value="all">{`${t('all')} (${statusFilteredSessions.length})`}</MenuItem>
+            {months.map((month) => (
+              <MenuItem key={month.key} value={month.key}>
+                {`${month.label} (${countForMonth(month.key)})`}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+      </Stack>
 
       {sessionsLoading && <LoadingScreen />}
 
@@ -332,14 +267,6 @@ export function SessionListView() {
         ))}
       </Box>
 
-      {isAdmin && (
-        <TrainingSettingsDialog
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          settings={settings}
-          workspaceId={selectedWorkspace?.id}
-        />
-      )}
     </DashboardContent>
   );
 }

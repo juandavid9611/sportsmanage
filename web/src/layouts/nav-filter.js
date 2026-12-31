@@ -1,8 +1,19 @@
+/* eslint-disable import/extensions */
+import { isTrainingStaff, isTrainingReviewer } from '../utils/training-session-access.js';
+
 // Filtra el menú por tipo de cuenta, rol y permisos, y quita lo que queda vacío
-// (un pilar sin ítems o un padre sin hijos no debe mostrarse). Sin dependencias,
+// (un pilar sin ítems o un padre sin hijos no debe mostrarse). Sin alias de rutas,
 // para poder probarlo con `node --test`.
 
-const isVisible = (item, { accountType, isFinanceAdmin, role }) => {
+// `planning`: para quién es un ítem de Planificación, según su rol en la categoría elegida.
+const PLANNING = {
+  staff: isTrainingStaff,
+  reviewer: isTrainingReviewer,
+  player: (role) => !!role && !isTrainingStaff(role),
+};
+
+const isVisible = (item, { accountType, isFinanceAdmin, role, workspaceRole }) => {
+  if (item.planning && !PLANNING[item.planning](workspaceRole)) return false;
   if (accountType === 'tournament' && item.clubOnly) return false;
   if (accountType !== 'tournament' && item.tournamentOnly) return false;
   if (item.financeAdmin && !isFinanceAdmin) return false;
@@ -17,8 +28,8 @@ function filterItems(items, ctx) {
     .filter((item) => !item.children || item.children.length > 0);
 }
 
-export function filterNav(navGroups, { accountType, isFinanceAdmin, role }) {
+export function filterNav(navGroups, ctx) {
   return navGroups
-    .map((group) => ({ ...group, items: filterItems(group.items, { accountType, isFinanceAdmin, role }) }))
+    .map((group) => ({ ...group, items: filterItems(group.items, ctx) }))
     .filter((group) => group.items.length > 0);
 }

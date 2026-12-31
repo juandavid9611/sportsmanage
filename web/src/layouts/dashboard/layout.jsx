@@ -50,7 +50,7 @@ export function DashboardLayout({ sx, children, data }) {
 
   const { user } = useAuthContext();
 
-  const { workspaces, previewRole } = useWorkspace();
+  const { workspaces, previewRole, workspaceRole } = useWorkspace();
   const { isFinanceAdmin } = useClubFinance();
 
   const activeRole = user?.accountsRoles?.[user?.activeAccountId];
@@ -62,6 +62,7 @@ export function DashboardLayout({ sx, children, data }) {
     return filterNav(getDashboardNavData(t, i18n.resolvedLanguage), {
       accountType: activeAccountType,
       isFinanceAdmin,
+      workspaceRole,
       role: previewRole ? 'user' : user?.role,
     });
   })();

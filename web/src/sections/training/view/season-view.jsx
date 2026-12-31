@@ -38,7 +38,6 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useAuthContext } from 'src/auth/hooks';
 
-import { PlanningTabs } from '../planning-tabs';
 import { STATUS_COLOR } from '../week/week-options';
 import { NextStepCard } from '../season/next-step-card';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
@@ -80,7 +79,6 @@ export function SeasonView({ id }) {
         heading={t('season_title')}
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('label_training_sessions'), href: routes.list },
           { name: t('season_title') },
         ]}
         action={
@@ -97,7 +95,6 @@ export function SeasonView({ id }) {
         }
         sx={{ mb: 3 }}
       />
-      <PlanningTabs value="season" role={workspaceRole} />
 
       {seasonsLoading && <LoadingScreen />}
       {seasonsError && <Alert severity="error">{t('season_load_error')}</Alert>}

@@ -6,6 +6,8 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { SvgColor } from 'src/components/svg-color';
 
+import { PendingBadge } from 'src/sections/training/pending-badge';
+
 // ----------------------------------------------------------------------
 
 const icon = (name) => <SvgColor src={`${CONFIG.site.basePath}/assets/icons/navbar/${name}.svg`} />;
@@ -84,6 +86,57 @@ export function getNavData(t, language) {
       ],
     },
     /**
+     * Planificación: solo para el cuerpo técnico, de lo grande a lo pequeño (ver `planning` en nav-filter.js).
+     */
+    {
+      subheader: t('planning_title'),
+      items: [
+        {
+          title: t('training_inbox_title'),
+          caption: t('planning_inbox_caption'),
+          path: paths.dashboard.trainingSessions.inbox,
+          icon: <Iconify icon="solar:inbox-in-bold" />,
+          planning: 'reviewer',
+          clubOnly: true,
+          info: <PendingBadge />,
+        },
+        {
+          title: t('season_title'),
+          caption: t('planning_season_caption'),
+          path: paths.dashboard.trainingSessions.season,
+          icon: <Iconify icon="solar:flag-bold" />,
+          planning: 'staff',
+          clubOnly: true,
+          deep: true,
+        },
+        {
+          title: t('training_tab_week'),
+          caption: t('planning_week_caption'),
+          path: paths.dashboard.trainingSessions.week,
+          icon: <Iconify icon="solar:calendar-bold" />,
+          planning: 'staff',
+          clubOnly: true,
+        },
+        {
+          title: t('planning_sessions'),
+          caption: t('planning_sessions_caption'),
+          path: paths.dashboard.trainingSessions.list,
+          icon: <Iconify icon="solar:football-bold-duotone" />,
+          planning: 'staff',
+          clubOnly: true,
+        },
+        {
+          title: t('task_library'),
+          caption: t('planning_library_caption'),
+          path: paths.dashboard.trainingSessions.library,
+          icon: <Iconify icon="solar:notes-bold" />,
+          planning: 'staff',
+          clubOnly: true,
+          deep: true,
+        },
+      ],
+    },
+    /**
      * Pilar 1: Área deportiva
      */
     {
@@ -135,7 +188,7 @@ export function getNavData(t, language) {
           title: t('label_training_sessions'),
           path: paths.dashboard.trainingSessions.root,
           icon: <Iconify icon="solar:football-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
+          planning: 'player',
           clubOnly: true,
         },
         {

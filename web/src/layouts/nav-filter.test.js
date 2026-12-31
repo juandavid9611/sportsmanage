@@ -50,3 +50,22 @@ test('sin rol conocido no se oculta nada por rol', () => {
   const out = filterNav(nav, { ...base, role: undefined });
   assert.deepEqual(out.map((g) => g.subheader), ['Admin', 'Deportiva']);
 });
+
+test('Planificación depende del rol en la categoría', () => {
+  const planning = [
+    {
+      subheader: 'Planificación',
+      items: [
+        { title: 'Por revisar', planning: 'reviewer' },
+        { title: 'Semana', planning: 'staff' },
+      ],
+    },
+    { subheader: 'Deportiva', items: [{ title: 'Sesiones', planning: 'player' }] },
+  ];
+  const titles = (workspaceRole) =>
+    filterNav(planning, { ...base, workspaceRole }).flatMap((group) => group.items.map((item) => item.title));
+  assert.deepEqual(titles('admin'), ['Por revisar', 'Semana']);
+  assert.deepEqual(titles('coach'), ['Semana']);
+  assert.deepEqual(titles('user'), ['Sesiones']);
+  assert.deepEqual(titles(undefined), []);
+});

@@ -29,7 +29,6 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { WeekBoard } from '../week/week-board';
-import { PlanningTabs } from '../planning-tabs';
 import { WeekNavigator } from '../week/week-navigator';
 import { SeasonContext } from '../season/season-context';
 import { WeekCreateDialog } from '../week/week-create-dialog';
@@ -81,14 +80,12 @@ export function WeekView() {
         heading={t('training_week_title')}
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('label_training_sessions'), href: paths.dashboard.trainingSessions.list },
           { name: t('training_week_title') },
         ]}
         action={!weeksLoading && !weeksError && !!weeks.length && !mine.length && createButton}
         sx={{ mb: 3 }}
       />
 
-      <PlanningTabs value="week" role={workspaceRole} />
 
       <WeekNavigator monday={monday} onChange={(date) => setParams(date ? { date } : {})} />
 
