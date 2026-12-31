@@ -86,57 +86,6 @@ export function getNavData(t, language) {
       ],
     },
     /**
-     * Planificación: solo para el cuerpo técnico, de lo grande a lo pequeño (ver `planning` en nav-filter.js).
-     */
-    {
-      subheader: t('planning_title'),
-      items: [
-        {
-          title: t('training_inbox_title'),
-          caption: t('planning_inbox_caption'),
-          path: paths.dashboard.trainingSessions.inbox,
-          icon: <Iconify icon="solar:inbox-in-bold" />,
-          planning: 'reviewer',
-          clubOnly: true,
-          info: <PendingBadge />,
-        },
-        {
-          title: t('season_title'),
-          caption: t('planning_season_caption'),
-          path: paths.dashboard.trainingSessions.season,
-          icon: <Iconify icon="solar:flag-bold" />,
-          planning: 'staff',
-          clubOnly: true,
-          deep: true,
-        },
-        {
-          title: t('training_tab_week'),
-          caption: t('planning_week_caption'),
-          path: paths.dashboard.trainingSessions.week,
-          icon: <Iconify icon="solar:calendar-bold" />,
-          planning: 'staff',
-          clubOnly: true,
-        },
-        {
-          title: t('planning_sessions'),
-          caption: t('planning_sessions_caption'),
-          path: paths.dashboard.trainingSessions.list,
-          icon: <Iconify icon="solar:football-bold-duotone" />,
-          planning: 'staff',
-          clubOnly: true,
-        },
-        {
-          title: t('task_library'),
-          caption: t('planning_library_caption'),
-          path: paths.dashboard.trainingSessions.library,
-          icon: <Iconify icon="solar:notes-bold" />,
-          planning: 'staff',
-          clubOnly: true,
-          deep: true,
-        },
-      ],
-    },
-    /**
      * Pilar 1: Área deportiva
      */
     {
@@ -183,6 +132,49 @@ export function getNavData(t, language) {
           icon: <Iconify icon="solar:running-round-bold" />,
           roles: ['admin', 'user'],
           clubOnly: true,
+        },
+        // Solo para el cuerpo técnico, de lo grande a lo pequeño (ver `planning` en nav-filter.js).
+        {
+          title: t('planning_title'),
+          path: paths.dashboard.trainingSessions.root,
+          icon: <Iconify icon="solar:clipboard-list-bold" />,
+          planning: 'staff',
+          clubOnly: true,
+          children: [
+            {
+              title: t('training_inbox_title'),
+              caption: t('planning_inbox_caption'),
+              path: paths.dashboard.trainingSessions.inbox,
+              planning: 'reviewer',
+              info: <PendingBadge />,
+            },
+            {
+              title: t('season_title'),
+              caption: t('planning_season_caption'),
+              path: paths.dashboard.trainingSessions.season,
+              planning: 'staff',
+              deep: true,
+            },
+            {
+              title: t('training_tab_week'),
+              caption: t('planning_week_caption'),
+              path: paths.dashboard.trainingSessions.week,
+              planning: 'staff',
+            },
+            {
+              title: t('planning_sessions'),
+              caption: t('planning_sessions_caption'),
+              path: paths.dashboard.trainingSessions.list,
+              planning: 'staff',
+            },
+            {
+              title: t('task_library'),
+              caption: t('planning_library_caption'),
+              path: paths.dashboard.trainingSessions.library,
+              planning: 'staff',
+              deep: true,
+            },
+          ],
         },
         {
           title: t('label_training_sessions'),
