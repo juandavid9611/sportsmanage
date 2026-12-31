@@ -31,8 +31,8 @@ import { useAuthContext } from 'src/auth/hooks';
 import { WeekBoard } from '../week/week-board';
 import { PlanningTabs } from '../planning-tabs';
 import { WeekNavigator } from '../week/week-navigator';
+import { SeasonContext } from '../season/season-context';
 import { WeekCreateDialog } from '../week/week-create-dialog';
-import { SeasonContext, mesocycleObjective } from '../season/season-context';
 
 // ----------------------------------------------------------------------
 
@@ -143,7 +143,7 @@ export function WeekView() {
           workspaceId={workspaceId}
           userId={user?.id}
           startDate={monday}
-          suggestedObjective={mesocycleObjective(season, monday)}
+          season={seasonAt(seasons, user?.id, monday) || seasonAt(seasons, user?.id, sunday)}
         />
       )}
     </DashboardContent>

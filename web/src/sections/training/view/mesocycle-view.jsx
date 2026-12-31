@@ -292,7 +292,7 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
                     alignItems: 'center',
                     bgcolor: (theme) => theme.palette.background.neutral,
                     ...(isNow && { outline: (theme) => `solid 2px ${theme.palette.primary.main}` }),
-                    gridTemplateColumns: { xs: '1fr auto', sm: '1.4fr 1fr 150px 130px' },
+                    gridTemplateColumns: { xs: '1fr 130px', sm: '1.4fr 1fr 150px 130px' },
                   }}
                 >
                   <div>
