@@ -199,4 +199,9 @@ test('el próximo paso', () => {
   // El viernes ya toca la semana siguiente.
   assert.equal(at(approved, '2027-01-08', [{ ...week, status: 'approved' }]), 'plan_week');
   assert.equal(nextStep({ plan: approved, weeks: [], today: '2027-01-08' }).monday, '2027-01-11');
+  // Por empezar: su primera semana. Si falta mucho, nada.
+  const later = { ...approved, startDate: '2027-01-08' };
+  assert.equal(at(later, '2027-01-05'), 'plan_week');
+  assert.equal(at(later, '2027-01-05', [week]), 'submit_week');
+  assert.equal(at(later, '2026-12-01'), 'ready');
 });

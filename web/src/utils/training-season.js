@@ -295,8 +295,11 @@ export function nextStep({ plan, weeks, today }) {
   if (!plan.mesocycles.length) return { key: 'divide' };
   if (plan.status === 'draft') return { key: 'submit_season' };
   // Desde el viernes ya se piensa en la semana que viene.
-  const monday = mondayOf(addDays(today, 3));
-  const day = monday > today ? monday : today;
+  // Si la temporada está por empezar, cuenta su primera semana.
+  const coming = mondayOf(addDays(today, 3));
+  const near = coming > today ? coming : today;
+  const day = near < plan.startDate && plan.startDate <= addDays(today, 10) ? plan.startDate : near;
+  const monday = mondayOf(day);
   const mesocycle = blockAt(plan.mesocycles, clamp(day, plan.startDate, plan.endDate));
   if (mesocycle?.status === 'draft') return { key: 'plan_mesocycle', mesocycle };
   if (day < plan.startDate || day > plan.endDate) return { key: 'ready' };
