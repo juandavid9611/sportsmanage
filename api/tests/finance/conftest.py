@@ -74,6 +74,10 @@ TABLES = {
     "TrainingDiagram": ("TRAINING_DIAGRAM_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "TrainingTask": ("TRAINING_TASK_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "PlanReview": ("PLAN_REVIEW_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "SeasonPlan": ("SEASON_PLAN_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("workspace_start_index", "workspace_id", "start_date", S),
+    ]),
     "Microcycle": ("MICROCYCLE_TABLE_NAME", [
         ("account_id_index", "account_id", "id", S),
         ("workspace_start_index", "workspace_id", "start_date", S),

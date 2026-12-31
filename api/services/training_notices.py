@@ -1,4 +1,4 @@
-"""In-app notices of the training week. A notice that fails is logged and never breaks what caused it."""
+"""In-app notices of the training week and the season. A notice that fails is logged and never breaks what caused it."""
 import logging
 from datetime import date
 from typing import Any, Iterable
@@ -49,6 +49,28 @@ class TrainingNotices:
             text = f"Te pidieron ajustes en la semana del {self._label(week)}. {detail}"
         self._safely(lambda: self._send({week["created_by"]}, title, text, category, self.week_path(week)))
 
+    def season_submitted(self, plan: dict[str, Any], mesocycle: dict[str, Any] | None, coach_name: str) -> None:
+        """The whole season, or one of its mesocycles."""
+        what = self._part_label(plan, mesocycle)
+        self._safely(lambda: self._send(
+            self.reviewers(plan["workspace_id"], plan["account_id"]) - {plan["created_by"]},
+            "Mesociclo por revisar" if mesocycle else "Temporada por revisar",
+            f"{coach_name or 'Un entrenador'} entregó {what}.", "training_season_submitted",
+            self.season_path(plan, mesocycle)))
+
+    def season_reviewed(self, plan: dict[str, Any], mesocycle: dict[str, Any] | None, *, approved: bool,
+                        reviewer_id: str) -> None:
+        if reviewer_id == plan["created_by"]:
+            return
+        what, kind = self._part_label(plan, mesocycle), "Mesociclo" if mesocycle else "Temporada"
+        title, text, category = (f"{kind} {'aprobado' if mesocycle else 'aprobada'}", f"Aprobaron {what}.",
+                                 "training_season_approved")
+        if not approved:
+            title, category = f"{kind} con ajustes", "training_season_changes"
+            text = f"Te pidieron ajustes en {what}. Revisa el comentario."
+        self._safely(lambda: self._send({plan["created_by"]}, title, text, category,
+                                        self.season_path(plan, mesocycle)))
+
     def reminder(self, coach_id: str, monday: str, sunday: str, due: str) -> None:
         self._send({coach_id}, "Entrega tu semana", f"La semana del {week_label(monday, sunday)} se entrega {due}",
                    "training_week_reminder", f"dashboard/training-sessions/week?date={monday}")
@@ -74,6 +96,20 @@ class TrainingNotices:
     @staticmethod
     def week_path(week: dict[str, Any]) -> str:
         return f"dashboard/training-sessions/week?date={week['start_date']}&id={week['id']}"
+
+    @staticmethod
+    def season_path(plan: dict[str, Any], mesocycle: dict[str, Any] | None) -> str:
+        path = f"dashboard/training-sessions/season/{plan['id']}"
+        return f"{path}/mesocycles/{mesocycle['id']}" if mesocycle else path
+
+    @staticmethod
+    def _part_label(plan: dict[str, Any], mesocycle: dict[str, Any] | None) -> str:
+        season = f"la temporada \"{plan['name']}\""
+        if not mesocycle:
+            return season
+        name = f"\"{mesocycle['name']}\"" if mesocycle["name"] else "del " + week_label(
+            mesocycle["start_date"], mesocycle["end_date"])
+        return f"el mesociclo {name} de {season}"
 
     @staticmethod
     def _label(week: dict[str, Any]) -> str:

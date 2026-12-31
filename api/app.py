@@ -36,6 +36,7 @@ from api.invitations import router as invitations_router
 from api.public_invitations import router as public_invitations_router
 from api.admin_invitations import router as admin_invitations_router
 from api.microcycles import router as microcycles_router
+from api.season_plans import router as season_plans_router
 from api.training_tasks import router as training_tasks_router
 from api.training_sessions import router as training_sessions_router
 from api.club_tournaments import router as club_tournaments_router
@@ -111,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(training_sessions_router)
     app.include_router(microcycles_router)
     app.include_router(training_tasks_router)
+    app.include_router(season_plans_router)
     app.include_router(club_tournaments_router)
     app.include_router(bank_accounts_router)
     app.include_router(expenses_router)

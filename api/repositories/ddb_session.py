@@ -81,6 +81,10 @@ def plan_review_table():
     return dynamodb.Table(os.getenv("PLAN_REVIEW_TABLE_NAME"))
 
 
+def season_plan_table():
+    return dynamodb.Table(os.getenv("SEASON_PLAN_TABLE_NAME"))
+
+
 def training_task_table():
     return dynamodb.Table(os.getenv("TRAINING_TASK_TABLE_NAME"))
 

@@ -79,6 +79,17 @@ class MicrocycleService:
         return [{**describe_day(day, matches), "matches": matches.get(day, []), "trainings": trainings.get(day, [])}
                 for day in days_between(first, last)]
 
+    def matches(self, workspace_id: str, account_id: str, tz: str, first: date, last: date) -> list[dict[str, Any]]:
+        zone = ZoneInfo(tz)
+        lower = datetime.combine(first, time.min, zone).astimezone(timezone.utc)
+        upper = datetime.combine(last + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
+        found = [{"id": e["id"], "title": e.get("title", ""), "start": e["start_at"],
+                  "date": event_start_to_local_date(e["start_at"], tz), "competitionId": e.get("competition_id")}
+                 for e in self._events(workspace_id, account_id, lower.isoformat(), upper.isoformat())
+                 if e.get("type") == "match" and e.get("start_at")]
+        return sorted((m for m in found if first.isoformat() <= m["date"] <= last.isoformat()),
+                      key=lambda m: m["start"])
+
     def _events(self, workspace_id: str, account_id: str, since: str, until: str) -> list[dict[str, Any]]:
         out, key = [], None
         while True:

@@ -7,17 +7,10 @@ from core.microcycle import submission_deadline
 from repositories.microcycle_repo_ddb import EDITABLE_STATUSES, MicrocycleRepo
 from repositories.plan_review_repo_ddb import PlanReviewRepo
 from repositories.training_session_repo_ddb import StatusConflict, TrainingSessionRepo
-from repositories.user_repo_ddb import stored_name
 from services.club_dates import event_start_to_local_date
 from services.microcycle_service import MicrocycleService
+from services.plan_history import PlanHistory, now_iso, reviewed_categories
 from services.training_session_service import APPROVED, DRAFT, REJECTED, SENT, InvalidTransition, NotAllowed
-
-REVIEWER_ROLES = ("admin", "team_owner")
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
 
 class WeekReviewService:
     def __init__(self, weeks: MicrocycleService, repo: MicrocycleRepo, sessions: TrainingSessionRepo,
@@ -26,9 +19,9 @@ class WeekReviewService:
         self.repo = repo
         self.sessions = sessions
         self.reviews = reviews
+        self.log = PlanHistory(reviews, users)
         self.memberships = memberships
         self.workspaces = workspaces
-        self.users = users
         self.notices = notices
 
     # ── the three steps ──
@@ -47,7 +40,7 @@ class WeekReviewService:
         self._ensure_fresh(item, body.updated_at)
         sessions = self._sessions(item, account_id)
         self._ensure_complete(item, sessions, tz)
-        now = _now()
+        now = now_iso()
         deadline = submission_deadline(date.fromisoformat(item["start_date"]), settings["deadlineWeekday"],
                                        settings["deadlineTime"], tz)
         late = datetime.fromisoformat(now) > deadline
@@ -60,10 +53,10 @@ class WeekReviewService:
                 "submitted_matches": [m["id"] + "@" + day["date"] for day in calendar for m in day["matches"]],
             }, same_sessions=True),
             *(self.sessions.status_op(s, SENT, now, comment=None, reviewer=None) for s in pending),
-            self.reviews.put_op(self._row(item, "submitted", user_id, now, late=late,
+            self.reviews.put_op(self.log.row(item, "submitted", user_id, now, late=late,
                                           sessions=[{"id": s["id"], "title": s["title"]} for s in pending])),
         ])
-        self.notices.submitted(item, self._names({user_id}).get(user_id, ""))
+        self.notices.submitted(item, self.log.names({user_id}).get(user_id, ""))
         return self.weeks.get_week(week_id, workspace_id, account_id, tz)
 
     def review(self, week_id: str, workspace_id: str, account_id: str, body: WeekReviewIn, user_id: str, tz: str,
@@ -91,7 +84,7 @@ class WeekReviewService:
             raise ValueError("Only submitted sessions of this week can go back")
         if not all(flagged.values()):
             raise ValueError("Each session that goes back needs a comment")
-        now = _now()
+        now = now_iso()
         status = APPROVED if body.approved else REJECTED
         self.sessions.write([
             self.repo.update_op(item, {
@@ -101,7 +94,7 @@ class WeekReviewService:
             *(self.sessions.status_op(s, REJECTED if i in flagged else APPROVED, now,
                                       comment=flagged.get(i, ""), reviewer=user_id, self_reviewed=own)
               for i, s in sent.items()),
-            self.reviews.put_op(self._row(
+            self.reviews.put_op(self.log.row(
                 item, "approved" if body.approved else "changes_requested", user_id, now, text=comment,
                 self_reviewed=own,
                 sessions=[{"id": i, "title": sent[i]["title"], "comment": c} for i, c in flagged.items()])),
@@ -125,7 +118,7 @@ class WeekReviewService:
         chosen = set(body.session_ids)
         if chosen - sessions.keys():
             raise ValueError("A session does not belong to this week")
-        now = _now()
+        now = now_iso()
         snapshot = {
             "week": {k: item.get(k) for k in ("start_date", "end_date", "type", "objective", "match_plan",
                                               "principles", "set_pieces", "days")},
@@ -139,7 +132,7 @@ class WeekReviewService:
             self.repo.update_op(item, {"status": DRAFT, "version": int(item.get("version", 1)) + 1,
                                        "updated_at": now}, same_sessions=True),
             *(self.sessions.status_op(sessions[i], DRAFT, now, comment=None, reviewer=None) for i in sorted(chosen)),
-            self.reviews.put_op(self._row(item, "new_version", user_id, now, snapshot=snapshot,
+            self.reviews.put_op(self.log.row(item, "new_version", user_id, now, snapshot=snapshot,
                                           sessions=[{"id": i, "title": sessions[i]["title"]} for i in sorted(chosen)])),
         ])
         return self.weeks.get_week(week_id, workspace_id, account_id, tz)
@@ -147,11 +140,7 @@ class WeekReviewService:
     # ── history and comments ──
 
     def history(self, week_id: str, workspace_id: str, account_id: str) -> list[dict[str, Any]] | None:
-        if not self.repo.get_in(week_id, workspace_id, account_id):
-            return None
-        rows = self.reviews.list_for_week(week_id, account_id)
-        names = self._names({r["author_id"] for r in rows})
-        return [self._map(r, names) for r in rows]
+        return self.log.list_rows(week_id, account_id) if self.repo.get_in(week_id, workspace_id, account_id) else None
 
     def comment(self, week_id: str, workspace_id: str, account_id: str, body: CommentIn,
                 user_id: str) -> dict[str, Any] | None:
@@ -159,27 +148,19 @@ class WeekReviewService:
         if not item:
             return None
         if body.reply_to:
-            parent = self.reviews.get(body.reply_to, account_id)
-            if not parent or parent["week_id"] != week_id or parent["kind"] != "comment" or parent.get("reply_to"):
-                raise ValueError("The comment to answer does not exist")
+            self.log.check_reply(body.reply_to, week_id, account_id)
         elif body.session_id and body.session_id not in (item.get("session_ids") or set()):
             raise ValueError("The session does not belong to this week")
         elif body.day and not item["start_date"] <= body.day <= item["end_date"]:
             raise ValueError("The day is out of the week")
-        target = {k: v for k, v in (("reply_to", body.reply_to), ("session_id", body.session_id),
-                                    ("exercise_id", body.exercise_id), ("day", body.day)) if v}
-        row = self._row(item, "comment", user_id, _now(), text=body.text.strip(), resolved=False, **target)
-        self.reviews.put(row)
-        return self._map(row, self._names({user_id}))
+        return self.log.comment(item, body.text, user_id, reply_to=body.reply_to, session_id=body.session_id,
+                                exercise_id=body.exercise_id, day=body.day)
 
     def resolve(self, week_id: str, comment_id: str, workspace_id: str, account_id: str, resolved: bool,
                 user_id: str) -> dict[str, Any] | None:
-        row = self.reviews.get(comment_id, account_id)
-        if (not self.repo.get_in(week_id, workspace_id, account_id) or not row or row["week_id"] != week_id
-                or row["kind"] != "comment"):
+        if not self.repo.get_in(week_id, workspace_id, account_id):
             return None
-        self.reviews.set_resolved(comment_id, resolved, user_id, _now())
-        return self._map({**row, "resolved": resolved}, self._names({row["author_id"]}))
+        return self.log.resolve(week_id, comment_id, account_id, resolved, user_id)
 
     # ── inbox ──
 
@@ -188,13 +169,10 @@ class WeekReviewService:
         """Every coach of the categories the user reviews, with their week in the dates or its absence."""
         first = date.fromisoformat(since)
         date.fromisoformat(until)
-        reviewed = [m["workspace_id"] for m in self.memberships.get_user_account_memberships(user_id, account_id)
-                    if m.get("role") in REVIEWER_ROLES and (m.get("status") or "active") == "active"
-                    and m.get("workspace_id")]
-        names = {w["id"]: w.get("name", "") for w in self.workspaces.list_all(account_id)}
+        names = reviewed_categories(self.memberships, self.workspaces, user_id, account_id)
         now = datetime.now(timezone.utc)
         out = []
-        for workspace_id in sorted(w for w in reviewed if w in names):
+        for workspace_id in names:
             weeks = self.repo.list_overlapping(workspace_id, account_id, since, until)
             coaches = {m["user_id"] for m in self.memberships.list_workspace_memberships(workspace_id)
                        if m.get("account_id") == account_id and m.get("role") == "coach"
@@ -209,7 +187,7 @@ class WeekReviewService:
             for coach in sorted(coaches - {w["created_by"] for w in weeks}):
                 out.append({"coachId": coach, "week": None, **self._inbox_state(None, deadline, now),
                             "workspaceId": workspace_id, "workspaceName": names[workspace_id]})
-        people = self._names({row["coachId"] for row in out})
+        people = self.log.names({row["coachId"] for row in out})
         return [{**row, "coachName": people.get(row["coachId"], "")} for row in out]
 
     @staticmethod
@@ -246,22 +224,3 @@ class WeekReviewService:
                 raise ValueError(f"The session '{s['title']}' has no exercises")
             if not item["start_date"] <= event_start_to_local_date(s["date"], tz) <= item["end_date"]:
                 raise ValueError(f"The session '{s['title']}' is out of the dates of the week")
-
-    def _row(self, item: dict[str, Any], kind: str, user_id: str, now: str, **extra: Any) -> dict[str, Any]:
-        return {"id": self.reviews.new_id(item["id"], now), "account_id": item["account_id"],
-                "workspace_id": item["workspace_id"], "week_id": item["id"], "version": int(item.get("version", 1)),
-                "kind": kind, "author_id": user_id, "created_at": now, **extra}
-
-    def _names(self, user_ids: set[str]) -> dict[str, str]:
-        return {u["id"]: stored_name(u) for u in self.users.batch_get(sorted(user_ids))} if user_ids else {}
-
-    @staticmethod
-    def _map(row: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
-        return {
-            "id": row["id"], "kind": row["kind"], "version": int(row["version"]), "authorId": row["author_id"],
-            "authorName": names.get(row["author_id"], ""), "createdAt": row["created_at"], "text": row.get("text", ""),
-            "sessions": row.get("sessions", []), "late": row.get("late", False),
-            "selfReviewed": row.get("self_reviewed", False), "replyTo": row.get("reply_to"),
-            "sessionId": row.get("session_id"), "exerciseId": row.get("exercise_id"), "day": row.get("day"),
-            "resolved": row.get("resolved", False), "snapshot": row.get("snapshot"),
-        }
