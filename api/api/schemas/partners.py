@@ -1,0 +1,127 @@
+"""Request bodies of the partner ("aliados") routes. Answers are plain dicts built by PartnerService (snake_case is
+turned into camelCase by core.casing on the way out)."""
+
+import re
+from typing import Literal, Optional
+
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from typing_extensions import Annotated
+
+from core.casing import camel_alias
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_URL = re.compile(r"^https?://[^\s/$.?#][^\s]*\.[^\s]+$", re.IGNORECASE)
+# Without http(s):// the host cannot contain ":" (that would be another scheme, e.g. javascript:...).
+_SITE = re.compile(r"^(@[A-Za-z0-9._]{1,30}|https?://[^\s/@]+\.[^\s]+|[^\s/@:]+\.[^\s]+)$", re.IGNORECASE)
+
+
+def _matching(pattern: re.Pattern, message: str):
+    """An optional text that, when not empty, must match `pattern`. "" stays "" (it clears the field)."""
+    def check(value: str) -> str:
+        if value and not pattern.match(value):
+            raise ValueError(message)
+        return value
+    return AfterValidator(check)
+
+
+Email = Annotated[Short, _matching(_EMAIL, "Correo no válido")]
+HttpUrl = Annotated[Short, _matching(_URL, "Debe ser un enlace http(s)://")]
+Website = Annotated[Short, _matching(_SITE, "Escribe un sitio web (ej. miempresa.co) o un usuario de Instagram (ej. @miempresa)")]
+
+
+class CamelModel(BaseModel):
+    model_config = {"alias_generator": camel_alias, "populate_by_name": True}
+
+
+class PartnerCreate(CamelModel):
+    name: Name
+    type: Literal["comercial", "salud"]
+    description: Optional[Text] = None
+    contact_name: Optional[Short] = None
+    contact_email: Optional[Email] = None
+    contact_phone: Optional[Short] = None
+    logo_url: Optional[HttpUrl] = None
+    website: Optional[Website] = None
+
+
+class PartnerUpdate(CamelModel):
+    name: Optional[Name] = None
+    description: Optional[Text] = None
+    contact_name: Optional[Short] = None
+    contact_email: Optional[Email] = None
+    contact_phone: Optional[Short] = None
+    logo_url: Optional[HttpUrl] = None
+    website: Optional[Website] = None
+
+
+class PartnerLinkUpdate(CamelModel):
+    status: Literal["active", "disabled"]
+
+
+class PartnerInvite(CamelModel):
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+
+
+class PartnerUserStatus(CamelModel):
+    active: bool = Field(...)
+
+
+class PartnerUserOut(CamelModel):
+    user_id: str
+    email: str
+    name: str
+    status: str
+    returns_on_reactivation: bool = False
+
+
+class PartnerInvitationOut(CamelModel):
+    id: str
+    email: str
+    status: str
+    expires_at: Optional[str] = None
+    invite_url: Optional[str] = None  # the club admin can share it by hand (WhatsApp) while there is no email
+
+
+class PartnerOut(CamelModel):
+    id: str
+    name: str
+    type: str
+    description: Optional[str] = None
+    contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    logo_url: Optional[str] = None
+    website: Optional[str] = None
+    created_at: Optional[str] = None
+    owned_by_this_club: bool
+    link_status: str
+    users: list[PartnerUserOut] = []
+    invitations: list[PartnerInvitationOut] = []
+
+
+class PartnerPublicOut(CamelModel):
+    """What a partner user sees of its own company."""
+    id: str
+    name: str
+    type: str
+    description: Optional[str] = None
+    contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    logo_url: Optional[str] = None
+    website: Optional[str] = None
+
+
+class PartnerClubOut(CamelModel):
+    account_id: str
+    name: str
+
+
+class PartnerPortalMe(CamelModel):
+    partner: PartnerPublicOut
+    role: str
+    clubs: list[PartnerClubOut]

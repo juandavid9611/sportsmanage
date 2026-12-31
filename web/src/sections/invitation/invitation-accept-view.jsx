@@ -56,6 +56,16 @@ const NewUserSchema = zod
 
 // ----------------------------------------------------------------------
 
+function invitationSubtitle(invitation) {
+  if (invitation.partnerName) {
+    return `Portal de aliados de ${invitation.organizerAccountName}: ${invitation.partnerName}`;
+  }
+  if (invitation.teamName && invitation.tournamentName) {
+    return `Equipo ${invitation.teamName} en ${invitation.tournamentName}`;
+  }
+  return 'Acepta tu invitación';
+}
+
 function SkeletonState() {
   return (
     <Stack spacing={2}>
@@ -141,9 +151,7 @@ function ExistingUserForm({ invitation, token }) {
           Inicia sesión para unirte al equipo
         </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center' }}>
-          {invitation.teamName && invitation.tournamentName
-            ? `Equipo ${invitation.teamName} en ${invitation.tournamentName}`
-            : 'Acepta tu invitación'}
+          {invitationSubtitle(invitation)}
         </Typography>
       </Stack>
 
@@ -254,9 +262,7 @@ function NewUserForm({ invitation, token }) {
           Establece tu contraseña para aceptar la invitación
         </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center' }}>
-          {invitation.teamName && invitation.tournamentName
-            ? `Equipo ${invitation.teamName} en ${invitation.tournamentName}`
-            : 'Acepta tu invitación'}
+          {invitationSubtitle(invitation)}
         </Typography>
       </Stack>
 

@@ -188,6 +188,13 @@ export function getNavData(t, language) {
           icon: ICONS.user,
           roles: ['admin'],
         },
+        {
+          title: t('nav_partners'),
+          path: paths.dashboard.partners.root,
+          icon: <Iconify icon="solar:hand-shake-bold-duotone" />,
+          roles: ['admin'],
+          clubOnly: true,
+        },
       ],
     },
     /**

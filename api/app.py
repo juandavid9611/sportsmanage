@@ -38,6 +38,8 @@ from api.admin_invitations import router as admin_invitations_router
 from api.training_sessions import router as training_sessions_router
 from api.club_tournaments import router as club_tournaments_router
 from api.finance_tournaments import router as finance_tournaments_router
+from api.partners import router as partners_router
+from api.partner_portal import router as partner_portal_router
 from auth import RequireProduct, product_enforcement
 from core.product import CLUB, TOURNAMENT
 from core.error_handlers import install_error_handlers
@@ -109,6 +111,8 @@ def create_app() -> FastAPI:
     app.include_router(incomes_router)
     app.include_router(finance_summary_router)
     app.include_router(finance_tournaments_router)
+    app.include_router(partners_router)
+    app.include_router(partner_portal_router)
     logger.info("product enforcement mode: %s", product_enforcement())
     # locale.setlocale(locale.LC_ALL, 'en_US.utf-8')
     return app

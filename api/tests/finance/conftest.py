@@ -70,6 +70,16 @@ TABLES = {
         ("calendar_index", "calendar_event_id", "id", S),
         ("match_index", "club_match_id", "id", S),
     ]),
+    # Partners ("aliados"): the company, its links to clubs, its users.
+    "Partner": ("PARTNER_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "PartnerLink": ("PARTNER_LINK_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("partner_index", "partner_id", "account_id", S),
+    ]),
+    "PartnerUser": ("PARTNER_USER_TABLE_NAME", [
+        ("account_id_index", "account_id", "id", S),
+        ("partner_index", "partner_id", "id", S),
+    ]),
 }
 
 

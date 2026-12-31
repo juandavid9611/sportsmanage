@@ -11,6 +11,11 @@ const ROOTS = {
 
 export const paths = {
   faqs: '/faqs',
+  // PORTAL DE ALIADOS (empresas con convenio: tiendas y fisioterapia)
+  partnerPortal: {
+    root: '/aliados',
+    login: '/aliados/login',
+  },
   // INVITATION
   invitation: {
     accept: (token) => `/invite/${token}`,
@@ -115,6 +120,9 @@ export const paths = {
     },
     teamOwner: {
       root: `${ROOTS.DASHBOARD}/team-owner`,
+    },
+    partners: {
+      root: `${ROOTS.DASHBOARD}/aliados`,
     },
     trainingSessions: {
       root: `${ROOTS.DASHBOARD}/training-sessions`,

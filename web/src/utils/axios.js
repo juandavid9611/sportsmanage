@@ -92,4 +92,6 @@ export const endpoints = {
   budgetQuantities: '/budget-quantities',
   playerCards: '/player-cards',
   publicPlayerCards: '/public/player-cards',
+  partners: '/partners',
+  partnerPortal: '/partner-portal',
 };

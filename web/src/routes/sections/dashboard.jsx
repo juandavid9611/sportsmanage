@@ -9,6 +9,7 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { AuthGuard } from 'src/auth/guard';
 import { ClubOnlyGuard } from 'src/auth/guard/club-only-guard';
 import { AdminOnlyGuard } from 'src/auth/guard/admin-only-guard';
+import { PartnerRedirectGuard } from 'src/auth/guard/partner-guards';
 import { ClubFinanceGuard } from 'src/auth/guard/club-finance-guard';
 import { TournamentOnlyGuard } from 'src/auth/guard/tournament-only-guard';
 
@@ -71,6 +72,8 @@ const TournamentEditPage = lazy(() => import('src/pages/dashboard/tournament/edi
 const TournamentMatchDetailPage = lazy(() => import('src/pages/dashboard/tournament/match-detail'));
 // Team Owner
 const TeamOwnerPage = lazy(() => import('src/pages/team-owner'));
+// Aliados (gestión del admin)
+const PartnerListPage = lazy(() => import('src/pages/dashboard/partners/list'));
 // Training Sessions
 const TrainingSessionListPage = lazy(() => import('src/pages/dashboard/training-sessions/list'));
 const TrainingSessionNewPage = lazy(() => import('src/pages/dashboard/training-sessions/new'));
@@ -90,11 +93,13 @@ const FinanzasTournamentPage = lazy(() => import('src/pages/dashboard/finanzas/t
 // ----------------------------------------------------------------------
 
 const layoutContent = (
-  <DashboardLayout>
-    <Suspense fallback={<LoadingScreen />}>
-      <Outlet />
-    </Suspense>
-  </DashboardLayout>
+  <PartnerRedirectGuard>
+    <DashboardLayout>
+      <Suspense fallback={<LoadingScreen />}>
+        <Outlet />
+      </Suspense>
+    </DashboardLayout>
+  </PartnerRedirectGuard>
 );
 
 export const dashboardRoutes = [
@@ -258,6 +263,16 @@ export const dashboardRoutes = [
         ],
       },
       { path: 'team-owner', element: <TeamOwnerPage /> },
+      {
+        path: 'aliados',
+        element: (
+          <ClubOnlyGuard>
+            <AdminOnlyGuard>
+              <PartnerListPage />
+            </AdminOnlyGuard>
+          </ClubOnlyGuard>
+        ),
+      },
       {
         path: 'training-sessions',
         element: (
