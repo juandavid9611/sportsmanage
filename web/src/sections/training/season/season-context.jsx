@@ -33,7 +33,7 @@ export function SeasonContext({ plan, monday, sx }) {
           component={RouterLink}
           href={paths.dashboard.trainingSessions.mesocycle(plan.id, block.id)}
         >
-          {t('training_week_open')}
+          {t('season_open_mesocycle')}
         </Button>
       }
       sx={sx}
