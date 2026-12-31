@@ -140,6 +140,7 @@ export function getNavData(t, language) {
           icon: <Iconify icon="solar:clipboard-list-bold" />,
           planning: 'staff',
           clubOnly: true,
+          info: <PendingBadge />,
           children: [
             {
               title: t('training_inbox_title'),
