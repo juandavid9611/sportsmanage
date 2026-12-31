@@ -81,7 +81,7 @@ export function useGetTrainingSettings(selectedWorkspace, enabled) {
   return useMemo(
     () => ({
       settings: {
-        visibleToPlayers: data?.visibleToPlayers === true,
+        visibleToPlayers: data?.visibleToPlayers !== false,
         selfReviewEnabled: data?.selfReviewEnabled === true,
       },
       settingsLoading: isLoading,

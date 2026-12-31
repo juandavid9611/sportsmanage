@@ -150,14 +150,15 @@ def test_review_by_somebody_else_is_not_marked_as_self_review(api):
 
 # ── players ──
 
-def test_players_see_nothing_by_default(api):
+def test_players_see_nothing_when_the_club_hides_the_sessions(api):
     sid = api.new(status="approved")
+    assert api("player1", "GET", f"/{sid}").status_code == 200
+    api("admin1", "PUT", "/settings", {"visibleToPlayers": False})
     assert api("player1", "GET").json() == []
     assert api("player1", "GET", f"/{sid}").status_code == 404
 
 
 def test_players_see_only_approved_sessions_without_the_review(api):
-    api("admin1", "PUT", "/settings", {"visibleToPlayers": True})
     ids = {status: api.new(status=status) for status in ("draft", "sent", "approved", "rejected")}
     listed = api("player1", "GET").json()
     assert [s["id"] for s in listed] == [ids["approved"]]
@@ -173,11 +174,11 @@ def test_players_see_only_approved_sessions_without_the_review(api):
 
 def test_only_an_admin_changes_the_settings_and_the_rest_is_kept(api):
     for user, code in (("player1", 403), ("coach1", 403), ("admin1", 200)):
-        assert api(user, "PUT", "/settings", {"visibleToPlayers": True}).status_code == code
+        assert api(user, "PUT", "/settings", {"visibleToPlayers": False}).status_code == code
     assert api("player1", "GET", "/settings").status_code == 403
-    assert api("coach1", "GET", "/settings").json() == {"visibleToPlayers": True, "selfReviewEnabled": False}
+    assert api("coach1", "GET", "/settings").json() == {"visibleToPlayers": False, "selfReviewEnabled": False}
     assert api.accounts.settings["timezone"] == "America/Bogota"
-    assert api("admin1", "PUT", "/settings", {"visibleToPlayers": False}).json()["visibleToPlayers"] is False
+    assert api("admin1", "PUT", "/settings", {"visibleToPlayers": True}).json()["visibleToPlayers"] is True
 
 
 # ── list and isolation ──

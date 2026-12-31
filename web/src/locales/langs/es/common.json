@@ -1946,7 +1946,7 @@
   "label_bib_color": "Peto",
   "label_remove_bib": "Quitar peto",
   "label_club_tournaments": "Torneos del Club",
-  "label_no_approved_sessions_hint": "El club todavía no comparte sesiones aprobadas con los jugadores.",
+  "label_no_approved_sessions_hint": "Cuando se apruebe una sesión, aparecerá aquí.",
   "label_session_not_found": "Sesión de entrenamiento no encontrada",
   "label_session_load_error": "No se pudieron cargar las sesiones de entrenamiento. Intenta de nuevo.",
   "label_session_action_error": "Algo salió mal. Intenta de nuevo.",

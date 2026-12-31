@@ -4,7 +4,7 @@ Auditado sobre `origin/develop` (9519c00, 30 dic 2026). Solo leí código: no co
 
 ## 1. Decisiones que necesito de ti
 1. **Coordinador: permiso asignable por categoría, no un rol nuevo.** Cada persona tiene un solo rol por categoría, y uno nuevo le cerraría pantallas que piden "jugador" o "entrenador". Conserva su rol y se le suma "revisa planificación".
-2. **Jugadores: no ven sesiones, salvo que el club lo active.** Ojo: hoy sí ven las aprobadas, así que dejarían de verlas al publicar la Fase 1.
+2. **Jugadores: ven la sesión en cuanto se aprueba** (decisión de Daniel, 30 dic 2026). El club puede ocultarlas en Ajustes. Nunca ven borradores ni comentarios de revisión.
 3. **Entrega semanal: domingo 8:00 p. m.**, hora del club, editable.
 4. **Entrenar sin aprobación: sí**, con aviso.
 5. **Macrociclo aprobado como requisito: no.**

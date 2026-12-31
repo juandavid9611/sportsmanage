@@ -11,16 +11,17 @@ DRAFT, SENT, APPROVED, REJECTED = "draft", "sent", "approved", "rejected"
 EDITABLE_STATUSES = (DRAFT, REJECTED)
 SENDABLE_STATUSES = (DRAFT, REJECTED)
 
-# Workspace roles that work on sessions. Anyone else (players) reads approved sessions only, if the club shares them.
+# Workspace roles that work on sessions. Anyone else (players) reads approved sessions only, unless the club hides them.
 STAFF_ROLES = frozenset({"admin", "coach", "team_owner"})
 # Internal to the staff: always present on the wire (existing fields are never removed) but empty for players.
 REVIEW_FIELDS = ("reviewComment", "reviewedBy", "reviewedAt")
 
-# Wire name -> key in the account `settings` map. Both are off unless true.
+# Wire name -> key in the account `settings` map, and its value while the club has not chosen.
 SETTINGS = {
     "visibleToPlayers": "training_visible_to_players",
     "selfReviewEnabled": "training_self_review_enabled",
 }
+SETTINGS_DEFAULTS = {"visibleToPlayers": True, "selfReviewEnabled": False}
 
 # DynamoDB items are capped at 400KB; keep headroom for the other attributes.
 MAX_EXERCISES_BYTES = 300_000
@@ -36,7 +37,8 @@ class NotAllowed(Exception):
 
 def training_settings(account: dict[str, Any] | None) -> dict[str, bool]:
     stored = (account or {}).get("settings") or {}
-    return {name: stored.get(key) is True for name, key in SETTINGS.items()}
+    chosen = {name: stored.get(key) for name, key in SETTINGS.items()}
+    return {name: value if isinstance(value, bool) else SETTINGS_DEFAULTS[name] for name, value in chosen.items()}
 
 
 def ensure_author(item: dict[str, Any], user_id: str) -> None:

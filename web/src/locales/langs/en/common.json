@@ -1946,7 +1946,7 @@
   "label_bib_color": "Bib",
   "label_remove_bib": "Remove bib",
   "label_club_tournaments": "Club Tournaments",
-  "label_no_approved_sessions_hint": "The club is not sharing approved sessions with players yet.",
+  "label_no_approved_sessions_hint": "Sessions will show up here once they are approved.",
   "label_session_not_found": "Training session not found",
   "label_session_load_error": "Could not load the training sessions. Try again.",
   "label_session_action_error": "Something went wrong. Try again.",
