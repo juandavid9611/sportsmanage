@@ -50,6 +50,7 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { useAutosave } from '../plan/use-autosave';
 import { SeasonHistory } from '../season/season-history';
+import { WeekTrainings } from '../season/week-trainings';
 import { SeasonActions } from '../season/season-actions';
 import { LOADS, STATUS_COLOR } from '../week/week-options';
 import { SaveState, SaveProblem } from '../plan/save-state';
@@ -342,6 +343,7 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
                         : t('season_plan_week')}
                     </Button>
                   )}
+                  <WeekTrainings week={week} workspaceId={workspaceId} sx={{ gridColumn: '1 / -1' }} />
                 </Box>
               );
             })}
