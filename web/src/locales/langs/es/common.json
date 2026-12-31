@@ -3000,5 +3000,11 @@
   "training_setting_deadline": "Plazo para entregar la semana",
   "training_setting_deadline_hint": "Antes de que empiece la semana. Después de esa hora la entrega sale como tarde.",
   "training_setting_deadline_day": "Día",
-  "training_setting_deadline_time": "Hora"
+  "training_setting_deadline_time": "Hora",
+  "training_pdf_notes": "Notas",
+  "training_pdf_step": "Paso {{count}}",
+  "training_pdf_more_exercises": "+{{count}} ejercicios",
+  "training_pdf_more_sessions": "+{{count}} sesiones",
+  "training_pdf_week_title": "Semana del {{from}} al {{to}}",
+  "training_pdf_week_file": "Semana"
 }

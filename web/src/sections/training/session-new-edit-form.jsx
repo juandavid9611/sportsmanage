@@ -2,7 +2,7 @@ import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRef, useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -31,6 +31,7 @@ import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
 import { ExerciseCard } from './exercise-card';
+import { useTrainingPdf } from './pdf/use-training-pdf';
 
 // ----------------------------------------------------------------------
 
@@ -87,8 +88,7 @@ export function SessionNewEditForm({ currentSession }) {
     formState: { isSubmitting },
   } = methods;
 
-  const boardApisRef = useRef({});
-  const [exportingPdf, setExportingPdf] = useState(false);
+  const { exporting, exportSession, printer } = useTrainingPdf();
 
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
@@ -111,51 +111,8 @@ export function SessionNewEditForm({ currentSession }) {
     });
   }, []);
 
-  const handleBoardMount = useCallback((exerciseId, api) => {
-    if (api) boardApisRef.current[exerciseId] = api;
-    else delete boardApisRef.current[exerciseId];
-  }, []);
-
-  const handleExportPdf = useCallback(async () => {
-    if (!exercises.length) return;
-    setExportingPdf(true);
-    try {
-      const [{ pdf }, { SessionPdfDocument }] = await Promise.all([
-        import('@react-pdf/renderer'),
-        import('./session-pdf-document'),
-      ]);
-      const items = await Promise.all(
-        exercises.map(async (exercise) => ({
-          exercise,
-          dataUrl: await boardApisRef.current[exercise.id]?.getPngDataUrl().catch(() => null),
-        }))
-      );
-      const values = methods.getValues();
-      const blob = await pdf(
-        <SessionPdfDocument
-          session={{
-            title: values.title,
-            date: values.date,
-            location: values.location,
-            teamGroup: values.teamGroup,
-            objective: values.objective,
-          }}
-          items={items}
-        />
-      ).toBlob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${(values.title || 'sesion').trim().replace(/\s+/g, '_')}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error(error);
-      toast.error(t('label_pdf_export_error'));
-    } finally {
-      setExportingPdf(false);
-    }
-  }, [exercises, methods, t]);
+  const handleExportPdf = () =>
+    exportSession({ ...methods.getValues(), exercises, status: currentSession?.status || 'draft' });
 
   const persist = useCallback(
     async (data, status) => {
@@ -226,6 +183,7 @@ export function SessionNewEditForm({ currentSession }) {
 
   return (
     <Form methods={methods} onSubmit={onSaveDraft}>
+      {printer}
       <Stack spacing={3}>
         <Card sx={{ p: 3, borderRadius: 2.5 }}>
           <Stack spacing={3}>
@@ -310,7 +268,6 @@ export function SessionNewEditForm({ currentSession }) {
             onChange={handleChangeExercise}
             onRemove={() => handleRemoveExercise(exercise.id)}
             onDuplicate={() => handleDuplicateExercise(exercise.id)}
-            onBoardMount={handleBoardMount}
           />
         ))}
 
@@ -340,7 +297,7 @@ export function SessionNewEditForm({ currentSession }) {
             type="button"
             variant="outlined"
             color="inherit"
-            loading={exportingPdf}
+            loading={exporting}
             startIcon={<Iconify icon="mdi:file-pdf-box" />}
             onClick={handleExportPdf}
           >

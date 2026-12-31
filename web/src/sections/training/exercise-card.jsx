@@ -26,7 +26,6 @@ export function ExerciseCard({
   onChange,
   onRemove,
   onDuplicate,
-  onBoardMount,
 }) {
   const { t } = useTranslation();
   const expanded = useBoolean(defaultExpanded);
@@ -120,7 +119,6 @@ export function ExerciseCard({
           />
 
           <SequenceBoard
-            ref={onBoardMount ? (api) => onBoardMount(exercise.id, api) : undefined}
             value={exercise.diagram}
             readOnly={readOnly}
             fileName={exercise.name || t('label_exercise')}

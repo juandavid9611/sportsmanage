@@ -32,6 +32,7 @@ import { WeekActions } from './week-actions';
 import { WeekHistory } from './week-history';
 import { WeekDayCard } from './week-day-card';
 import { useWeekAutosave } from './use-week-autosave';
+import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { WEEK_TYPES, STATUS_COLOR } from './week-options';
 
 // ----------------------------------------------------------------------
@@ -59,6 +60,8 @@ function Board({ week, workspaceId, role, userId, authorName }) {
   const { form, state, change, changeDay, flush, reset } = useWeekAutosave(week, workspaceId);
   const { settings } = useGetTrainingSettings({ id: workspaceId }, true);
   const { sessions: allSessions } = useGetTrainingSessions({ id: workspaceId });
+
+  const { exporting, exportWeek } = useTrainingPdf();
 
   const [details, setDetails] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -202,6 +205,16 @@ function Board({ week, workspaceId, role, userId, authorName }) {
             >
               {t(details ? 'training_week_less' : 'training_week_more')}
             </Button>
+            <LoadingButton
+              size="small"
+              variant="soft"
+              color="inherit"
+              loading={exporting}
+              startIcon={<Iconify icon="mdi:file-pdf-box" />}
+              onClick={() => exportWeek({ ...week, ...form, days: week.days, plan: form.days }, authorName)}
+            >
+              {t('label_export_pdf')}
+            </LoadingButton>
             {canEdit && !week.submittedAt && (
               <Button size="small" variant="soft" color="error" onClick={() => setDeleting(true)}>
                 {t('training_week_delete')}

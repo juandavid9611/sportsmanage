@@ -3001,5 +3001,11 @@
   "training_setting_deadline": "Deadline to submit the week",
   "training_setting_deadline_hint": "Before the week starts. After that time the submission shows as late.",
   "training_setting_deadline_day": "Day",
-  "training_setting_deadline_time": "Time"
+  "training_setting_deadline_time": "Time",
+  "training_pdf_notes": "Notes",
+  "training_pdf_step": "Step {{count}}",
+  "training_pdf_more_exercises": "+{{count}} exercises",
+  "training_pdf_more_sessions": "+{{count}} sessions",
+  "training_pdf_week_title": "Week of {{from}} to {{to}}",
+  "training_pdf_week_file": "Week"
 }

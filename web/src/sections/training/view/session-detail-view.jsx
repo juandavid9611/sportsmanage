@@ -37,6 +37,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { ExerciseCard } from '../exercise-card';
+import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { SessionReassignDialog } from '../session-reassign-dialog';
 
 // ----------------------------------------------------------------------
@@ -71,6 +72,7 @@ export function SessionDetailView() {
   const [submitting, setSubmitting] = useState(false);
 
   const [reassignDialog, setReassignDialog] = useState(false);
+  const { exporting, exportSession, printer } = useTrainingPdf();
 
   const isCoach = isTrainingStaff(workspaceRole);
   const { settings, settingsLoading } = useGetTrainingSettings(
@@ -187,6 +189,15 @@ export function SessionDetailView() {
         ]}
         action={
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+            <LoadingButton
+              variant="soft"
+              color="inherit"
+              loading={exporting}
+              startIcon={<Iconify icon="mdi:file-pdf-box" />}
+              onClick={() => exportSession(session)}
+            >
+              {t('label_export_pdf')}
+            </LoadingButton>
             {canReassign && (
               <Button
                 variant="soft"
@@ -253,6 +264,7 @@ export function SessionDetailView() {
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 
+      {printer}
       <Stack spacing={3}>
         {isCoach && session.microcycleId && (
           <Alert
