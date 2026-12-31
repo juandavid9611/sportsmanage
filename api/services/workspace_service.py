@@ -73,7 +73,7 @@ class WorkspaceService:
         return None
 
     def get_related(self, user, account_id: str) -> list[dict[str, Any]]:
-        """Get all workspaces user has access to via memberships"""
+        """Get all workspaces user has access to via active memberships"""
         user_id = user["sub"]
         memberships = self.membership_svc.get_user_account_memberships(user_id, account_id)
         
@@ -81,7 +81,8 @@ class WorkspaceService:
             return []
         
         # Create a mapping of workspace_id to role
-        workspace_roles = {m["workspace_id"]: m.get("role", "user") for m in memberships if m.get("workspace_id")}
+        workspace_roles = {m["workspace_id"]: m.get("role", "user") for m in memberships
+                           if m.get("workspace_id") and (m.get("status") or "active") == "active"}
         
         all_workspaces = self.repo.list_all(account_id)
         

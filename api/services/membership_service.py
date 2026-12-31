@@ -80,9 +80,10 @@ class MembershipService:
                    for m in memberships)
 
     def get_user_role_in_workspace(self, user_id: str, account_id: str, workspace_id: str) -> str | None:
-        """Get user's role in a specific workspace"""
+        """The user's role in a workspace, None without an ACTIVE membership in it: a user disabled in one category
+        and active in another keeps the account, but not the category they were disabled in."""
         memberships = self.repo.get_user_account_memberships(user_id, account_id)
         for m in memberships:
-            if m.get("workspace_id") == workspace_id:
+            if m.get("workspace_id") == workspace_id and (m.get("status") or "active") == "active":
                 return m.get("role")
         return None
