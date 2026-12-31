@@ -72,6 +72,7 @@ TABLES = {
     ]),
     "TrainingSession": ("TRAINING_SESSION_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "TrainingDiagram": ("TRAINING_DIAGRAM_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "TrainingTask": ("TRAINING_TASK_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "PlanReview": ("PLAN_REVIEW_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "Microcycle": ("MICROCYCLE_TABLE_NAME", [
         ("account_id_index", "account_id", "id", S),
