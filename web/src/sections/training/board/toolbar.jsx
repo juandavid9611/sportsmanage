@@ -5,10 +5,7 @@ import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 import Tabs from '@mui/material/Tabs';
 import Stack from '@mui/material/Stack';
-import Button from '@mui/material/Button';
-import Popover from '@mui/material/Popover';
 import Tooltip from '@mui/material/Tooltip';
-import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import ToggleButton from '@mui/material/ToggleButton';
@@ -16,23 +13,25 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { Iconify } from 'src/components/iconify';
 
+import { PlayerFields } from './player-fields';
+import { FormationPicker } from './formation-picker';
 import { HsvColorPicker } from '../hsv-color-picker';
 import {
   CATEGORIES,
-  FORMATIONS,
   TOOL_CONFIG,
   PLAYER_TYPES,
   ZONE_STYLE_OPTIONS,
-  DEFAULT_MARKER_COLOR,
 } from './config';
 
 // ----------------------------------------------------------------------
 
+const COLORED_MATERIAL = ['marker', 'plate', 'bibs'];
+
 export function BoardToolbar({
   tool,
   onToolChange,
-  pitchMode,
-  onPitchModeChange,
+  pitchControl,
+  formationFormat,
   canUndo,
   onUndo,
   canRedo,
@@ -55,7 +54,6 @@ export function BoardToolbar({
 }) {
   const { t } = useTranslation();
   const [activeCategory, setActiveCategory] = useState('players');
-  const [formationAnchor, setFormationAnchor] = useState(null);
   const activeCategoryDef = CATEGORIES.find((cat) => cat.key === activeCategory) || CATEGORIES[0];
 
   return (
@@ -86,15 +84,7 @@ export function BoardToolbar({
           ))}
         </Tabs>
 
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          value={pitchMode}
-          onChange={(_, next) => next && onPitchModeChange(next)}
-        >
-          <ToggleButton value="half">{t('label_half_pitch')}</ToggleButton>
-          <ToggleButton value="full">{t('label_full_pitch')}</ToggleButton>
-        </ToggleButtonGroup>
+        {pitchControl}
 
         <Tooltip title={t('label_undo')}>
           <span>
@@ -187,80 +177,19 @@ export function BoardToolbar({
           })}
         </ToggleButtonGroup>
 
-        {activeCategory === 'players' && (
-          <>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<Iconify icon="mdi:account-group" />}
-              onClick={(evt) => setFormationAnchor(evt.currentTarget)}
-            >
-              {t('label_formation')}
-            </Button>
-            <Popover
-              open={!!formationAnchor}
-              anchorEl={formationAnchor}
-              onClose={() => setFormationAnchor(null)}
-            >
-              <Stack sx={{ p: 1, minWidth: 140 }}>
-                {Object.keys(FORMATIONS).map((key) => (
-                  <Button
-                    key={key}
-                    size="small"
-                    onClick={() => {
-                          setFormationAnchor(null);
-                          onFormation(key);
-                        }}
-                    sx={{ justifyContent: 'flex-start' }}
-                  >
-                    {key}
-                  </Button>
-                ))}
-              </Stack>
-            </Popover>
-          </>
-        )}
+        {activeCategory === 'players' && <FormationPicker format={formationFormat} onChoose={onFormation} />}
 
         {selectedToken && PLAYER_TYPES.includes(selectedToken.type) && (
-          <>
-            <TextField
-              size="small"
-              label={t('label_jersey_number')}
-              value={selectedToken.label}
-              onChange={(evt) =>
-                onTokenChange({ label: evt.target.value.slice(0, 3) })
-              }
-              sx={{ width: 110 }}
-            />
-            <Stack direction="row" spacing={0.5} alignItems="center">
-              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                {t('label_bib_color')}
-              </Typography>
-              <HsvColorPicker
-                value={selectedToken.bibColor || DEFAULT_MARKER_COLOR}
-                onChange={(color) => onTokenChange({ bibColor: color })}
-              />
-              {selectedToken.bibColor && (
-                <Tooltip title={t('label_remove_bib')}>
-                  <IconButton
-                    size="small"
-                    onClick={() => onTokenChange({ bibColor: null })}
-                  >
-                    <Iconify icon="solar:close-circle-bold" />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </Stack>
-          </>
+          <PlayerFields token={selectedToken} onChange={onTokenChange} />
         )}
 
-        {selectedToken?.type === 'marker' && (
+        {COLORED_MATERIAL.includes(selectedToken?.type) && (
           <Stack direction="row" spacing={0.5} alignItems="center">
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               {t('label_color')}
             </Typography>
             <HsvColorPicker
-              value={selectedToken.color || DEFAULT_MARKER_COLOR}
+              value={selectedToken.color || TOOL_CONFIG[selectedToken.type].color}
               onChange={(color) => onTokenChange({ color })}
             />
           </Stack>

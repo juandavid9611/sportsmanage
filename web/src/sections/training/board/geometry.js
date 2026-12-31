@@ -77,6 +77,11 @@ export const TOKEN_FOOTPRINT = {
   agility_ring: 17,
   mat: 20,
   dummy: 21,
+  goal_f7: 26,
+  goal_f11: 32,
+  plate: 14,
+  rebounder: 20,
+  bibs: 17,
 };
 
 export function tokenFootprint(type) {

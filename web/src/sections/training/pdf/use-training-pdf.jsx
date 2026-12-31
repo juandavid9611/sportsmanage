@@ -131,8 +131,8 @@ export function useTrainingPdf() {
     run(async () => {
       const exercises = (session.exercises || []).map((exercise) => {
         const newer = isNewerDiagram(exercise.diagram);
-        const { pitchMode, frames } = readDiagram(exercise.diagram);
-        return { exercise, newer, boards: newer ? [] : drawnFrames(frames).map((frame) => ({ pitchMode, ...frame })) };
+        const { pitchMode, pitch, frames } = readDiagram(exercise.diagram);
+        return { exercise, newer, boards: newer ? [] : drawnFrames(frames).map((frame) => ({ pitchMode, pitch, ...frame })) };
       });
       const [{ pdf }, { SessionPdfDocument }, club, images] = await Promise.all([
         import('@react-pdf/renderer'),

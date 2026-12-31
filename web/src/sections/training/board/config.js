@@ -5,9 +5,11 @@
 // pack is used for the diagram itself, since equivalents from tactics
 // software like TacticalPad are copyrighted and can't be reused here.
 
+// The pitches of the first drawings: 105 x 68 m, and "half" as a crop of the same scale. New ones are in pitches.js.
+const METERS_PER_UNIT = 105 / 680;
 export const PITCH = {
-  full: { width: 680, height: 440 },
-  half: { width: 340, height: 440 },
+  full: { width: 680, height: 440, metersPerUnit: METERS_PER_UNIT },
+  half: { width: 340, height: 440, metersPerUnit: METERS_PER_UNIT },
 };
 
 export const SWATCH_COLORS = [
@@ -33,6 +35,10 @@ export const TOKEN_TYPES = [
     labelKey: 'label_player_rival',
   },
   { type: 'goalkeeper', color: '#f9a825', icon: 'mdi:account-star', labelKey: 'label_goalkeeper' },
+  { type: 'player_c', color: '#6a1b9a', icon: 'mdi:account', labelKey: 'label_player_c' },
+  { type: 'player_d', color: '#ef6c00', icon: 'mdi:account', labelKey: 'label_player_d' },
+  { type: 'joker', color: '#00838f', icon: 'mdi:account-convert', labelKey: 'label_joker' },
+  { type: 'referee', color: '#212121', icon: 'mdi:whistle', labelKey: 'label_referee' },
   { type: 'cone', color: '#fb8c00', icon: 'mdi:triangle-outline', labelKey: 'label_cone' },
   { type: 'ball', color: '#212121', icon: 'mdi:soccer', labelKey: 'label_ball' },
   {
@@ -48,6 +54,11 @@ export const TOKEN_TYPES = [
   { type: 'agility_ring', color: '#f9a825', icon: 'mdi:vector-circle-variant', labelKey: 'label_agility_ring' },
   { type: 'mat', color: '#6d4c41', icon: 'mdi:rectangle-outline', labelKey: 'label_mat' },
   { type: 'dummy', color: '#e65100', icon: 'mdi:human', labelKey: 'label_dummy' },
+  { type: 'goal_f7', color: '#eceff1', icon: 'emojione-monotone:goal-net', labelKey: 'label_goal_f7' },
+  { type: 'goal_f11', color: '#eceff1', icon: 'emojione-monotone:goal-net', labelKey: 'label_goal_f11' },
+  { type: 'plate', color: '#fdd835', icon: 'mdi:circle-slice-8', labelKey: 'label_plate' },
+  { type: 'rebounder', color: '#26a69a', icon: 'mdi:wall', labelKey: 'label_rebounder' },
+  { type: 'bibs', color: '#d81b60', icon: 'mdi:tshirt-crew', labelKey: 'label_bibs' },
 ];
 
 export const ZONE_TYPES = [
@@ -89,16 +100,13 @@ export const ARROW_TYPES = [
   { type: 'measure', color: '#455a64', dash: '5 4', icon: 'mdi:ruler', labelKey: 'label_arrow_measure' },
 ];
 
-// Pitch px dimensions (PITCH, above) are drawn proportional to a real pitch
-// of 105 x 68 m, with "half" just a 340px-wide crop of the same scale — so
-// one meters-per-px factor converts a measured distance in either mode.
-export const METERS_PER_PX = 105 / PITCH.full.width;
+
 
 export const FREEHAND_CONFIG = { type: 'freehand', color: '#212121', icon: 'solar:pen-bold', labelKey: 'label_freehand' };
 
 export const CATEGORIES = [
-  { key: 'players', labelKey: 'label_category_players', tools: TOKEN_TYPES.slice(0, 3).map((i) => i.type) },
-  { key: 'equipment', labelKey: 'label_category_equipment', tools: TOKEN_TYPES.slice(3).map((i) => i.type) },
+  { key: 'players', labelKey: 'label_category_players', tools: TOKEN_TYPES.slice(0, 7).map((i) => i.type) },
+  { key: 'equipment', labelKey: 'label_category_equipment', tools: TOKEN_TYPES.slice(7).map((i) => i.type) },
   { key: 'zones', labelKey: 'label_category_zones', tools: ZONE_TYPES.map((i) => i.type) },
   {
     key: 'arrows',
@@ -122,64 +130,12 @@ export const TOOL_CONFIG = {
   freehand: FREEHAND_CONFIG,
 };
 
-export const PLAYER_TYPES = ['player_own', 'player_rival', 'goalkeeper'];
+// Every person: they have a number, a name, a colour and where they look.
+export const PLAYER_TYPES = ['player_own', 'player_rival', 'player_c', 'player_d', 'goalkeeper', 'joker', 'referee'];
+// Those who take up the space of an exercise.
+export const isPlaying = (token) => PLAYER_TYPES.includes(token.type) && token.type !== 'referee';
 
-// Preset formations: 10 outfield "player_own" slots + 1 goalkeeper, laid out
-// in percent-of-pitch coordinates (x = depth from own goal, y = width).
-export const FORMATIONS = {
-  '4-3-3': [
-    { type: 'goalkeeper', x: 8, y: 50 },
-    { type: 'player_own', x: 26, y: 15 },
-    { type: 'player_own', x: 26, y: 38 },
-    { type: 'player_own', x: 26, y: 62 },
-    { type: 'player_own', x: 26, y: 85 },
-    { type: 'player_own', x: 50, y: 28 },
-    { type: 'player_own', x: 50, y: 50 },
-    { type: 'player_own', x: 50, y: 72 },
-    { type: 'player_own', x: 76, y: 20 },
-    { type: 'player_own', x: 76, y: 50 },
-    { type: 'player_own', x: 76, y: 80 },
-  ],
-  '4-4-2': [
-    { type: 'goalkeeper', x: 8, y: 50 },
-    { type: 'player_own', x: 26, y: 15 },
-    { type: 'player_own', x: 26, y: 38 },
-    { type: 'player_own', x: 26, y: 62 },
-    { type: 'player_own', x: 26, y: 85 },
-    { type: 'player_own', x: 54, y: 15 },
-    { type: 'player_own', x: 54, y: 38 },
-    { type: 'player_own', x: 54, y: 62 },
-    { type: 'player_own', x: 54, y: 85 },
-    { type: 'player_own', x: 78, y: 35 },
-    { type: 'player_own', x: 78, y: 65 },
-  ],
-  '3-5-2': [
-    { type: 'goalkeeper', x: 8, y: 50 },
-    { type: 'player_own', x: 26, y: 25 },
-    { type: 'player_own', x: 26, y: 50 },
-    { type: 'player_own', x: 26, y: 75 },
-    { type: 'player_own', x: 52, y: 10 },
-    { type: 'player_own', x: 52, y: 30 },
-    { type: 'player_own', x: 52, y: 50 },
-    { type: 'player_own', x: 52, y: 70 },
-    { type: 'player_own', x: 52, y: 90 },
-    { type: 'player_own', x: 78, y: 35 },
-    { type: 'player_own', x: 78, y: 65 },
-  ],
-  '4-2-3-1': [
-    { type: 'goalkeeper', x: 8, y: 50 },
-    { type: 'player_own', x: 25, y: 15 },
-    { type: 'player_own', x: 25, y: 38 },
-    { type: 'player_own', x: 25, y: 62 },
-    { type: 'player_own', x: 25, y: 85 },
-    { type: 'player_own', x: 45, y: 35 },
-    { type: 'player_own', x: 45, y: 65 },
-    { type: 'player_own', x: 65, y: 20 },
-    { type: 'player_own', x: 65, y: 50 },
-    { type: 'player_own', x: 65, y: 80 },
-    { type: 'player_own', x: 85, y: 50 },
-  ],
-};
+
 export const TOKEN_RADIUS = 14;
 export const BALL_RADIUS = 7;
 export const EMPTY_ARRAY = [];

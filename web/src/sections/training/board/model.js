@@ -1,8 +1,9 @@
+/* eslint-disable import/extensions */
 // What can be done to a drawing. Pure functions: they take its layers ({ tokens, arrows, zones, drawings }) and answer
 // only the layers that change, or null when there is nothing to do. New ids come from `newId`.
-/* eslint-disable import/extensions */
+import { formationSlots } from './formations.js';
 import { clamp, round2, toViewBox, tokenFootprint, MAX_TOKEN_SCALE, MIN_TOKEN_SCALE } from './geometry.js';
-import { FORMATIONS, DEFAULT_ZONE_COLOR, DEFAULT_MARKER_COLOR, POLYGON_CLOSE_THRESHOLD } from './config.js';
+import { PLAYER_TYPES, DEFAULT_ZONE_COLOR, DEFAULT_MARKER_COLOR, POLYGON_CLOSE_THRESHOLD } from './config.js';
 
 export const LAYERS = ['tokens', 'arrows', 'zones', 'drawings'];
 
@@ -23,7 +24,9 @@ const updateIn = (layers, key, id, change) => ({
 
 function defaultLabel(type, tokens) {
   if (type === 'goalkeeper') return 'GK';
-  if (type === 'player_own' || type === 'player_rival') {
+  if (type === 'joker') return 'C';
+  if (type === 'referee') return 'A';
+  if (PLAYER_TYPES.includes(type)) {
     return String(tokens.filter((token) => token.type === type).length + 1);
   }
   return '';
@@ -132,7 +135,10 @@ export function rotateToken(layers, id, point, dims) {
   const center = toViewBox(token, dims);
   const target = toViewBox(point, dims);
   const angle = (Math.atan2(target.y - center.y, target.x - center.x) * 180) / Math.PI;
-  return updateToken(layers, id, { rotation: round2((((angle + 90) % 360) + 360) % 360) });
+  const degrees = round2((((angle + 90) % 360) + 360) % 360);
+  // A person looks somewhere, with the number always upright; material turns whole.
+  const isPlayer = PLAYER_TYPES.includes(token.type);
+  return updateToken(layers, id, isPlayer ? { facing: degrees, rotation: 0 } : { rotation: degrees });
 }
 
 // ----------------------------------------------------------------------
@@ -175,16 +181,26 @@ export function reorderElement(layers, id, toFront) {
   return { [key]: toFront ? [...rest, item] : [item, ...rest] };
 }
 
-// Replaces the own players and goalkeeper with those of the formation.
-export function applyFormation(layers, key, newId) {
-  if (!FORMATIONS[key]) return null;
-  let shirt = 0;
-  const placed = FORMATIONS[key].map((slot) => {
-    if (slot.type !== 'goalkeeper') shirt += 1;
-    return { id: newId(), ...slot, label: slot.type === 'goalkeeper' ? 'GK' : String(shirt) };
+// Puts a team in a formation, in place of the players it had. `team`: 'player_own' (attacks right, or up on a vertical
+// board) or 'player_rival', facing it.
+export function applyFormation(layers, { format, name, team = 'player_own', vertical = false }, newId) {
+  const slots = formationSlots(format, name);
+  if (!slots) return null;
+  const own = team === 'player_own';
+  let shirt = 1;
+  const placed = slots.map((slot) => {
+    const depth = own ? slot.x : 100 - slot.x;
+    const across = own ? slot.y : 100 - slot.y;
+    if (!slot.goalkeeper) shirt += 1;
+    return {
+      id: newId(),
+      type: own && slot.goalkeeper ? 'goalkeeper' : team,
+      ...(vertical ? { x: across, y: 100 - depth } : { x: depth, y: across }),
+      label: slot.goalkeeper ? 'GK' : String(shirt),
+    };
   });
-  const others = layers.tokens.filter((token) => !['player_own', 'goalkeeper'].includes(token.type));
-  return { tokens: [...others, ...placed] };
+  const replaced = own ? ['player_own', 'goalkeeper'] : [team];
+  return { tokens: [...layers.tokens.filter((token) => !replaced.includes(token.type)), ...placed] };
 }
 
 export function tokensInside(layers, start, end) {

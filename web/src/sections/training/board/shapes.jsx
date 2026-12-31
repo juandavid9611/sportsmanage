@@ -1,7 +1,7 @@
 import { memo } from 'react';
 
+import { ARROW_MAP, TOKEN_MAP, BALL_RADIUS, TOKEN_RADIUS } from './config';
 import { toViewBox, zigzagPath, pathFromPoints, pentagonPoints } from './geometry';
-import { ARROW_MAP, TOKEN_MAP, BALL_RADIUS, TOKEN_RADIUS, METERS_PER_PX } from './config';
 
 // ----------------------------------------------------------------------
 // Memoized: while one piece is dragged, the rest of the board keeps its drawing.
@@ -233,12 +233,95 @@ export const TokenShape = memo(({ token, dims, selected }) => {
     );
   }
 
+  if (token.type === 'goal_f7' || token.type === 'goal_f11') {
+    const w = token.type === 'goal_f7' ? 40 : 52;
+    const h = 14;
+    const net = Array.from({ length: Math.round(w / 6) - 1 }, (_, i) => cx - w / 2 + ((i + 1) * w) / Math.round(w / 6));
+    return (
+      <g>
+        <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} fill="rgba(255,255,255,0.18)" />
+        {net.map((x) => (
+          <line key={x} x1={x} y1={cy - h / 2} x2={x} y2={cy + h / 2} stroke="#90a4ae" strokeWidth={0.8} />
+        ))}
+        <path
+          d={`M ${cx - w / 2} ${cy + h / 2} V ${cy - h / 2} H ${cx + w / 2} V ${cy + h / 2}`}
+          fill="none"
+          stroke="#455a64"
+          strokeWidth={5}
+        />
+        <path
+          d={`M ${cx - w / 2} ${cy + h / 2} V ${cy - h / 2} H ${cx + w / 2} V ${cy + h / 2}`}
+          fill="none"
+          stroke={config.color}
+          strokeWidth={3}
+        />
+        {selected && (
+          <rect
+            x={cx - w / 2 - 6}
+            y={cy - h / 2 - 6}
+            width={w + 12}
+            height={h + 12}
+            fill="none"
+            stroke="#212121"
+            strokeDasharray="3 2"
+          />
+        )}
+      </g>
+    );
+  }
+
+  if (token.type === 'plate') {
+    return (
+      <g>
+        <circle cx={cx} cy={cy} r={8} fill={token.color || config.color} stroke="#fff" strokeWidth={1.5} />
+        <circle cx={cx} cy={cy} r={3} fill="rgba(0,0,0,0.35)" />
+        {selected && <circle cx={cx} cy={cy} r={13} fill="none" stroke="#212121" strokeDasharray="3 2" />}
+      </g>
+    );
+  }
+
+  if (token.type === 'rebounder') {
+    return (
+      <g>
+        <line x1={cx - 11} y1={cy + 7} x2={cx - 7} y2={cy} stroke="#455a64" strokeWidth={3} strokeLinecap="round" />
+        <line x1={cx + 11} y1={cy + 7} x2={cx + 7} y2={cy} stroke="#455a64" strokeWidth={3} strokeLinecap="round" />
+        <rect x={cx - 15} y={cy - 6} width={30} height={7} rx={2} fill={config.color} stroke="#fff" strokeWidth={1.5} />
+        {selected && <circle cx={cx} cy={cy} r={20} fill="none" stroke="#212121" strokeDasharray="3 2" />}
+      </g>
+    );
+  }
+
+  if (token.type === 'bibs') {
+    return (
+      <g>
+        <path
+          d={`M ${cx - 9} ${cy - 10} H ${cx - 4} A 4 4 0 0 0 ${cx + 4} ${cy - 10} H ${cx + 9} V ${cy + 11} H ${cx - 9} Z`}
+          fill={token.color || config.color}
+          stroke="#fff"
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+        {selected && <circle cx={cx} cy={cy} r={17} fill="none" stroke="#212121" strokeDasharray="3 2" />}
+      </g>
+    );
+  }
+
   return (
     <g>
+      {typeof token.facing === 'number' && (
+        <path
+          d={`M ${cx - 7} ${cy - TOKEN_RADIUS - 1} L ${cx} ${cy - TOKEN_RADIUS - 10} L ${cx + 7} ${cy - TOKEN_RADIUS - 1} Z`}
+          transform={`rotate(${token.facing} ${cx} ${cy})`}
+          fill={token.color || config.color}
+          stroke="#fff"
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+      )}
       {token.bibColor && (
         <circle cx={cx} cy={cy} r={TOKEN_RADIUS + 4} fill="none" stroke={token.bibColor} strokeWidth={4} />
       )}
-      <circle cx={cx} cy={cy} r={TOKEN_RADIUS} fill={config.color} stroke="#fff" strokeWidth={2} />
+      <circle cx={cx} cy={cy} r={TOKEN_RADIUS} fill={token.color || config.color} stroke="#fff" strokeWidth={2} />
       <text
         x={cx}
         y={cy}
@@ -250,6 +333,22 @@ export const TokenShape = memo(({ token, dims, selected }) => {
       >
         {token.label}
       </text>
+      {(token.name || token.position) && (
+        <text
+          x={cx}
+          y={cy + TOKEN_RADIUS + 11}
+          textAnchor="middle"
+          fill="#fff"
+          stroke="#212121"
+          strokeWidth={3}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          fontSize={11}
+          fontWeight={700}
+        >
+          {[token.position, token.name].filter(Boolean).join(' · ')}
+        </text>
+      )}
       {selected && (
         <circle
           cx={cx}
@@ -359,7 +458,7 @@ export const ArrowShape = memo(({ arrow, dims, selected }) => {
     const ny = (dx / len) * 5;
     const mx = (p1.x + p2.x) / 2;
     const my = (p1.y + p2.y) / 2;
-    const label = `${(len * METERS_PER_PX).toFixed(1)} m`;
+    const label = `${(len * dims.metersPerUnit).toFixed(1)} m`;
     const color = selected ? '#fff' : config.color;
     return (
       <g>

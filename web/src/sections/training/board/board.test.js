@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 
 // Node ESM necesita la extensión (este archivo corre con `node --test`, no con Vite).
 /* eslint-disable import/extensions */
-import { PITCH, FORMATIONS } from './config.js';
+import { PITCH, TOKEN_TYPES } from './config.js';
 import { undo, redo, record, EMPTY_HISTORY } from './history.js';
+import { formationNames, formationSlots, FORMATION_FORMATS } from './formations.js';
 import {
   layersOf,
   moveGroup,
@@ -60,7 +61,9 @@ test('cambiar de tamaño respeta los límites', () => {
   assert.equal(resizeZone(BASE, 'z', { x: 0, y: 0 }).zones[0].w, 3);
   assert.equal(resizeZone(BASE, 'p', { x: 0, y: 0 }), null);
   assert.equal(resizeToken(BASE, 'a', { x: 90, y: 90 }, PITCH.full).tokens[0].scale, 2.2);
-  assert.equal(rotateToken(BASE, 'b', { x: 90, y: 50 }, PITCH.full).tokens[1].rotation, 90);
+  assert.equal(rotateToken(BASE, 'b', { x: 90, y: 50 }, PITCH.full).tokens[1].facing, 90);
+  const cone = layersOf({ tokens: [{ id: 'k', type: 'cone', x: 50, y: 50 }] });
+  assert.equal(rotateToken(cone, 'k', { x: 90, y: 50 }, PITCH.full).tokens[0].rotation, 90);
 });
 
 test('una zona dibujada hacia atrás queda bien ubicada', () => {
@@ -89,12 +92,27 @@ test('borrar, ordenar y seleccionar con el recuadro', () => {
   assert.deepEqual(tokensInside(BASE, { x: 60, y: 60 }, { x: 0, y: 0 }), ['a', 'b']);
 });
 
-test('una formación reemplaza al equipo propio y respeta al rival', () => {
-  Object.keys(FORMATIONS).forEach((key) => {
-    const { tokens } = applyFormation(BASE, key, ids());
-    assert.equal(tokens.length, 12, key);
-    assert.deepEqual(tokens.slice(1).map((t) => t.label), ['GK', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
-  });
+const PLAYERS = { f11: 11, f9: 9, f8: 8, f7: 7, f5: 5 };
+
+test('cada formación tiene los jugadores de su formato y ninguno encima de otro', () => {
+  FORMATION_FORMATS.forEach((format) =>
+    formationNames(format).forEach((name) => {
+      const slots = formationSlots(format, name);
+      assert.equal(slots.length, PLAYERS[format], `${format} ${name}`);
+      assert.equal(new Set(slots.map((slot) => `${slot.x}-${slot.y}`)).size, slots.length, name);
+    })
+  );
+  assert.equal(formationSlots('f11', 'no existe'), null);
+});
+
+test('una formación reemplaza solo a su equipo; la rival queda de frente', () => {
+  const own = applyFormation(BASE, { format: 'f7', name: '2-3-1' }, ids()).tokens;
+  assert.deepEqual(own.map((t) => t.type).slice(0, 2), ['player_rival', 'goalkeeper']);
+  assert.deepEqual(own.slice(1).map((t) => t.label), ['GK', '2', '3', '4', '5', '6', '7']);
+  const rival = applyFormation(BASE, { format: 'f7', name: '2-3-1', team: 'player_rival' }, ids()).tokens;
+  assert.deepEqual([rival.length, rival[2].x, rival[2].type], [9, 92, 'player_rival']);
+  const up = applyFormation(BASE, { format: 'f7', name: '2-3-1', vertical: true }, ids()).tokens;
+  assert.deepEqual([up[1].x, up[1].y], [50, 92]);
 });
 
 test('deshacer y rehacer', () => {
@@ -108,4 +126,8 @@ test('deshacer y rehacer', () => {
   assert.deepEqual(again.history, history);
   assert.equal(undo(EMPTY_HISTORY, 1), null);
   assert.deepEqual(record(back.history, 'x').future, []);
+});
+
+test('cada figura de la barra tiene su propio tipo', () => {
+  assert.equal(new Set(TOKEN_TYPES.map((item) => item.type)).size, TOKEN_TYPES.length);
 });

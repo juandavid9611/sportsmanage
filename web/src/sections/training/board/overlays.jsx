@@ -26,7 +26,8 @@ export function ResizeHandle({ point, onPointerDown }) {
 }
 
 export function TokenHandles({ token, center, onResizeStart, onRotateStart }) {
-  const { type, scale = 1, rotation = 0 } = token;
+  const { type, scale = 1 } = token;
+  const rotation = token.facing ?? token.rotation ?? 0;
   const anchor = tokenRotateAnchor(center, type, scale, rotation);
   const rotate = tokenRotateHandlePoint(center, type, scale, rotation);
   return (

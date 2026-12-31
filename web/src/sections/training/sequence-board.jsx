@@ -14,7 +14,11 @@ import { uuidv4 } from 'src/utils/uuidv4';
 
 import { Iconify } from 'src/components/iconify';
 
+import { PITCH } from './board/config';
+import { layersOf } from './board/model';
 import { TacticalBoard } from './tactical-board';
+import { PitchSettings } from './board/pitch-settings';
+import { pitchLayout, turnDrawing } from './board/pitches';
 import { readDiagram, writeDiagram, isNewerDiagram } from './diagram-schema';
 
 // ----------------------------------------------------------------------
@@ -63,7 +67,7 @@ export const SequenceBoard = forwardRef(
     const [speed, setSpeed] = useState(1);
     const [playbackFrame, setPlaybackFrame] = useState(null);
 
-    const { pitchMode, frames, activeFrameId, extra } = useMemo(() => readDiagram(value), [value]);
+    const { pitchMode, pitch, frames, activeFrameId, extra } = useMemo(() => readDiagram(value), [value]);
     const activeIndex = Math.max(
       0,
       frames.findIndex((frame) => frame.id === activeFrameId)
@@ -117,24 +121,35 @@ export const SequenceBoard = forwardRef(
             ? { ...frame, tokens: edited.tokens, arrows: edited.arrows, zones: edited.zones, drawings: edited.drawings }
             : frame
         );
-        onChange?.(writeDiagram({ pitchMode: edited.pitchMode || pitchMode, frames: nextFrames, activeFrameId, extra }));
+        onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId, extra }));
       },
-      [frames, activeFrameId, pitchMode, extra, onChange]
+      [frames, activeFrameId, pitchMode, pitch, extra, onChange]
     );
+
+    // The pitch is the same in every step, so turning it turns the pieces of all of them.
+    const handlePitchChange = (next) => {
+      const vertical = next.orientation === 'vertical';
+      const before = pitch ? pitchLayout(pitch).dims : PITCH[pitchMode];
+      const turned = vertical !== (pitch?.orientation === 'vertical');
+      const nextFrames = turned
+        ? frames.map((frame) => ({ ...frame, ...turnDrawing(layersOf(frame), vertical, before, pitchLayout(next).dims) }))
+        : frames;
+      onChange?.(writeDiagram({ pitchMode, pitch: next, frames: nextFrames, activeFrameId, extra }));
+    };
 
     const handleSelectFrame = useCallback(
       (id) => {
         if (id === activeFrameId) return;
-        onChange?.(writeDiagram({ pitchMode, frames, activeFrameId: id, extra }));
+        onChange?.(writeDiagram({ pitchMode, pitch, frames, activeFrameId: id, extra }));
       },
-      [frames, activeFrameId, pitchMode, extra, onChange]
+      [frames, activeFrameId, pitchMode, pitch, extra, onChange]
     );
 
     const handleAddFrame = useCallback(() => {
       const newFrame = { ...activeFrame, id: uuidv4() };
       const nextFrames = [...frames.slice(0, activeIndex + 1), newFrame, ...frames.slice(activeIndex + 1)];
-      onChange?.(writeDiagram({ pitchMode, frames: nextFrames, activeFrameId: newFrame.id, extra }));
-    }, [frames, activeIndex, activeFrame, pitchMode, extra, onChange]);
+      onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId: newFrame.id, extra }));
+    }, [frames, activeIndex, activeFrame, pitchMode, pitch, extra, onChange]);
 
     const handleDuplicateFrame = useCallback(
       (id) => {
@@ -142,9 +157,9 @@ export const SequenceBoard = forwardRef(
         if (index === -1) return;
         const clone = { ...frames[index], id: uuidv4() };
         const nextFrames = [...frames.slice(0, index + 1), clone, ...frames.slice(index + 1)];
-        onChange?.(writeDiagram({ pitchMode, frames: nextFrames, activeFrameId: clone.id, extra }));
+        onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId: clone.id, extra }));
       },
-      [frames, pitchMode, extra, onChange]
+      [frames, pitchMode, pitch, extra, onChange]
     );
 
     const handleDeleteFrame = useCallback(
@@ -154,16 +169,16 @@ export const SequenceBoard = forwardRef(
         const nextFrames = frames.filter((frame) => frame.id !== id);
         const nextActiveId =
           id === activeFrameId ? (nextFrames[Math.max(0, index - 1)] || nextFrames[0]).id : activeFrameId;
-        onChange?.(writeDiagram({ pitchMode, frames: nextFrames, activeFrameId: nextActiveId, extra }));
+        onChange?.(writeDiagram({ pitchMode, pitch, frames: nextFrames, activeFrameId: nextActiveId, extra }));
       },
-      [frames, activeFrameId, pitchMode, extra, onChange]
+      [frames, activeFrameId, pitchMode, pitch, extra, onChange]
     );
 
     useImperativeHandle(ref, () => ({ getPngDataUrl: () => editorRef.current?.getPngDataUrl() }), []);
 
     if (isNewerDiagram(value)) return <Alert severity="warning">{t('training_diagram_newer')}</Alert>;
 
-    const playbackDiagram = playbackFrame ? { pitchMode, ...playbackFrame } : null;
+    const playbackDiagram = playbackFrame ? { pitchMode, pitch, ...playbackFrame } : null;
     const showFilmstrip = frames.length > 1 || !readOnly;
 
     return (
@@ -251,9 +266,10 @@ export const SequenceBoard = forwardRef(
               switching frames silently overwrote the new frame with the
               previous one's content. */}
           <TacticalBoard
-            key={activeFrameId}
+            key={`${activeFrameId}-${pitch?.orientation}`}
+            pitchControl={!readOnly && <PitchSettings pitch={pitch} onChange={handlePitchChange} />}
             ref={editorRef}
-            value={{ pitchMode, ...activeFrame }}
+            value={{ pitchMode, pitch, ...activeFrame }}
             readOnly={readOnly}
             fileName={fileName}
             onChange={handleEditorChange}

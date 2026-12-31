@@ -1,14 +1,16 @@
 import { useTranslation } from 'react-i18next';
-import { useRef, useState, useEffect, forwardRef, useCallback, useImperativeHandle } from 'react';
+import { useRef, useMemo, useState, useEffect, forwardRef, useCallback, useImperativeHandle } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 
+import { pitchLayout } from './board/pitches';
 import { BoardToolbar } from './board/toolbar';
-import { PitchBackground } from './board/pitch';
 import { boardToPng } from './board/export-image';
+import { BoardSummary } from './board/board-summary';
+import { MeasuredPitch, PitchBackground } from './board/pitch';
 import { PITCH, ARROW_TYPES, EMPTY_ARRAY } from './board/config';
 import { undo, redo, record, EMPTY_HISTORY } from './board/history';
 import { ZoneShape, ArrowShape, TokenShape, DrawingShape } from './board/shapes';
@@ -45,10 +47,10 @@ import {
 } from './board/model';
 
 // ----------------------------------------------------------------------
-// One drawing: what is on it lives in `value`, and this component only keeps what the person is doing right now.
+// One drawing: what is on it lives in `value` ({ pitch, pitchMode, ...layers }), changes answer only its layers, and this component only keeps what the person is doing right now.
 // The rest is in board/: model (what can be done to a drawing), geometry, history, shapes, overlays and toolbar.
 
-export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fileName = 'diagrama' }, ref) => {
+export const TacticalBoard = forwardRef(({ value, onChange, pitchControl, readOnly = false, fileName = 'diagrama' }, ref) => {
   const { t } = useTranslation();
   const svgRef = useRef(null);
   const [tool, setTool] = useState('select');
@@ -65,10 +67,13 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
   const [freehandColor, setFreehandColor] = useState('#212121');
 
   const pitchMode = value ? value.pitchMode : 'half';
-  const dims = PITCH[pitchMode] || PITCH.half;
+  // Kept while the pitch does not change, so dragging a piece does not draw the field or the other pieces again.
+  const pitchKey = JSON.stringify(value?.pitch || null);
+  const pitch = useMemo(() => JSON.parse(pitchKey), [pitchKey]);
+  const layout = useMemo(() => pitch && pitchLayout(pitch), [pitch]);
+  const dims = layout?.dims || PITCH[pitchMode] || PITCH.half;
   const layers = layersOf(value);
   const { tokens, arrows, zones, drawings } = layers;
-  const current = { pitchMode, ...layers };
   const selection = multiSelectedIds.length ? multiSelectedIds : [selectedId].filter(Boolean);
 
   const select = (id, ids = EMPTY_ARRAY) => {
@@ -76,13 +81,13 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
     setMultiSelectedIds(ids);
   };
 
-  const remember = () => setHistory((prev) => record(prev, current));
+  const remember = () => setHistory((prev) => record(prev, layers));
 
   // A drag remembers the drawing once, when it starts; everything else is one step per change.
   const change = (patch, { dragging = false } = {}) => {
     if (!patch) return;
     if (!dragging) remember();
-    onChange?.({ ...current, ...patch });
+    onChange?.({ ...layers, ...patch });
   };
 
   const pointAt = (evt) => pointFromEvent(svgRef.current.getBoundingClientRect(), evt);
@@ -109,7 +114,7 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
   };
 
   const travel = (step) => {
-    const result = step(history, current);
+    const result = step(history, layers);
     if (!result) return;
     setHistory(result.history);
     select(null);
@@ -122,8 +127,8 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
     select(null);
   };
 
-  const handleFormation = (key) => {
-    change(applyFormation(layers, key, uuidv4));
+  const handleFormation = (formation) => {
+    change(applyFormation(layers, { ...formation, vertical: layout?.vertical }, uuidv4));
     select(null);
   };
 
@@ -315,8 +320,8 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
         <BoardToolbar
           tool={tool}
           onToolChange={handleToolChange}
-          pitchMode={pitchMode}
-          onPitchModeChange={(next) => change({ pitchMode: next })}
+          pitchControl={pitchControl}
+          formationFormat={pitch?.format}
           canUndo={!!history.past.length}
           onUndo={() => travel(undo)}
           canRedo={!!history.future.length}
@@ -377,7 +382,7 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
             </pattern>
           </defs>
 
-          <PitchBackground mode={pitchMode} />
+          {pitch ? <MeasuredPitch pitch={pitch} /> : <PitchBackground mode={pitchMode} />}
           <rect
             x={0}
             y={0}
@@ -467,6 +472,10 @@ export const TacticalBoard = forwardRef(({ value, onChange, readOnly = false, fi
           )}
         </svg>
       </Box>
+
+      {layout && (
+        <BoardSummary layout={layout} tokens={tokens} zone={zones.find((zone) => zone.id === selectedId)} />
+      )}
     </Stack>
   );
 });
