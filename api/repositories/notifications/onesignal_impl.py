@@ -29,7 +29,7 @@ class OneSignalNotificationSender(InAppSender):
             category=category,
             action_url_path=action_url_path,
         )
-        response = requests.post(self.url, json=payload, headers=self.headers)
+        response = requests.post(self.url, json=payload, headers=self.headers, timeout=5)
         print(response.json())
         return response.json().get("id", "")
 
@@ -41,7 +41,7 @@ class OneSignalNotificationSender(InAppSender):
             category=category,
             action_url_path=action_url_path,
         )
-        response = requests.post(self.url, json=payload, headers=self.headers)
+        response = requests.post(self.url, json=payload, headers=self.headers, timeout=5)
         print(response.json())
         return response.json().get("id", "")
 
