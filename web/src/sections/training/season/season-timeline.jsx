@@ -43,7 +43,7 @@ export function SeasonTimeline({
 }) {
   const { t } = useTranslation();
   const scaleRef = useRef(null);
-  const { name, startDate, endDate, periods, mesocycles } = plan;
+  const { startDate, endDate, periods, mesocycles } = plan;
   const days = countDays(startDate, endDate);
   const today = localDay(Date.now());
 
@@ -195,7 +195,7 @@ export function SeasonTimeline({
           34,
           bar(
             { id: 'macro', startDate, endDate },
-            [name?.trim(), t('season_week_count', { count: allWeeks.length })].filter(Boolean).join(' · '),
+            [plan.name?.trim(), t('season_week_count', { count: allWeeks.length })].filter(Boolean).join(' · '),
             undefined,
             ['background.paper', 'text.primary']
           )
