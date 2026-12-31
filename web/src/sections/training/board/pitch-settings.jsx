@@ -54,7 +54,7 @@ function NumberField({ label, value, limits, onChange }) {
 export function PitchSettings({ pitch, onChange }) {
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState(null);
-  const current = pitch || { ...DEFAULT_PITCH, area: 'full' };
+  const current = pitch || DEFAULT_PITCH;
   const change = (patch) => onChange({ ...current, ...patch });
 
   const select = (name, label, options, prefix) => (

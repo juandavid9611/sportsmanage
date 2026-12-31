@@ -30,7 +30,7 @@ const MARGIN = 0.025; // around a marked pitch, so its lines and goals are seen 
 
 export const DEFAULT_PITCH = {
   format: 'f11',
-  area: 'half_right',
+  area: 'full',
   orientation: 'horizontal',
   style: 'grass',
   length: 105,
