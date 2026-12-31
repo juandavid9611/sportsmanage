@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
 import Link from '@mui/material/Link';
@@ -22,9 +22,9 @@ import { RouterLink } from 'src/routes/components';
 import { fCurrency } from 'src/utils/format-number';
 import { isAccountActive } from 'src/utils/bank-account';
 
-import { useGetBudgetItems } from 'src/actions/budgets';
 import { useGetBankAccounts } from 'src/actions/bankAccounts';
 import { useGetFinanceTournaments } from 'src/actions/finance-tournaments';
+import { useGetBudgetItems, useGetBudgetQuantities } from 'src/actions/budgets';
 import { createExpense, updateExpense, processExpenseProofImages } from 'src/actions/expenses';
 
 import { toast } from 'src/components/snackbar';
@@ -32,6 +32,8 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { defaultCategoryId } from './club-finance';
 import { useClubFinance } from './use-club-finance';
+import { clubToday } from './finance-summary-params';
+import { expenseDateFor, proposedExpenseTotal } from './budget-logic';
 import { EXPENSE_CATEGORY_OPTIONS as CATEGORY_OPTIONS } from './expense-categories';
 import {
   tournamentLineOptions,
@@ -108,9 +110,11 @@ export function ExpenseNewEditForm({ currentExpense }) {
       beneficiary_name: currentExpense?.beneficiary_name || '',
       expense_date: currentExpense?.expense_date
         ? dayjs(currentExpense.expense_date).valueOf()
-        : dayjs().valueOf(),
+        : // Desde el seguimiento de un mes la URL trae ?mes=YYYY-MM: el egreso queda en ese mes.
+          dayjs(expenseDateFor(searchParams.get('mes'), clubToday())).valueOf(),
       total_amount: currentExpense?.total_amount || 0,
-      budget_item_id: currentExpense?.budget_item_id || '',
+      // Desde el presupuesto la URL trae ?budget_item_id=…
+      budget_item_id: currentExpense?.budget_item_id || searchParams.get('budget_item_id') || '',
       budget_quantity: currentExpense?.budget_quantity || 0,
       account_id: currentExpense?.account_id || '',
       tournament_id: initialTournament.tournamentId,
@@ -122,6 +126,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const {
     handleSubmit,
     setValue,
+    getValues,
     watch,
     formState: { isSubmitting },
   } = methods;
@@ -140,6 +145,11 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const watchedAccountId = watch('account_id');
   const watchedBudgetItemId = watch('budget_item_id');
   const watchedBudgetQuantity = watch('budget_quantity');
+  // Precio del concepto en el mes del egreso (cada mes del presupuesto guarda el suyo); si no tiene, el del catálogo.
+  const watchedDate = dayjs(watch('expense_date'));
+  const { budgetQuantities, budgetQuantitiesLoading } = useGetBudgetQuantities(
+    watchedBudgetItemId && watchedDate.isValid() ? watchedDate.format('YYYY-MM') : null
+  );
   const watchedTournamentId = watch('tournament_id');
   const watchedTournamentLineId = watch('tournament_line_id');
   const tournamentLines = tournamentLineOptions(financeTournaments, watchedTournamentId);
@@ -189,20 +199,34 @@ export function ExpenseNewEditForm({ currentExpense }) {
     currentExpense?.status === 'aprobado' && watchedAccountId !== (currentExpense.account_id || '');
   const selectedBudgetItem = categoryBudgetItems.find((item) => item.id === watchedBudgetItemId);
 
+  const budgetPrice =
+    budgetQuantities.find((row) => row.item_id === watchedBudgetItemId)?.unit_cost ??
+    selectedBudgetItem?.unit_cost;
+
+  // Un ítem que llega por la URL trae su categoría de gasto y su categoría del club.
+  useEffect(() => {
+    const linked = budgetItems.find((item) => item.id === watchedBudgetItemId);
+    if (linked && !watchedCategory) {
+      setValue('category', linked.category, { shouldValidate: true });
+      setValue('workspace_id', linked.workspace_id);
+    }
+  }, [budgetItems, watchedBudgetItemId, watchedCategory, setValue]);
+
   // Cambió la categoría y el ítem elegido ya no pertenece a ella: se limpia el vínculo.
   // (Con los ítems todavía cargando no se limpia nada.)
   useEffect(() => {
-    if (budgetItems.length && watchedBudgetItemId && !selectedBudgetItem) {
+    if (budgetItems.length && watchedCategory && watchedBudgetItemId && !selectedBudgetItem) {
       setValue('budget_item_id', '');
       setValue('budget_quantity', 0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchedCategory]);
 
-  // Al elegir un ítem la cantidad parte en 1 y el total se precalcula (costo x cantidad); el total
-  // sigue siendo editable a mano por si el precio real fue distinto.
+  // Al elegir un ítem la cantidad parte en 1 y el total se precalcula (costo x cantidad). Un total escrito a mano
+  // (el precio real pudo ser distinto) no se vuelve a tocar, aunque cambien la fecha, el ítem o la cantidad.
+  const proposedTotal = useRef(currentExpense?.total_amount || 0);
   useEffect(() => {
-    if (!selectedBudgetItem) return;
+    if (!selectedBudgetItem || budgetQuantitiesLoading) return;
     // Editando un egreso ya guardado no se pisa su total (pudo ajustarse a mano) hasta que cambie
     // el ítem o la cantidad.
     if (
@@ -216,11 +240,17 @@ export function ExpenseNewEditForm({ currentExpense }) {
       setValue('budget_quantity', 1);
       return;
     }
-    setValue('total_amount', Math.round(selectedBudgetItem.unit_cost * watchedBudgetQuantity), {
-      shouldValidate: true,
+    const total = proposedExpenseTotal({
+      total: getValues('total_amount'),
+      proposed: proposedTotal.current,
+      price: budgetPrice,
+      quantity: watchedBudgetQuantity,
     });
+    if (total === null) return;
+    proposedTotal.current = total;
+    setValue('total_amount', total, { shouldValidate: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchedBudgetItemId, watchedBudgetQuantity]);
+  }, [selectedBudgetItem?.id, watchedBudgetQuantity, budgetPrice, budgetQuantitiesLoading]);
 
   // Creating isn't atomic (create → upload comprobantes → update). If a step
   // after the create fails, the expense already exists — this remembers its

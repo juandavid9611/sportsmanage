@@ -41,29 +41,3 @@ export function defaultCategoryId({ current, selectedId, categories }) {
   if (selectedId && (!ids.length || ids.includes(selectedId))) return selectedId;
   return ids[0] || '';
 }
-
-// Reemplaza en `selection` ({itemId: quantity}) solo los ítems de `itemIds` por lo que traiga
-// `incoming`; el resto de categorías queda igual. ("Copiar mes anterior" con un filtro puesto.)
-export function replaceSelectionFor(selection, incoming, itemIds) {
-  const ids = new Set(itemIds || []);
-  const next = {};
-  Object.entries(selection || {}).forEach(([itemId, quantity]) => {
-    if (!ids.has(itemId)) next[itemId] = quantity;
-  });
-  Object.entries(incoming || {}).forEach(([itemId, quantity]) => {
-    if (ids.has(itemId)) next[itemId] = quantity;
-  });
-  return next;
-}
-
-// Cuerpo del PUT /budget-quantities con SOLO las líneas que cambiaron frente a lo guardado (0 = quitar
-// del mes). El presupuesto es de todo el club: mandar también lo que no se tocó podría pisar lo que
-// otro admin guardó entretanto en otra categoría. Solo ítems activos (igual que selectionToPayload).
-export function changedQuantityLines(selection, savedSelection, items) {
-  return (items || [])
-    .filter((item) => item.is_active)
-    .filter(
-      (item) => (Number(selection?.[item.id]) || 0) !== (Number(savedSelection?.[item.id]) || 0)
-    )
-    .map((item) => ({ item_id: item.id, quantity: Number(selection?.[item.id]) || 0 }));
-}

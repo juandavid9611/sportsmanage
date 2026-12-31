@@ -158,7 +158,8 @@ class ExpenseService:
             if quantity is not None:
                 raise FinanceError(422, "budget_quantity requires a budget_item_id")
             return
-        if not self.budget_items.get(item_id, account_id):
+        item = self.budget_items.get(item_id, account_id)
+        if not item or (item.get("kind") or "expense") != "expense":
             raise FinanceError(422, "budget_item_id does not exist in this club")
         if quantity is not None and quantity < 1:
             raise FinanceError(422, "budget_quantity must be at least 1")

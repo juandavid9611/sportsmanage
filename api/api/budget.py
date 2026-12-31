@@ -29,10 +29,11 @@ def _call(fn, *args, **kwargs):
 @router.get("/budget-items")
 async def list_budget_items(
     workspace_id: str | None = Query(None, description=FINANCE_WS_DOC),
+    include_income: bool = Query(False, description="Also the expected-income items (`kind: income`)"),
     account_id: str = Depends(get_account_id),
     svc: BudgetService = Depends(get_budget_service),
 ):
-    return svc.list_items(account_id, workspace_id)
+    return svc.list_items(account_id, workspace_id, include_income)
 
 
 @router.post("/budget-items")
@@ -42,7 +43,8 @@ async def create_budget_item(
     account_id: str = Depends(get_account_id),
     svc: BudgetService = Depends(get_budget_service),
 ):
-    return _call(svc.create_item, account_id, workspace_id, body.category, body.name, body.unit_cost)
+    return _call(svc.create_item, account_id, workspace_id, body.category, body.name, body.unit_cost,
+                 body.kind)
 
 
 @router.put("/budget-items/{item_id}")

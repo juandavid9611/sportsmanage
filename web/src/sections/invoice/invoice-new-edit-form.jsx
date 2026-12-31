@@ -32,6 +32,7 @@ import { contentTypeFor, RECEIPT_ACCEPT, assertReceiptFile } from 'src/utils/upl
 import { useGetUsers } from 'src/actions/user';
 import { uploadFileToS3 } from 'src/actions/filesS3';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { useGetFinanceTournaments } from 'src/actions/finance-tournaments';
 import {
   submitPaymentProof,
   updatePaymentRequest,
@@ -44,11 +45,14 @@ import { toast } from 'src/components/snackbar';
 import { Lightbox, useLightBox } from 'src/components/lightbox';
 import { Form, Field, schemaHelper } from 'src/components/hook-form';
 
+import { TOURNAMENTS } from '../finanzas/budget-logic';
 import { useInvoiceReview } from './use-invoice-review';
+import { useClubFinance } from '../finanzas/use-club-finance';
 import { getReviewAccountError } from './installment-amounts';
 import { InvoiceSubmissionReview } from './invoice-submission-review';
 import { InvoiceNewEditStatusDate } from './invoice-new-edit-status-date';
 import { InvoiceInstallmentsSummary } from './invoice-installments-summary';
+import { tournamentStatusOption } from '../finanzas/finance-tournament-logic';
 
 export function getNewInvoiceSchema(t) {
   return zod
@@ -71,6 +75,7 @@ export function getNewInvoiceSchema(t) {
       userPrice: zod.number().min(1, { message: t('user_price_required') }),
       overduePrice: zod.number(),
       accountId: zod.string().optional(),
+      tournamentId: zod.string().optional(),
       allowInstallments: zod.boolean().optional(),
       maxInstallments: zod.number().optional(),
     })
@@ -141,6 +146,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
       // payment_requests habla camelCase (totalAmount, paymentRequestTo...);
       // la API no devuelve account_id en snake_case acá.
       accountId: currentInvoice?.accountId || '',
+      tournamentId: currentInvoice?.tournamentId || '',
       allowInstallments: currentInvoice?.allowInstallments || false,
       maxInstallments: currentInvoice?.maxInstallments || 2,
     }),
@@ -164,6 +170,15 @@ export function InvoiceNewEditForm({ currentInvoice }) {
 
   const values = watch();
 
+  // Un cobro de torneo dice de cuál torneo de Finanzas es: así lo que pague el jugador suma en ese torneo.
+  const { isFinanceAdmin, categoryNameOf } = useClubFinance();
+  const canLinkTournament =
+    isAdmin && isFinanceAdmin && (values.category === TOURNAMENTS || !!values.tournamentId);
+  const { financeTournaments, financeTournamentsLoading, financeTournamentsError } =
+    useGetFinanceTournaments(canLinkTournament);
+  const tournamentsReady =
+    canLinkTournament && !financeTournamentsLoading && !financeTournamentsError;
+
   useEffect(() => {
     if (!currentInvoice) {
       setValue('paymentRequestTo', []);
@@ -180,6 +195,8 @@ export function InvoiceNewEditForm({ currentInvoice }) {
     // otro guardado en vez de mandar un string vacío.
     data.accountId = data.status === 'paid' ? data.accountId || undefined : undefined;
     data.maxInstallments = data.allowInstallments ? data.maxInstallments : undefined;
+    // '' desliga el cobro del torneo; si la lista no cargó no se manda y la API conserva lo que había.
+    if (!tournamentsReady) data.tournamentId = undefined;
 
     // Marcar pagado a mano en un club con cuentas activas exige elegir la cuenta (igual que la API, 2026-12-01).
     const markingPaid =
@@ -197,7 +214,8 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         await updatePaymentRequest(
           currentInvoice.id,
           data,
-          selectedWorkspace?.id,
+          // La categoría del cobro, no la activa: desde Finanzas se abren cobros de cualquiera.
+          currentInvoice.group || selectedWorkspace?.id,
           currentInvoice.orderId
         );
         toast.success(t('update_success'));
@@ -226,6 +244,9 @@ export function InvoiceNewEditForm({ currentInvoice }) {
       t('label_file_upload_error'),
     [t]
   );
+
+  // La categoría del cobro, no la activa: desde Finanzas se abren cobros de cualquiera.
+  const chargeWorkspaceId = currentInvoice?.group || selectedWorkspace?.id;
 
   const handleUploadFiles = useCallback(
     async (event) => {
@@ -256,7 +277,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         );
 
         // Step 2: Request pre-signed URLs for each file from the backend
-        const response = await generatePresignedUrls(values.id, files, selectedWorkspace?.id);
+        const response = await generatePresignedUrls(values.id, files, chargeWorkspaceId);
 
         // Step 3: Upload each file to its respective pre-signed URL
         // allSettled: se espera a todos y, si alguno falla, se dice CUÁL (sin el prefijo de fecha).
@@ -281,7 +302,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
         await submitPaymentProof(
           values.id,
           { fileNames },
-          selectedWorkspace?.id,
+          chargeWorkspaceId,
           currentInvoice?.orderId
         );
         router.push(paths.dashboard.user.invoice.invoiceList);
@@ -298,7 +319,7 @@ export function InvoiceNewEditForm({ currentInvoice }) {
       values.images,
       values.id,
       router,
-      selectedWorkspace?.id,
+      chargeWorkspaceId,
       currentInvoice?.orderId,
       uploadErrorMessage,
       t,
@@ -413,6 +434,35 @@ export function InvoiceNewEditForm({ currentInvoice }) {
                   <Field.Text disabled name="group" value={t(currentInvoice?.group)} />
                 ) : (
                   <Field.Text disabled name="group" value={t(workspaceGroup)} />
+                )}
+
+                {tournamentsReady && (financeTournaments.length > 0 || values.tournamentId) && (
+                  <Field.Select
+                    name="tournamentId"
+                    label={t('label_invoice_tournament')}
+                    helperText={t(
+                      values.tournamentId
+                        ? 'label_invoice_tournament_helper'
+                        : 'label_invoice_tournament_missing'
+                    )}
+                    InputLabelProps={{ shrink: true }}
+                    SelectProps={{ displayEmpty: true }}
+                    sx={{ gridColumn: { md: '1 / -1' } }}
+                  >
+                    <MenuItem value="">{t('label_invoice_tournament_none')}</MenuItem>
+                    {financeTournaments.map((tournament) => (
+                      <MenuItem key={tournament.id} value={tournament.id}>
+                        {[
+                          tournament.name,
+                          categoryNameOf(tournament.workspace_id),
+                          tournament.status === 'cerrado' &&
+                            t(tournamentStatusOption(tournament.status).labelKey),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </MenuItem>
+                    ))}
+                  </Field.Select>
                 )}
               </Box>
 

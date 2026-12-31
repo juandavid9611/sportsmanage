@@ -40,7 +40,7 @@ export function FinanceTournamentDetailView() {
           { name: t('label_finanzas_tournaments'), href: paths.dashboard.finanzas.tournaments },
           { name: name || '...' },
         ]}
-        sx={{ mb: { xs: 3, md: 5 } }}
+        sx={{ mb: 3 }}
       />
 
       {tournamentError ? (
@@ -51,7 +51,11 @@ export function FinanceTournamentDetailView() {
               ? t('label_finance_tournament_not_found')
               : financeTournamentsErrorMessage(tournamentError, t)
           }
-          description={tournamentError.status === 404 ? t('label_finance_tournament_not_found_hint') : undefined}
+          description={
+            tournamentError.status === 404
+              ? t('label_finance_tournament_not_found_hint')
+              : undefined
+          }
           action={
             <Button
               variant="soft"

@@ -297,3 +297,49 @@ def test_http_requires_club_finance_admin():
     app.dependency_overrides[get_account_id] = lambda: ACC
     resp = TestClient(app).get("/budget-items", params={"workspace_id": WS})
     assert resp.status_code == 403
+
+
+# ------------------------------------------------------ price per month
+def test_month_price_does_not_rewrite_other_months(svc):
+    a = _item(svc, cost=100)["id"]
+    svc.set_quantities(ACC, WS, "2026-09", [{"item_id": a, "quantity": 1, "unit_cost": 100}])
+    svc.set_quantities(ACC, WS, "2026-10", [{"item_id": a, "quantity": 2, "unit_cost": 150.5}])
+    assert svc.list_quantities(ACC, WS, "2026-09") == [{"item_id": a, "quantity": 1, "unit_cost": 100}]
+    # an older client sends only the quantity: the price of the month stays
+    assert svc.set_quantities(ACC, WS, "2026-10", [{"item_id": a, "quantity": 3}]) == [
+        {"item_id": a, "quantity": 3, "unit_cost": 150.5}]
+
+
+@pytest.mark.parametrize("cost", [0, -1, "abc", 1.234, True])
+def test_bad_month_price_writes_nothing(svc, cost):
+    a, b = (_item(svc, name=n)["id"] for n in "AB")
+    with pytest.raises(BudgetValidationError):
+        svc.set_quantities(ACC, WS, "2026-10", [{"item_id": a, "quantity": 1, "unit_cost": 5},
+                                                {"item_id": b, "quantity": 1, "unit_cost": cost}])
+    assert budget_quantity_table().scan()["Count"] == 0
+
+
+# ------------------------------------------------------ expected income
+def test_income_items_are_separate_from_expenses(svc):
+    cost = _item(svc, name="Otros", category="Otros")
+    fee = svc.create_item(ACC, WS, "Cobros a jugadores", "Mensualidad", 120000, "income")
+    svc.create_item(ACC, WS, "Otros", "Otros", 1, "income")  # same category and name, other kind: fine
+    assert fee["kind"] == "income" and "kind" not in cost
+    assert svc.list_items(ACC) == [cost]
+    assert len(svc.list_items(ACC, include_income=True)) == 3
+    for kind, category in (("income", "Cancha"), ("expense", "Patrocinio"), ("x", "Otros")):
+        with pytest.raises(BudgetValidationError):
+            svc.create_item(ACC, WS, category, "n", 1, kind)
+    upd = svc.update_item(ACC, WS, fee["id"], "Patrocinio", "Marca", 5, None)  # keeps its kind
+    assert (upd["kind"], upd["category"]) == ("income", "Patrocinio")
+
+
+def test_http_income_and_month_price(client):
+    q = {"workspace_id": WS, "month": "2026-10"}
+    fee = client.post("/budget-items", params={"workspace_id": WS}, json={
+        "category": "Cobros a jugadores", "name": "Mensualidad", "unit_cost": 120000, "kind": "income"}).json()
+    assert client.get("/budget-items").json() == []
+    assert client.get("/budget-items", params={"include_income": True}).json() == [fee]
+    row = {"item_id": fee["id"], "quantity": 45, "unit_cost": 110000}
+    assert client.put("/budget-quantities", params=q, json=[row]).json() == [row]
+    assert client.put("/budget-quantities", params=q, json=[{**row, "unit_cost": 0}]).status_code == 422

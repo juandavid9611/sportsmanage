@@ -84,6 +84,9 @@ Fields exactly as the issue (snake_case). Additions/fixes:
 `BudgetItem {id, account_id, workspace_id, category, name, unit_cost, is_active, created_at, updated_at}` (category one of the 9 values the frontend defines: Cancha, Entrenador, Arbitraje, Transporte, Indumentaria, Servicios, Torneos, Multas, Otros (`Expense.team` is masculino|femenino|master|general); category/team enums live in `api/schemas/finance_constants.py` — take the list from the Expense schema owned by F1: define it once in `api/schemas/finance_constants.py`, owned by the FOUNDATION commit), `BudgetQuantity {id=bgq_<item_id>_<YYYY-MM>, account_id, workspace_id, item_id, month, quantity}`.
 - `PUT /budget-quantities?workspace_id&month` body `[{item_id, quantity}]`: validates month `^\d{4}-(0[1-9]|1[0-2])$`, every `item_id` exists for this account (any category since 2026-11-18; 422 listing the bad ids, nothing written), `quantity` int 0..100000. Items NOT listed are left untouched; `quantity = 0` deletes the row. Idempotent. Duplicate item ids in the body = 422.
 - `GET /budget-quantities?workspace_id&month` returns only rows that exist. Soft delete items; names unique per (club, category) among active items (409), see section 1 for the rows that already existed.
+- **Income in the budget (2026-12-28):** `BudgetItem.kind` = `expense` (default, also for every row stored before) | `income`. Income categories: `Cobros a jugadores` + the ones of `/incomes` (`BUDGET_INCOME_CATEGORIES`). `GET /budget-items` returns income items ONLY with `?include_income=true`, so older clients keep seeing expenses only; `kind` is on the wire only when it is `income`. Names are unique per (club, kind, category). An expense cannot link an income item (422). `core/budget_model.py` excludes income lines from the expense budget and adds them up in `expected_income`.
+- **Price per month (2026-12-28):** `PUT /budget-quantities` accepts an optional `unit_cost` per row and `GET` returns it: each month keeps its own price, so editing a concept does not rewrite past months. Without it the stored price (or the item's `unit_cost`) is kept. No new tables, no migration.
+- Web: `/dashboard/finanzas/budget?mes=YYYY-MM&vista=planear|seguimiento`. Tracking counts every expense of the month in its category, linked to a concept or not.
 
 ## 4. Parts 2 + 4 — payment requests: installments, review, account link (agent F3)
 Stored on the PaymentRequest item (internal snake_case): `allow_installments` (bool), `max_installments` (int|null), `paid_amount` (Decimal), `original_amount` (Decimal), `status_before_review`, plus the new status value `partial` and the existing `canceled`.
@@ -152,10 +155,12 @@ against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,0
   the tournament (collected = paid amount, legacy `paid` rows in full; pending; charges paid in full vs all charges),
   non-rejected expenses per line (total amount; without a line or whose line was removed = `unassigned_spent`), real
   profit = collected - spent.
-- **Web:** Finanzas > Torneos lists the finance tournaments (+ "Nuevo torneo"); the detail edits data and cost lines in
-  one draft (revision lock), shows Expected and Real, changes the status, deletes when there are no movements,
-  "Generar cobros" with a picker of the club's users (category filter, chosen vs expected), "Ver cobros" (charges of
-  the tournament) and "Registrar egreso" per line. The expense form offers Torneo / Línea de costo (optional).
+- **Web:** Finanzas > Torneos lists the finance tournaments (+ "Nuevo torneo"). The detail uses the same screens as the
+  club budget: "Planear" (players x price, cost lines by category, copy the costs of another tournament; autosave with
+  the revision lock, 409 => banner to load the new version) and "Seguimiento" (summary per cost). It also changes the
+  status, deletes when there are no movements, "Generar cobros" with a picker of the club's users (category filter,
+  chosen vs expected), shows the tournament's charges and registers an expense per line. The expense form offers
+  Torneo / Línea de costo (optional).
 - **Trying it before infra deploys (local only):** `api/scripts/local_ddb.py` runs a moto DynamoDB on 127.0.0.1:8010
   with the `local-FinanceTournament` table (items kept in `~/.cache/sportsmanage/local-ddb/tables.json`); a LOCAL
   `api/.env` with `FINANCE_TOURNAMENT_TABLE_NAME=local-FinanceTournament` and
@@ -164,5 +169,9 @@ against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,0
   from the screen, still goes to the dev tables. Never set the variable on a deployed function.
 - **Replaced design (never deployed):** the earlier draft of this branch stored a `budget` map on the ClubTournament
   item and charged its roster (`/club-tournaments/{id}/budget*`, `/club-tournament-budgets`); all of it was removed.
-- **Monthly budget unchanged:** tournament charges count as income by their due date (category `Torneos`) and
-  tournament expenses by their date, as any other.
+- **Apart from the club's monthly budget (web, 2026-12-28, Daniel):** tournaments are charged on their own, so
+  `/finanzas/budget` leaves out every charge, expense and budget concept of the category `Torneos` or linked to a
+  tournament (`isTournamentRow` in `budget-logic.js`) and only shows a note with the month's totals and the expenses
+  and charges with no tournament assigned. The charge form (category `Torneos`) lets the admin choose the tournament
+  (`tournamentId`), also on old charges. Nothing stored is deleted. The rest of Finanzas (accounts, expenses, summary KPIs)
+  still counts them, and so does the budget block of `core/financial_insights.py`, which the web budget does not use.
