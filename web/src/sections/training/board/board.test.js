@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 // Node ESM necesita la extensión (este archivo corre con `node --test`, no con Vite).
 /* eslint-disable import/extensions */
 import { PITCH, TOKEN_TYPES } from './config.js';
-import { arrowCurve, curveMiddle } from './geometry.js';
 import { undo, redo, record, EMPTY_HISTORY } from './history.js';
+import { stopShort, arrowCurve, curveMiddle } from './geometry.js';
 import { WHOLE, panBy, zoomBy, viewBoxOf, pointFromEvent } from './view.js';
 import { formationNames, formationSlots, FORMATION_FORMATS } from './formations.js';
 import {
@@ -117,6 +117,12 @@ test('alinear y repartir', () => {
   const uneven = { ...BASE, tokens: [token('a', 10, 1), token('b', 20, 2), token('c', 90, 3)] };
   assert.deepEqual(distributeElements(uneven, ['c', 'a', 'b'], 'x').tokens.map((t) => t.x), [10, 50, 90]);
   assert.equal(distributeElements(uneven, ['a', 'b'], 'x'), null);
+});
+
+test('la flecha hacia un jugador termina en su borde', () => {
+  const dims = { width: 100, height: 100 };
+  assert.deepEqual(stopShort({ x: 0, y: 50 }, { x: 80, y: 50 }, dims, 20), { x: 60, y: 50 });
+  assert.deepEqual(stopShort({ x: 0, y: 50 }, { x: 30, y: 50 }, dims, 20), { x: 30, y: 50 });
 });
 
 test('acercar deja quieto el punto elegido y nunca se sale del tablero', () => {

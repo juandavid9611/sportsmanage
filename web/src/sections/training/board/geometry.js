@@ -184,3 +184,13 @@ export function deleteBadgePoint(item, dims) {
   const offset = tokenFootprint(item.type) * (item.scale || 1) * 0.75;
   return { x: center.x - offset, y: center.y - offset };
 }
+
+// An arrow that goes to a piece ends at its edge, where its head can be seen.
+export function stopShort(from, to, dims, gap = TOKEN_RADIUS + 6) {
+  const start = toViewBox(from, dims);
+  const end = toViewBox(to, dims);
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (length <= gap * 2) return to;
+  const part = 1 - gap / length;
+  return { x: round2(from.x + (to.x - from.x) * part), y: round2(from.y + (to.y - from.y) * part) };
+}

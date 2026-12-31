@@ -47,7 +47,7 @@ export function PlayerFields({ token, onChange }) {
     <>
       <TextField
         size="small"
-        label={t('label_jersey_number')}
+        label={t('board_number')}
         value={token.label || ''}
         onChange={(event) => onChange({ label: event.target.value.slice(0, 3) })}
         sx={{ width: 90 }}

@@ -3,7 +3,6 @@ import { useRef, useMemo, useState, useEffect, forwardRef, useCallback, useImper
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 
@@ -17,8 +16,8 @@ import { ViewMenu, ArrangeMenu, ZoomButtons } from './board/menus';
 import { undo, redo, record, EMPTY_HISTORY } from './board/history';
 import { WHOLE, panBy, zoomBy, viewBoxOf, pointFromEvent } from './board/view';
 import { ZoneShape, ArrowShape, TokenShape, DrawingShape } from './board/shapes';
-import { clamp, handlesOf, toViewBox, pathFromPoints, deleteBadgePoint } from './board/geometry';
 import { Handles, Marquee, ZoneDraft, ArrowDraft, DeleteBadge, PolygonDraft } from './board/overlays';
+import { clamp, handlesOf, stopShort, toViewBox, pathFromPoints, deleteBadgePoint } from './board/geometry';
 import {
   LAYERS,
   snapTo,
@@ -466,7 +465,7 @@ export const TacticalBoard = forwardRef(
         setArrowStart(null);
       } else if (moved || arrowStart) {
         const same = type === 'link' ? from.tokenId === to.tokenId : from.x === to.x && from.y === to.y;
-        if (!same) change({ arrows: [...layers.arrows, createArrow(type, from, to, uuidv4())] });
+        if (!same) change({ arrows: [...layers.arrows, createArrow(type, from, to.tokenId && type !== 'link' && type !== 'measure' ? stopShort(from, to, dims) : to, uuidv4())] });
         setArrowStart(null);
       } else {
         setArrowStart(from);
@@ -586,12 +585,6 @@ export const TacticalBoard = forwardRef(
         }}
       >
         {!readOnly && toolbarRef.current}
-
-        {tool === 'arrow_link' && (
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {t('board_link_hint')}
-          </Typography>
-        )}
 
         <Box
           sx={{

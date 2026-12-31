@@ -147,7 +147,7 @@ export function BoardToolbar({
             return (
               <ToggleButton key={toolKey} value={toolKey}>
                 <Tooltip title={t(cfg.labelKey)}>
-                  <Box component="span" display="flex" sx={{ color: cfg.color }}>
+                  <Box component="span" display="flex" sx={{ color: toolKey === 'text' ? 'text.primary' : cfg.color }}>
                     <Iconify icon={cfg.icon} />
                   </Box>
                 </Tooltip>
@@ -155,6 +155,12 @@ export function BoardToolbar({
             );
           })}
         </ToggleButtonGroup>
+
+        {tool === 'arrow_link' && (
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            {t('board_link_hint')}
+          </Typography>
+        )}
 
         {activeCategory === 'players' && <FormationPicker format={formationFormat} onChoose={onFormation} />}
 
