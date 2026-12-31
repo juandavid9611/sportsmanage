@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
 import Link from '@mui/material/Link';
@@ -32,6 +32,8 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { defaultCategoryId } from './club-finance';
 import { useClubFinance } from './use-club-finance';
+import { clubToday } from './finance-summary-params';
+import { expenseDateFor, proposedExpenseTotal } from './budget-logic';
 import { EXPENSE_CATEGORY_OPTIONS as CATEGORY_OPTIONS } from './expense-categories';
 import {
   tournamentLineOptions,
@@ -108,7 +110,8 @@ export function ExpenseNewEditForm({ currentExpense }) {
       beneficiary_name: currentExpense?.beneficiary_name || '',
       expense_date: currentExpense?.expense_date
         ? dayjs(currentExpense.expense_date).valueOf()
-        : dayjs().valueOf(),
+        : // Desde el seguimiento de un mes la URL trae ?mes=YYYY-MM: el egreso queda en ese mes.
+          dayjs(expenseDateFor(searchParams.get('mes'), clubToday())).valueOf(),
       total_amount: currentExpense?.total_amount || 0,
       // Desde el presupuesto la URL trae ?budget_item_id=…
       budget_item_id: currentExpense?.budget_item_id || searchParams.get('budget_item_id') || '',
@@ -123,6 +126,7 @@ export function ExpenseNewEditForm({ currentExpense }) {
   const {
     handleSubmit,
     setValue,
+    getValues,
     watch,
     formState: { isSubmitting },
   } = methods;
@@ -218,8 +222,9 @@ export function ExpenseNewEditForm({ currentExpense }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchedCategory]);
 
-  // Al elegir un ítem la cantidad parte en 1 y el total se precalcula (costo x cantidad); el total
-  // sigue siendo editable a mano por si el precio real fue distinto.
+  // Al elegir un ítem la cantidad parte en 1 y el total se precalcula (costo x cantidad). Un total escrito a mano
+  // (el precio real pudo ser distinto) no se vuelve a tocar, aunque cambien la fecha, el ítem o la cantidad.
+  const proposedTotal = useRef(currentExpense?.total_amount || 0);
   useEffect(() => {
     if (!selectedBudgetItem || budgetQuantitiesLoading) return;
     // Editando un egreso ya guardado no se pisa su total (pudo ajustarse a mano) hasta que cambie
@@ -235,9 +240,15 @@ export function ExpenseNewEditForm({ currentExpense }) {
       setValue('budget_quantity', 1);
       return;
     }
-    setValue('total_amount', Math.round(budgetPrice * watchedBudgetQuantity), {
-      shouldValidate: true,
+    const total = proposedExpenseTotal({
+      total: getValues('total_amount'),
+      proposed: proposedTotal.current,
+      price: budgetPrice,
+      quantity: watchedBudgetQuantity,
     });
+    if (total === null) return;
+    proposedTotal.current = total;
+    setValue('total_amount', total, { shouldValidate: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBudgetItem?.id, watchedBudgetQuantity, budgetPrice, budgetQuantitiesLoading]);
 

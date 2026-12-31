@@ -31,6 +31,28 @@ export const nameKey = (text) =>
 
 const conceptKey = (category, name) => `${category}|${nameKey(name)}`;
 
+// El concepto con ese nombre en todo el club (los nombres no se repiten por categoría y lado): el activo o, si no
+// hay, el archivado.
+export function findConcept(items, { kind, category, name }) {
+  const same = (items || []).filter(
+    (item) =>
+      isIncome(item) === (kind === 'income') &&
+      conceptKey(item.category, item.name) === conceptKey(category, name)
+  );
+  return same.find((item) => item.is_active) || same[0] || null;
+}
+
+// Con el filtro en una categoría del club, el primer concepto de `lines` que ya es de OTRA: escribirlo cambiaría
+// un presupuesto que no se está viendo. null = se puede guardar. Sin filtro (`workspaceId` vacío) nada es ajeno.
+export function foreignConcept({ lines, items, workspaceId }) {
+  if (!workspaceId) return null;
+  return (
+    lines
+      .map((line) => items.find((item) => item.id === line.itemId) || findConcept(items, line))
+      .find((item) => item && item.workspace_id !== workspaceId) || null
+  );
+}
+
 const sum = (rows, pick) => rows.reduce((total, row) => total + (Number(pick(row)) || 0), 0);
 
 // ----------------------------------------------------------------------
@@ -40,6 +62,13 @@ export function shiftMonth(month, delta) {
   const [year, mon] = month.split('-').map(Number);
   const date = new Date(Date.UTC(year, mon - 1 + delta, 1));
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+// Día que propone "Registrar egreso" desde el seguimiento de `month`: hoy o, en un mes que ya pasó, su último día.
+export function expenseDateFor(month, today) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') || month >= today.slice(0, 7)) return today;
+  const [year, mon] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, mon, 0)).toISOString().slice(0, 10);
 }
 
 export const previousMonth = (month) => shiftMonth(month, -1);
@@ -65,6 +94,14 @@ export function rowsToPlan(rows, items) {
     };
   });
   return plan;
+}
+
+// Total que propone el formulario de egreso (precio x cantidad), o null si no debe tocarlo: sin precio, o porque la
+// persona ya escribió otro (`total` distinto de `proposed`, el último que puso el formulario).
+export function proposedExpenseTotal({ total, proposed, price, quantity }) {
+  const current = Number(total) || 0;
+  if (!(price > 0) || !(quantity > 0) || (current > 0 && current !== proposed)) return null;
+  return Math.round(price * quantity);
 }
 
 export const lineAmount = (line) => (line ? line.quantity * line.unit_cost : 0);
@@ -260,8 +297,8 @@ function mostCommon(values) {
 }
 
 // Según lo que pasó: agrupa los movimientos de varios meses en conceptos y promedia. `months` = una lista de
-// movimientos por mes; los meses sin ningún movimiento no cuentan. Lo que se vio en un solo mes queda como puntual.
-export function proposeFromHistory({ kind, items, months }) {
+// movimientos por mes (con `exact`, el precio no se redondea y el total se conserva); los meses sin ningún movimiento no cuentan. Lo que se vio en un solo mes queda como puntual.
+export function proposeFromHistory({ kind, items, months, exact = false }) {
   const used = months.filter((movements) => movements.length);
   if (!used.length) return [];
   const active = (items || []).filter(
@@ -295,6 +332,8 @@ export function proposeFromHistory({ kind, items, months }) {
         quantity = Math.round(sum(rows, (row) => row.quantity) / divisor);
       }
       quantity = Math.max(1, quantity);
+      // Precios distintos bajo un nombre: sin un precio entero que dé el total, queda 1 x total.
+      if (exact && !Number.isInteger(total / quantity)) quantity = 1;
       return {
         key,
         itemId: item?.id || null,
@@ -303,7 +342,7 @@ export function proposeFromHistory({ kind, items, months }) {
         name,
         workspaceId: item?.workspace_id || mostCommon(rows.map((row) => row.workspaceId)),
         quantity,
-        unit_cost: roundMoney(total / quantity),
+        unit_cost: exact ? total / quantity : roundMoney(total / quantity),
         recurring,
       };
     })

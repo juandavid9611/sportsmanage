@@ -50,5 +50,9 @@ export function useBudgetHistory({ months, incomes, tournaments, categoryId }) {
     historyLoading:
       expenses.some((month) => month.expensesLoading) ||
       charges.some((month) => month.paymentRequestsLoading),
+    // Un mes que no cargó parecería un mes sin movimientos: con esto no se propone ni se promedia.
+    historyError:
+      expenses.some((month) => month.expensesError) ||
+      charges.some((month) => month.paymentRequestsError),
   };
 }

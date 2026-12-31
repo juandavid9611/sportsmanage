@@ -157,7 +157,7 @@ export function BudgetTracking({ expense, income, expectedIncome, range, categor
                   <IconButton
                     size="small"
                     component={RouterLink}
-                    href={`${paths.dashboard.finanzas.new}?budget_item_id=${concept.item.id}`}
+                    href={`${paths.dashboard.finanzas.new}?budget_item_id=${concept.item.id}&mes=${range.from.slice(0, 7)}`}
                     aria-label={`${t('label_budget_register_expense')}: ${concept.item.name}`}
                   >
                     <Iconify icon="solar:bill-list-bold" />
