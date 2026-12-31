@@ -9,12 +9,13 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
+import { fDate } from 'src/utils/format-time';
 import { nextStep } from 'src/utils/training-season';
 import { mondayOf, localDay } from 'src/utils/training-week';
 
 import { Iconify } from 'src/components/iconify';
 
-import { mesocycleName } from './season-options';
+import { noon, mesocycleName } from './season-options';
 
 // ----------------------------------------------------------------------
 
@@ -46,6 +47,7 @@ export function NextStepCard({ plan, weeks }) {
           <Typography variant="subtitle1">
             {t(`season_step_${step.key}`, {
               name: step.mesocycle && mesocycleName(step.mesocycle, t),
+              date: step.monday && fDate(noon(step.monday), 'D MMM'),
             })}
           </Typography>
         </Box>
