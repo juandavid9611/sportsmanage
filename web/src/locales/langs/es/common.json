@@ -3168,6 +3168,7 @@
   "task_added": "Se agregó \"{{name}}\" a la sesión",
   "task_add_from_library": "Agregar de la biblioteca",
   "task_save_exercise": "Guardar en mi biblioteca",
+  "task_save_exercise_hint": "Elige las etiquetas de \"{{name}}\" para encontrarlo después con los filtros. Son opcionales y las puedes cambiar luego.",
   "task_save_exercise_name": "Ponle nombre para guardarlo en tu biblioteca",
   "task_saved_from_exercise": "\"{{name}}\" quedó en tu biblioteca",
   "task_copy": "Copiar a mis tareas",

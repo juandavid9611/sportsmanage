@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useInView } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { useRef, useMemo, useState } from 'react';
 
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
@@ -15,7 +16,7 @@ import Typography from '@mui/material/Typography';
 import CardActionArea from '@mui/material/CardActionArea';
 import InputAdornment from '@mui/material/InputAdornment';
 
-import { setFavoriteTask } from 'src/actions/training-tasks';
+import { useGetTask, setFavoriteTask } from 'src/actions/training-tasks';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -23,7 +24,7 @@ import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 
-import { TacticalBoard } from '../tactical-board';
+import { DrawingPreview } from './drawing-preview';
 import {
   KINDS,
   SPACES,
@@ -99,18 +100,23 @@ export function FavoriteButton({ task, workspaceId, sx }) {
 }
 
 function TaskCard({ task, workspaceId, onOpen }) {
+  const ref = useRef(null);
+  // The list comes without drawings (only the templates have theirs): each one is asked for when its card is seen.
+  const seen = useInView(ref, { once: true, margin: '200px' });
+  const missing = seen && task.hasDiagram && !task.diagram;
+  const { task: complete } = useGetTask(workspaceId, missing ? task.id : null);
+  const diagram = task.diagram || (task.hasDiagram && complete?.diagram);
   return (
-    <Card sx={{ display: 'flex' }}>
+    <Card ref={ref} sx={{ display: 'flex' }}>
       <CardActionArea
         component="div"
         onClick={() => onOpen(task)}
         sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}
       >
-        {/* The drawing comes with the list only for the templates. */}
         <Box
           sx={{
-            height: 170,
             p: 1.5,
+            height: 170,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -119,10 +125,8 @@ function TaskCard({ task, workspaceId, onOpen }) {
             pointerEvents: 'none',
           }}
         >
-          {task.diagram ? (
-            <Box sx={{ width: `min(100%, ${Math.round((146 * task.length) / task.width)}px)` }}>
-              <TacticalBoard value={task.diagram} readOnly summary={false} />
-            </Box>
+          {diagram ? (
+            <DrawingPreview diagram={diagram} height={146} />
           ) : (
             <Iconify icon={task.hasDiagram ? 'mdi:soccer-field' : 'solar:document-text-bold'} width={48} />
           )}

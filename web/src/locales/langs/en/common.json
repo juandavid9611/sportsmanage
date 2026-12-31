@@ -3169,6 +3169,7 @@
   "task_added": "\"{{name}}\" was added to the session",
   "task_add_from_library": "Add from the library",
   "task_save_exercise": "Save to my library",
+  "task_save_exercise_hint": "Choose the labels of \"{{name}}\" to find it later with the filters. They are optional and you can change them later.",
   "task_save_exercise_name": "Give it a name to save it to your library",
   "task_saved_from_exercise": "\"{{name}}\" is now in your library",
   "task_copy": "Copy to my tasks",

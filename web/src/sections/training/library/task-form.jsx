@@ -8,7 +8,6 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
-import MenuItem from '@mui/material/MenuItem';
 import LoadingButton from '@mui/lab/LoadingButton';
 
 import { paths } from 'src/routes/paths';
@@ -19,8 +18,8 @@ import { createTask, updateTask } from 'src/actions/training-tasks';
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 
+import { TaskChoices } from './task-choices';
 import { SequenceBoard } from '../sequence-board';
-import { KINDS, MOMENTS, PHYSICAL, AGE_GROUPS } from './library';
 
 // ----------------------------------------------------------------------
 
@@ -103,16 +102,6 @@ export function TaskForm({ task, workspaceId }) {
     }
   });
 
-  const choice = (name, options, prefix) => (
-    <Field.Select name={name} label={t(`task_filter_${name}`)}>
-      <MenuItem value="">{t('task_none')}</MenuItem>
-      {options.map((option) => (
-        <MenuItem key={option} value={option}>
-          {t(`${prefix}_${option}`)}
-        </MenuItem>
-      ))}
-    </Field.Select>
-  );
   const number = (name) => (
     <Field.Text name={name} type="number" label={t(`task_${name}`)} InputLabelProps={{ shrink: true }} />
   );
@@ -124,18 +113,7 @@ export function TaskForm({ task, workspaceId }) {
           <Stack spacing={3}>
             <Field.Text name="name" label={t('task_name')} />
             <Field.Text name="principle" label={t('task_principle')} helperText={t('task_principle_hint')} />
-            <Box sx={{ gap: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' } }}>
-              {choice('moment', MOMENTS, 'task_moment')}
-              {choice('kind', KINDS, 'task_kind')}
-              {choice('physical', PHYSICAL, 'training_orientation')}
-              <Field.MultiSelect
-                chip
-                checkbox
-                name="ageGroups"
-                label={t('task_filter_ageGroup')}
-                options={AGE_GROUPS.map((value) => ({ value, label: t(`task_age_${value}`) }))}
-              />
-            </Box>
+            <TaskChoices />
             <Box
               sx={{ gap: 2, display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(5, 1fr)' } }}
             >
