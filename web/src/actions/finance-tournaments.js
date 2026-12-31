@@ -28,7 +28,7 @@ const swrOptions = {
   shouldRetryOnError: (error) => error?.status !== 503 && error?.status !== 404,
 };
 
-const revalidateTournaments = () =>
+export const revalidateTournaments = () =>
   mutate((key) => typeof key === 'string' && key.startsWith(ROOT));
 
 export function useGetFinanceTournaments(enabled = true) {

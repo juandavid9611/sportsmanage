@@ -1,4 +1,5 @@
 import { PLAYER_CHARGES } from './budget-logic';
+import { UNASSIGNED_COST } from './finance-tournament-logic';
 
 // ----------------------------------------------------------------------
 // Íconos, colores y nombres del presupuesto.
@@ -6,8 +7,8 @@ import { PLAYER_CHARGES } from './budget-logic';
 // Validados para daltonismo en claro y oscuro, en el orden de la barra de reparto.
 export const BLOCK_COLORS = {
   operation: '#0C68E9',
-  competition: '#B76E00',
-  gear: '#8E33FF',
+  gear: '#B76E00',
+  competition: '#8E33FF',
   admin: '#00A2BF',
 };
 
@@ -28,5 +29,8 @@ const CATEGORY_ICONS = {
 export const categoryIcon = (category) =>
   CATEGORY_ICONS[category] || 'solar:wallet-money-bold-duotone';
 
-export const categoryLabel = (t, category) =>
-  category === PLAYER_CHARGES ? t('label_budget_player_charges') : category;
+export const categoryLabel = (t, category) => {
+  if (category === PLAYER_CHARGES) return t('label_budget_player_charges');
+  if (category === UNASSIGNED_COST) return t('label_finance_tournament_unassigned');
+  return category;
+};

@@ -22,7 +22,6 @@ import { useGetIncomes } from 'src/actions/incomes';
 import { useGetExpenses } from 'src/actions/expenses';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
-import { useGetFinanceTournaments } from 'src/actions/finance-tournaments';
 import {
   createBudgetItem,
   updateBudgetItem,
@@ -41,16 +40,26 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { BudgetPlanner } from '../budget-planner';
 import { useBudgetPlan } from '../use-budget-plan';
+import { INCOME_CATEGORIES } from '../income-logic';
 import { BudgetProposal } from '../budget-proposal';
 import { BudgetTracking } from '../budget-tracking';
 import { useClubFinance } from '../use-club-finance';
+import { BudgetPlannerRow } from '../budget-planner-row';
 import { useBudgetHistory } from '../use-budget-history';
 import { BudgetItemDialog } from '../budget-item-dialog';
+import { BudgetTournamentsNote } from '../budget-tournaments-note';
 import { FinanceCategoryFilter } from '../finance-category-filter';
-import { clubToday, presetRange } from '../finance-summary-params';
 import { BudgetSummaryCard, BudgetSummaryStrip } from '../budget-summary-card';
 import { ALL_CATEGORIES, filterByCategory, defaultCategoryId } from '../club-finance';
 import {
+  clubToday,
+  presetRange,
+  chargesLink,
+  incomesLink,
+  expensesLink,
+} from '../finance-summary-params';
+import {
+  clubOnly,
   isIncome,
   trackPlan,
   shiftMonth,
@@ -67,6 +76,7 @@ import {
   monthlyAverages,
   proposeFromPlan,
   expenseMovements,
+  tournamentsAside,
   proposeFromHistory,
 } from '../budget-logic';
 
@@ -96,16 +106,13 @@ export function BudgetView() {
   const expenses = useGetExpenses(true, month);
   const charges = useGetClubPaymentRequests(true, month);
   const { incomes, incomesLoading, incomesError } = useGetIncomes();
-  // Si los torneos no cargan, el presupuesto sigue funcionando sin ellos.
-  const { financeTournaments, financeTournamentsLoading } = useGetFinanceTournaments();
 
   const loading =
     items.budgetItemsLoading ||
     quantities.budgetQuantitiesLoading ||
     expenses.expensesLoading ||
     charges.paymentRequestsLoading ||
-    incomesLoading ||
-    financeTournamentsLoading;
+    incomesLoading;
   const failed =
     items.budgetItemsError || quantities.budgetQuantitiesError || expenses.expensesError;
 
@@ -133,7 +140,6 @@ export function BudgetView() {
         chargesError={!!charges.paymentRequestsError}
         allIncomes={incomes}
         incomesError={!!incomesError}
-        tournaments={financeTournaments}
       />
     );
   };
@@ -149,6 +155,10 @@ export function BudgetView() {
         ]}
         sx={{ mb: 3 }}
       />
+
+      <Typography variant="body2" sx={{ mt: -2, mb: 3, color: 'text.secondary' }}>
+        {t('label_budget_club_hint')}
+      </Typography>
 
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
@@ -198,26 +208,27 @@ function BudgetMonth({
   currentMonth,
   initialView,
   categoryId,
-  allItems,
+  allItems: storedItems,
   rows,
   allExpenses,
   allCharges,
   chargesError,
   allIncomes,
   incomesError,
-  tournaments,
 }) {
   const { t } = useTranslation();
   const { categories, categoryNameOf, selectedWorkspaceId } = useClubFinance();
+  // Los torneos tienen su propio presupuesto: aquí solo queda lo del mes a mes del club.
+  const allItems = useMemo(() => clubOnly(storedItems), [storedItems]);
   const { plan, setLines, flush, saveStatus } = useBudgetPlan({ month, rows, items: allItems });
 
   // Se decide al abrir el mes: uno ya planeado que está en curso o pasó interesa por cómo va.
   const [view, setView] = useState(() => {
     if (initialView === 'planear') return 'plan';
     if (initialView === 'seguimiento') return 'track';
-    return rows.length > 0 && month <= currentMonth ? 'track' : 'plan';
+    return Object.keys(plan).length > 0 && month <= currentMonth ? 'track' : 'plan';
   });
-  const [proposing, setProposing] = useState(() => rows.length === 0);
+  const [proposing, setProposing] = useState(() => !Object.keys(plan).length);
   const [editing, setEditing] = useState(null);
   const [archiving, setArchiving] = useState(null);
 
@@ -228,10 +239,15 @@ function BudgetMonth({
       filterByCategory(allIncomes, categoryId).filter((row) => (row.date || '').startsWith(month)),
     [allIncomes, categoryId, month]
   );
-  const chargeRows = useMemo(
+  const viewCharges = useMemo(
     () => filterByCategory(allCharges, categoryId, 'group'),
     [allCharges, categoryId]
   );
+  const viewExpenses = useMemo(
+    () => filterByCategory(allExpenses, categoryId),
+    [allExpenses, categoryId]
+  );
+  const chargeRows = useMemo(() => clubOnly(viewCharges), [viewCharges]);
   const billed = useMemo(
     () =>
       incomeMovements({
@@ -261,7 +277,6 @@ function BudgetMonth({
   } = useBudgetHistory({
     months: baseMonths,
     incomes: allIncomes,
-    tournaments,
     categoryId,
   });
   const historyError = !!monthsError || incomesError; // con datos a medias no se promedia ni se propone
@@ -468,7 +483,7 @@ function BudgetMonth({
   const expenseTracking = trackPlan({
     items: items.filter((item) => !isIncome(item)),
     plan,
-    movements: expenseMovements(filterByCategory(allExpenses, categoryId), tournaments),
+    movements: expenseMovements(clubOnly(viewExpenses)),
   });
   const incomeTracking = trackPlan({
     items: items.filter(isIncome),
@@ -476,6 +491,13 @@ function BudgetMonth({
     movements: incomeMovements({ paymentRequests: chargeRows, incomes, amountOf: getPaidAmount }),
   });
   const { from, to } = presetRange('mes', `${month}-01`);
+  const detailOf = (side, category) => {
+    const filters = { from, to, categoryId };
+    if (side === 'expense') return { href: expensesLink({ ...filters, tipo: category }) };
+    if (category === PLAYER_CHARGES) return { href: chargesLink(filters) };
+    const tipo = INCOME_CATEGORIES.includes(category) ? category : undefined;
+    return { href: incomesLink({ ...filters, tipo }) };
+  };
 
   // Cuando falta plata: cuántos pagos más del cobro principal la cubren.
   const mainCharge = (
@@ -533,17 +555,40 @@ function BudgetMonth({
             totals={totals}
             averages={averages}
             lastPrices={lastPrices}
-            tournaments={tournaments}
-            chargesOffer={chargesOffer}
-            clubCategoryOf={(item) =>
-              categoryId === ALL_CATEGORIES && categories.length > 1
-                ? categoryNameOf(item.workspace_id)
-                : ''
+            notice={
+              chargesOffer && (
+                <Alert
+                  severity="info"
+                  sx={{ mb: 1.5 }}
+                  action={
+                    <Button color="inherit" size="small" onClick={chargesOffer.onUse}>
+                      {t('label_budget_use')}
+                    </Button>
+                  }
+                >
+                  {t('label_budget_charges_offer', {
+                    count: chargesOffer.count,
+                    amount: fCurrency(chargesOffer.amount),
+                  })}
+                </Alert>
+              )
             }
-            onChangeLine={(id, line) => setLines({ [id]: line })}
+            renderRow={(item) => (
+              <BudgetPlannerRow
+                item={item}
+                line={plan[item.id]}
+                average={averages.byItem[item.id]}
+                clubCategory={
+                  categoryId === ALL_CATEGORIES && categories.length > 1
+                    ? categoryNameOf(item.workspace_id)
+                    : ''
+                }
+                onChange={(line) => setLines({ [item.id]: line })}
+                onEdit={() => setEditing(item)}
+                onArchive={() => setArchiving(item)}
+              />
+            )}
             onAdd={handleAdd}
-            onEdit={setEditing}
-            onArchive={setArchiving}
           />
         )}
       </Stack>
@@ -651,8 +696,18 @@ function BudgetMonth({
           expense={expenseTracking}
           income={incomeTracking}
           expectedIncome={totals.income}
-          range={{ from, to }}
-          categoryId={categoryId}
+          resultLabel={t('label_budget_result')}
+          detailOf={detailOf}
+          registerHref={(id) => `${paths.dashboard.finanzas.new}?budget_item_id=${id}&mes=${month}`}
+          aside={
+            <BudgetTournamentsNote
+              {...tournamentsAside({
+                expenses: viewExpenses,
+                paymentRequests: viewCharges,
+                amountOf: getPaidAmount,
+              })}
+            />
+          }
           onPlan={() => {
             setProposing(false);
             setView('plan');

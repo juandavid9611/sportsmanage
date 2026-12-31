@@ -17,7 +17,7 @@ import { varAlpha } from 'src/theme/styles';
 import { Iconify } from 'src/components/iconify';
 
 import { categoryLabel } from './budget-labels';
-import { BLOCKS, blockOf, lineAmount } from './budget-logic';
+import { blockOf, lineAmount, CLUB_BLOCKS } from './budget-logic';
 
 // ----------------------------------------------------------------------
 // "¿De dónde partimos?": se elige una base, se ajusta y se quita lo que no aplica. No guarda nada.
@@ -39,7 +39,7 @@ export function BudgetProposal({
 
   const groups = [
     { id: 'income', lines: lines.filter((line) => line.kind === 'income') },
-    ...BLOCKS.map((block) => ({
+    ...CLUB_BLOCKS.map((block) => ({
       id: block.id,
       lines: lines.filter(
         (line) => line.kind !== 'income' && line.recurring && blockOf(line.category) === block.id

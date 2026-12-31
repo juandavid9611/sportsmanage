@@ -1,11 +1,9 @@
-import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemo, useState, Fragment } from 'react';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
-import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
-import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 
@@ -15,36 +13,35 @@ import { Iconify } from 'src/components/iconify';
 
 import { INCOME_CATEGORIES } from './income-logic';
 import { BudgetAddConcept } from './budget-add-concept';
-import { BudgetPlannerRow } from './budget-planner-row';
 import { BudgetCategoryCard } from './budget-category-card';
 import { BLOCK_COLORS, categoryLabel } from './budget-labels';
-import { BLOCKS, isIncome, lineAmount, PLAYER_CHARGES } from './budget-logic';
+import { isIncome, lineAmount, CLUB_BLOCKS, PLAYER_CHARGES } from './budget-logic';
 
 // ----------------------------------------------------------------------
-// Ajustar el plan: ingresos primero y luego los egresos por bloque. Cada categoría se abre para ver sus conceptos;
-// las que no se usan quedan como botones para agregarlas.
+// Ajustar un presupuesto (del club o de un torneo): ingresos primero y luego los egresos por bloque. Cada categoría
+// se abre para ver sus conceptos; las que no se usan quedan como botones para agregarlas.
+// sections: [{ id, kind, categories, fixed }]; `fixed` = no se le agregan conceptos.
 
-const SECTIONS = [
+export const CLUB_SECTIONS = [
   { id: 'income', kind: 'income', categories: [PLAYER_CHARGES, ...INCOME_CATEGORIES] },
-  ...BLOCKS.map((block) => ({ ...block, kind: 'expense' })),
+  ...CLUB_BLOCKS.map((block) => ({ ...block, kind: 'expense' })),
 ];
 
 export function BudgetPlanner({
+  sections = CLUB_SECTIONS,
   items,
   plan,
   totals,
   averages,
   lastPrices,
-  tournaments,
-  chargesOffer,
-  clubCategoryOf,
-  onChangeLine,
+  notice,
+  initialOpen,
+  suggestionsOf,
+  renderRow,
   onAdd,
-  onEdit,
-  onArchive,
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState({});
+  const [open, setOpen] = useState(initialOpen || {});
   const [started, setStarted] = useState({}); // categorías vacías que se eligió abrir
 
   const keyOf = (kind, category) => `${kind}|${category}`;
@@ -59,30 +56,18 @@ export function BudgetPlanner({
     return map;
   }, [items]);
 
-  const optionsOf = (kind, category) => {
-    const saved = (byCategory.get(keyOf(kind, category)) || [])
+  // Lo que ya existe y no está en el plan, más lo que sugiera quien usa la pantalla.
+  const optionsOf = (kind, category) => [
+    ...(byCategory.get(keyOf(kind, category)) || [])
       .filter((item) => !plan[item.id])
       .map((item) => ({
         name: item.name,
         // El del mes anterior; el del catálogo es el de cuando se creó el concepto.
         unit_cost: lastPrices?.[item.id] ?? item.unit_cost,
         hint: item.is_active ? '' : t('label_budget_item_inactive'),
-      }));
-    if (kind === 'income' || category !== 'Torneos') return saved;
-    // Un torneo planeado en Finanzas > Torneos entra con lo que le falta por gastar.
-    const planned = (byCategory.get(keyOf(kind, category)) || []).map((item) => item.name);
-    return [
-      ...saved,
-      ...tournaments
-        .filter((row) => row.status !== 'cerrado' && !planned.includes(row.name))
-        .map((row) => ({
-          name: row.name,
-          unit_cost: Math.max(0, (row.totals?.costs || 0) - (row.totals?.spent || 0)),
-          hint: t('label_budget_tournament_left'),
-        }))
-        .filter((row) => row.unit_cost > 0),
-    ];
-  };
+      })),
+    ...(suggestionsOf?.(kind, category) || []),
+  ];
 
   const renderCategory = (section, category) => {
     const key = keyOf(section.kind, category);
@@ -90,7 +75,7 @@ export function BudgetPlanner({
       .filter((item) => plan[item.id])
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
     const total = concepts.reduce((sum, item) => sum + lineAmount(plan[item.id]), 0);
-    const average = section.kind === 'income' ? 0 : averages.byCategory[category] || 0;
+    const average = section.kind === 'income' ? 0 : averages?.byCategory[category] || 0;
 
     return (
       <BudgetCategoryCard
@@ -117,31 +102,26 @@ export function BudgetPlanner({
         <Divider sx={{ borderStyle: 'dashed' }} />
         <Stack divider={<Divider sx={{ borderStyle: 'dashed' }} />}>
           {concepts.map((item) => (
-            <BudgetPlannerRow
-              key={item.id}
-              item={item}
-              line={plan[item.id]}
-              average={averages.byItem[item.id]}
-              clubCategory={clubCategoryOf(item)}
-              onChange={(line) => onChangeLine(item.id, line)}
-              onEdit={() => onEdit(item)}
-              onArchive={() => onArchive(item)}
-            />
+            <Fragment key={item.id}>{renderRow(item)}</Fragment>
           ))}
         </Stack>
-        {concepts.length > 0 && <Divider sx={{ borderStyle: 'dashed' }} />}
-        <BudgetAddConcept
-          autoFocus={!concepts.length}
-          options={optionsOf(section.kind, category)}
-          onAdd={(concept) => onAdd({ ...concept, kind: section.kind, category })}
-        />
+        {!section.fixed && (
+          <>
+            {concepts.length > 0 && <Divider sx={{ borderStyle: 'dashed' }} />}
+            <BudgetAddConcept
+              autoFocus={!concepts.length}
+              options={optionsOf(section.kind, category)}
+              onAdd={(concept) => onAdd({ ...concept, kind: section.kind, category })}
+            />
+          </>
+        )}
       </BudgetCategoryCard>
     );
   };
 
   return (
     <Stack spacing={4}>
-      {SECTIONS.map((section) => {
+      {sections.map((section) => {
         const used = section.categories.filter((category) => {
           const key = keyOf(section.kind, category);
           return started[key] || (byCategory.get(key) || []).some((item) => plan[item.id]);
@@ -158,26 +138,13 @@ export function BudgetPlanner({
                 </Typography>
               </Box>
               <Typography variant="h6">
-                {fCurrency(income ? totals.plannedIncome : totals.blocks[section.id])}
+                {fCurrency(
+                  income ? totals.plannedIncome ?? totals.income : totals.blocks[section.id]
+                )}
               </Typography>
             </Stack>
 
-            {income && chargesOffer && (
-              <Alert
-                severity="info"
-                sx={{ mb: 1.5 }}
-                action={
-                  <Button color="inherit" size="small" onClick={chargesOffer.onUse}>
-                    {t('label_budget_use')}
-                  </Button>
-                }
-              >
-                {t('label_budget_charges_offer', {
-                  count: chargesOffer.count,
-                  amount: fCurrency(chargesOffer.amount),
-                })}
-              </Alert>
-            )}
+            {income && notice}
 
             <Stack spacing={1.5}>{used.map((category) => renderCategory(section, category))}</Stack>
 

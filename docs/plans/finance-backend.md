@@ -155,10 +155,12 @@ against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,0
   the tournament (collected = paid amount, legacy `paid` rows in full; pending; charges paid in full vs all charges),
   non-rejected expenses per line (total amount; without a line or whose line was removed = `unassigned_spent`), real
   profit = collected - spent.
-- **Web:** Finanzas > Torneos lists the finance tournaments (+ "Nuevo torneo"); the detail edits data and cost lines in
-  one draft (revision lock), shows Expected and Real, changes the status, deletes when there are no movements,
-  "Generar cobros" with a picker of the club's users (category filter, chosen vs expected), "Ver cobros" (charges of
-  the tournament) and "Registrar egreso" per line. The expense form offers Torneo / Línea de costo (optional).
+- **Web:** Finanzas > Torneos lists the finance tournaments (+ "Nuevo torneo"). The detail uses the same screens as the
+  club budget: "Planear" (players x price, cost lines by category, copy the costs of another tournament; autosave with
+  the revision lock, 409 => banner to load the new version) and "Seguimiento" (summary per cost). It also changes the
+  status, deletes when there are no movements, "Generar cobros" with a picker of the club's users (category filter,
+  chosen vs expected), shows the tournament's charges and registers an expense per line. The expense form offers
+  Torneo / Línea de costo (optional).
 - **Trying it before infra deploys (local only):** `api/scripts/local_ddb.py` runs a moto DynamoDB on 127.0.0.1:8010
   with the `local-FinanceTournament` table (items kept in `~/.cache/sportsmanage/local-ddb/tables.json`); a LOCAL
   `api/.env` with `FINANCE_TOURNAMENT_TABLE_NAME=local-FinanceTournament` and
@@ -167,5 +169,9 @@ against it. Example: 30 expected players x 200,000 = 6,000,000; registration 5,0
   from the screen, still goes to the dev tables. Never set the variable on a deployed function.
 - **Replaced design (never deployed):** the earlier draft of this branch stored a `budget` map on the ClubTournament
   item and charged its roster (`/club-tournaments/{id}/budget*`, `/club-tournament-budgets`); all of it was removed.
-- **Monthly budget unchanged:** tournament charges count as income by their due date (category `Torneos`) and
-  tournament expenses by their date, as any other.
+- **Apart from the club's monthly budget (web, 2026-12-28, Daniel):** tournaments are charged on their own, so
+  `/finanzas/budget` leaves out every charge, expense and budget concept of the category `Torneos` or linked to a
+  tournament (`isTournamentRow` in `budget-logic.js`) and only shows a note with the month's totals and the expenses
+  and charges with no tournament assigned. The charge form (category `Torneos`) lets the admin choose the tournament
+  (`tournamentId`), also on old charges. Nothing stored is deleted. The rest of Finanzas (accounts, expenses, summary KPIs)
+  still counts them, and so does the budget block of `core/financial_insights.py`, which the web budget does not use.

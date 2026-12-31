@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 /* eslint-disable import/extensions */
 import {
+  clubOnly,
   trackPlan,
   rowsToPlan,
   planTotals,
@@ -20,6 +21,7 @@ import {
   monthlyAverages,
   proposeFromPlan,
   expenseMovements,
+  tournamentsAside,
   proposeFromHistory,
   proposedExpenseTotal,
 } from './budget-logic.js';
@@ -83,33 +85,26 @@ test('planTotals splits income from expenses and groups them in blocks', () => {
   assert.equal(totals.blocks.operation, 25);
 });
 
-test('trackPlan links by item, tournament or name; the rest stays in its category', () => {
-  const copa = item('copa', 'Torneos', 'Copa Fuego');
+test('trackPlan links by item or name; the rest stays in its category', () => {
   const plan = {
     norte: { quantity: 1, unit_cost: 150000 },
-    copa: { quantity: 1, unit_cost: 500000 },
   };
-  const movements = expenseMovements(
-    [
-      expense({ budget_item_id: 'norte' }),
-      expense({ subcategory: 'sede  NORTE' }),
-      expense({ category: 'Transporte', tournament_id: 't1' }),
-      expense({ subcategory: 'Amistoso' }),
-      expense({ category: 'Multas' }),
-      expense({ status: 'rechazado' }),
-    ],
-    [{ id: 't1', name: 'Copa Fuego' }]
-  );
-  const { categories, totals } = trackPlan({ items: [...ITEMS, copa], plan, movements });
+  const movements = expenseMovements([
+    expense({ budget_item_id: 'norte' }),
+    expense({ subcategory: 'sede  NORTE' }),
+    expense({ subcategory: 'Amistoso' }),
+    expense({ category: 'Multas' }),
+    expense({ status: 'rechazado' }),
+  ]);
+  const { categories, totals } = trackPlan({ items: ITEMS, plan, movements });
   const byName = Object.fromEntries(categories.map((row) => [row.category, row]));
   assert.equal(byName.Cancha.concepts[0].actual, 200000);
   assert.deepEqual(byName.Cancha.loose, { amount: 100000, count: 1 });
   assert.equal(byName.Cancha.actual, 300000);
   assert.equal(byName.Cancha.over, true);
-  assert.equal(byName.Torneos.actual, 100000);
   assert.equal(byName.Multas.planned, 0);
-  assert.equal(totals.actual, 500000);
-  assert.equal(totals.remaining, 150000);
+  assert.equal(totals.actual, 400000);
+  assert.equal(totals.remaining, -250000);
 });
 
 test('incomeMovements: canceled charges and voided incomes do not count', () => {
@@ -135,7 +130,7 @@ test('incomeMovements: canceled charges and voided incomes do not count', () => 
 });
 
 test('proposeFromHistory averages what repeats and sets one-offs apart', () => {
-  const month = (rows) => expenseMovements(rows, []);
+  const month = (rows) => expenseMovements(rows);
   const lines = proposeFromHistory({
     kind: 'expense',
     items: ITEMS,
@@ -159,10 +154,9 @@ test('proposeFromHistory averages what repeats and sets one-offs apart', () => {
 });
 
 test('proposeFromHistory keeps quantities: linked expenses and players who pay', () => {
-  const linked = expenseMovements(
-    [expense({ budget_item_id: 'norte', budget_quantity: 4, total_amount: 1000000 })],
-    []
-  );
+  const linked = expenseMovements([
+    expense({ budget_item_id: 'norte', budget_quantity: 4, total_amount: 1000000 }),
+  ]);
   const [cancha] = proposeFromHistory({ kind: 'expense', items: ITEMS, months: [linked] });
   assert.deepEqual([cancha.quantity, cancha.unit_cost], [4, 250000]);
 
@@ -200,12 +194,42 @@ test('proposeFromPlan skips archived concepts; adjustProposal leaves income alon
 });
 
 test('monthlyAverages ignores empty months; amounts are never rounded to zero', () => {
-  const rows = expenseMovements([expense({ subcategory: 'Sede Norte' }), expense({})], []);
+  const rows = expenseMovements([expense({ subcategory: 'Sede Norte' }), expense({})]);
   const averages = monthlyAverages({ items: ITEMS, months: [rows, []] });
   assert.equal(averages.byItem.norte, 100000);
   assert.equal(averages.byCategory.Cancha, 200000);
   assert.equal(roundMoney(200), 1000);
   assert.equal(roundMoney(123456), 120000);
+});
+
+test('tournaments stay out of the club month: linked rows and the Torneos category', () => {
+  const expenses = [
+    expense({}),
+    expense({ category: 'Transporte', tournament_id: 't1' }),
+    expense({ category: 'Torneos' }),
+    expense({ category: 'Torneos', status: 'rechazado' }),
+  ];
+  const charges = [
+    { category: 'Entrenos', paid: 10 },
+    { category: 'Torneos', tournamentId: 't1', paid: 20 },
+    { category: 'Torneos', tournamentId: 't1', paid: 20, status: 'canceled' },
+    { id: 'suelto', category: 'Torneos', tournamentId: null, paid: 5 },
+  ];
+  assert.equal(clubOnly(expenses).length, 1);
+  assert.deepEqual(
+    clubOnly(charges).map((row) => row.category),
+    ['Entrenos']
+  );
+  const { looseCharges, ...aside } = tournamentsAside({
+    expenses,
+    paymentRequests: charges,
+    amountOf: (row) => row.paid,
+  });
+  assert.deepEqual(aside, { spent: 200000, received: 25, unlinked: 1 });
+  assert.deepEqual(
+    looseCharges.map((row) => row.id),
+    ['suelto']
+  );
 });
 
 test('with a category filter, a concept of another category is never written', () => {

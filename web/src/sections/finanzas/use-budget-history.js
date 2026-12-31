@@ -6,12 +6,13 @@ import { useGetExpenses } from 'src/actions/expenses';
 import { useGetClubPaymentRequests } from 'src/actions/paymentRequest';
 
 import { filterByCategory } from './club-finance';
-import { incomeMovements, expenseMovements } from './budget-logic';
+import { clubOnly, incomeMovements, expenseMovements } from './budget-logic';
 
 // ----------------------------------------------------------------------
-// Lo que de verdad pasó en los tres meses cerrados de `months`: la base de las propuestas y los promedios.
+// Lo que de verdad pasó en los tres meses cerrados de `months` (sin torneos, que van aparte): la base de las
+// propuestas y los promedios.
 
-export function useBudgetHistory({ months, incomes, tournaments, categoryId }) {
+export function useBudgetHistory({ months, incomes, categoryId }) {
   const [first, second, third] = months;
   const expenses = [
     useGetExpenses(true, first),
@@ -29,11 +30,11 @@ export function useBudgetHistory({ months, incomes, tournaments, categoryId }) {
   const history = useMemo(
     () => ({
       expenses: expenseRows.map((rows) =>
-        expenseMovements(filterByCategory(rows, categoryId), tournaments)
+        expenseMovements(clubOnly(filterByCategory(rows, categoryId)))
       ),
       incomes: chargeRows.map((rows, index) =>
         incomeMovements({
-          paymentRequests: filterByCategory(rows, categoryId, 'group'),
+          paymentRequests: clubOnly(filterByCategory(rows, categoryId, 'group')),
           incomes: filterByCategory(incomes, categoryId).filter((row) =>
             (row.date || '').startsWith(months[index])
           ),
@@ -42,7 +43,7 @@ export function useBudgetHistory({ months, incomes, tournaments, categoryId }) {
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [...expenseRows, ...chargeRows, incomes, tournaments, categoryId, months]
+    [...expenseRows, ...chargeRows, incomes, categoryId, months]
   );
 
   return {

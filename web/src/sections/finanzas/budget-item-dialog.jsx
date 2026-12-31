@@ -18,8 +18,8 @@ import { toast } from 'src/components/snackbar';
 import { categoryLabel } from './budget-labels';
 import { INCOME_CATEGORIES } from './income-logic';
 import { useClubFinance } from './use-club-finance';
-import { isIncome, PLAYER_CHARGES } from './budget-logic';
 import { EXPENSE_CATEGORY_OPTIONS } from './expense-categories';
+import { isIncome, TOURNAMENTS, PLAYER_CHARGES } from './budget-logic';
 
 // ----------------------------------------------------------------------
 // Editar un concepto: nombre, categoría y categoría del club (una etiqueta). El precio se cambia en el mes.
@@ -33,7 +33,8 @@ export function BudgetItemDialog({ item, onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const options = isIncome(item)
     ? [PLAYER_CHARGES, ...INCOME_CATEGORIES]
-    : EXPENSE_CATEGORY_OPTIONS;
+    : // Los torneos tienen su propio presupuesto: con esa categoría el concepto desaparecería de aquí.
+      EXPENSE_CATEGORY_OPTIONS.filter((option) => option !== TOURNAMENTS);
 
   const handleSubmit = async (event) => {
     event.preventDefault();

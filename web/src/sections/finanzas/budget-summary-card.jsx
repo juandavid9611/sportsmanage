@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 
 import { fPercent, fCurrency } from 'src/utils/format-number';
 
-import { BLOCKS } from './budget-logic';
+import { CLUB_BLOCKS } from './budget-logic';
 import { BLOCK_COLORS } from './budget-labels';
 
 // ----------------------------------------------------------------------
@@ -28,7 +28,7 @@ const balanceColor = ({ income, expense }) => {
 
 const balance = ({ income, expense }) => (income ? Math.abs(income - expense) : expense);
 
-function SplitBar({ totals, height = 12 }) {
+export function BudgetSplitBar({ totals, blocks = CLUB_BLOCKS, height = 12 }) {
   const { t } = useTranslation();
   // Si el plan se pasa de lo que entra, la barra se llena con el gasto.
   const base = Math.max(totals.income, totals.expense);
@@ -43,25 +43,27 @@ function SplitBar({ totals, height = 12 }) {
         bgcolor: 'background.neutral',
       }}
     >
-      {BLOCKS.filter((block) => totals.blocks[block.id] > 0).map((block) => (
-        <Tooltip
-          key={block.id}
-          title={`${t(`label_budget_block_${block.id}`)}: ${fCurrency(totals.blocks[block.id])}`}
-        >
-          <Box
-            sx={{
-              bgcolor: BLOCK_COLORS[block.id],
-              transition: 'width .25s ease',
-              width: `${(totals.blocks[block.id] / base) * 100}%`,
-            }}
-          />
-        </Tooltip>
-      ))}
+      {blocks
+        .filter((block) => totals.blocks[block.id] > 0)
+        .map((block) => (
+          <Tooltip
+            key={block.id}
+            title={`${t(`label_budget_block_${block.id}`)}: ${fCurrency(totals.blocks[block.id])}`}
+          >
+            <Box
+              sx={{
+                bgcolor: BLOCK_COLORS[block.id],
+                transition: 'width .25s ease',
+                width: `${(totals.blocks[block.id] / base) * 100}%`,
+              }}
+            />
+          </Tooltip>
+        ))}
     </Stack>
   );
 }
 
-export function BudgetSummaryCard({ title, totals, caption, children }) {
+export function BudgetSummaryCard({ title, totals, blocks = CLUB_BLOCKS, caption, children }) {
   const { t } = useTranslation();
 
   const row = (label, amount, extra) => (
@@ -104,13 +106,13 @@ export function BudgetSummaryCard({ title, totals, caption, children }) {
         {fCurrency(balance(totals))}
       </Typography>
 
-      <SplitBar totals={totals} />
+      <BudgetSplitBar totals={totals} blocks={blocks} />
 
       <Stack spacing={1.25} sx={{ mt: 2.5 }}>
         {row(t('label_budget_in'), totals.income)}
         {row(t('label_budget_out'), totals.expense)}
         <Divider sx={{ borderStyle: 'dashed' }} />
-        {BLOCKS.map((block) => (
+        {blocks.map((block) => (
           <Box key={block.id}>
             {row(t(`label_budget_block_${block.id}`), totals.blocks[block.id], {
               color: BLOCK_COLORS[block.id],
@@ -138,7 +140,7 @@ export function BudgetSummaryCard({ title, totals, caption, children }) {
 }
 
 // Franja que acompaña al bajar en el celular.
-export function BudgetSummaryStrip({ totals }) {
+export function BudgetSummaryStrip({ totals, blocks }) {
   const { t } = useTranslation();
   return (
     <Card
@@ -159,7 +161,7 @@ export function BudgetSummaryStrip({ totals }) {
           {fCurrency(balance(totals))}
         </Typography>
       </Stack>
-      <SplitBar totals={totals} height={8} />
+      <BudgetSplitBar totals={totals} blocks={blocks} height={8} />
     </Card>
   );
 }
