@@ -331,7 +331,7 @@ export const TokenShape = memo(({ token, dims, selected }) => {
         />
       )}
       {token.bibColor && (
-        <circle cx={cx} cy={cy} r={TOKEN_RADIUS + 4} fill="none" stroke={token.bibColor} strokeWidth={4} />
+        <circle cx={cx} cy={cy} r={TOKEN_RADIUS + 3} fill="none" stroke={token.bibColor} strokeWidth={3} />
       )}
       <circle cx={cx} cy={cy} r={TOKEN_RADIUS} fill={token.color || config.color} stroke="#fff" strokeWidth={2} />
       <text
@@ -340,7 +340,7 @@ export const TokenShape = memo(({ token, dims, selected }) => {
         textAnchor="middle"
         dominantBaseline="central"
         fill="#fff"
-        fontSize={11}
+        fontSize={token.label?.length > 2 ? 7 : 9}
         fontWeight={700}
       >
         {token.label}

@@ -151,8 +151,8 @@ export const PLAYER_TYPES = ['player_own', 'player_rival', 'player_c', 'player_d
 export const isPlaying = (token) => PLAYER_TYPES.includes(token.type) && token.type !== 'referee';
 
 
-export const TOKEN_RADIUS = 14;
-export const BALL_RADIUS = 8.5;
+export const TOKEN_RADIUS = 10;
+export const BALL_RADIUS = 6.5;
 export const EMPTY_ARRAY = [];
 export const EMPTY_DIAGRAM = {
   pitchMode: 'half',
