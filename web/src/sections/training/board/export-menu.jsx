@@ -22,10 +22,10 @@ import { Iconify } from 'src/components/iconify';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { download } from '../download';
+import { createSignature } from './signature';
 import { TacticalBoard } from '../tactical-board';
 import { frameAt, timelineOf } from './animation';
 import { useAuthorName } from '../use-author-name';
-import { signCanvas, signedSize } from './signature';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { recordVideo, VideoNotSupported } from './export-video';
 
@@ -51,7 +51,7 @@ export function ExportMenu({ diagram, dims, fileName, authorId, getBoard, disabl
 
   const { pitchMode, pitch, frames } = diagram;
   const single = frames.length < 2;
-  const signature = { author, club: user?.accounts?.[user?.activeAccountId]?.name };
+  const signature = { author, club: user?.accounts?.[user?.activeAccountId]?.name, light: pitch?.style === 'white' };
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -62,17 +62,18 @@ export function ExportMenu({ diagram, dims, fileName, authorId, getBoard, disabl
     let drawn = null;
     setVideo({ frame: frames[0], progress: 0 });
     try {
+      const sign = await createSignature(signature);
       const blob = await recordVideo({
         dims,
-        signature,
         seconds: total + LAST_SECONDS,
         signal: controller.signal,
         onProgress: (progress) => setVideo((prev) => ({ ...prev, progress })),
-        drawAt: async (seconds, canvas, strip) => {
+        drawAt: async (seconds, canvas) => {
           const frame = frameAt(frames, Math.min(seconds, total), dims);
           if (frame === drawn) return; // still
           flushSync(() => setVideo((prev) => ({ ...prev, frame })));
-          await boardRef.current.drawOn(canvas, strip);
+          await boardRef.current.drawOn(canvas);
+          sign(canvas);
           drawn = frame;
         },
       });
@@ -93,10 +94,10 @@ export function ExportMenu({ diagram, dims, fileName, authorId, getBoard, disabl
   };
 
   const exportImage = async () => {
-    const { strip, ...size } = signedSize(dims.width * 2, dims.height * 2);
+    const size = { width: dims.width * 2, height: dims.height * 2 };
     const canvas = Object.assign(document.createElement('canvas'), size);
-    await signCanvas(canvas, strip, signature);
-    await getBoard().drawOn(canvas, strip);
+    await getBoard().drawOn(canvas);
+    (await createSignature(signature))(canvas);
     const blob = await new Promise((resolve) => {
       canvas.toBlob(resolve, 'image/png');
     });
