@@ -33,6 +33,7 @@ import { Form, Field } from 'src/components/hook-form';
 import { ExerciseCard } from './exercise-card';
 import { useTrainingPdf } from './pdf/use-training-pdf';
 import { TaskPickerDialog } from './library/task-picker-dialog';
+import { showFormErrors, useUnsavedWarning } from './unsaved-work';
 import { SaveExerciseDialog } from './library/save-exercise-dialog';
 
 // ----------------------------------------------------------------------
@@ -80,6 +81,7 @@ export function SessionNewEditForm({ currentSession }) {
   const initialDate = currentSession?.date || searchParams.get('date');
 
   const [exercises, setExercises] = useState(currentSession?.exercises?.length ? currentSession.exercises : [emptyExercise()]);
+  const [loadedExercises] = useState(exercises);
 
   const [picking, setPicking] = useState(false);
   const [savingExercise, setSavingExercise] = useState(null);
@@ -100,8 +102,10 @@ export function SessionNewEditForm({ currentSession }) {
 
   const {
     handleSubmit,
-    formState: { isSubmitting },
+    formState: { isDirty, isSubmitting },
   } = methods;
+
+  useUnsavedWarning(isDirty || exercises !== loadedExercises);
 
   const { exporting, exportSession, printer } = useTrainingPdf();
 
@@ -198,8 +202,8 @@ export function SessionNewEditForm({ currentSession }) {
     [currentSession, exercises, router, searchParams, selectedWorkspace?.id, t, weekId]
   );
 
-  const onSaveDraft = handleSubmit((data) => persist(data, 'draft'));
-  const onSendToAdmin = handleSubmit((data) => persist(data, 'sent'));
+  const onSaveDraft = handleSubmit((data) => persist(data, 'draft'), showFormErrors);
+  const onSendToAdmin = handleSubmit((data) => persist(data, 'sent'), showFormErrors);
 
   return (
     <Form methods={methods} onSubmit={onSaveDraft}>
