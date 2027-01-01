@@ -3431,5 +3431,6 @@
   "board_video_ready": "Tu video está listo",
   "board_video_error": "No se pudo crear el video. Inténtalo de nuevo.",
   "board_video_unsupported": "Este navegador no puede crear videos. Prueba con Chrome, Edge o Safari actualizados, o descarga el PDF paso a paso.",
-  "board_share": "Compartir"
+  "board_share": "Compartir",
+  "board_turn": "Girar"
 }

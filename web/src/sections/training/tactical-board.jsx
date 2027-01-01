@@ -354,7 +354,7 @@ export const TacticalBoard = forwardRef(
         const reach = unitsOf(22);
         const distance = ({ x, y }) => Math.hypot(x - finger.x, y - finger.y);
         const closest =
-          single && tool === 'select' && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
+          single && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
         const token = nearestToken(visible.tokens, point, dims, reach);
         const tokenDistance = token ? distance(toViewBox(token, dims)) : reach;
         if (closest && distance(closest) < tokenDistance) return { handle: closest.handle };
@@ -529,7 +529,8 @@ export const TacticalBoard = forwardRef(
       change({ tokens: [...tokens, token] });
       // A text is written right after placing it.
       if (tool === 'text') setTool('select');
-      setSelection(tool === 'text' ? [token.id] : EMPTY_ARRAY);
+      // Ready to turn or resize, with the tool still on to place more.
+      setSelection([token.id]);
     };
 
     const handlePointerUp = (evt) => {
@@ -746,14 +747,13 @@ export const TacticalBoard = forwardRef(
               })}
 
               {gesture?.kind === 'marquee' && <Marquee start={gesture.start} end={gesture.at} dims={dims} />}
+              {!readOnly && single && !drawsLines(tool) && <Handles item={single} dims={dims} />}
+              {/* Not while placing pieces: the next one could land on it and delete this one. */}
               {editing && single && (
-                <>
-                  <Handles item={single} dims={dims} />
-                  <DeleteBadge
-                    point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
-                    label={t('label_delete_selected')}
-                  />
-                </>
+                <DeleteBadge
+                  point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
+                  label={t('label_delete_selected')}
+                />
               )}
             </svg>
           </Box>

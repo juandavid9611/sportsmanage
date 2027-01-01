@@ -3432,5 +3432,6 @@
   "board_video_ready": "Your video is ready",
   "board_video_error": "The video could not be made. Try again.",
   "board_video_unsupported": "This browser cannot make videos. Try an updated Chrome, Edge or Safari, or download the step by step PDF.",
-  "board_share": "Share"
+  "board_share": "Share",
+  "board_turn": "Turn"
 }

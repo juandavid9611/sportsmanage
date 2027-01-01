@@ -167,6 +167,18 @@ export function BoardToolbar({
           <PlayerFields token={selectedToken} onChange={onTokenChange} />
         )}
 
+        {selectedToken && !PLAYER_TYPES.includes(selectedToken.type) && (
+          <Button
+            size="small"
+            variant="soft"
+            color="inherit"
+            onClick={() => onTokenChange({ rotation: ((selectedToken.rotation || 0) + 45) % 360 })}
+            startIcon={<Iconify icon="mdi:rotate-right" />}
+          >
+            {t('board_turn')}
+          </Button>
+        )}
+
         {COLORED_MATERIAL.includes(selectedToken?.type) && (
           <Stack direction="row" spacing={0.5} alignItems="center">
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
