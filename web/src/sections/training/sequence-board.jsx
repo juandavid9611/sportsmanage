@@ -20,6 +20,7 @@ import { Iconify } from 'src/components/iconify';
 import { WHOLE } from './board/view';
 import { PITCH } from './board/config';
 import { layersOf } from './board/model';
+import { ExportMenu } from './board/export-menu';
 import { PitchSettings } from './board/pitch-settings';
 import { pitchLayout, turnDrawing } from './board/pitches';
 import { usePlayback, PlayerControls } from './board/player';
@@ -42,6 +43,7 @@ export const SequenceBoard = forwardRef(
   ({ value, onChange, readOnly = false, fileName = 'diagrama' }, ref) => {
     const { t } = useTranslation();
     const editorRef = useRef(null);
+    const playerRef = useRef(null);
     const [expanded, setExpanded] = useState(false);
     const [trails, setTrails] = useState(false);
     // How the person is looking at the drawing. It is not part of it, and it stays the same from one step to another.
@@ -255,6 +257,16 @@ export const SequenceBoard = forwardRef(
               </>
             )}
 
+            <Box sx={{ ml: 'auto' }}>
+              <ExportMenu
+                dims={dims}
+                fileName={fileName}
+                disabled={player.playing}
+                diagram={{ pitchMode, pitch, frames }}
+                getImage={() => (playerRef.current || editorRef.current).getPngDataUrl()}
+              />
+            </Box>
+
             <Tooltip title={t(expanded ? 'board_collapse' : 'board_expand')}>
               <IconButton
                 size="small"
@@ -263,7 +275,6 @@ export const SequenceBoard = forwardRef(
                   setExpanded(!expanded);
                   setSettings((prev) => ({ ...prev, view: WHOLE }));
                 }}
-                sx={{ ml: 'auto' }}
               >
                 <Iconify icon={expanded ? 'mdi:fullscreen-exit' : 'mdi:fullscreen'} />
               </IconButton>
@@ -295,7 +306,6 @@ export const SequenceBoard = forwardRef(
             value={{ pitchMode, pitch, ...activeFrame }}
             previous={trails && !readOnly ? frames[activeIndex - 1] : undefined}
             readOnly={readOnly}
-            fileName={fileName}
             onChange={handleEditorChange}
             expanded={expanded}
             onCollapse={() => setExpanded(false)}
@@ -306,9 +316,9 @@ export const SequenceBoard = forwardRef(
 
         {moment !== null && (
           <TacticalBoard
+            ref={playerRef}
             readOnly
             expanded={expanded}
-            fileName={fileName}
             settings={{ ...settings, view: WHOLE }}
             onCollapse={() => setExpanded(false)}
             value={{ pitchMode, pitch, ...frameAt(frames, moment, dims) }}

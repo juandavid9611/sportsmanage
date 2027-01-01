@@ -78,3 +78,20 @@ export function SessionPdfDocument({ club, title, subtitle, status, objective, i
     </Document>
   );
 }
+
+// `images`: one per drawn step; none if nothing was drawn yet.
+export function StepsPdfDocument({ club, title, images, t }) {
+  return (
+    <Document title={title}>
+      <Page size="A4" style={s.page}>
+        <PdfHeader club={club} title={title} />
+        {images.length > 0 ? (
+          <Drawings images={images} t={t} />
+        ) : (
+          <PdfNotes label={t('training_pdf_notes')} lines={11} />
+        )}
+        <Text fixed style={s.page_number} render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
+      </Page>
+    </Document>
+  );
+}

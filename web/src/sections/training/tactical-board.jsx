@@ -10,9 +10,9 @@ import { trailsOf } from './board/animation';
 import { pitchLayout } from './board/pitches';
 import { BoardToolbar } from './board/toolbar';
 import { WIDE, Palette } from './board/palette';
-import { boardToPng } from './board/export-image';
 import { BoardSummary } from './board/board-summary';
 import { FormationPicker } from './board/formation-picker';
+import { drawBoard, boardToPng } from './board/export-image';
 import { MeasuredPitch, PitchBackground } from './board/pitch';
 import { PITCH, EMPTY_ARRAY, PLAYER_TYPES } from './board/config';
 import { ViewMenu, ArrangeMenu, ZoomButtons } from './board/menus';
@@ -96,7 +96,6 @@ export const TacticalBoard = forwardRef(
       readOnly = false,
       expanded = false,
       summary = true,
-      fileName = 'diagrama',
       settings = DEFAULT_SETTINGS,
     },
     ref
@@ -268,14 +267,9 @@ export const TacticalBoard = forwardRef(
 
     const getPngDataUrl = useCallback(() => boardToPng(svgRef.current, dims), [dims]);
 
-    const handleExportImage = async () => {
-      const link = document.createElement('a');
-      link.href = await getPngDataUrl();
-      link.download = `${fileName}.png`;
-      link.click();
-    };
+    const drawOn = useCallback((canvas) => drawBoard(svgRef.current, dims, canvas), [dims]);
 
-    useImperativeHandle(ref, () => ({ getPngDataUrl }), [getPngDataUrl]);
+    useImperativeHandle(ref, () => ({ drawOn, getPngDataUrl }), [drawOn, getPngDataUrl]);
 
     // ----------------------------------------------------------------------
 
@@ -623,7 +617,6 @@ export const TacticalBoard = forwardRef(
             selectedCount={selection.length}
             onDelete={actions.remove}
             onClear={clearBoard}
-            onExportImage={handleExportImage}
             selectedToken={selected('tokens')}
             onTokenChange={(patch) => change(updateToken(layers, single.id, patch))}
             selectedArrow={selected('arrows')}

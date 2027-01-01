@@ -47,7 +47,6 @@ export function BoardToolbar({
   selectedCount,
   onDelete,
   onClear,
-  onExportImage,
   selectedToken,
   onTokenChange,
   selectedArrow,
@@ -106,12 +105,6 @@ export function BoardToolbar({
         <Tooltip title={t('label_clear_board')}>
           <IconButton size="small" onClick={onClear}>
             <Iconify icon="solar:restart-bold" />
-          </IconButton>
-        </Tooltip>
-
-        <Tooltip title={t('label_export_image')}>
-          <IconButton size="small" onClick={onExportImage}>
-            <Iconify icon="solar:download-minimalistic-bold" />
           </IconButton>
         </Tooltip>
       </Stack>

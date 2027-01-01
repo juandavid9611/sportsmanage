@@ -15,8 +15,8 @@ export function textOn(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#1C252E' : '#FFFFFF';
 }
 
-export const pdfFileName = (title, fallback) =>
-  `${(title || '').trim().replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 80) || fallback}.pdf`;
+export const exportFileName = (title, fallback, extension = 'pdf') =>
+  `${(title || '').trim().replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 80) || fallback}.${extension}`;
 
 const HEAD_ROWS = 3; // hora, título (hasta dos líneas) y minutos ocupan más o menos esto
 
