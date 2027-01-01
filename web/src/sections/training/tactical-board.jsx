@@ -689,17 +689,6 @@ export const TacticalBoard = forwardRef(
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
             >
-              <defs>
-                <pattern
-                  id="zone-hatch"
-                  width={6}
-                  height={6}
-                  patternUnits="userSpaceOnUse"
-                  patternTransform="rotate(45)"
-                >
-                  <line x1={0} y1={0} x2={0} y2={6} stroke="currentColor" strokeWidth={2} />
-                </pattern>
-              </defs>
 
               {pitch ? <MeasuredPitch pitch={pitch} /> : <PitchBackground mode={pitchMode} />}
               <rect x={0} y={0} width={dims.width} height={dims.height} fill="transparent" />

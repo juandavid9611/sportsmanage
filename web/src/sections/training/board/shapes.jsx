@@ -375,14 +375,17 @@ export const TokenShape = memo(({ token, dims, selected }) => {
   );
 });
 
+// One per colour: a pattern does not take the colour of what it fills.
+const hatchId = (color) => `zone-hatch-${color.replace(/\W/g, '')}`;
+
 function zoneFillProps(zone) {
   const style = zone.style || 'solid';
   if (style === 'outline') return { fill: 'none' };
-  if (style === 'hatch') return { fill: 'url(#zone-hatch)', style: { color: zone.color } };
+  if (style === 'hatch') return { fill: `url(#${hatchId(zone.color)})` };
   return { fill: zone.color, fillOpacity: 0.22 };
 }
 
-export const ZoneShape = memo(({ zone, dims, selected }) => {
+function ZoneOutline({ zone, dims, selected }) {
   const strokeWidth = selected ? 3 : 2;
   const strokeDasharray = selected ? undefined : '4 3';
   const fillProps = zoneFillProps(zone);
@@ -435,7 +438,26 @@ export const ZoneShape = memo(({ zone, dims, selected }) => {
       {...fillProps}
     />
   );
-});
+}
+
+export const ZoneShape = memo(({ zone, dims, selected }) => (
+  <>
+    {zone.style === 'hatch' && (
+      <defs>
+        <pattern
+          id={hatchId(zone.color)}
+          width={6}
+          height={6}
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <line x1={0} y1={0} x2={0} y2={6} stroke={zone.color} strokeWidth={2} />
+        </pattern>
+      </defs>
+    )}
+    <ZoneOutline zone={zone} dims={dims} selected={selected} />
+  </>
+));
 
 function LineLabel({ at, text }) {
   return (
