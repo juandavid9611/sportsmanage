@@ -31,6 +31,7 @@ import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
 import { ExerciseCard } from './exercise-card';
+import { useAuthorName } from './use-author-name';
 import { useTrainingPdf } from './pdf/use-training-pdf';
 import { TaskPickerDialog } from './library/task-picker-dialog';
 import { showFormErrors, useUnsavedWarning } from './unsaved-work';
@@ -108,6 +109,7 @@ export function SessionNewEditForm({ currentSession }) {
   useUnsavedWarning(isDirty || exercises !== loadedExercises);
 
   const { exporting, exportSession, printer } = useTrainingPdf();
+  const authorName = useAuthorName(currentSession?.createdBy);
 
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
@@ -136,7 +138,7 @@ export function SessionNewEditForm({ currentSession }) {
   }, []);
 
   const handleExportPdf = () =>
-    exportSession({ ...methods.getValues(), exercises, status: currentSession?.status || 'draft' });
+    exportSession({ ...methods.getValues(), exercises, status: currentSession?.status || 'draft' }, authorName);
 
   const persist = useCallback(
     async (data, status) => {
@@ -286,6 +288,7 @@ export function SessionNewEditForm({ currentSession }) {
 
         {exercises.map((exercise, index) => (
           <ExerciseCard
+            authorId={currentSession?.createdBy}
             key={exercise.id}
             exercise={exercise}
             index={index}

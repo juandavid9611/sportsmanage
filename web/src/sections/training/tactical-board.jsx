@@ -267,7 +267,7 @@ export const TacticalBoard = forwardRef(
 
     const getPngDataUrl = useCallback(() => boardToPng(svgRef.current, dims), [dims]);
 
-    const drawOn = useCallback((canvas) => drawBoard(svgRef.current, dims, canvas), [dims]);
+    const drawOn = useCallback((canvas, strip) => drawBoard(svgRef.current, dims, canvas, strip), [dims]);
 
     useImperativeHandle(ref, () => ({ drawOn, getPngDataUrl }), [drawOn, getPngDataUrl]);
 

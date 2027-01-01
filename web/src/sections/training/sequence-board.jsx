@@ -40,7 +40,7 @@ function emptyFrame(id) {
 }
 
 export const SequenceBoard = forwardRef(
-  ({ value, onChange, readOnly = false, fileName = 'diagrama' }, ref) => {
+  ({ value, onChange, readOnly = false, fileName = 'diagrama', authorId }, ref) => {
     const { t } = useTranslation();
     const editorRef = useRef(null);
     const playerRef = useRef(null);
@@ -263,7 +263,8 @@ export const SequenceBoard = forwardRef(
                 fileName={fileName}
                 disabled={player.playing}
                 diagram={{ pitchMode, pitch, frames }}
-                getImage={() => (playerRef.current || editorRef.current).getPngDataUrl()}
+                authorId={authorId}
+                getBoard={() => playerRef.current || editorRef.current}
               />
             </Box>
 

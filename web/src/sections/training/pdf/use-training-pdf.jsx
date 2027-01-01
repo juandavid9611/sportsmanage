@@ -121,7 +121,7 @@ export function useTrainingPdf() {
     }
   };
 
-  const exportSession = (session) =>
+  const exportSession = (session, author) =>
     run(async () => {
       const exercises = (session.exercises || []).map((exercise) => {
         const newer = isNewerDiagram(exercise.diagram);
@@ -145,6 +145,7 @@ export function useTrainingPdf() {
           t={t}
           club={club}
           items={items}
+          author={author}
           title={session.title || t('training_week_default_session')}
           subtitle={[
             session.date && fDateTime(session.date),
@@ -162,7 +163,7 @@ export function useTrainingPdf() {
     });
 
   // One drawing, a picture per step. `diagram`: { pitchMode, pitch, frames }
-  const exportSteps = (name, { pitchMode, pitch, frames }) =>
+  const exportSteps = (name, { pitchMode, pitch, frames }, author) =>
     run(async () => {
       const [{ pdf }, { StepsPdfDocument }, club, images] = await Promise.all([
         import('@react-pdf/renderer'),
@@ -170,7 +171,7 @@ export function useTrainingPdf() {
         getClub(),
         print(drawnFrames(frames).map((frame) => ({ pitchMode, pitch, ...frame }))),
       ]);
-      const blob = await pdf(<StepsPdfDocument t={t} club={club} title={name} images={images} />).toBlob();
+      const blob = await pdf(<StepsPdfDocument t={t} club={club} title={name} author={author} images={images} />).toBlob();
       download(blob, exportFileName(name, 'jugada'));
     });
 
@@ -229,8 +230,8 @@ export function useTrainingPdf() {
             from: fDate(noon(week.startDate), 'D MMM'),
             to: fDate(noon(week.endDate), 'D MMM YYYY'),
           })}
+          author={authorName}
           subtitle={[
-            authorName,
             week.type && t(`training_week_type_${week.type}`),
             t('training_week_summary', {
               count: week.sessions.length,
@@ -258,7 +259,8 @@ export function useTrainingPdf() {
           t={t}
           club={club}
           title={plan.name}
-          subtitle={[blockRange(plan), authorName, plan.stage && t(`season_stage_${plan.stage}`)]
+          author={authorName}
+          subtitle={[blockRange(plan), plan.stage && t(`season_stage_${plan.stage}`)]
             .filter(Boolean)
             .join(' · ')}
           status={t(`training_week_status_${plan.status}`)}

@@ -21,6 +21,7 @@ import { SequenceBoard } from './sequence-board';
 export function ExerciseCard({
   exercise,
   index,
+  authorId,
   readOnly = false,
   defaultExpanded = true,
   onChange,
@@ -141,6 +142,7 @@ export function ExerciseCard({
           />
 
           <SequenceBoard
+            authorId={authorId}
             value={exercise.diagram}
             readOnly={readOnly}
             fileName={exercise.name || t('label_exercise')}

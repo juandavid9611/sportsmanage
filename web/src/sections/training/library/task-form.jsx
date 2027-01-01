@@ -130,7 +130,12 @@ export function TaskForm({ task, workspaceId }) {
         </Card>
 
         <Card sx={{ p: 2, '&:has([data-board-expanded])': { zIndex: 'auto', overflow: 'visible' } }}>
-          <SequenceBoard value={diagram} onChange={setDiagram} fileName={task?.name || t('label_exercise')} />
+          <SequenceBoard
+            value={diagram}
+            onChange={setDiagram}
+            authorId={task?.createdBy}
+            fileName={task?.name || t('label_exercise')}
+          />
         </Card>
 
         <Stack direction="row" spacing={2} justifyContent="flex-end">

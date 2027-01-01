@@ -2,7 +2,7 @@ import { Text, View, Page, Document, StyleSheet } from '@react-pdf/renderer';
 
 import { fitDay, textOn } from 'src/utils/training-pdf';
 
-import { C, PdfNotes, PdfHeader } from './pdf-parts';
+import { C, PdfMark, PdfNotes, PdfHeader } from './pdf-parts';
 
 // ----------------------------------------------------------------------
 // The whole week on one landscape page. Long texts are cut with "…" and what does not fit is counted ("+3").
@@ -35,7 +35,7 @@ const s = StyleSheet.create({
 });
 
 // `days`: [{ date, title, matchLabel, isMatch, matches: [text], focus, sessions: [{ id, title, detail, exercises }] }]
-export function WeekPdfDocument({ club, title, subtitle, status, fields, days, t }) {
+export function WeekPdfDocument({ club, title, author, subtitle, status, fields, days, t }) {
   const rows = days.length > 7 ? [days.slice(0, 7), days.slice(7)] : [days];
   const lines = rows.length > 1 ? 11 : 30;
 
@@ -43,7 +43,7 @@ export function WeekPdfDocument({ club, title, subtitle, status, fields, days, t
     <Document title={title}>
       <Page size="A4" orientation="landscape" style={s.page}>
         <View style={s.sheet} wrap={false}>
-          <PdfHeader club={club} title={title} subtitle={subtitle} status={status} />
+          <PdfHeader club={club} title={title} author={author} subtitle={subtitle} status={status} />
 
           {fields.length > 0 && (
             <View style={s.plan}>
@@ -114,6 +114,7 @@ export function WeekPdfDocument({ club, title, subtitle, status, fields, days, t
 
           <PdfNotes label={t('training_pdf_notes')} lines={2} />
         </View>
+        <PdfMark bottom={7} />
       </Page>
     </Document>
   );

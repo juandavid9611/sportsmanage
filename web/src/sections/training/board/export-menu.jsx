@@ -19,9 +19,13 @@ import { exportFileName } from 'src/utils/training-pdf';
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
+import { useAuthContext } from 'src/auth/hooks';
+
 import { download } from '../download';
 import { TacticalBoard } from '../tactical-board';
 import { frameAt, timelineOf } from './animation';
+import { useAuthorName } from '../use-author-name';
+import { signCanvas, signedSize } from './signature';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { recordVideo, VideoNotSupported } from './export-video';
 
@@ -33,9 +37,11 @@ const LAST_SECONDS = 1;
 // On a phone a video is sent rather than saved.
 const canShare = (file) => window.matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [file] });
 
-// `diagram`: { pitchMode, pitch, frames }. `getImage`: the PNG of what is being looked at.
-export function ExportMenu({ diagram, dims, fileName, getImage, disabled }) {
+// `diagram`: { pitchMode, pitch, frames }. `getBoard`: the board being looked at. `authorId`: see useAuthorName.
+export function ExportMenu({ diagram, dims, fileName, authorId, getBoard, disabled }) {
   const { t } = useTranslation();
+  const { user } = useAuthContext();
+  const author = useAuthorName(authorId);
   const { exporting, exportSteps, printer } = useTrainingPdf();
   const [anchor, setAnchor] = useState(null);
   // While the video is made: { frame: what is being drawn, progress: 0 to 1 }, and then { file } if it can be sent.
@@ -45,6 +51,7 @@ export function ExportMenu({ diagram, dims, fileName, getImage, disabled }) {
 
   const { pitchMode, pitch, frames } = diagram;
   const single = frames.length < 2;
+  const signature = { author, club: user?.accounts?.[user?.activeAccountId]?.name };
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -57,14 +64,15 @@ export function ExportMenu({ diagram, dims, fileName, getImage, disabled }) {
     try {
       const blob = await recordVideo({
         dims,
+        signature,
         seconds: total + LAST_SECONDS,
         signal: controller.signal,
         onProgress: (progress) => setVideo((prev) => ({ ...prev, progress })),
-        drawAt: async (seconds, canvas) => {
+        drawAt: async (seconds, canvas, strip) => {
           const frame = frameAt(frames, Math.min(seconds, total), dims);
           if (frame === drawn) return; // still
           flushSync(() => setVideo((prev) => ({ ...prev, frame })));
-          await boardRef.current.drawOn(canvas);
+          await boardRef.current.drawOn(canvas, strip);
           drawn = frame;
         },
       });
@@ -85,8 +93,14 @@ export function ExportMenu({ diagram, dims, fileName, getImage, disabled }) {
   };
 
   const exportImage = async () => {
-    const response = await fetch(await getImage());
-    download(await response.blob(), exportFileName(fileName, 'jugada', 'png'));
+    const { strip, ...size } = signedSize(dims.width * 2, dims.height * 2);
+    const canvas = Object.assign(document.createElement('canvas'), size);
+    await signCanvas(canvas, strip, signature);
+    await getBoard().drawOn(canvas, strip);
+    const blob = await new Promise((resolve) => {
+      canvas.toBlob(resolve, 'image/png');
+    });
+    download(blob, exportFileName(fileName, 'jugada', 'png'));
   };
 
   const share = async () => {
@@ -135,7 +149,7 @@ export function ExportMenu({ diagram, dims, fileName, getImage, disabled }) {
           single
         )}
         {item('solar:file-text-bold', t('board_download_pdf'), t('board_download_pdf_hint'), () =>
-          exportSteps(fileName, diagram)
+          exportSteps(fileName, diagram, author)
         )}
         {item('solar:gallery-bold', t('board_download_image'), t('board_download_image_hint'), exportImage)}
       </Menu>
