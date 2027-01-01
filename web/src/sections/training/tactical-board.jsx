@@ -29,7 +29,6 @@ import {
   unlockAll,
   createZone,
   resizeZone,
-  updateZone,
   withGroups,
   straighten,
   updateArrow,
@@ -53,6 +52,7 @@ import {
   elementsInside,
   removeElements,
   reorderElement,
+  DEFAULT_ZONE_LOOK,
   duplicateElements,
   distributeElements,
 } from './board/model';
@@ -67,6 +67,9 @@ export const DEFAULT_SETTINGS = { snap: false, hidden: EMPTY_ARRAY, view: WHOLE 
 
 // What was copied, to paste it in another step or another exercise.
 let clipboard = null;
+
+// The last look given to a zone, for the next ones: also in another step or another exercise.
+let lastZoneLook = DEFAULT_ZONE_LOOK;
 
 const PIECES = ['players', 'equipment', 'zones'];
 const LINES = ['arrows'];
@@ -117,6 +120,7 @@ export const TacticalBoard = forwardRef(
     const [preview, setPreview] = useState(null);
     // Without a keyboard there is no Shift: each tap adds to what was already chosen.
     const [multiple, setMultiple] = useState(false);
+    const [zoneLook, setZoneLook] = useState(lastZoneLook);
     const [freehandColor, setFreehandColor] = useState('#212121');
 
     const { view, snap, hidden } = settings;
@@ -133,6 +137,9 @@ export const TacticalBoard = forwardRef(
     const everything = LAYERS.flatMap((key) => visible[key]);
     const single = selection.length === 1 ? everything.find((item) => item.id === selection[0]) : null;
     const selected = (kind) => (single && layers[kind].includes(single) ? single : undefined);
+    // Only when nothing else is selected: their look changes for all at once.
+    const inSelection = zones.filter((zone) => selection.includes(zone.id));
+    const chosenZones = inSelection.length === selection.length ? inSelection : EMPTY_ARRAY;
     // One metre of the pitch, in percent.
     const meter = snap
       ? { x: 100 / (dims.width * dims.metersPerUnit), y: 100 / (dims.height * dims.metersPerUnit) }
@@ -238,6 +245,12 @@ export const TacticalBoard = forwardRef(
       if (isEmpty(layers) || !window.confirm(t('label_confirm_clear_board'))) return;
       change({ tokens: [], arrows: [], zones: [], drawings: [] });
       setSelection(EMPTY_ARRAY);
+    };
+
+    const handleZoneLook = (patch) => {
+      lastZoneLook = { ...(chosenZones.length ? { color: chosenZones[0].color, style: chosenZones[0].style || 'solid' } : zoneLook), ...patch };
+      setZoneLook(lastZoneLook);
+      if (chosenZones.length) change(patchElements(layers, selection, patch));
     };
 
     const handleFormation = (formation) => {
@@ -508,7 +521,7 @@ export const TacticalBoard = forwardRef(
 
     const finishPolygonPoint = (point) => {
       if (polygonDraft && closesPolygon(polygonDraft, point)) {
-        change({ zones: [...zones, createPolygon(polygonDraft, uuidv4())] });
+        change({ zones: [...zones, createPolygon(polygonDraft, uuidv4(), zoneLook)] });
         setPolygonDraft(null);
         setPreview(null);
         return;
@@ -546,7 +559,7 @@ export const TacticalBoard = forwardRef(
         const inside = moved ? withGroups(visible, elementsInside(visible, start, point)) : EMPTY_ARRAY;
         setSelection([...new Set([...keep, ...inside])]);
       } else if (kind === 'zone' && moved) {
-        change({ zones: [...zones, createZone(gesture.subtype, start, snapped(point), uuidv4())] });
+        change({ zones: [...zones, createZone(gesture.subtype, start, snapped(point), uuidv4(), zoneLook)] });
       } else if (kind === 'freehand' && gesture.points.length > 1) {
         change({ drawings: [...layers.drawings, { id: uuidv4(), points: gesture.points, color: freehandColor }] });
       } else if (kind === 'arrow') finishArrow(point, moved);
@@ -616,8 +629,8 @@ export const TacticalBoard = forwardRef(
             selectedArrow={selected('arrows')}
             onArrowChange={(patch) => change(updateArrow(layers, single.id, patch))}
             onStraighten={() => change(straighten(layers, single.id))}
-            selectedZone={selected('zones')}
-            onZoneChange={(patch) => change(updateZone(layers, single.id, patch))}
+            zoneLook={tool.startsWith('zone_') ? zoneLook : chosenZones[0]}
+            onZoneLook={handleZoneLook}
             freehandColor={freehandColor}
             onFreehandColorChange={setFreehandColor}
           />

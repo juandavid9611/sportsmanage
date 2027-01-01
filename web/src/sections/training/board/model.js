@@ -9,6 +9,8 @@ export const LAYERS = ['tokens', 'arrows', 'zones', 'drawings'];
 
 const COPY_OFFSET = 4;
 
+export const DEFAULT_ZONE_LOOK = { color: DEFAULT_ZONE_COLOR, style: 'solid' };
+
 export const layersOf = (diagram) => Object.fromEntries(LAYERS.map((key) => [key, diagram?.[key] || []]));
 
 export const isEmpty = (layers) => LAYERS.every((key) => !layers[key].length);
@@ -54,8 +56,7 @@ export const createArrow = (type, start, end, id) => ({
 });
 
 // The zone dragged from one point to another.
-export function createZone(subtype, start, end, id) {
-  const look = { color: DEFAULT_ZONE_COLOR, style: 'solid' };
+export function createZone(subtype, start, end, id, look = DEFAULT_ZONE_LOOK) {
   if (subtype === 'rect') {
     return {
       id,
@@ -71,14 +72,13 @@ export function createZone(subtype, start, end, id) {
   return { id, type: 'zone_circle', x: start.x, y: start.y, r, ...look };
 }
 
-export const createPolygon = (points, id) => ({
+export const createPolygon = (points, id, look = DEFAULT_ZONE_LOOK) => ({
   id,
   type: 'zone_polygon',
   points,
   x: points[0].x,
   y: points[0].y,
-  color: DEFAULT_ZONE_COLOR,
-  style: 'solid',
+  ...look,
 });
 
 // Clicking back near the first vertex closes the shape, once it is at least a triangle.

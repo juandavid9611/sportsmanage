@@ -1,25 +1,22 @@
 import { useTranslation } from 'react-i18next';
 
-import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { Iconify } from 'src/components/iconify';
 
 import { WIDE } from './palette';
+import { ZoneFields } from './zone-fields';
 import { ArrowFields } from './arrow-fields';
 import { PlayerFields } from './player-fields';
 import { HsvColorPicker } from '../hsv-color-picker';
 import {
   TOOL_CONFIG,
   PLAYER_TYPES,
-  ZONE_STYLE_OPTIONS,
 } from './config';
 
 // ----------------------------------------------------------------------
@@ -56,8 +53,8 @@ export function BoardToolbar({
   selectedArrow,
   onArrowChange,
   onStraighten,
-  selectedZone,
-  onZoneChange,
+  zoneLook,
+  onZoneLook,
   freehandColor,
   onFreehandColorChange,
 }) {
@@ -204,35 +201,7 @@ export function BoardToolbar({
           <ArrowFields key={selectedArrow.id} arrow={selectedArrow} onChange={onArrowChange} onStraighten={onStraighten} />
         )}
 
-        {selectedZone && (
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Stack direction="row" spacing={0.5} alignItems="center">
-              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                {t('label_color')}
-              </Typography>
-              <HsvColorPicker
-                value={selectedZone.color}
-                onChange={(color) => onZoneChange({ color })}
-              />
-            </Stack>
-            <ToggleButtonGroup
-              exclusive
-              size="small"
-              value={selectedZone.style || 'solid'}
-              onChange={(_, next) => next && onZoneChange({ style: next })}
-            >
-              {ZONE_STYLE_OPTIONS.map((opt) => (
-                <ToggleButton key={opt.value} value={opt.value}>
-                  <Tooltip title={t(opt.labelKey)}>
-                    <Box component="span" display="flex">
-                      <Iconify icon={opt.icon} />
-                    </Box>
-                  </Tooltip>
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-          </Stack>
-        )}
+        {zoneLook && <ZoneFields look={zoneLook} onChange={onZoneLook} />}
 
         {tool === 'freehand' && (
           <Stack direction="row" spacing={0.5} alignItems="center">
