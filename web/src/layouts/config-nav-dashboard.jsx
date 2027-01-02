@@ -6,6 +6,8 @@ import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { SvgColor } from 'src/components/svg-color';
 
+import { PendingBadge } from 'src/sections/training/pending-badge';
+
 // ----------------------------------------------------------------------
 
 const icon = (name) => <SvgColor src={`${CONFIG.site.basePath}/assets/icons/navbar/${name}.svg`} />;
@@ -131,11 +133,55 @@ export function getNavData(t, language) {
           roles: ['admin', 'user'],
           clubOnly: true,
         },
+        // Solo para el cuerpo técnico, de lo grande a lo pequeño (ver `planning` en nav-filter.js).
+        {
+          title: t('planning_title'),
+          path: paths.dashboard.trainingSessions.root,
+          icon: <Iconify icon="solar:clipboard-list-bold" />,
+          planning: 'staff',
+          clubOnly: true,
+          info: <PendingBadge />,
+          children: [
+            {
+              title: t('training_inbox_title'),
+              caption: t('planning_inbox_caption'),
+              path: paths.dashboard.trainingSessions.inbox,
+              planning: 'reviewer',
+              info: <PendingBadge />,
+            },
+            {
+              title: t('season_title'),
+              caption: t('planning_season_caption'),
+              path: paths.dashboard.trainingSessions.season,
+              planning: 'staff',
+              deep: true,
+            },
+            {
+              title: t('training_tab_week'),
+              caption: t('planning_week_caption'),
+              path: paths.dashboard.trainingSessions.week,
+              planning: 'staff',
+            },
+            {
+              title: t('planning_sessions'),
+              caption: t('planning_sessions_caption'),
+              path: paths.dashboard.trainingSessions.list,
+              planning: 'staff',
+            },
+            {
+              title: t('task_library'),
+              caption: t('planning_library_caption'),
+              path: paths.dashboard.trainingSessions.library,
+              planning: 'staff',
+              deep: true,
+            },
+          ],
+        },
         {
           title: t('label_training_sessions'),
           path: paths.dashboard.trainingSessions.root,
           icon: <Iconify icon="solar:football-bold-duotone" />,
-          roles: ['admin', 'coach', 'user'],
+          planning: 'player',
           clubOnly: true,
         },
         {

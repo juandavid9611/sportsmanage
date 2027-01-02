@@ -118,7 +118,7 @@ export function SeasonModel({ form, onChange }) {
               borderRadius: 1.5,
               alignItems: 'start',
               bgcolor: (theme) => theme.palette.background.neutral,
-              gridTemplateColumns: { xs: '1fr auto', md: '150px 2fr 1.3fr 1fr auto' },
+              gridTemplateColumns: { xs: '1fr auto', md: '130px 1.6fr 1.3fr 1.3fr auto' },
               '& > .full': { gridColumn: { xs: '1 / -1', md: 'auto' } },
             }}
           >
@@ -146,6 +146,8 @@ export function SeasonModel({ form, onChange }) {
                 size="small"
                 className="full"
                 label={t(label)}
+                placeholder={t(`${label}_example`)}
+                InputLabelProps={{ shrink: true }}
                 value={item[name]}
                 onChange={(event) => setObjective(item.id, { [name]: event.target.value })}
                 inputProps={{ maxLength }}

@@ -166,6 +166,12 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
     <Stack spacing={3}>
       <Card sx={{ p: { xs: 2, md: 3 } }}>
         <Stack spacing={3}>
+          <Typography variant="overline" sx={{ color: 'text.secondary' }}>
+            {`${t('season_mesocycle_position', {
+              count: plan.mesocycles.indexOf(block) + 1,
+              total: plan.mesocycles.length,
+            })} · ${t('season_macrocycle')}: ${plan.name}`}
+          </Typography>
           <Stack
             direction="row"
             alignItems="center"
@@ -293,7 +299,7 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
                     alignItems: 'center',
                     bgcolor: (theme) => theme.palette.background.neutral,
                     ...(isNow && { outline: (theme) => `solid 2px ${theme.palette.primary.main}` }),
-                    gridTemplateColumns: { xs: '1fr 130px', sm: '1.4fr 1fr 150px 130px' },
+                    gridTemplateColumns: { xs: '1fr 130px', sm: '1.4fr 1fr 190px 130px' },
                   }}
                 >
                   <div>
@@ -316,7 +322,7 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
                       select
                       size="small"
                       disabled={!canEdit}
-                      label={t('training_week_load')}
+                      label={t('season_week_load')}
                       value={form.loads[index] || ''}
                       onChange={(event) => setLoad(index, event.target.value || null)}
                       InputLabelProps={{ shrink: true }}

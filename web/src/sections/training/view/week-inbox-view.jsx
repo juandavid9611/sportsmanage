@@ -19,15 +19,17 @@ import { isDay, addDays, mondayOf, localDay } from 'src/utils/training-week';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetWeekInbox } from 'src/actions/microcycles';
 import { useWorkspace } from 'src/workspace/workspace-provider';
+import { useGetTrainingSettings } from 'src/actions/training-sessions';
 
 import { Label } from 'src/components/label';
+import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
-import { PlanningTabs } from '../planning-tabs';
-import { SeasonInbox } from '../season/season-inbox';
+import { PendingReviews } from '../pending-reviews';
 import { WeekNavigator } from '../week/week-navigator';
+import { TrainingSettingsDialog } from '../training-settings-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -44,6 +46,10 @@ export function WeekInboxView() {
   const requested = params.get('date');
   const monday = mondayOf(isDay(requested) ? requested : localDay(Date.now()));
   const [filter, setFilter] = useState(null);
+
+  const isAdmin = workspaceRole === 'admin';
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { settings, settingsLoading, settingsError } = useGetTrainingSettings(selectedWorkspace, isAdmin);
 
   const { inbox, inboxLoading, inboxError } = useGetWeekInbox(
     isReviewer ? selectedWorkspace?.id : null,
@@ -74,13 +80,27 @@ export function WeekInboxView() {
         heading={t('training_inbox_title')}
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('label_training_sessions'), href: paths.dashboard.trainingSessions.list },
           { name: t('training_inbox_title') },
         ]}
+        action={
+          isAdmin && (
+            <Button
+              variant="soft"
+              color="inherit"
+              startIcon={<Iconify icon="solar:settings-bold" />}
+              onClick={() => setSettingsOpen(true)}
+              disabled={settingsLoading || !!settingsError}
+            >
+              {t('training_settings_button')}
+            </Button>
+          )
+        }
         sx={{ mb: 3 }}
       />
-      <PlanningTabs value="inbox" role={workspaceRole} />
-      <SeasonInbox />
+      <PendingReviews />
+      <Typography variant="h6" sx={{ mt: 5, mb: 2 }}>
+        {t('planning_by_week')}
+      </Typography>
       <WeekNavigator monday={monday} onChange={(date) => setParams(date ? { date } : {})} />
 
       <Stack direction="row" useFlexGap spacing={1} sx={{ mb: 3, flexWrap: 'wrap' }}>
@@ -141,6 +161,15 @@ export function WeekInboxView() {
           </Card>
         ))}
       </Stack>
+
+      {isAdmin && (
+        <TrainingSettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          settings={settings}
+          workspaceId={selectedWorkspace.id}
+        />
+      )}
     </DashboardContent>
   );
 }

@@ -19,6 +19,11 @@ export const trainingDayText = (day) =>
     .filter(Boolean)
     .join(' · ');
 
+export const hasSummary = (plan) =>
+  [plan.system, plan.alternateSystem, plan.diagnosis, ...Object.values(plan.principles)].some((text) => text?.trim()) ||
+  plan.trainingDays.length > 0 ||
+  plan.objectives.some((item) => item.text.trim());
+
 // What was written of the season, to read it.
 export function SeasonSummary({ plan }) {
   const { t } = useTranslation();
@@ -37,14 +42,7 @@ export function SeasonSummary({ plan }) {
   );
 
   const systems = [plan.system, plan.alternateSystem].filter(Boolean).join(' / ');
-  if (
-    !principles.length &&
-    !objectives.length &&
-    !systems &&
-    !plan.trainingDays.length &&
-    !plan.diagnosis
-  )
-    return null;
+  if (!hasSummary(plan)) return null;
 
   return (
     <Box
