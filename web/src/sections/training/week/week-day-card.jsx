@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
+import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -12,11 +13,12 @@ import CardActionArea from '@mui/material/CardActionArea';
 
 import { fDate, fTime } from 'src/utils/format-time';
 import { sessionMinutes } from 'src/utils/training-week';
+import { isDue, realLoad, plannedLoad } from 'src/utils/training-load';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
-import { LOADS, LOAD_COLOR, LABEL_COLOR, ORIENTATIONS, STATUS_COLOR } from './week-options';
+import { LOADS, LOAD_COLOR, LABEL_COLOR, ORIENTATIONS, STATUS_COLOR, OUTCOME_COLOR } from './week-options';
 
 // ----------------------------------------------------------------------
 
@@ -26,7 +28,7 @@ const labelHint = (offset) => {
 };
 
 // `simple`: the youngest categories, without match-day labels or loads.
-export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, onChange, onNewSession, onOpen, onRemove }) {
+export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, canRecord, onRecord, onChange, onNewSession, onOpen, onRemove }) {
   const { t } = useTranslation();
   const isMatch = day.matchOffset === 0;
   const pending = day.trainings.filter((training) => !sessions.some((session) => session.eventId === training.id));
@@ -53,6 +55,15 @@ export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, onChan
       ))}
     </TextField>
   );
+
+  const loadText = (session) =>
+    [
+      [plannedLoad(session), 'training_load_planned_short'],
+      [realLoad(session), 'training_load_real_short'],
+    ]
+      .filter(([load]) => load !== null)
+      .map(([load, key]) => t(key, { load }))
+      .join(' · ');
 
   return (
     <Card
@@ -101,40 +112,58 @@ export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, onChan
         )}
 
         {sessions.map((session) => (
-          <Stack
-            key={session.id}
-            direction="row"
-            alignItems="center"
-            sx={{ borderRadius: 1, bgcolor: (theme) => theme.palette.background.neutral }}
-          >
-            <CardActionArea onClick={() => onOpen(session)} sx={{ p: 1.5, borderRadius: 1 }}>
-              <Typography variant="subtitle2">{session.title}</Typography>
-              <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
-                {[
-                  fTime(session.date),
-                  t('training_week_minutes', { count: sessionMinutes(session) }),
-                  `${session.exercises.length} ${t('label_exercises')}`,
-                ].join(' · ')}
-              </Typography>
-              <Label color={STATUS_COLOR[session.status]} sx={{ mt: 0.5 }}>
-                {t(`training_week_status_${session.status}`)}
-              </Label>
-            </CardActionArea>
-            {canEdit && ['draft', 'rejected'].includes(session.status) && (
-              <Tooltip title={t('training_week_remove_session')}>
-                <span>
-                  <IconButton
-                    size="small"
-                    disabled={busy}
-                    aria-label={t('training_week_remove_session')}
-                    onClick={() => onRemove(session)}
-                  >
-                    <Iconify icon="mingcute:close-line" width={16} />
-                  </IconButton>
-                </span>
-              </Tooltip>
+          <Box key={session.id} sx={{ borderRadius: 1, bgcolor: (theme) => theme.palette.background.neutral }}>
+            <Stack direction="row" alignItems="center">
+              <CardActionArea onClick={() => onOpen(session)} sx={{ p: 1.5, borderRadius: 1 }}>
+                <Typography variant="subtitle2">{session.title}</Typography>
+                <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+                  {[
+                    fTime(session.date),
+                    t('training_week_minutes', { count: sessionMinutes(session) }),
+                    `${session.exercises.length} ${t('label_exercises')}`,
+                  ].join(' · ')}
+                </Typography>
+                {!simple && loadText(session) && (
+                  <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+                    {loadText(session)}
+                  </Typography>
+                )}
+                <Stack direction="row" useFlexGap spacing={0.5} sx={{ mt: 0.5, flexWrap: 'wrap' }}>
+                  <Label color={STATUS_COLOR[session.status]}>{t(`training_week_status_${session.status}`)}</Label>
+                  {session.result && (
+                    <Label color={OUTCOME_COLOR[session.result.outcome]} startIcon={<Iconify icon="solar:running-round-bold" />}>
+                      {t(`training_result_${session.result.outcome}`)}
+                    </Label>
+                  )}
+                </Stack>
+              </CardActionArea>
+              {canEdit && ['draft', 'rejected'].includes(session.status) && (
+                <Tooltip title={t('training_week_remove_session')}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={busy}
+                      aria-label={t('training_week_remove_session')}
+                      onClick={() => onRemove(session)}
+                    >
+                      <Iconify icon="mingcute:close-line" width={16} />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
+            </Stack>
+            {canRecord && isDue(session) && (
+              <Button
+                fullWidth
+                size="small"
+                color={session.result ? 'inherit' : 'primary'}
+                startIcon={<Iconify icon={session.result ? 'solar:pen-bold' : 'solar:clipboard-check-bold'} />}
+                onClick={() => onRecord(session)}
+              >
+                {t(session.result ? 'training_result_edit' : 'training_result_record')}
+              </Button>
             )}
-          </Stack>
+          </Box>
         ))}
 
         {canEdit &&

@@ -160,3 +160,18 @@ export async function reviewTrainingSession(id, { approved, comment }, workspace
   await revalidateSessions();
   return res.data;
 }
+
+// ----------------------------------------------------------------------
+
+// What was really trained: { outcome: 'done' | 'partial' | 'not_done', minutes, rpe, notes }.
+export async function recordSessionResult(id, result, workspaceId) {
+  const res = await axios.put(withWorkspace(`${TRAINING_ENDPOINT}/${id}/result`, workspaceId), result);
+  await revalidateSessions();
+  return res.data;
+}
+
+export async function clearSessionResult(id, workspaceId) {
+  const res = await axios.delete(withWorkspace(`${TRAINING_ENDPOINT}/${id}/result`, workspaceId));
+  await revalidateSessions();
+  return res.data;
+}

@@ -52,7 +52,7 @@ import { SaveState, SaveProblem } from '../plan/save-state';
 const routes = paths.dashboard.trainingSessions;
 const STEPS = ['basics', 'model', 'blocks', 'submit'];
 
-function Page({ title, children }) {
+function Page({ title, plan, children }) {
   const { t } = useTranslation();
   return (
     <DashboardContent maxWidth="lg">
@@ -61,7 +61,8 @@ function Page({ title, children }) {
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
           { name: t('season_title'), href: routes.season },
-          { name: title },
+          ...(plan ? [{ name: plan.name, href: routes.seasonDetails(plan.id) }] : []),
+          { name: plan ? t('season_edit') : title },
         ]}
         sx={{ mb: 3 }}
       />
@@ -208,7 +209,7 @@ function Editor({ plan, role, userId, workspaceId }) {
   const current = { ...plan, ...form };
 
   return (
-    <Page title={form.name || t('season_edit')}>
+    <Page title={form.name || t('season_edit')} plan={plan}>
       <Steps step={step} onStep={goTo} />
 
       <Card sx={{ p: { xs: 2, md: 3 } }}>

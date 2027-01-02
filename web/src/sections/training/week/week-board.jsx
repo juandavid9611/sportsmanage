@@ -1,5 +1,6 @@
 import { mutate } from 'swr';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
@@ -14,7 +15,6 @@ import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
 
 import { paths } from 'src/routes/paths';
-import { useRouter } from 'src/routes/hooks';
 
 import { getWeekAccess } from 'src/utils/training-session-access';
 import { atHour, localDay, sessionMinutes } from 'src/utils/training-week';
@@ -31,10 +31,13 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { WeekActions } from './week-actions';
 import { WeekHistory } from './week-history';
 import { WeekDayCard } from './week-day-card';
+import { useTrail, weekCrumb } from '../use-trail';
 import { useWeekAutosave } from './use-week-autosave';
+import { WeekLoadCard } from '../load/week-load-card';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { WEEK_TYPES, STATUS_COLOR } from './week-options';
 import { SaveState, SaveProblem } from '../plan/save-state';
+import { SessionResultDialog } from '../load/session-result-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -49,7 +52,9 @@ export function WeekBoard({ weekId, workspaceId, role, userId, authorName, simpl
 
 function Board({ week, workspaceId, role, userId, authorName, simple }) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const navigate = useNavigate();
+  const { to } = useTrail();
+  const go = (href) => navigate(href, { state: to(href, weekCrumb(week.startDate, week.id, t)) });
   const { form, state, change, changeDay, flush, reset } = useWeekAutosave(week, workspaceId);
   const { settings } = useGetTrainingSettings({ id: workspaceId }, true);
   const { sessions: allSessions } = useGetTrainingSessions({ id: workspaceId });
@@ -59,6 +64,7 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
   const [details, setDetails] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(null);
 
   const { canEdit } = getWeekAccess(week, { role, userId });
   const plan = Object.fromEntries(form.days.map((day) => [day.date, day]));
@@ -94,7 +100,7 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
       query.set('event', training.id);
       if (training.location) query.set('location', training.location);
     }
-    router.push(`${paths.dashboard.trainingSessions.new}?${query}`);
+    go(`${paths.dashboard.trainingSessions.new}?${query}`);
   };
 
   const text = (name, label, rows = 2) => (
@@ -245,8 +251,10 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
             simple={simple}
             busy={busy}
             onChange={(changes) => changeDay(day.date, changes)}
+            canRecord={week.createdBy === userId}
+            onRecord={setRecording}
             onNewSession={(training) => newSession(day, training)}
-            onOpen={(session) => router.push(paths.dashboard.trainingSessions[canEdit ? 'edit' : 'details'](session.id))}
+            onOpen={(session) => go(paths.dashboard.trainingSessions[canEdit ? 'edit' : 'details'](session.id))}
             onRemove={(session) =>
               run(() => removeSessionFromWeek(week.id, session.id, workspaceId), 'training_week_session_removed')
             }
@@ -254,7 +262,18 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
         ))}
       </Box>
 
+      {!simple && week.sessions.length > 0 && <WeekLoadCard week={week} />}
+
       <WeekHistory week={week} workspaceId={workspaceId} />
+
+      {recording && (
+        <SessionResultDialog
+          session={recording}
+          simple={simple}
+          workspaceId={workspaceId}
+          onClose={() => setRecording(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={deleting}

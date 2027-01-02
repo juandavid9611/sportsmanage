@@ -48,6 +48,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { useTrail, weekHref } from '../use-trail';
 import { useAutosave } from '../plan/use-autosave';
 import { SeasonHistory } from '../season/season-history';
 import { WeekTrainings } from '../season/week-trainings';
@@ -71,6 +72,11 @@ export function MesocycleView({ planId, mesocycleId }) {
     planId
   );
 
+  const trail = useTrail([
+    { name: t('season_title'), href: routes.season },
+    ...(plan ? [{ name: plan.name, href: routes.seasonDetails(plan.id) }] : []),
+  ]);
+
   if (!selectedWorkspace || !workspaceRole || planLoading) return <LoadingScreen />;
   if (!isStaff) return <Navigate to={routes.list} replace />;
 
@@ -80,17 +86,14 @@ export function MesocycleView({ planId, mesocycleId }) {
     <DashboardContent maxWidth="lg">
       <CustomBreadcrumbs
         heading={title}
-        links={[
-          { name: t('season_title'), href: routes.season },
-          ...(plan ? [{ name: plan.name, href: routes.seasonDetails(plan.id) }] : []),
-          { name: title },
-        ]}
+        links={trail.links(title)}
         sx={{ mb: 3 }}
       />
       {planError || !block ? (
         <Alert severity="error">{t('season_not_found')}</Alert>
       ) : (
         <Mesocycle
+          stateFor={(href) => trail.to(href, { name: title, href: routes.mesocycle(planId, mesocycleId) })}
           key={block.id}
           plan={plan}
           block={block}
@@ -105,7 +108,7 @@ export function MesocycleView({ planId, mesocycleId }) {
 
 // ----------------------------------------------------------------------
 
-function Mesocycle({ plan, block, role, userId, workspaceId }) {
+function Mesocycle({ stateFor, plan, block, role, userId, workspaceId }) {
   const { t } = useTranslation();
   const { settings } = useGetTrainingSettings({ id: workspaceId }, true);
   const { matches } = useGetSeasonMatches(workspaceId, plan.startDate, plan.endDate);
@@ -342,7 +345,8 @@ function Mesocycle({ plan, block, role, userId, workspaceId }) {
                       variant="soft"
                       color={planned ? 'inherit' : 'primary'}
                       component={RouterLink}
-                      href={`${routes.week}?date=${week.monday}${planned ? `&id=${planned.id}` : ''}`}
+                      href={weekHref(week.monday, planned?.id)}
+                      state={stateFor(routes.week)}
                     >
                       {planned
                         ? t(`training_week_status_${planned.status}`)

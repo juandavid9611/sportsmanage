@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -29,6 +29,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { WeekBoard } from '../week/week-board';
+import { useTrail, weekCrumb } from '../use-trail';
 import { WeekNavigator } from '../week/week-navigator';
 import { SeasonContext } from '../season/season-context';
 import { WeekCreateDialog } from '../week/week-create-dialog';
@@ -44,6 +45,8 @@ export function WeekView() {
 
   // The visible week lives in the URL, so "back" and reloading keep it.
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const trail = useTrail();
   const requested = params.get('date');
   const monday = mondayOf(isDay(requested) ? requested : localDay(Date.now()));
   const sunday = addDays(monday, 6);
@@ -78,21 +81,18 @@ export function WeekView() {
     <DashboardContent maxWidth="xl">
       <CustomBreadcrumbs
         heading={t('training_week_title')}
-        links={[
-          { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('training_week_title') },
-        ]}
+        links={trail.links(t('training_week_title'))}
         action={!weeksLoading && !weeksError && !!weeks.length && !mine.length && createButton}
         sx={{ mb: 3 }}
       />
 
 
-      <WeekNavigator monday={monday} onChange={(date) => setParams(date ? { date } : {})} />
+      <WeekNavigator monday={monday} onChange={(date) => setParams(date ? { date } : {}, { state })} />
 
       {weeks.length > 1 && (
         <Tabs
           value={current.id}
-          onChange={(_, id) => setParams({ date: monday, id })}
+          onChange={(_, id) => setParams({ date: monday, id }, { state })}
           variant="scrollable"
           sx={{ mb: 3 }}
         >
@@ -106,7 +106,11 @@ export function WeekView() {
         </Tabs>
       )}
 
-      {season && !weeksLoading && <SeasonContext plan={season} monday={monday} sx={{ mb: 3 }} />}
+      {season && !weeksLoading && <SeasonContext
+          plan={season}
+          monday={monday}
+          stateFor={(href) => trail.to(href, weekCrumb(monday, current?.id, t))}
+          sx={{ mb: 3 }} />}
 
       {weeksLoading && <LoadingScreen />}
       {weeksError && <Alert severity="error">{t('training_week_load_error')}</Alert>}

@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from api.schemas.training_sessions import ReviewIn, SessionIn
+from api.schemas.training_sessions import ResultIn, ReviewIn, SessionIn
 from repositories.microcycle_repo_ddb import MicrocycleRepo
 from repositories.training_diagram_repo_ddb import (
     TrainingDiagramRepo,
@@ -14,6 +14,7 @@ from repositories.training_diagram_repo_ddb import (
     load_diagram,
 )
 from repositories.training_session_repo_ddb import TrainingSessionRepo
+from services.club_dates import event_start_to_local_date
 
 DRAFT, SENT, APPROVED, REJECTED = "draft", "sent", "approved", "rejected"
 EDITABLE_STATUSES = (DRAFT, REJECTED)
@@ -22,7 +23,7 @@ SENDABLE_STATUSES = (DRAFT, REJECTED)
 # Workspace roles that work on sessions. Anyone else (players) reads approved sessions only, unless the club hides them.
 STAFF_ROLES = frozenset({"admin", "coach", "team_owner"})
 # Internal to the staff: always present on the wire (existing fields are never removed) but empty for players.
-REVIEW_FIELDS = ("reviewComment", "reviewedBy", "reviewedAt")
+STAFF_FIELDS = ("reviewComment", "reviewedBy", "reviewedAt", "expectedRpe", "result")
 
 # Wire name -> key in the account `settings` map, and its value while the club has not chosen.
 SETTINGS = {
@@ -118,6 +119,10 @@ def normalize_exercises(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]
     return _to_dynamo(out)
 
 
+def _int(value: Any) -> int | None:
+    return None if value is None else int(value)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -127,7 +132,7 @@ def build_session(body: SessionIn, workspace_id: str, account_id: str, user_id: 
     """A new draft and its diagram rows, ready to store."""
     now, session_id = _now(), uuid4().hex
     exercises, diagrams = split_diagrams([e.model_dump() for e in body.exercises])
-    links = {"microcycle_id": microcycle_id, "event_id": body.event_id}
+    optional = {"microcycle_id": microcycle_id, "event_id": body.event_id}
     item = {
         "id": session_id,
         "account_id": account_id,
@@ -145,7 +150,8 @@ def build_session(body: SessionIn, workspace_id: str, account_id: str, user_id: 
         "created_by": user_id,
         "created_at": now,
         "updated_at": now,
-        **{k: v for k, v in links.items() if v},
+        **{k: v for k, v in optional.items() if v},
+        **({"expected_rpe": body.expected_rpe} if body.expected_rpe is not None else {}),
     }
     return item, [diagram_row(session_id, e, account_id, d) for e, d in diagrams.items()]
 
@@ -226,6 +232,7 @@ class TrainingSessionService:
                 "team_group": body.team_group,
                 "objective": body.objective,
                 "exercises": normalize_exercises(exercises),
+                **({"expected_rpe": body.expected_rpe} if "expected_rpe" in body.model_fields_set else {}),
                 "updated_at": _now(),
             },
             expected_statuses=list(EDITABLE_STATUSES),
@@ -233,6 +240,35 @@ class TrainingSessionService:
             diagrams=changed,
         )
         self.repo.delete_diagrams(diagram_id(session_id, e) for e in before.keys() - after.keys())
+        return self.get_session(session_id, workspace_id, account_id)
+
+    def record_result(
+        self, session_id: str, workspace_id: str, account_id: str, body: ResultIn, user_id: str, tz: str
+    ) -> dict[str, Any] | None:
+        """What was really trained, whatever the status of the plan: a club may train without an approval.
+        `updated_at` stays as it is, because the plan did not change."""
+        item = self._get_raw(session_id, workspace_id, account_id)
+        if not item:
+            return None
+        ensure_author(item, user_id)
+        now = _now()
+        if event_start_to_local_date(item["date"], tz) > event_start_to_local_date(now, tz):
+            raise ValueError("The session has not been trained yet")
+        trained = body.outcome != "not_done"
+        if trained and not body.minutes:
+            raise ValueError("Say how many minutes were trained")
+        self.repo.update(session_id, account_id, {"result": {
+            "outcome": body.outcome, "minutes": body.minutes if trained else 0, "rpe": body.rpe if trained else None,
+            "notes": body.notes.strip(), "recorded_by": user_id, "recorded_at": now,
+        }})
+        return self.get_session(session_id, workspace_id, account_id)
+
+    def clear_result(self, session_id: str, workspace_id: str, account_id: str, user_id: str) -> dict[str, Any] | None:
+        item = self._get_raw(session_id, workspace_id, account_id)
+        if not item:
+            return None
+        ensure_author(item, user_id)
+        self.repo.update(session_id, account_id, {"result": None})
         return self.get_session(session_id, workspace_id, account_id)
 
     def delete_session(self, session_id: str, workspace_id: str, account_id: str, user_id: str) -> bool:
@@ -329,7 +365,15 @@ class TrainingSessionService:
 
     @staticmethod
     def _player_view(session: dict[str, Any]) -> dict[str, Any]:
-        return {**session, **dict.fromkeys(REVIEW_FIELDS), "selfReviewed": False}
+        return {**session, **dict.fromkeys(STAFF_FIELDS), "selfReviewed": False}
+
+    @staticmethod
+    def _result(stored: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not stored:
+            return None
+        return {"outcome": stored["outcome"], "minutes": int(stored["minutes"]), "rpe": _int(stored.get("rpe")),
+                "notes": stored.get("notes", ""), "recordedBy": stored["recorded_by"],
+                "recordedAt": stored["recorded_at"]}
 
     @staticmethod
     def _map(item: dict[str, Any], diagrams: dict[str, Any] | None = None, *, summary: bool = False) -> dict[str, Any]:
@@ -359,6 +403,8 @@ class TrainingSessionService:
             ],
             "microcycleId": item.get("microcycle_id"),
             "eventId": item.get("event_id"),
+            "expectedRpe": _int(item.get("expected_rpe")),
+            "result": TrainingSessionService._result(item.get("result")),
             "reviewComment": item.get("review_comment"),
             "reviewedBy": item.get("reviewed_by"),
             "reviewedAt": item.get("reviewed_at"),

@@ -10,3 +10,5 @@ export const LABEL_COLOR = (offset) => {
   if (offset === 0) return 'primary';
   return offset > 0 ? 'success' : 'info';
 };
+
+export const OUTCOME_COLOR = { done: 'success', partial: 'warning', not_done: 'error' };

@@ -27,6 +27,8 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { useTrail } from '../use-trail';
+
 
 // ----------------------------------------------------------------------
 
@@ -82,6 +84,13 @@ export function SessionListView() {
     : '';
 
   const [statusFilter, setStatusFilter] = useState(statusFromNav);
+
+  const { to } = useTrail();
+  const go = (href) => {
+    const { list } = paths.dashboard.trainingSessions;
+    const here = statusFilter ? `${list}?status=${statusFilter}` : list;
+    navigate(href, { state: to(href, { name: t('label_training_sessions'), href: here }) });
+  };
 
   const { sessions, countsByStatus, sessionsLoading, sessionsError } =
     useGetTrainingSessions(selectedWorkspace);
@@ -165,7 +174,7 @@ export function SessionListView() {
               <Button
                 variant="contained"
                 startIcon={<Iconify icon="mingcute:add-line" />}
-                onClick={() => navigate(paths.dashboard.trainingSessions.new)}
+                onClick={() => go(paths.dashboard.trainingSessions.new)}
               >
                 {t('label_new_session')}
               </Button>
@@ -228,7 +237,7 @@ export function SessionListView() {
           <Card
             key={session.id}
             sx={{ cursor: 'pointer' }}
-            onClick={() => navigate(paths.dashboard.trainingSessions.details(session.id))}
+            onClick={() => go(paths.dashboard.trainingSessions.details(session.id))}
           >
             <CardContent>
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>

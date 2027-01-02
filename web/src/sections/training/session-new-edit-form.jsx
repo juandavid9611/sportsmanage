@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMemo, useState, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -13,11 +14,12 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
-import { useRouter, useSearchParams } from 'src/routes/hooks';
+import { useSearchParams } from 'src/routes/hooks';
 
 import { uuidv4 } from 'src/utils/uuidv4';
-import { localDay } from 'src/utils/training-week';
 import { fTimestamp } from 'src/utils/format-time';
+import { plannedLoad } from 'src/utils/training-load';
+import { localDay, sessionMinutes } from 'src/utils/training-week';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
@@ -30,9 +32,14 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
+import { useAuthContext } from 'src/auth/hooks';
+
 import { ExerciseCard } from './exercise-card';
+import { useTrail, weekHref } from './use-trail';
 import { useAuthorName } from './use-author-name';
+import { EffortField } from './load/effort-field';
 import { useTrainingPdf } from './pdf/use-training-pdf';
+import { useSimpleStage } from './load/use-simple-stage';
 import { TaskPickerDialog } from './library/task-picker-dialog';
 import { showFormErrors, useUnsavedWarning } from './unsaved-work';
 import { SaveExerciseDialog } from './library/save-exercise-dialog';
@@ -46,6 +53,7 @@ export function getSessionSchema(t) {
     location: zod.string().optional(),
     teamGroup: zod.string().optional(),
     objective: zod.string().optional(),
+    expectedRpe: zod.number().nullable(),
   });
 }
 
@@ -73,7 +81,9 @@ function emptyExercise() {
 
 export function SessionNewEditForm({ currentSession }) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const { back } = useTrail();
   const { selectedWorkspace } = useWorkspace();
 
   // Opened from the board of a week: ?week=&date=&event=&location=
@@ -98,10 +108,13 @@ export function SessionNewEditForm({ currentSession }) {
       location: currentSession?.location || (!currentSession && searchParams.get('location')) || '',
       teamGroup: currentSession?.teamGroup || '',
       objective: currentSession?.objective || '',
+      expectedRpe: currentSession?.expectedRpe ?? null,
     },
   });
 
   const {
+    watch,
+    setValue,
     handleSubmit,
     formState: { isDirty, isSubmitting },
   } = methods;
@@ -110,6 +123,11 @@ export function SessionNewEditForm({ currentSession }) {
 
   const { exporting, exportSession, printer } = useTrainingPdf();
   const authorName = useAuthorName(currentSession?.createdBy);
+
+  const { user } = useAuthContext();
+  const simple = useSimpleStage(selectedWorkspace?.id, currentSession?.createdBy || user?.id, initialDate);
+  const expectedRpe = watch('expectedRpe');
+  const load = plannedLoad({ exercises, expectedRpe });
 
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
@@ -153,6 +171,7 @@ export function SessionNewEditForm({ currentSession }) {
         location: data.location || '',
         teamGroup: data.teamGroup || '',
         objective: data.objective || '',
+        expectedRpe: data.expectedRpe,
         exercises: exercises.map((exercise) => ({
           ...exercise,
           durationMinutes: Number(exercise.durationMinutes) || 0,
@@ -182,26 +201,29 @@ export function SessionNewEditForm({ currentSession }) {
             console.error(sendError);
             toast.error(sendError.message || t('label_session_action_error'));
             // avoid a second "create" on retry: continue on the saved draft
-            if (!currentSession?.id) router.replace(paths.dashboard.trainingSessions.edit(saved.id));
+            if (!currentSession?.id) {
+              navigate(paths.dashboard.trainingSessions.edit(saved.id), { replace: true, state });
+            };
             return;
           }
         }
 
         toast.success(currentSession?.id ? t('update_success') : t('create_success'));
         if (weekId) {
-          router.push(`${paths.dashboard.trainingSessions.week}?date=${localDay(saved.date)}&id=${weekId}`);
+          const href = weekHref(localDay(saved.date), weekId);
+          navigate(href, { state: back(href) });
           return;
         }
         // Saving never changes status (a rejected session stays rejected until
         // it is sent again), so land on the tab where the session really is.
         const landingStatus = status === 'sent' ? 'sent' : saved.status;
-        router.push(`${paths.dashboard.trainingSessions.list}?status=${landingStatus}`);
+        navigate(`${paths.dashboard.trainingSessions.list}?status=${landingStatus}`);
       } catch (error) {
         console.error(error);
         toast.error(error.message || t('label_session_action_error'));
       }
     },
-    [currentSession, exercises, router, searchParams, selectedWorkspace?.id, t, weekId]
+    [back, currentSession, exercises, navigate, searchParams, state, selectedWorkspace?.id, t, weekId]
   );
 
   const onSaveDraft = handleSubmit((data) => persist(data, 'draft'), showFormErrors);
@@ -283,6 +305,19 @@ export function SessionNewEditForm({ currentSession }) {
                 />
               </Box>
             </Box>
+
+            {!simple && (
+              <EffortField
+                label={t('training_effort_planned')}
+                hint={
+                  load === null
+                    ? t('training_effort_planned_hint')
+                    : t('training_load_planned_sum', { minutes: sessionMinutes({ exercises }), effort: expectedRpe, load })
+                }
+                value={expectedRpe}
+                onChange={(value) => setValue('expectedRpe', value, { shouldDirty: true })}
+              />
+            )}
           </Stack>
         </Card>
 
@@ -348,13 +383,12 @@ export function SessionNewEditForm({ currentSession }) {
             type="button"
             variant="outlined"
             color="inherit"
-            onClick={() =>
-              router.push(
-                weekId
-                  ? `${paths.dashboard.trainingSessions.week}?id=${weekId}${initialDate ? `&date=${localDay(initialDate)}` : ''}`
-                  : paths.dashboard.trainingSessions.list
-              )
-            }
+            onClick={() => {
+              const href = weekId
+                ? weekHref(localDay(initialDate || Date.now()), weekId)
+                : paths.dashboard.trainingSessions.list;
+              navigate(href, { state: back(href) });
+            }}
           >
             {t('label_close')}
           </Button>

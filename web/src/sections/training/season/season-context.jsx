@@ -13,7 +13,7 @@ import { mesocycleName } from './season-options';
 // ----------------------------------------------------------------------
 
 // Where a week is in the season of its coach: mesocycle, number of week and planned load.
-export function SeasonContext({ plan, monday, sx }) {
+export function SeasonContext({ plan, monday, stateFor, sx }) {
   const { t } = useTranslation();
   const weekOf = (block) =>
     weeksOf(block.startDate, block.endDate).findIndex((week) => week.monday === monday);
@@ -21,6 +21,7 @@ export function SeasonContext({ plan, monday, sx }) {
     plan.mesocycles.find((item) => weekOf(item) >= 0) || blockAt(plan.mesocycles, monday);
   if (!block) return null;
   const index = weekOf(block);
+  const href = paths.dashboard.trainingSessions.mesocycle(plan.id, block.id);
   const load = plan.stage !== 'initiation' && block.loads[index];
   return (
     <Alert
@@ -31,7 +32,8 @@ export function SeasonContext({ plan, monday, sx }) {
           size="small"
           color="inherit"
           component={RouterLink}
-          href={paths.dashboard.trainingSessions.mesocycle(plan.id, block.id)}
+          href={href}
+          state={stateFor(href)}
         >
           {t('season_open_mesocycle')}
         </Button>

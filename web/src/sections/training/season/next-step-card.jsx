@@ -22,7 +22,7 @@ import { noon, mesocycleName } from './season-options';
 const routes = paths.dashboard.trainingSessions;
 
 // "Your next step", for the author of the plan. `weeks`: the ones they planned.
-export function NextStepCard({ plan, weeks }) {
+export function NextStepCard({ plan, weeks, stateFor }) {
   const { t } = useTranslation();
   const step = nextStep({ plan, weeks, today: localDay(Date.now()) });
 
@@ -54,6 +54,7 @@ export function NextStepCard({ plan, weeks }) {
         <Button
           component={RouterLink}
           href={href}
+          state={stateFor(href)}
           variant="contained"
           color="primary"
           sx={{ flexShrink: 0 }}

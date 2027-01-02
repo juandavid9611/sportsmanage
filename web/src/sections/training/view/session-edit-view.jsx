@@ -16,6 +16,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { useTrail, sessionTrail } from '../use-trail';
 import { SessionNewEditForm } from '../session-new-edit-form';
 
 // ----------------------------------------------------------------------
@@ -30,6 +31,9 @@ export function SessionEditView() {
     selectedWorkspace,
     id
   );
+
+  const trail = useTrail(sessionTrail(session, true, t));
+  const details = paths.dashboard.trainingSessions.details(id);
 
   if (sessionLoading) return <LoadingScreen />;
 
@@ -54,11 +58,13 @@ export function SessionEditView() {
     <DashboardContent>
       <CustomBreadcrumbs
         heading={t('label_edit_session')}
-        links={[
-          { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('label_training_sessions'), href: paths.dashboard.trainingSessions.list },
-          { name: session?.title },
-        ]}
+        links={trail.links(
+          t('edit'),
+          // The week opens this form at once: the session is still the step before.
+          trail.trail.some((crumb) => crumb.href === details)
+            ? []
+            : [{ name: session.title, href: details, state: { trail: trail.trail } }]
+        )}
         sx={{ mb: { xs: 3, md: 5 } }}
       />
 

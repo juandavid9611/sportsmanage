@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { Navigate, useNavigate } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -18,7 +18,7 @@ import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
-import { mondayOf, localDay } from 'src/utils/training-week';
+import { localDay } from 'src/utils/training-week';
 import { weeksOf, seasonAt, checkSeason } from 'src/utils/training-season';
 import { getWeekAccess, isTrainingStaff } from 'src/utils/training-session-access';
 
@@ -39,6 +39,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { useTrail, weekHref } from '../use-trail';
 import { STATUS_COLOR } from '../week/week-options';
 import { LevelHeader } from '../season/level-header';
 import { NextStepCard } from '../season/next-step-card';
@@ -61,6 +62,7 @@ export function SeasonView({ id }) {
   const { selectedWorkspace, workspaceRole } = useWorkspace();
   const workspaceId = selectedWorkspace?.id;
   const isStaff = isTrainingStaff(workspaceRole);
+  const trail = useTrail();
   const { seasons, seasonsLoading, seasonsError } = useGetSeasons(isStaff ? workspaceId : null);
   const { users } = useGetUsers(selectedWorkspace);
 
@@ -79,10 +81,7 @@ export function SeasonView({ id }) {
     <DashboardContent maxWidth="xl">
       <CustomBreadcrumbs
         heading={t('season_title')}
-        links={[
-          { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('season_title') },
-        ]}
+        links={trail.links(t('season_title'))}
         action={
           seasons.length > 0 && (
             <Button
@@ -157,6 +156,10 @@ export function SeasonView({ id }) {
 function Season({ plan, role, userId, workspaceId, authorName }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const navigate = useNavigate();
+  const { to } = useTrail([{ name: t('season_title'), href: routes.season }]);
+  const stateFor = (href) => to(href, { name: plan.name, href: routes.seasonDetails(plan.id) });
+  const go = (href) => navigate(href, { state: stateFor(href) });
   const { settings } = useGetTrainingSettings({ id: workspaceId }, true);
   const { matches } = useGetSeasonMatches(workspaceId, plan.startDate, plan.endDate);
   const { weeks: allWeeks, weeksLoading } = useGetWeeks(workspaceId, plan.startDate, plan.endDate);
@@ -186,7 +189,7 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
 
   return (
     <Stack spacing={3}>
-      {isAuthor && !weeksLoading && <NextStepCard plan={plan} weeks={weeks} />}
+      {isAuthor && !weeksLoading && <NextStepCard stateFor={stateFor} plan={plan} weeks={weeks} />}
 
       <Card sx={{ p: { xs: 2, md: 3 } }}>
         <Stack spacing={2}>
@@ -219,11 +222,9 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
             weeks={weeks}
             matches={matches}
             showLoads={plan.stage !== 'initiation'}
-            onMesocycle={(block) => router.push(routes.mesocycle(plan.id, block.id))}
+            onMesocycle={(block) => go(routes.mesocycle(plan.id, block.id))}
             onWeek={(week) =>
-              router.push(
-                `${routes.week}?date=${mondayOf(week.startDate)}${week.id ? `&id=${week.id}` : ''}`
-              )
+              go(weekHref(week.startDate, week.id))
             }
           />
 
@@ -302,6 +303,7 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
               position={t('season_mesocycle_position', { count: index + 1, total: plan.mesocycles.length })}
               weeks={weeks}
               href={routes.mesocycle(plan.id, block.id)}
+              state={stateFor(routes.mesocycle(plan.id, block.id))}
             />
           ))}
         </Box>
@@ -324,7 +326,7 @@ function Season({ plan, role, userId, workspaceId, authorName }) {
   );
 }
 
-function MesocycleCard({ block, position, weeks, href }) {
+function MesocycleCard({ state, block, position, weeks, href }) {
   const { t } = useTranslation();
   const own = weeksOf(block.startDate, block.endDate);
   const planned = own.filter((week) =>
@@ -332,7 +334,7 @@ function MesocycleCard({ block, position, weeks, href }) {
   ).length;
   return (
     <Card sx={{ borderTop: (theme) => `solid 6px ${theme.palette[BLOCK_COLOR[block.type]].light}` }}>
-      <CardActionArea component={RouterLink} href={href} sx={{ p: 2, height: 1 }}>
+      <CardActionArea component={RouterLink} href={href} state={state} sx={{ p: 2, height: 1 }}>
         <Stack spacing={1} sx={{ height: 1 }}>
           <Typography variant="overline" sx={{ color: 'text.secondary' }}>
             {position}
