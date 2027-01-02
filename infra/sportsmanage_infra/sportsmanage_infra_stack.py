@@ -264,6 +264,8 @@ class SportsManageInfraStack(Stack):
         training_session_table = club_table("TrainingSession")
         # Tactical-board diagrams (gzipped JSON), one row per exercise: id "{session_id}#{exercise_id}".
         training_diagram_table = club_table("TrainingDiagram")
+        # Task library, and the favourite tasks of each person (rows without `account_id`).
+        training_task_table = club_table("TrainingTask")
         # History and comments of a training week: id "{week_id}#{created_at}#{suffix}".
         plan_review_table = club_table("PlanReview")
         # Training weeks; `start_date` is YYYY-MM-DD.
@@ -588,6 +590,7 @@ class SportsManageInfraStack(Stack):
                 "VOTATION_TABLE_NAME": votation_table.table_name,
                 "TRAINING_SESSION_TABLE_NAME": training_session_table.table_name,
                 "TRAINING_DIAGRAM_TABLE_NAME": training_diagram_table.table_name,
+                "TRAINING_TASK_TABLE_NAME": training_task_table.table_name,
                 "MICROCYCLE_TABLE_NAME": microcycle_table.table_name,
                 "PLAN_REVIEW_TABLE_NAME": plan_review_table.table_name,
                 "CLUB_TOURNAMENT_TABLE_NAME": club_tournament_table.table_name,
@@ -825,6 +828,7 @@ class SportsManageInfraStack(Stack):
         tournament_invitation_table.grant_read_write_data(api);
         votation_table.grant_read_write_data(api);
         training_diagram_table.grant_read_write_data(api)
+        training_task_table.grant_read_write_data(api)
         microcycle_table.grant_read_write_data(api)
         plan_review_table.grant_read_write_data(api)
         training_session_table.grant_read_write_data(api);

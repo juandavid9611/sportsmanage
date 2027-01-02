@@ -84,6 +84,7 @@ export const TacticalBoard = forwardRef(
       pitchControl,
       readOnly = false,
       expanded = false,
+      summary = true,
       fileName = 'diagrama',
       settings = DEFAULT_SETTINGS,
     },
@@ -696,7 +697,7 @@ export const TacticalBoard = forwardRef(
           </svg>
         </Box>
 
-        {layout && <BoardSummary layout={layout} tokens={tokens} zone={selected('zones')} />}
+        {layout && summary && <BoardSummary layout={layout} tokens={tokens} zone={selected('zones')} />}
       </Stack>
     );
   }

@@ -1,0 +1,778 @@
+// Las 20 tareas de SportsManage, escritas para la app. Solo datos; `template-tasks.js` las convierte en tareas.
+//
+// `validated: false`: falta que el club las revise. Así solo se ven con VITE_TRAINING_PENDING_TEMPLATES=true.
+//
+// `board`: posiciones en porcentaje del espacio, el equipo propio ataca hacia la derecha.
+// - own, rival, joker, gk, rivalGk: jugadores [x, y]; ball: el balón
+// - cones, miniGoals, goals: material [x, y, giro]
+// - zones: [x, y, ancho, alto]
+// - arrows: [tipo, desde, hasta, punto por el que se curva]
+
+const DEFENSE = '#ef5350';
+const FREE = '#42a5f5';
+
+const CORNERS = [[2, 3], [98, 3], [2, 97], [98, 97]];
+
+export const TEMPLATES = [
+  {
+    id: 'sm-01',
+    validated: false,
+    kind: 'warmup',
+    moment: null,
+    physical: 'activation',
+    ageGroups: ['u10', 'u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [8, 16],
+    space: [16, 16],
+    minutes: 10,
+    es: {
+      name: 'Rombo de pases con relevo',
+      principle: 'Perfil corporal y pase al pie más lejano',
+      instructions:
+        'Dos jugadores en cada cono del rombo y un balón. Se pasa al cono siguiente y se ocupa ese lugar. Quien espera se separa del cono antes de recibir, controla con el pie más lejano y juega. A los dos minutos se cambia el sentido.\n\nQué mirar: mirar antes de recibir, pase firme y a ras de piso, moverse justo cuando el compañero levanta la cabeza.',
+      variants: 'Con dos balones a la vez. Pared con el siguiente antes de avanzar. A un toque cuando el ritmo lo permita.',
+    },
+    en: {
+      name: 'Passing diamond with rotation',
+      principle: 'Body shape and passing to the far foot',
+      instructions:
+        'Two players at each cone of the diamond and one ball. Pass to the next cone and take that place. The receiver steps away from the cone first, controls with the far foot and plays on. Change direction after two minutes.\n\nLook for: checking before receiving, firm passes on the ground, moving just as the team-mate looks up.',
+      variants: 'Two balls at once. A wall pass with the next player before moving on. One touch once the rhythm allows it.',
+    },
+    board: {
+      own: [[50, 8], [57, 4], [92, 50], [96, 42], [50, 92], [43, 96], [8, 50], [4, 58]],
+      cones: [[50, 15], [85, 50], [50, 85], [15, 50]],
+      ball: [46, 12],
+      arrows: [
+        ['pass', [50, 12], [90, 47]],
+        ['pass', [90, 54], [54, 89]],
+        ['pass', [46, 89], [10, 54]],
+        ['pass', [10, 46], [46, 11]],
+        ['run', [57, 6], [95, 38], [84, 14]],
+      ],
+    },
+  },
+  {
+    id: 'sm-02',
+    validated: false,
+    kind: 'warmup',
+    moment: null,
+    physical: 'activation',
+    ageGroups: ['u8', 'u10'],
+    players: [8, 14],
+    space: [20, 20],
+    minutes: 10,
+    es: {
+      name: 'Los guardianes del tesoro',
+      principle: 'Conducir con la cabeza arriba',
+      instructions:
+        'Cada niño conduce su balón por todo el cuadro. Dos guardianes sin balón protegen los platos del centro. Cuando el profe dice "¡tesoro!", los demás intentan pisar un plato con el balón controlado antes de que un guardián los toque. Cada plato vale un punto. Los guardianes cambian cada dos minutos.\n\nQué mirar: balón cerca del pie, levantar la mirada, frenar y cambiar de dirección.',
+      variants: 'Solo con el pie menos hábil. Los guardianes también conducen un balón. Dos zonas con tesoro.',
+    },
+    en: {
+      name: 'Treasure keepers',
+      principle: 'Dribbling with the head up',
+      instructions:
+        'Every child dribbles around the square. Two keepers without a ball protect the markers in the middle. When the coach shouts "treasure!", the others try to step on a marker with the ball under control before a keeper touches them. Each marker is one point. Change the keepers every two minutes.\n\nLook for: ball close to the foot, eyes up, stopping and changing direction.',
+      variants: 'Weaker foot only. The keepers dribble a ball too. Two treasure areas.',
+    },
+    board: {
+      own: [[15, 18], [50, 10], [86, 22], [88, 70], [58, 90], [14, 76]],
+      rival: [[40, 40], [62, 60]],
+      cones: CORNERS,
+      plates: [[45, 50], [52, 44], [56, 53], [48, 57]],
+      ball: [18, 22],
+      zones: [[36, 34, 30, 32, FREE]],
+      arrows: [['dribble', [18, 22], [43, 49]], ['dribble', [86, 26], [58, 47]]],
+    },
+  },
+  {
+    id: 'sm-03',
+    validated: false,
+    kind: 'possession',
+    moment: 'attack',
+    physical: 'activation',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [6, 6],
+    space: [10, 10],
+    minutes: 12,
+    es: {
+      name: 'Rondo 4 contra 2 con puerta',
+      principle: 'Dividir a los defensores con el pase',
+      instructions:
+        'Cuatro por fuera y dos en el centro. Máximo dos toques. Un pase que cruza entre los dos defensores vale un punto; cinco pases seguidos por fuera valen otro. Quien pierde el balón entra al centro y sale el defensor que más tiempo lleva.\n\nQué mirar: ofrecer siempre dos líneas de pase, fijar al defensor antes de soltar el balón, la pareja del centro cierra junta.',
+      variants: 'A un toque. Los de afuera pueden cambiar de lado con su vecino. Dos rondas de defensa seguidas para más esfuerzo.',
+    },
+    en: {
+      name: '4v2 rondo with a gate',
+      principle: 'Splitting the defenders with a pass',
+      instructions:
+        'Four outside and two in the middle. Two touches at most. A pass between both defenders is one point; five outside passes in a row are another. Whoever loses the ball goes in and the defender who has been there longest comes out.\n\nLook for: always offering two passing lanes, fixing the defender before releasing the ball, the pair in the middle closing together.',
+      variants: 'One touch. Outside players may swap with their neighbour. Two defending turns in a row for more effort.',
+    },
+    board: {
+      own: [[50, 6], [94, 50], [50, 94], [6, 50]],
+      rival: [[42, 40], [58, 60]],
+      cones: CORNERS,
+      ball: [11, 50],
+      arrows: [['pass', [13, 50], [88, 50]], ['run', [58, 60], [74, 54]]],
+    },
+  },
+  {
+    id: 'sm-04',
+    validated: false,
+    kind: 'possession',
+    moment: 'attack',
+    physical: 'endurance',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [10, 10],
+    space: [36, 24],
+    minutes: 20,
+    es: {
+      name: 'De un extremo al otro',
+      principle: 'Encontrar al hombre libre para progresar',
+      instructions:
+        '4 contra 4 en el centro y un comodín en cada extremo, que juega con quien tiene el balón. El punto se logra llevando el balón de un comodín al otro sin perderlo. Al anotar, el equipo sigue y ataca hacia el lado contrario. Cuatro series de 3 minutos con 1 de pausa.\n\nQué mirar: abrir el campo al recuperar, apoyo cerca y apoyo lejos, girarse cuando hay espacio.',
+      variants: 'Los comodines juegan a un toque. El punto solo vale si el pase al comodín es de primera. Quitar un comodín.',
+    },
+    en: {
+      name: 'End to end',
+      principle: 'Finding the free player to move forward',
+      instructions:
+        '4v4 in the middle with a neutral player at each end who plays with the team in possession. Score by moving the ball from one neutral player to the other without losing it. After scoring, keep the ball and attack the other end. Four sets of 3 minutes, 1 minute rest.\n\nLook for: opening up on regaining, one close and one far option, turning when there is space.',
+      variants: 'Neutral players have one touch. The point only counts with a first-time pass to them. Remove one neutral player.',
+    },
+    board: {
+      own: [[26, 24], [30, 76], [54, 50], [74, 22]],
+      rival: [[36, 34], [40, 66], [60, 38], [68, 72]],
+      joker: [[4, 50], [96, 50]],
+      cones: CORNERS,
+      ball: [8, 50],
+      zones: [[0, 0, 9, 100, FREE], [91, 0, 9, 100, FREE]],
+      arrows: [
+        ['pass', [8, 48], [24, 27]],
+        ['pass', [28, 26], [51, 47]],
+        ['pass', [57, 50], [92, 50]],
+        ['run', [74, 26], [84, 40], [84, 28]],
+      ],
+    },
+  },
+  {
+    id: 'sm-05',
+    validated: false,
+    kind: 'possession',
+    moment: 'to_defense',
+    physical: 'strength',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [9, 9],
+    space: [30, 15],
+    minutes: 16,
+    es: {
+      name: 'Dos casas',
+      principle: 'Presionar apenas se pierde el balón',
+      instructions:
+        'Dos cuadros pegados, con tres jugadores del equipo A en uno y tres del equipo B en el otro. Tres defensores (C) presionan de a dos: el tercero espera en la línea del medio. El equipo con balón busca seis pases y luego lo cambia al otro cuadro, que vale un punto. Si los defensores recuperan, el equipo que perdió pasa a defender de inmediato.\n\nQué mirar: reacción en los primeros segundos, cerrar el pase hacia el otro cuadro, cambio de lado con pase firme.',
+      variants: 'Defienden los tres. Cuatro pases en vez de seis. El cambio de cuadro debe ser aéreo.',
+    },
+    en: {
+      name: 'Two houses',
+      principle: 'Pressing right after losing the ball',
+      instructions:
+        'Two squares side by side, three players of team A in one and three of team B in the other. Three defenders (C) press in pairs while the third waits on the middle line. The team in possession needs six passes and then switches to the other square for one point. If the defenders win it, the team that lost the ball defends at once.\n\nLook for: reaction in the first seconds, closing the switch, a firm pass to change sides.',
+      variants: 'All three defend. Four passes instead of six. The switch must be in the air.',
+    },
+    board: {
+      own: [[8, 16], [8, 84], [42, 50]],
+      playerC: [[60, 18], [92, 20], [78, 86]],
+      rival: [[22, 38], [26, 66], [50, 24]],
+      cones: [...CORNERS, [50, 3], [50, 97]],
+      ball: [12, 82],
+      zones: [[0, 0, 50, 100, FREE]],
+      arrows: [
+        ['pass', [11, 78], [38, 53]],
+        ['air_pass', [44, 46], [88, 22], [66, 20]],
+        ['press', [26, 66], [38, 56]],
+      ],
+    },
+  },
+  {
+    id: 'sm-06',
+    validated: false,
+    kind: 'situation',
+    moment: 'attack',
+    physical: 'technical',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [7, 7],
+    space: [35, 40],
+    minutes: 18,
+    es: {
+      name: 'Salir jugando con arquero',
+      principle: 'Superar la primera línea de presión',
+      instructions:
+        'El arquero empieza con dos centrales y un volante contra dos delanteros. Hay dos arcos pequeños a los costados, sobre la línea del fondo contrario, y un tercer defensor que solo entra cuando el balón pasa la mitad. El equipo que sale busca llegar controlado y pasar a un arco pequeño. Si los delanteros roban, tienen seis segundos para terminar en el arco grande.\n\nQué mirar: centrales bien abiertos, el volante aparece a la espalda del que presiona, el arquero es un jugador más.',
+      variants: 'Sumar un lateral por lado. El arquero juega a dos toques. El tercer defensor entra desde el inicio.',
+    },
+    en: {
+      name: 'Playing out with the goalkeeper',
+      principle: 'Beating the first pressing line',
+      instructions:
+        'The goalkeeper starts with two centre-backs and a midfielder against two forwards. There are two small goals wide on the far line, and a third defender who only joins once the ball passes halfway. The team playing out has to arrive under control and pass into a small goal. If the forwards win it, they have six seconds to finish in the big goal.\n\nLook for: centre-backs well apart, the midfielder showing behind the presser, the goalkeeper as one more player.',
+      variants: 'Add a full-back on each side. Two touches for the goalkeeper. The third defender is active from the start.',
+    },
+    board: {
+      gk: [[8, 50]],
+      own: [[24, 20], [24, 80], [48, 50]],
+      rival: [[38, 34], [38, 66], [72, 50]],
+      goals: [[2, 50, 270]],
+      miniGoals: [[97, 20, 90], [97, 80, 90]],
+      ball: [12, 50],
+      arrows: [
+        ['pass', [11, 46], [22, 24]],
+        ['press', [38, 34], [28, 24]],
+        ['pass', [27, 22], [46, 46]],
+        ['dribble', [52, 50], [70, 30]],
+        ['pass', [72, 28], [94, 21]],
+      ],
+    },
+  },
+  {
+    id: 'sm-07',
+    validated: false,
+    kind: 'small_sided',
+    moment: 'attack',
+    physical: 'endurance',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [12, 12],
+    space: [45, 32],
+    minutes: 24,
+    es: {
+      name: 'El enganche escondido',
+      principle: 'Recibir entre líneas y girar',
+      instructions:
+        '5 contra 5 más arqueros. En la franja central solo puede entrar un jugador del equipo que ataca, y nadie lo sigue adentro. Si ese jugador recibe, gira y su equipo termina la jugada con gol, vale doble. Tres series de 6 minutos con 2 de pausa.\n\nQué mirar: entrar a la franja en el momento del pase y no antes, recibir de medio lado, dos compañeros atacan la espalda de la defensa.',
+      variants: 'El defensor puede entrar cuando el jugador ya recibió. Cambiar siempre de jugador en la franja. Sin franja en la última serie.',
+    },
+    en: {
+      name: 'The hidden playmaker',
+      principle: 'Receiving between the lines and turning',
+      instructions:
+        '5v5 plus goalkeepers. Only one attacking player may enter the central strip, and nobody follows them in. If that player receives, turns and the team scores, the goal counts double. Three sets of 6 minutes, 2 minutes rest.\n\nLook for: entering the strip as the pass is played and not before, receiving half-turned, two team-mates attacking the space behind.',
+      variants: 'A defender may enter once the player has received. A different player in the strip every time. No strip in the last set.',
+    },
+    board: {
+      gk: [[4, 50]],
+      rivalGk: [[96, 50]],
+      own: [[22, 28], [22, 72], [50, 50], [70, 18], [70, 82]],
+      rival: [[34, 36], [34, 64], [64, 36], [64, 64], [80, 50]],
+      goals: [[1, 50, 270], [99, 50, 90]],
+      ball: [26, 70],
+      zones: [[42, 0, 16, 100, FREE]],
+      arrows: [
+        ['pass', [26, 69], [47, 53]],
+        ['pass', [54, 47], [82, 24]],
+        ['run', [70, 18], [86, 24], [80, 14]],
+        ['run', [70, 82], [86, 66], [80, 80]],
+      ],
+    },
+  },
+  {
+    id: 'sm-08',
+    validated: false,
+    kind: 'small_sided',
+    moment: 'defense',
+    physical: 'endurance',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [14, 14],
+    space: [50, 40],
+    minutes: 24,
+    es: {
+      name: 'La señal para apretar',
+      principle: 'Presionar juntos con una señal común',
+      instructions:
+        '6 contra 6 más arqueros. Antes de empezar se acuerda una señal: pase hacia atrás, control largo o balón a la banda. Cuando aparece, todo el equipo sube a presionar. Un balón recuperado en el tercio marcado vale un punto, y el gol después de robarlo vale tres. Tres series de 6 minutos.\n\nQué mirar: el primero que sale orienta hacia la banda, los demás tapan el pase de adentro, la línea de atrás acorta la distancia.',
+      variants: 'Cambiar la señal en cada serie. El equipo contrario no sabe cuál es. Límite de ocho segundos para recuperar.',
+    },
+    en: {
+      name: 'The signal to press',
+      principle: 'Pressing together on a shared signal',
+      instructions:
+        '6v6 plus goalkeepers. Agree on a signal first: a back pass, a heavy touch or a ball to the wing. When it happens the whole team steps up to press. Winning the ball in the marked third is one point, and a goal right after is worth three. Three sets of 6 minutes.\n\nLook for: the first player steering the ball wide, the others closing the inside pass, the back line shortening the distance.',
+      variants: 'A new signal every set. The opponents do not know which one it is. Eight-second limit to win it back.',
+    },
+    board: {
+      gk: [[4, 50]],
+      rivalGk: [[96, 50]],
+      own: [[30, 26], [30, 74], [48, 50], [58, 22], [60, 72], [72, 44]],
+      rival: [[80, 24], [82, 74], [68, 58], [54, 36], [46, 74], [38, 44]],
+      goals: [[1, 50, 270], [99, 50, 90]],
+      ball: [83, 28],
+      zones: [[66, 0, 34, 100, DEFENSE]],
+      arrows: [
+        ['pass', [80, 70], [81, 32]],
+        ['press', [72, 44], [78, 32]],
+        ['press', [58, 22], [70, 20]],
+        ['run', [60, 72], [66, 64]],
+        ['run', [48, 50], [58, 44]],
+      ],
+    },
+  },
+  {
+    id: 'sm-09',
+    validated: false,
+    kind: 'small_sided',
+    moment: 'to_defense',
+    physical: 'strength',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [10, 10],
+    space: [30, 25],
+    minutes: 16,
+    es: {
+      name: 'Cinco segundos',
+      principle: 'Recuperar cerca de donde se perdió',
+      instructions:
+        '5 contra 5 y cuatro arcos pequeños, dos por equipo. Cuando un equipo pierde el balón, cuenta cinco segundos en voz alta: si lo recupera en ese tiempo y anota, el gol vale doble. Si no lo logra, se repliega detrás del balón. Cuatro series de 3 minutos con 1 y medio de pausa.\n\nQué mirar: el más cercano va al balón sin esperar, los otros tapan los pases cortos, saber cuándo dejar de presionar.',
+      variants: 'Tres segundos. Un comodín con el equipo que roba. Un solo arco para el que presiona.',
+    },
+    en: {
+      name: 'Five seconds',
+      principle: 'Winning the ball back close to where it was lost',
+      instructions:
+        '5v5 with four small goals, two per team. When a team loses the ball it counts five seconds out loud: if it wins it back in that time and scores, the goal counts double. If not, everybody drops behind the ball. Four sets of 3 minutes, 90 seconds rest.\n\nLook for: the closest player going to the ball at once, the others blocking short passes, knowing when to stop pressing.',
+      variants: 'Three seconds. A neutral player with the team that wins it. Only one goal for the pressing team.',
+    },
+    board: {
+      own: [[20, 30], [24, 72], [46, 50], [64, 26], [68, 74]],
+      rival: [[36, 34], [40, 72], [56, 54], [78, 32], [80, 66]],
+      miniGoals: [[2, 24, 270], [2, 76, 270], [98, 24, 90], [98, 76, 90]],
+      cones: CORNERS,
+      ball: [59, 57],
+      arrows: [
+        ['press', [46, 50], [53, 53]],
+        ['press', [68, 74], [61, 61]],
+        ['run', [64, 26], [70, 31]],
+      ],
+    },
+  },
+  {
+    id: 'sm-10',
+    validated: false,
+    kind: 'situation',
+    moment: 'to_attack',
+    physical: 'speed',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [6, 12],
+    space: [40, 35],
+    minutes: 16,
+    es: {
+      name: 'Contraataque en oleadas',
+      principle: 'Atacar rápido con ventaja de uno',
+      instructions:
+        'Tres atacantes salen contra dos defensores y un arquero. Tienen ocho segundos para rematar. Al terminar la jugada, los dos defensores salen a atacar hacia el otro lado y entra una nueva pareja a defender. Se descansa lo que duran dos oleadas.\n\nQué mirar: el del balón conduce por dentro para fijar, los otros dos abren y corren a la espalda, el último pase llega antes de pisar el área.',
+      variants: 'Un tercer defensor persigue desde atrás. Dos contra uno. El gol de primera vale doble.',
+    },
+    en: {
+      name: 'Counter-attack waves',
+      principle: 'Attacking fast with one extra player',
+      instructions:
+        'Three attackers go against two defenders and a goalkeeper, with eight seconds to shoot. When the move ends, the two defenders attack the other way and a new pair comes in to defend. Rest for two waves.\n\nLook for: the player on the ball driving inside to fix a defender, the other two running wide and behind, the last pass played before reaching the box.',
+      variants: 'A third defender chases from behind. 2v1. A first-time goal counts double.',
+    },
+    board: {
+      own: [[12, 50], [16, 16], [16, 84]],
+      rival: [[62, 38], [62, 62]],
+      rivalGk: [[94, 50]],
+      goals: [[98, 50, 90]],
+      ball: [16, 50],
+      arrows: [
+        ['dribble', [17, 50], [50, 50]],
+        ['run', [18, 16], [76, 26], [50, 12]],
+        ['run', [18, 84], [76, 74], [50, 88]],
+        ['pass', [53, 48], [74, 30]],
+        ['shot', [78, 30], [94, 44]],
+      ],
+    },
+  },
+  {
+    id: 'sm-11',
+    validated: false,
+    kind: 'situation',
+    moment: 'to_attack',
+    physical: 'endurance',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [10, 10],
+    space: [44, 28],
+    minutes: 20,
+    es: {
+      name: 'Sacar el balón del barrio',
+      principle: 'Salir de la zona donde se recuperó',
+      instructions:
+        'El campo se divide en dos. En una mitad se juega 4 contra 3: el equipo de cuatro conserva y el de tres quiere robar. En la otra mitad espera un compañero de cada equipo. Cuando los tres recuperan, deben encontrar a su compañero lejano en máximo tres pases y todos cruzan: el juego sigue allá. Si lo logran, un punto. El entrenador da el siguiente balón.\n\nQué mirar: el primer pase tras robar es hacia adelante o afuera de la presión, el compañero lejano se muestra a tiempo, el equipo que perdió reacciona.',
+      variants: 'Dos pases en vez de tres. Sumar un arco pequeño en cada fondo. 5 contra 3 para principiantes.',
+    },
+    en: {
+      name: 'Take the ball out of the neighbourhood',
+      principle: 'Leaving the area where the ball was won',
+      instructions:
+        'The pitch is split in two. One half has a 4v3: the four keep the ball and the three try to win it. One team-mate of each side waits in the other half. When the three win it, they must find their far team-mate within three passes and everyone crosses over: play goes on there. That is one point. The coach feeds the next ball.\n\nLook for: a first pass forward or out of pressure after winning it, the far player showing in time, the team that lost it reacting.',
+      variants: 'Two passes instead of three. A small goal at each end. 5v3 for beginners.',
+    },
+    board: {
+      rival: [[8, 20], [8, 80], [36, 16], [36, 84], [66, 72]],
+      own: [[18, 38], [22, 64], [30, 48], [80, 34]],
+      joker: [[50, 96]],
+      cones: [...CORNERS, [50, 3]],
+      ball: [27, 62],
+      zones: [[50, 0, 50, 100, FREE]],
+      arrows: [
+        ['pass', [25, 61], [30, 52]],
+        ['air_pass', [33, 46], [77, 36], [56, 26]],
+        ['run', [18, 38], [58, 24], [36, 24]],
+      ],
+    },
+  },
+  {
+    id: 'sm-12',
+    validated: false,
+    kind: 'finishing',
+    moment: 'attack',
+    physical: 'speed',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [6, 12],
+    space: [30, 40],
+    minutes: 18,
+    es: {
+      name: 'Banda, centro y remate',
+      principle: 'Ocupar primer palo, segundo palo y punto penal',
+      instructions:
+        'Un volante abre a la banda, donde el extremo y el lateral juegan 2 contra 1. Al superar al defensor, centran. En el área, dos atacantes y el volante que llega ocupan tres lugares: primer palo, segundo palo y punto penal. Se alternan las bandas y cada jugador hace entre seis y ocho repeticiones con pausa completa.\n\nQué mirar: el lateral pasa por fuera cuando el extremo fija, el centro sale antes de la línea final, atacar el balón en carrera y no parado.',
+      variants: 'Sumar un defensor en el área. Centro atrás y rasante. Rebote: diez segundos de juego libre después del remate.',
+    },
+    en: {
+      name: 'Wing, cross and finish',
+      principle: 'Filling near post, far post and penalty spot',
+      instructions:
+        'A midfielder opens to the wing, where the winger and full-back play 2v1. Once past the defender, they cross. Two attackers and the arriving midfielder fill three places: near post, far post and penalty spot. Alternate wings; six to eight repetitions each with full rest.\n\nLook for: the full-back overlapping as the winger fixes the defender, crossing before the end line, attacking the ball on the move.',
+      variants: 'Add a defender in the box. Low cut-back. Rebound: ten seconds of free play after the shot.',
+    },
+    board: {
+      own: [[14, 52], [46, 12], [28, 10], [58, 40], [58, 64]],
+      rival: [[62, 16]],
+      rivalGk: [[94, 50]],
+      goals: [[98, 50, 90]],
+      ball: [17, 49],
+      arrows: [
+        ['pass', [17, 48], [43, 16]],
+        ['run', [30, 8], [78, 6], [54, 2]],
+        ['pass', [49, 10], [74, 8]],
+        ['air_pass', [80, 8], [86, 46], [92, 24]],
+        ['run', [58, 40], [86, 40]],
+        ['run', [58, 64], [88, 62]],
+        ['run', [16, 56], [76, 52], [46, 60]],
+      ],
+    },
+  },
+  {
+    id: 'sm-13',
+    validated: false,
+    kind: 'finishing',
+    moment: 'attack',
+    physical: 'technical',
+    ageGroups: ['u10', 'u12', 'u14', 'u16'],
+    players: [4, 10],
+    space: [25, 25],
+    minutes: 15,
+    es: {
+      name: 'Pared y al arco',
+      principle: 'Pasar, correr y rematar en carrera',
+      instructions:
+        'Dos filas frente al área y un apoyo de espaldas al arco. El primero de una fila juega con el apoyo, corre por el costado del cono, recibe la devolución y remata antes de la línea marcada. Después de rematar pasa a ser apoyo. Sale la otra fila. Diez remates por jugador.\n\nQué mirar: pase tenso al apoyo, devolución al espacio y no al pie, mirar al arquero antes de rematar.',
+      variants: 'Remate de primera. Un defensor pasivo que sigue al que corre. Las dos filas compiten por cantidad de goles.',
+    },
+    en: {
+      name: 'Wall pass and shoot',
+      principle: 'Pass, run and finish on the move',
+      instructions:
+        'Two lines facing the box and a support player with their back to goal. The first in line plays into the support, runs past the cone, gets the ball back and shoots before the marked line. The shooter becomes the next support. Then the other line goes. Ten shots per player.\n\nLook for: a firm pass into the support, the return into space and not to feet, looking at the goalkeeper before shooting.',
+      variants: 'First-time finish. A passive defender follows the runner. The two lines compete for goals.',
+    },
+    board: {
+      own: [[12, 34], [5, 34], [12, 70], [5, 70], [50, 50]],
+      rivalGk: [[93, 50]],
+      cones: [[42, 24], [42, 78]],
+      goals: [[98, 50, 90]],
+      ball: [15, 36],
+      zones: [[72, 14, 28, 72, DEFENSE]],
+      arrows: [
+        ['pass', [15, 37], [46, 48]],
+        ['run', [14, 31], [62, 26], [38, 12]],
+        ['pass', [52, 46], [62, 32]],
+        ['shot', [66, 28], [94, 42]],
+      ],
+    },
+  },
+  {
+    id: 'sm-14',
+    validated: false,
+    kind: 'physical',
+    moment: 'defense',
+    physical: 'strength',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [4, 12],
+    space: [15, 10],
+    minutes: 12,
+    es: {
+      name: 'Uno contra uno con dos salidas',
+      principle: 'Defender de lado y sin lanzarse',
+      instructions:
+        'El defensor pasa el balón al atacante y sale a presionarlo. El atacante puede anotar en cualquiera de los dos arcos pequeños. Si el defensor roba, anota cruzando la línea contraria con el balón. Duelos de hasta diez segundos y un descanso de al menos cuatro veces ese tiempo. Seis duelos en cada rol.\n\nQué mirar: acercarse rápido y frenar a un metro y medio, llevar al rival hacia un solo lado, cambio de ritmo del atacante.',
+      variants: 'Balón aéreo de inicio. El atacante empieza de espaldas. Dos contra dos en 20 por 15 metros.',
+    },
+    en: {
+      name: 'One against one with two exits',
+      principle: 'Defending side-on without diving in',
+      instructions:
+        'The defender passes to the attacker and goes out to press. The attacker may score in either small goal. If the defender wins the ball, they score by dribbling over the opposite line. Duels of up to ten seconds with at least four times that rest. Six duels in each role.\n\nLook for: closing down fast and braking a metre and a half away, showing the attacker one way only, change of pace on the attack.',
+      variants: 'Start with a ball in the air. The attacker starts with their back to goal. 2v2 in 20 by 15 metres.',
+    },
+    board: {
+      own: [[22, 50], [5, 30]],
+      rival: [[76, 50], [95, 70]],
+      miniGoals: [[97, 18, 90], [97, 82, 90]],
+      cones: [[2, 3], [2, 97]],
+      ball: [30, 50],
+      arrows: [
+        ['pass', [72, 44], [30, 44], [50, 34]],
+        ['press', [71, 52], [42, 52]],
+        ['dribble', [32, 56], [88, 82], [54, 82]],
+      ],
+    },
+  },
+  {
+    id: 'sm-15',
+    validated: false,
+    kind: 'situation',
+    moment: 'defense',
+    physical: 'technical',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [10, 10],
+    space: [35, 50],
+    minutes: 20,
+    es: {
+      name: 'Defender el área con uno menos',
+      principle: 'Proteger el centro y ceder la banda',
+      instructions:
+        'Cuatro defensores y el arquero contra cinco atacantes, que empiezan a 35 metros. Los defensores ganan un punto si despejan fuera del espacio, si roban o si el ataque pasa de quince segundos. Los atacantes ganan uno por gol. Ocho ataques y cambio de roles.\n\nQué mirar: línea junta y a la misma altura, sale solo el más cercano al balón, en el centro cada uno ubica a su rival antes que al balón.',
+      variants: 'Un volante defensor llega cinco segundos después. Seis atacantes. Empezar siempre desde la banda.',
+    },
+    en: {
+      name: 'Defending the box with one less',
+      principle: 'Protecting the middle and giving up the wing',
+      instructions:
+        'Four defenders and the goalkeeper against five attackers, who start 35 metres out. Defenders score by clearing the ball out of the area, winning it or holding on for fifteen seconds. Attackers score with a goal. Eight attacks, then swap.\n\nLook for: the line close together and level, only the nearest player stepping out, finding the opponent before the ball on a cross.',
+      variants: 'A defensive midfielder joins five seconds later. Six attackers. Always start from the wing.',
+    },
+    board: {
+      rival: [[16, 50], [30, 14], [30, 86], [50, 38], [50, 62]],
+      own: [[60, 24], [64, 42], [64, 58], [60, 76]],
+      gk: [[93, 50]],
+      goals: [[98, 50, 90]],
+      ball: [20, 50],
+      zones: [[56, 22, 44, 56, DEFENSE]],
+      arrows: [
+        ['pass', [19, 46], [28, 18]],
+        ['press', [60, 24], [40, 17]],
+        ['run', [64, 42], [62, 32]],
+        ['run', [64, 58], [65, 46]],
+        ['run', [60, 76], [64, 62]],
+      ],
+    },
+  },
+  {
+    id: 'sm-16',
+    validated: false,
+    kind: 'situation',
+    moment: 'to_defense',
+    physical: 'speed',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [9, 9],
+    space: [50, 40],
+    minutes: 18,
+    es: {
+      name: 'Volver a tiempo',
+      principle: 'Replegar por el camino más corto',
+      instructions:
+        'Cuatro atacantes arrancan contra dos defensores y el arquero. Al primer toque, dos defensores más salen desde quince metros atrás y vuelven a toda velocidad. Los dos primeros no buscan robar: retrasan y cierran el centro hasta que llegue la ayuda. Seis repeticiones por grupo con pausa completa.\n\nQué mirar: correr hacia el arco propio y no hacia el balón, los que esperan retroceden sin girarse, comunicar quién toma a quién.',
+      variants: 'Los que vuelven salen desde lados distintos. Vuelve solo uno. Si la defensa roba, tiene diez segundos para cruzar la mitad.',
+    },
+    en: {
+      name: 'Back in time',
+      principle: 'Recovering along the shortest path',
+      instructions:
+        'Four attackers start against two defenders and the goalkeeper. On the first touch two more defenders leave from fifteen metres behind and sprint back. The first two do not try to win the ball: they delay and close the middle until help arrives. Six repetitions per group with full rest.\n\nLook for: running towards your own goal and not the ball, waiting defenders dropping off without turning, talking about who picks up whom.',
+      variants: 'The recovering players start from different sides. Only one recovers. If the defence wins it, ten seconds to cross halfway.',
+    },
+    board: {
+      rival: [[34, 40], [38, 14], [38, 86], [34, 62]],
+      own: [[66, 40], [66, 60], [6, 26], [6, 74]],
+      gk: [[94, 50]],
+      goals: [[98, 50, 90]],
+      ball: [38, 41],
+      arrows: [
+        ['dribble', [39, 42], [54, 46]],
+        ['run', [8, 26], [66, 26], [36, 22]],
+        ['run', [8, 74], [66, 74], [36, 80]],
+        ['run', [66, 40], [74, 44]],
+        ['run', [66, 60], [74, 56]],
+      ],
+    },
+  },
+  {
+    id: 'sm-17',
+    validated: false,
+    kind: 'set_piece',
+    moment: 'set_piece',
+    physical: 'technical',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [12, 12],
+    space: [35, 68],
+    minutes: 15,
+    area: 'third',
+    es: {
+      name: 'Córner con dos alturas',
+      principle: 'Arrastrar al primer palo y aparecer atrás',
+      instructions:
+        'Tres jugadores salen juntos hacia el primer palo y se llevan a sus marcas. Dos esperan en el borde del área: cuando los primeros arrancan, ellos corren hacia el segundo palo. El cobro va a la zona que quedó libre. Se practica primero sin oposición, luego con cinco defensores y el arquero. Seis cobros por lado.\n\nQué mirar: arrancar todos con la misma señal del cobrador, el balón tenso, dos jugadores listos por si el rival sale rápido.',
+      variants: 'Jugar en corto y centrar. Cambiar quién arrastra. Diez segundos de juego libre después del cobro.',
+    },
+    en: {
+      name: 'Two-height corner',
+      principle: 'Dragging to the near post and arriving behind',
+      instructions:
+        'Three players run together to the near post and take their markers with them. Two wait at the edge of the box: when the first three go, they run to the far post. The ball goes to the space left free. Practise first without opposition, then with five defenders and the goalkeeper. Six corners per side.\n\nLook for: everybody starting on the taker\'s signal, a driven ball, two players ready in case the opponent breaks.',
+      variants: 'Short corner and cross. Change who drags. Ten seconds of free play after the corner.',
+    },
+    board: {
+      own: [[93, 7], [60, 40], [60, 47], [60, 54], [40, 60], [40, 68]],
+      rival: [[70, 40], [70, 47], [70, 54], [84, 42], [84, 58]],
+      rivalGk: [[90, 50]],
+      ball: [91, 9],
+      zones: [[70, 56, 18, 14, FREE]],
+      arrows: [
+        ['run', [63, 40], [82, 36]],
+        ['run', [63, 47], [80, 41]],
+        ['run', [43, 62], [74, 62]],
+        ['run', [43, 69], [80, 66]],
+        ['air_pass', [90, 12], [79, 60], [66, 32]],
+      ],
+    },
+  },
+  {
+    id: 'sm-18',
+    validated: false,
+    kind: 'set_piece',
+    moment: 'set_piece',
+    physical: 'technical',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [14, 14],
+    space: [35, 68],
+    minutes: 15,
+    area: 'third',
+    es: {
+      name: 'Tiro libre lateral en contra',
+      principle: 'Línea junta y cada uno cuida su zona',
+      instructions:
+        'Seis defensores forman una línea fuera del área pequeña, uno tapa el pase corto y el arquero ordena. Seis atacantes cobran desde la banda. La línea retrocede junta cuando el cobrador golpea, ni antes ni después. Punto para la defensa si despeja hacia afuera; para el ataque si toca primero el balón en el área. Ocho cobros y cambio.\n\nQué mirar: todos ven balón y rival, nadie se queda habilitando, el despeje va alto y hacia la banda.',
+      variants: 'Cobro con pie natural y con pie cambiado. Dos segundas jugadas seguidas. Tras el despeje, salida rápida de tres jugadores.',
+    },
+    en: {
+      name: 'Defending a wide free kick',
+      principle: 'A tight line, each player guarding a zone',
+      instructions:
+        'Six defenders form a line outside the six-yard box, one closes the short pass and the goalkeeper organises. Six attackers take it from the wing. The line drops together as the ball is struck, neither before nor after. The defence scores by clearing wide; the attack by touching the ball first in the box. Eight kicks, then swap.\n\nLook for: everyone seeing ball and opponent, nobody playing attackers onside, clearances high and wide.',
+      variants: 'Inswinging and outswinging kicks. Two second balls in a row. A quick three-player break after the clearance.',
+    },
+    board: {
+      rival: [[44, 10], [47, 32], [47, 41], [47, 50], [47, 59], [47, 68]],
+      own: [[58, 30], [58, 38], [58, 46], [58, 54], [58, 62], [58, 70], [50, 18]],
+      gk: [[90, 50]],
+      ball: [47, 11],
+      zones: [[62, 28, 20, 44, DEFENSE]],
+      arrows: [
+        ['air_pass', [48, 13], [73, 52], [74, 24]],
+        ['run', [58, 46], [70, 47]],
+        ['run', [58, 54], [70, 55]],
+        ['run', [58, 62], [70, 62]],
+      ],
+    },
+  },
+  {
+    id: 'sm-19',
+    validated: false,
+    kind: 'small_sided',
+    moment: 'attack',
+    physical: 'endurance',
+    ageGroups: ['u14', 'u16', 'u18', 'senior'],
+    players: [16, 16],
+    space: [60, 45],
+    minutes: 28,
+    es: {
+      name: 'Partido a la espalda',
+      principle: 'Atacar el espacio que deja una línea alta',
+      instructions:
+        '7 contra 7 más arqueros, con fuera de lugar desde la línea que marca el último tercio. En ese tercio la defensa no puede esperar: solo entra detrás del balón o del rival. Un gol tras un pase a la espalda vale doble. Cuatro series de 5 minutos con 2 de pausa.\n\nQué mirar: el que corre sale en curva para no quedar adelantado, el que pasa tiene tiempo y cabeza arriba, un compañero se acerca para arrastrar.',
+      variants: 'Límite de tres toques en campo propio. El arquero puede salir hasta la línea. Sin la regla de la zona en la última serie.',
+    },
+    en: {
+      name: 'Game in behind',
+      principle: 'Attacking the space behind a high line',
+      instructions:
+        '7v7 plus goalkeepers, with offside from the line of the final third. The defence cannot wait inside that third: it only enters after the ball or an opponent. A goal from a pass in behind counts double. Four sets of 5 minutes, 2 minutes rest.\n\nLook for: curved runs to stay onside, a passer with time and head up, one team-mate coming short to drag a defender.',
+      variants: 'Three touches in your own half. The goalkeeper may come out to the line. No zone rule in the last set.',
+    },
+    board: {
+      gk: [[4, 50]],
+      rivalGk: [[95, 50]],
+      own: [[24, 24], [24, 76], [38, 50], [48, 20], [48, 80], [60, 40], [60, 62]],
+      rival: [[70, 24], [70, 42], [70, 58], [70, 78], [54, 32], [54, 68], [44, 42]],
+      goals: [[1, 50, 270], [99, 50, 90]],
+      ball: [41, 52],
+      zones: [[74, 0, 26, 100, FREE]],
+      arrows: [
+        ['run', [60, 62], [82, 60], [66, 76]],
+        ['air_pass', [41, 54], [82, 64], [62, 84]],
+        ['run', [60, 40], [52, 44]],
+      ],
+    },
+  },
+  {
+    id: 'sm-20',
+    validated: false,
+    kind: 'technique',
+    moment: null,
+    physical: 'recovery',
+    ageGroups: ['u12', 'u14', 'u16', 'u18', 'senior'],
+    players: [6, 8],
+    space: [18, 9],
+    minutes: 15,
+    es: {
+      name: 'Fútbol-tenis de recuperación',
+      principle: 'Control orientado con baja exigencia',
+      instructions:
+        'Tres o cuatro jugadores por lado, con una fila de conos o una red baja en la mitad. El balón puede rebotar una vez y cada equipo tiene hasta tres toques, de jugadores distintos. Partidos a 11 puntos y cambio de rivales. Ideal para el día después del partido: nadie corre a máxima velocidad.\n\nQué mirar: amortiguar con distintas superficies, hablar antes de recibir, ambiente relajado y pulso bajo.',
+      variants: 'Solo pie menos hábil. Sin rebote. Dos balones con ocho jugadores.',
+    },
+    en: {
+      name: 'Recovery football-tennis',
+      principle: 'Directed control at low intensity',
+      instructions:
+        'Three or four players per side, with a row of cones or a low net in the middle. The ball may bounce once and each team has up to three touches, by different players. Games to 11 points, then change opponents. Ideal the day after a match: nobody sprints.\n\nLook for: cushioning with different surfaces, calling before receiving, a relaxed mood and a low heart rate.',
+      variants: 'Weaker foot only. No bounce. Two balls with eight players.',
+    },
+    board: {
+      own: [[14, 28], [14, 74], [36, 50]],
+      rival: [[64, 50], [86, 26], [86, 72]],
+      cones: [...CORNERS, [50, 6], [50, 24], [50, 42], [50, 60], [50, 78], [50, 95]],
+      ball: [38, 44],
+      arrows: [['air_pass', [39, 46], [83, 30], [60, 18]]],
+    },
+  },
+];

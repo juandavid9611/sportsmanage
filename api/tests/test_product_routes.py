@@ -13,7 +13,7 @@ TOURNAMENT_GUARDED = {"/tournaments"}
 CLUB_HARD_GUARDED = {
     "/bank-accounts", "/budget-items", "/budget-quantities", "/budgets", "/expenses", "/finance-tournaments", "/incomes",
     "/finance",
-    "/training-sessions", "/microcycles", "/club-tournaments",
+    "/training-sessions", "/training-tasks", "/microcycles", "/club-tournaments",
     "/partners", "/partner-portal", "/partner-shop",
 }
 # Shared by both products or mixed (guarded per route), and unauthenticated routes.

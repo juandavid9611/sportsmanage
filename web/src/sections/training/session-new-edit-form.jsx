@@ -32,6 +32,8 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { ExerciseCard } from './exercise-card';
 import { useTrainingPdf } from './pdf/use-training-pdf';
+import { TaskPickerDialog } from './library/task-picker-dialog';
+import { SaveExerciseDialog } from './library/save-exercise-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -44,6 +46,16 @@ export function getSessionSchema(t) {
     objective: zod.string().optional(),
   });
 }
+
+const ADD_BUTTON = {
+  py: 1.75,
+  borderRadius: 2.5,
+  borderStyle: 'dashed',
+  borderWidth: 2,
+  borderColor: 'divider',
+  color: 'text.secondary',
+  '&:hover': { borderColor: 'primary.main', bgcolor: 'primary.lighter' },
+};
 
 function emptyExercise() {
   return {
@@ -69,6 +81,9 @@ export function SessionNewEditForm({ currentSession }) {
 
   const [exercises, setExercises] = useState(currentSession?.exercises?.length ? currentSession.exercises : [emptyExercise()]);
 
+  const [picking, setPicking] = useState(false);
+  const [savingExercise, setSavingExercise] = useState(null);
+
   const SessionSchema = useMemo(() => getSessionSchema(t), [t]);
 
   const methods = useForm({
@@ -92,6 +107,11 @@ export function SessionNewEditForm({ currentSession }) {
 
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
+  }, []);
+
+  // From the library: it takes the place of the empty exercise a new session starts with.
+  const handlePickTask = useCallback((exercise) => {
+    setExercises((prev) => [...prev.filter((item) => item.name || item.instructions || item.diagram), exercise]);
   }, []);
 
   const handleChangeExercise = useCallback((updated) => {
@@ -268,29 +288,42 @@ export function SessionNewEditForm({ currentSession }) {
             onChange={handleChangeExercise}
             onRemove={() => handleRemoveExercise(exercise.id)}
             onDuplicate={() => handleDuplicateExercise(exercise.id)}
+            onSaveToLibrary={() => setSavingExercise(exercise)}
           />
         ))}
 
-        <Button
-          type="button"
-          fullWidth
-          size="large"
-          color="inherit"
-          startIcon={<Iconify icon="mingcute:add-line" />}
-          onClick={handleAddExercise}
-          sx={{
-            py: 1.75,
-            borderRadius: 2.5,
-            borderStyle: 'dashed',
-            borderWidth: 2,
-            borderColor: 'divider',
-            color: 'text.secondary',
-            '&:hover': { borderColor: 'primary.main', bgcolor: 'primary.lighter' },
-          }}
-          variant="outlined"
-        >
-          {t('label_add_exercise')}
-        </Button>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <Button
+            type="button"
+            fullWidth
+            size="large"
+            color="inherit"
+            variant="outlined"
+            startIcon={<Iconify icon="mingcute:add-line" />}
+            onClick={handleAddExercise}
+            sx={ADD_BUTTON}
+          >
+            {t('label_add_exercise')}
+          </Button>
+          <Button
+            type="button"
+            fullWidth
+            size="large"
+            color="inherit"
+            variant="outlined"
+            startIcon={<Iconify icon="solar:notes-bold" />}
+            onClick={() => setPicking(true)}
+            sx={ADD_BUTTON}
+          >
+            {t('task_add_from_library')}
+          </Button>
+        </Stack>
+        <TaskPickerDialog open={picking} onClose={() => setPicking(false)} onPick={handlePickTask} />
+        <SaveExerciseDialog
+          exercise={savingExercise}
+          workspaceId={selectedWorkspace?.id}
+          onClose={() => setSavingExercise(null)}
+        />
 
         <Stack direction="row" spacing={2} useFlexGap justifyContent="flex-end" sx={{ flexWrap: 'wrap' }}>
           <LoadingButton

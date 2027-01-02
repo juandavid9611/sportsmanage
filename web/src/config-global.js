@@ -30,6 +30,8 @@ export const CONFIG = {
     userPoolWebClientId: import.meta.env.VITE_AWS_AMPLIFY_USER_POOL_WEB_CLIENT_ID ?? '',
     region: import.meta.env.VITE_AWS_AMPLIFY_REGION ?? '',
   },
+  // Shows the SportsManage tasks nobody has validated yet. Never on in production.
+  pendingTrainingTemplates: import.meta.env.VITE_TRAINING_PENDING_TEMPLATES === 'true',
   onesignalAppId: import.meta.env.VITE_ONESIGNAL_APP_ID ?? '',
   onesignalSafariWebId: import.meta.env.VITE_ONESIGNAL_SAFARI_WEB_ID ?? '',
 };

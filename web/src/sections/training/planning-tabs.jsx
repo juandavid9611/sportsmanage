@@ -15,6 +15,7 @@ import { Iconify } from 'src/components/iconify';
 const TABS = [
   { value: 'week', label: 'training_tab_week', icon: 'solar:calendar-bold', href: paths.dashboard.trainingSessions.week },
   { value: 'sessions', label: 'label_training_sessions', icon: 'mdi:notebook-outline', href: paths.dashboard.trainingSessions.list },
+  { value: 'library', label: 'task_library', icon: 'solar:notes-bold', href: paths.dashboard.trainingSessions.library },
   { value: 'inbox', label: 'training_inbox_title', icon: 'solar:inbox-in-bold', href: paths.dashboard.trainingSessions.inbox, reviewer: true },
 ];
 

@@ -59,6 +59,8 @@ from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
 from repositories.microcycle_repo_ddb import MicrocycleRepo
 from services.microcycle_service import MicrocycleService
+from repositories.training_task_repo_ddb import TrainingTaskRepo
+from services.training_task_service import TrainingTaskService
 from repositories.plan_review_repo_ddb import PlanReviewRepo
 from services.training_notices import TrainingNotices
 from services.training_reminders import TrainingReminders
@@ -425,6 +427,10 @@ def get_tournament_stats_service() -> TournamentStatsService:
 
 def get_training_session_service() -> TrainingSessionService:
     return TrainingSessionService(TrainingSessionRepo(), TrainingDiagramRepo(), MicrocycleRepo())
+
+
+def get_training_task_service() -> TrainingTaskService:
+    return TrainingTaskService(TrainingTaskRepo())
 
 
 def get_microcycle_service() -> MicrocycleService:
