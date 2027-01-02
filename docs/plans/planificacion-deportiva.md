@@ -3,7 +3,7 @@
 Auditado sobre `origin/develop` (9519c00, 30 dic 2026). Solo leí código: no corrí la app ni las pruebas. Al aprobarlo, este texto pasa a `docs/plans/planificacion-deportiva.md` en un worktree nuevo.
 
 ## 1. Decisiones que necesito de ti
-1. **Coordinador: permiso asignable por categoría, no un rol nuevo.** Cada persona tiene un solo rol por categoría, y uno nuevo le cerraría pantallas que piden "jugador" o "entrenador". Conserva su rol y se le suma "revisa planificación".
+1. **Coordinador: sin permiso nuevo** (decisión de Daniel, 30 dic 2026). Revisa y aprueba quien ya es admin de la categoría.
 2. **Jugadores: ven la sesión en cuanto se aprueba** (decisión de Daniel, 30 dic 2026). El club puede ocultarlas en Ajustes. Nunca ven borradores ni comentarios de revisión.
 3. **Entrega semanal: domingo 8:00 p. m.**, hora del club, editable.
 4. **Entrenar sin aprobación: sí**, con aviso.
@@ -18,7 +18,6 @@ Auditado sobre `origin/develop` (9519c00, 30 dic 2026). Solo leí código: no co
 - Un admin puede aprobar su propia sesión. No hay avisos al enviar ni al revisar.
 - El lienzo de la pizarra no bloquea el desplazamiento táctil: la página puede moverse al dibujar.
 - **Nuevo:** el permiso por categoría no revisa si la membresía está desactivada. Alguien activo en otra categoría conservaría el acceso. Va en un PR aparte porque afecta toda la app.
-- **Nuevo:** volver a crear una membresía la sobrescribe completa; hay que cuidar que no borre el permiso de coordinador.
 - **Nuevo:** guardar una sesión rehace sus ejercicios solo con los campos conocidos. Una pestaña vieja borraría los campos nuevos si no lo evitamos.
 
 ## 3. Donde tu documento choca con el código o consigo mismo
@@ -43,7 +42,7 @@ Auditado sobre `origin/develop` (9519c00, 30 dic 2026). Solo leí código: no co
 - Acciones: `submit`, `review` y `new-version`. Entregar la semana cambia microciclo y sesiones juntos; un doble clic no duplica nada.
 - Al pedir ajustes, solo las sesiones señaladas vuelven al entrenador. Una sesión de un paquete no se envía suelta.
 - Al guardar se compara la versión: si otro cambió el plan responde 409 y la web conserva lo escrito.
-- Capacidad `planning:review` por categoría. Con pruebas de que no abre finanzas, tienda ni usuarios.
+- Revisa el admin de la categoría, con los permisos actuales. Ojo: ese rol también abre las finanzas del club.
 
 ## 6. Pantallas
 - Inicio ("tu próximo paso"), Temporada, Mesociclo, Semana, Sesión, Biblioteca, Bandeja del coordinador y Modo cancha.
@@ -53,7 +52,7 @@ Auditado sobre `origin/develop` (9519c00, 30 dic 2026). Solo leí código: no co
 **Fase 1. Base segura**
 - 1a. Autoría, borrado, filtro de jugadores, autoaprobación y lista resumida.
 - 1b. Membresías desactivadas (aparte).
-- 1c. Permiso de coordinador y su asignación por el admin.
+- 1c. Descartada: no hace falta un permiso de coordinador.
 - 1d. Tabla de diagramas, `schemaVersion` y lector de formatos viejos con ejemplos fijos.
 
 **Fase 2. Semana y entrega**

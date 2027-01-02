@@ -3,6 +3,7 @@ import { useRef, useMemo, useState, useEffect, forwardRef, useCallback, useImper
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import IconButton from '@mui/material/IconButton';
@@ -14,6 +15,7 @@ import { uuidv4 } from 'src/utils/uuidv4';
 import { Iconify } from 'src/components/iconify';
 
 import { TacticalBoard } from './tactical-board';
+import { readDiagram, writeDiagram, isNewerDiagram } from './diagram-schema';
 
 // ----------------------------------------------------------------------
 // A "sequence" is several tactical-board snapshots (frames) played back in
@@ -22,53 +24,12 @@ import { TacticalBoard } from './tactical-board';
 // this wrapper manages the frame list and, for playback, feeds it a tweened
 // snapshot as a read-only `value` instead of reaching into its internals.
 
-const LEGACY_FRAME_ID = 'legacy-frame';
 const FRAME_HOLD_MS = 450;
 const TRANSITION_MS = 850;
 const SPEED_OPTIONS = [0.5, 1, 2];
 
 function emptyFrame(id) {
   return { id, tokens: [], arrows: [], zones: [], drawings: [] };
-}
-
-// Existing sessions only ever had a single diagram (no `frames` field) — on
-// first read that single diagram becomes a one-frame sequence under a fixed
-// id, so nothing about them changes until a coach adds a second step.
-function framesFromDiagram(diagram) {
-  const base = diagram || {};
-  if (Array.isArray(base.frames) && base.frames.length) {
-    const activeFrameId = base.frames.some((frame) => frame.id === base.activeFrameId)
-      ? base.activeFrameId
-      : base.frames[0].id;
-    return { pitchMode: base.pitchMode || 'half', frames: base.frames, activeFrameId };
-  }
-  const frame = {
-    id: LEGACY_FRAME_ID,
-    tokens: base.tokens || [],
-    arrows: base.arrows || [],
-    zones: base.zones || [],
-    drawings: base.drawings || [],
-  };
-  return { pitchMode: base.pitchMode || 'half', frames: [frame], activeFrameId: frame.id };
-}
-
-// The top-level tokens/arrows/zones/drawings fields only exist so a
-// single-step diagram round-trips through the same shape older code (and
-// the legacy-frame migration above) expects. Nothing reads them once
-// `frames` has more than one entry, so they're left out there instead of
-// duplicating the active frame's content on every save — a multi-step
-// sequence with any freehand drawing can otherwise approach the API's
-// payload-size limit.
-function buildDiagramPatch(pitchMode, frames, activeFrameId) {
-  const active = frames.find((frame) => frame.id === activeFrameId) || frames[0];
-  const patch = { pitchMode, frames, activeFrameId };
-  if (frames.length <= 1) {
-    patch.tokens = active.tokens;
-    patch.arrows = active.arrows;
-    patch.zones = active.zones;
-    patch.drawings = active.drawings;
-  }
-  return patch;
 }
 
 function clamp01(value) {
@@ -102,7 +63,7 @@ export const SequenceBoard = forwardRef(
     const [speed, setSpeed] = useState(1);
     const [playbackFrame, setPlaybackFrame] = useState(null);
 
-    const { pitchMode, frames, activeFrameId } = useMemo(() => framesFromDiagram(value), [value]);
+    const { pitchMode, frames, activeFrameId, extra } = useMemo(() => readDiagram(value), [value]);
     const activeIndex = Math.max(
       0,
       frames.findIndex((frame) => frame.id === activeFrameId)
@@ -156,30 +117,24 @@ export const SequenceBoard = forwardRef(
             ? { ...frame, tokens: edited.tokens, arrows: edited.arrows, zones: edited.zones, drawings: edited.drawings }
             : frame
         );
-        onChange?.(buildDiagramPatch(edited.pitchMode || pitchMode, nextFrames, activeFrameId));
+        onChange?.(writeDiagram({ pitchMode: edited.pitchMode || pitchMode, frames: nextFrames, activeFrameId, extra }));
       },
-      [frames, activeFrameId, pitchMode, onChange]
+      [frames, activeFrameId, pitchMode, extra, onChange]
     );
 
     const handleSelectFrame = useCallback(
       (id) => {
         if (id === activeFrameId) return;
-        onChange?.(buildDiagramPatch(pitchMode, frames, id));
+        onChange?.(writeDiagram({ pitchMode, frames, activeFrameId: id, extra }));
       },
-      [frames, activeFrameId, pitchMode, onChange]
+      [frames, activeFrameId, pitchMode, extra, onChange]
     );
 
     const handleAddFrame = useCallback(() => {
-      const newFrame = {
-        id: uuidv4(),
-        tokens: activeFrame.tokens,
-        arrows: activeFrame.arrows,
-        zones: activeFrame.zones,
-        drawings: activeFrame.drawings,
-      };
+      const newFrame = { ...activeFrame, id: uuidv4() };
       const nextFrames = [...frames.slice(0, activeIndex + 1), newFrame, ...frames.slice(activeIndex + 1)];
-      onChange?.(buildDiagramPatch(pitchMode, nextFrames, newFrame.id));
-    }, [frames, activeIndex, activeFrame, pitchMode, onChange]);
+      onChange?.(writeDiagram({ pitchMode, frames: nextFrames, activeFrameId: newFrame.id, extra }));
+    }, [frames, activeIndex, activeFrame, pitchMode, extra, onChange]);
 
     const handleDuplicateFrame = useCallback(
       (id) => {
@@ -187,9 +142,9 @@ export const SequenceBoard = forwardRef(
         if (index === -1) return;
         const clone = { ...frames[index], id: uuidv4() };
         const nextFrames = [...frames.slice(0, index + 1), clone, ...frames.slice(index + 1)];
-        onChange?.(buildDiagramPatch(pitchMode, nextFrames, clone.id));
+        onChange?.(writeDiagram({ pitchMode, frames: nextFrames, activeFrameId: clone.id, extra }));
       },
-      [frames, pitchMode, onChange]
+      [frames, pitchMode, extra, onChange]
     );
 
     const handleDeleteFrame = useCallback(
@@ -199,12 +154,14 @@ export const SequenceBoard = forwardRef(
         const nextFrames = frames.filter((frame) => frame.id !== id);
         const nextActiveId =
           id === activeFrameId ? (nextFrames[Math.max(0, index - 1)] || nextFrames[0]).id : activeFrameId;
-        onChange?.(buildDiagramPatch(pitchMode, nextFrames, nextActiveId));
+        onChange?.(writeDiagram({ pitchMode, frames: nextFrames, activeFrameId: nextActiveId, extra }));
       },
-      [frames, activeFrameId, pitchMode, onChange]
+      [frames, activeFrameId, pitchMode, extra, onChange]
     );
 
     useImperativeHandle(ref, () => ({ getPngDataUrl: () => editorRef.current?.getPngDataUrl() }), []);
+
+    if (isNewerDiagram(value)) return <Alert severity="warning">{t('training_diagram_newer')}</Alert>;
 
     const playbackDiagram = playbackFrame ? { pitchMode, ...playbackFrame } : null;
     const showFilmstrip = frames.length > 1 || !readOnly;

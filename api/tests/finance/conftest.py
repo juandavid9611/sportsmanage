@@ -71,6 +71,7 @@ TABLES = {
         ("match_index", "club_match_id", "id", S),
     ]),
     "TrainingSession": ("TRAINING_SESSION_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
+    "TrainingDiagram": ("TRAINING_DIAGRAM_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     # Partners ("aliados"): the company, its links to clubs, its users.
     "Partner": ("PARTNER_TABLE_NAME", [("account_id_index", "account_id", "id", S)]),
     "PartnerLink": ("PARTNER_LINK_TABLE_NAME", [

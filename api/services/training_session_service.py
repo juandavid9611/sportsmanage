@@ -5,6 +5,12 @@ from typing import Any
 from uuid import uuid4
 
 from api.schemas.training_sessions import ReviewIn, SessionIn
+from repositories.training_diagram_repo_ddb import (
+    TrainingDiagramRepo,
+    diagram_hash,
+    diagram_id,
+    diagram_row,
+)
 from repositories.training_session_repo_ddb import TrainingSessionRepo
 
 DRAFT, SENT, APPROVED, REJECTED = "draft", "sent", "approved", "rejected"
@@ -23,8 +29,11 @@ SETTINGS = {
 }
 SETTINGS_DEFAULTS = {"visibleToPlayers": True, "selfReviewEnabled": False}
 
-# DynamoDB items are capped at 400KB; keep headroom for the other attributes.
+# DynamoDB items are capped at 400KB; keep headroom for the other attributes. Diagrams do not count: own table.
 MAX_EXERCISES_BYTES = 300_000
+# All the diagrams of a session travel in one request and one response (Lambda allows 6 MB) and are written in one
+# transaction (DynamoDB allows 4 MB, and they are stored compressed).
+MAX_DIAGRAMS_BYTES = 3_500_000
 
 
 class InvalidTransition(Exception):
@@ -73,6 +82,28 @@ def _to_dynamo(value: Any) -> Any:
     return json.loads(json.dumps(value), parse_float=Decimal)
 
 
+def split_diagrams(exercises: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """`(exercises, {exercise_id: diagram})`: each exercise keeps only the hash of its diagram. Every exercise gets
+    its own id (a missing or repeated one is replaced), because the diagram row is keyed by it."""
+    out, diagrams, seen = [], {}, set()
+    for exercise in exercises:
+        rest = {k: v for k, v in exercise.items() if k != "diagram"}
+        if not rest.get("id") or rest["id"] in seen:
+            rest["id"] = uuid4().hex
+        seen.add(rest["id"])
+        if exercise.get("diagram") is not None:
+            diagrams[rest["id"]] = exercise["diagram"]
+            rest["diagram_hash"] = diagram_hash(exercise["diagram"])
+        out.append(rest)
+    if len(json.dumps(diagrams).encode("utf-8")) > MAX_DIAGRAMS_BYTES:
+        raise ValueError("The diagrams are too large to store; remove steps or freehand drawings")
+    return out, diagrams
+
+
+def stored_hashes(item: dict[str, Any]) -> dict[str, str]:
+    return {e["id"]: e["diagram_hash"] for e in item.get("exercises", []) if e.get("diagram_hash")}
+
+
 def normalize_exercises(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = [{**e, "id": e.get("id") or uuid4().hex} for e in exercises]
     if len(json.dumps(out).encode("utf-8")) > MAX_EXERCISES_BYTES:
@@ -85,11 +116,13 @@ def _now() -> str:
 
 
 class TrainingSessionService:
-    def __init__(self, repo: TrainingSessionRepo):
+    def __init__(self, repo: TrainingSessionRepo, diagrams: TrainingDiagramRepo):
         self.repo = repo
+        self.diagrams = diagrams
 
     def list_sessions(self, workspace_id: str, account_id: str, *, summary: bool = False) -> list[dict[str, Any]]:
-        """Every session of the workspace. `summary` leaves out the heavy part of each exercise."""
+        """Every session of the workspace. `summary` leaves out the heavy part of each exercise. Diagrams stored in
+        their own table are never loaded here (`hasDiagram` tells they exist): get_session brings them."""
         items = self.repo.list_by_workspace(workspace_id, account_id)
         items.sort(key=lambda i: i.get("created_at", ""), reverse=True)
         return [self._map(i, summary=summary) for i in items]
@@ -111,12 +144,16 @@ class TrainingSessionService:
 
     def get_session(self, session_id: str, workspace_id: str, account_id: str) -> dict[str, Any] | None:
         item = self._get_raw(session_id, workspace_id, account_id)
-        return self._map(item) if item else None
+        if not item:
+            return None
+        return self._map(item, self.diagrams.get_for_session(item["id"], list(stored_hashes(item)), account_id))
 
     def create_session(self, workspace_id: str, body: SessionIn, user_id: str, account_id: str) -> dict[str, Any]:
         now = _now()
+        session_id = uuid4().hex
+        exercises, diagrams = split_diagrams([e.model_dump() for e in body.exercises])
         item = {
-            "id": uuid4().hex,
+            "id": session_id,
             "account_id": account_id,
             "workspace_id": workspace_id,
             "title": body.title.strip(),
@@ -125,7 +162,7 @@ class TrainingSessionService:
             "team_group": body.team_group,
             "objective": body.objective,
             "status": DRAFT,
-            "exercises": normalize_exercises([e.model_dump() for e in body.exercises]),
+            "exercises": normalize_exercises(exercises),
             "review_comment": None,
             "reviewed_by": None,
             "reviewed_at": None,
@@ -133,8 +170,8 @@ class TrainingSessionService:
             "created_at": now,
             "updated_at": now,
         }
-        self.repo.put(item)
-        return self._map(item)
+        self.repo.put(item, [diagram_row(session_id, e, account_id, d) for e, d in diagrams.items()])
+        return self._map(item, diagrams)
 
     def update_session(
         self, session_id: str, workspace_id: str, account_id: str, body: SessionIn, user_id: str
@@ -144,6 +181,11 @@ class TrainingSessionService:
             return None
         ensure_author(item, user_id)
         ensure_editable(item["status"])
+        before = stored_hashes(item)
+        exercises, diagrams = split_diagrams([e.model_dump() for e in body.exercises])
+        after = stored_hashes({"exercises": exercises})
+        changed = [diagram_row(session_id, e, account_id, d) for e, d in diagrams.items() if after[e] != before.get(e)]
+        # `expected_updated_at`: only the changed diagrams are written, so they must be compared with the last save.
         self.repo.update(
             session_id,
             account_id,
@@ -153,11 +195,14 @@ class TrainingSessionService:
                 "location": body.location,
                 "team_group": body.team_group,
                 "objective": body.objective,
-                "exercises": normalize_exercises([e.model_dump() for e in body.exercises]),
+                "exercises": normalize_exercises(exercises),
                 "updated_at": _now(),
             },
             expected_statuses=list(EDITABLE_STATUSES),
+            expected_updated_at=item.get("updated_at"),
+            diagrams=changed,
         )
+        self.repo.delete_diagrams(diagram_id(session_id, e) for e in before.keys() - after.keys())
         return self.get_session(session_id, workspace_id, account_id)
 
     def delete_session(self, session_id: str, workspace_id: str, account_id: str, user_id: str) -> bool:
@@ -167,7 +212,8 @@ class TrainingSessionService:
         ensure_author(item, user_id)
         if item["status"] not in EDITABLE_STATUSES:
             raise InvalidTransition(f"A session in status '{item['status']}' cannot be deleted")
-        self.repo.delete(session_id, account_id, expected_statuses=list(EDITABLE_STATUSES))
+        self.repo.delete(session_id, account_id, expected_statuses=list(EDITABLE_STATUSES),
+                         diagram_ids=[diagram_id(session_id, e) for e in stored_hashes(item)])
         return True
 
     def reassign_author(
@@ -250,7 +296,9 @@ class TrainingSessionService:
         return {**session, **dict.fromkeys(REVIEW_FIELDS), "selfReviewed": False}
 
     @staticmethod
-    def _map(item: dict[str, Any], *, summary: bool = False) -> dict[str, Any]:
+    def _map(item: dict[str, Any], diagrams: dict[str, Any] | None = None, *, summary: bool = False) -> dict[str, Any]:
+        """`diagrams`: the ones of the diagram table. Sessions saved before it keep theirs inside the exercise."""
+        diagrams = diagrams or {}
         return {
             "id": item["id"],
             "workspaceId": item.get("workspace_id"),
@@ -265,7 +313,11 @@ class TrainingSessionService:
                     "id": e.get("id"),
                     "name": e.get("name"),
                     "durationMinutes": e.get("duration_minutes", 0),
-                    **({} if summary else {"instructions": e.get("instructions", ""), "diagram": e.get("diagram")}),
+                    "hasDiagram": bool(e.get("diagram_hash") or e.get("diagram")),
+                    **({} if summary else {
+                        "instructions": e.get("instructions", ""),
+                        "diagram": diagrams.get(e.get("id"), e.get("diagram")),
+                    }),
                 }
                 for e in item.get("exercises", [])
             ],

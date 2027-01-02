@@ -2857,5 +2857,6 @@
   "training_reassign_empty": "No hay otro entrenador o administrador en esta categoría.",
   "training_reassign_success": "Autor actualizado",
   "training_self_review_blocked": "Esta sesión es tuya: otra persona debe revisarla. El administrador puede cambiarlo en Ajustes.",
-  "training_self_reviewed": "Revisada por su autor"
+  "training_self_reviewed": "Revisada por su autor",
+  "training_diagram_newer": "Este dibujo se hizo con una versión más nueva de la app. Recarga la página para verlo."
 }
