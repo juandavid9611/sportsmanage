@@ -83,6 +83,7 @@ const BenefitsMyOrdersPage = lazy(() => import('src/pages/dashboard/benefits/my-
 // Training Sessions
 const TrainingSessionListPage = lazy(() => import('src/pages/dashboard/training-sessions/list'));
 const TrainingWeekInboxPage = lazy(() => import('src/pages/dashboard/training-sessions/week-inbox'));
+const TrainingOverviewPage = lazy(() => import('src/pages/dashboard/training-sessions/overview'));
 const TrainingWeekPage = lazy(() => import('src/pages/dashboard/training-sessions/week'));
 const TrainingSeasonPage = lazy(() => import('src/pages/dashboard/training-sessions/season'));
 const TrainingSeasonNewPage = lazy(() => import('src/pages/dashboard/training-sessions/season-new'));
@@ -324,6 +325,7 @@ export const dashboardRoutes = [
           { element: <TrainingSessionListPage />, index: true },
           { path: 'week', element: <TrainingWeekPage /> },
           { path: 'inbox', element: <TrainingWeekInboxPage /> },
+          { path: 'overview', element: <TrainingOverviewPage /> },
           { path: 'season', element: <TrainingSeasonPage /> },
           { path: 'season/new', element: <TrainingSeasonNewPage /> },
           { path: 'season/:id', element: <TrainingSeasonPage /> },

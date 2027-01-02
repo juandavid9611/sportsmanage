@@ -150,6 +150,12 @@ export function getNavData(t, language) {
               info: <PendingBadge />,
             },
             {
+              title: t('training_overview_nav'),
+              caption: t('planning_overview_caption'),
+              path: paths.dashboard.trainingSessions.overview,
+              planning: 'reviewer',
+            },
+            {
               title: t('season_title'),
               caption: t('planning_season_caption'),
               path: paths.dashboard.trainingSessions.season,

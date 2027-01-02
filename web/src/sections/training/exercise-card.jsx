@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next';
 
+import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Avatar from '@mui/material/Avatar';
 import Tooltip from '@mui/material/Tooltip';
 import Collapse from '@mui/material/Collapse';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
@@ -12,9 +14,14 @@ import InputAdornment from '@mui/material/InputAdornment';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
+import { CONTENTS } from 'src/utils/training-overview';
+
+import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
+import { MOMENTS } from './library/library';
 import { SequenceBoard } from './sequence-board';
+import { contentLabel } from './overview/content-bars';
 
 // ----------------------------------------------------------------------
 
@@ -31,6 +38,30 @@ export function ExerciseCard({
 }) {
   const { t } = useTranslation();
   const expanded = useBoolean(defaultExpanded);
+
+  const choose = (name, label, options, textOf) => (
+    <TextField
+      select
+      size="small"
+      label={t(label)}
+      value={exercise[name] || ''}
+      onChange={(evt) => {
+        const value = evt.target.value || null;
+        const isSetPiece = name === 'content' && value === 'set_pieces' && !exercise.moment;
+        onChange({ ...exercise, [name]: value, ...(isSetPiece && { moment: 'set_piece' }) });
+      }}
+      InputLabelProps={{ shrink: true }}
+      SelectProps={{ displayEmpty: true }}
+    >
+      <MenuItem value="">{t('training_exercise_not_said')}</MenuItem>
+      {options.map((option) => (
+        <MenuItem key={option} value={option}>
+          {t(textOf(option))}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+  const momentLabel = (moment) => `task_moment_${moment}`;
 
   const handleField = (field) => (evt) => onChange({ ...exercise, [field]: evt.target.value });
 
@@ -131,6 +162,18 @@ export function ExerciseCard({
 
       <Collapse in={expanded.value}>
         <Stack spacing={2}>
+          {!readOnly && (
+            <Box sx={{ gap: 2, display: 'grid', maxWidth: 560, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+              {choose('content', 'training_exercise_content', CONTENTS, contentLabel)}
+              {choose('moment', 'task_filter_moment', MOMENTS, momentLabel)}
+            </Box>
+          )}
+          {readOnly && (exercise.content || exercise.moment) && (
+            <Stack direction="row" spacing={1}>
+              {exercise.content && <Label>{t(contentLabel(exercise.content))}</Label>}
+              {exercise.moment && <Label color="info">{t(momentLabel(exercise.moment))}</Label>}
+            </Stack>
+          )}
           <TextField
             fullWidth
             multiline

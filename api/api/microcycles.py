@@ -12,9 +12,15 @@ from api.schemas.microcycles import (
 )
 from api.training_sessions import AUTHORS, REVIEWERS, run_service
 from auth import ClubAccountChecker, get_account_id, get_current_user
-from di import get_account_service, get_microcycle_service, get_week_review_service
+from di import (
+    get_account_service,
+    get_microcycle_service,
+    get_training_overview_service,
+    get_week_review_service,
+)
 from services.account_service import AccountService
 from services.microcycle_service import MicrocycleService, account_timezone
+from services.training_overview_service import TrainingOverviewService
 from services.training_session_service import training_settings
 from services.week_review_service import WeekReviewService
 
@@ -75,6 +81,21 @@ async def inbox(
 ):
     """The weeks to review in the dates, in every category the caller reviews (not only `workspace_id`)."""
     return _run(lambda: svc.inbox(account_id, user["sub"], since, until, tz, settings))
+
+
+@router.get("/overview", dependencies=[Depends(REVIEWERS)])
+async def overview(
+    workspace_id: str = Query(...),
+    since: str = Query(...),
+    until: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    tz: str = Depends(club_timezone),
+    settings: dict = Depends(club_settings),
+    svc: TrainingOverviewService = Depends(get_training_overview_service),
+):
+    """What each coach planned and trained in the dates, in every category the caller reviews."""
+    return _run(lambda: svc.overview(account_id, user["sub"], since, until, tz, settings))
 
 
 @router.post("")

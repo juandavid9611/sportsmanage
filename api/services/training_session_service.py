@@ -365,7 +365,8 @@ class TrainingSessionService:
 
     @staticmethod
     def _player_view(session: dict[str, Any]) -> dict[str, Any]:
-        return {**session, **dict.fromkeys(STAFF_FIELDS), "selfReviewed": False}
+        exercises = [{**e, "content": None, "moment": None} for e in session["exercises"]]
+        return {**session, **dict.fromkeys(STAFF_FIELDS), "selfReviewed": False, "exercises": exercises}
 
     @staticmethod
     def _result(stored: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -393,6 +394,8 @@ class TrainingSessionService:
                     "id": e.get("id"),
                     "name": e.get("name"),
                     "durationMinutes": e.get("duration_minutes", 0),
+                    "content": e.get("content"),
+                    "moment": e.get("moment"),
                     "hasDiagram": bool(e.get("diagram_hash") or e.get("diagram")),
                     **({} if summary else {
                         "instructions": e.get("instructions", ""),

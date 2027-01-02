@@ -9,7 +9,7 @@ from repositories.plan_review_repo_ddb import PlanReviewRepo
 from repositories.training_session_repo_ddb import StatusConflict, TrainingSessionRepo
 from services.club_dates import event_start_to_local_date
 from services.microcycle_service import MicrocycleService
-from services.plan_history import PlanHistory, now_iso, reviewed_categories
+from services.plan_history import PlanHistory, active_coaches, now_iso, reviewed_categories
 from services.training_session_service import APPROVED, DRAFT, REJECTED, SENT, InvalidTransition, NotAllowed
 
 class WeekReviewService:
@@ -174,24 +174,22 @@ class WeekReviewService:
         out = []
         for workspace_id in names:
             weeks = self.repo.list_overlapping(workspace_id, account_id, since, until)
-            coaches = {m["user_id"] for m in self.memberships.list_workspace_memberships(workspace_id)
-                       if m.get("account_id") == account_id and m.get("role") == "coach"
-                       and (m.get("status") or "active") == "active"}
+            coaches = active_coaches(self.memberships, workspace_id, account_id)
             for week in weeks:
                 deadline = submission_deadline(date.fromisoformat(week["start_date"]), settings["deadlineWeekday"],
                                                settings["deadlineTime"], tz)
                 out.append({"coachId": week["created_by"], "week": self.weeks._map(week),
-                            **self._inbox_state(week, deadline, now),
+                            **self.inbox_state(week, deadline, now),
                             "workspaceId": workspace_id, "workspaceName": names[workspace_id]})
             deadline = submission_deadline(first, settings["deadlineWeekday"], settings["deadlineTime"], tz)
             for coach in sorted(coaches - {w["created_by"] for w in weeks}):
-                out.append({"coachId": coach, "week": None, **self._inbox_state(None, deadline, now),
+                out.append({"coachId": coach, "week": None, **self.inbox_state(None, deadline, now),
                             "workspaceId": workspace_id, "workspaceName": names[workspace_id]})
         people = self.log.names({row["coachId"] for row in out})
         return [{**row, "coachName": people.get(row["coachId"], "")} for row in out]
 
     @staticmethod
-    def _inbox_state(week: dict[str, Any] | None, deadline: datetime, now: datetime) -> dict[str, Any]:
+    def inbox_state(week: dict[str, Any] | None, deadline: datetime, now: datetime) -> dict[str, Any]:
         submitted = bool(week and week.get("first_submitted_at"))
         if submitted and week["status"] != DRAFT:
             state = week["status"]

@@ -138,6 +138,7 @@ export const paths = {
       list: `${ROOTS.DASHBOARD}/training-sessions`,
       week: `${ROOTS.DASHBOARD}/training-sessions/week`,
       inbox: `${ROOTS.DASHBOARD}/training-sessions/inbox`,
+      overview: `${ROOTS.DASHBOARD}/training-sessions/overview`,
       library: `${ROOTS.DASHBOARD}/training-sessions/library`,
       season: `${ROOTS.DASHBOARD}/training-sessions/season`,
       newSeason: `${ROOTS.DASHBOARD}/training-sessions/season/new`,

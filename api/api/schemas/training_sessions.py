@@ -22,6 +22,9 @@ class ExerciseIn(CamelModel):
     duration_minutes: int = Field(default=0, ge=0, le=600)
     instructions: str = Field(default="", max_length=5000)
     diagram: Any = None  # tactical-board JSON, opaque to the API
+    # What it works on, optional: compared with the contents and the principles of the season.
+    content: Literal["tactical", "technical", "physical", "psychological", "set_pieces"] | None = None
+    moment: Literal["attack", "to_defense", "defense", "to_attack", "set_piece"] | None = None
 
 
 class SessionIn(CamelModel):

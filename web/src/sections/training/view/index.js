@@ -9,4 +9,5 @@ export { TaskView, TaskCreateView } from './task-view';
 export { SessionFieldView } from './session-field-view';
 export { SessionCreateView } from './session-create-view';
 export { SessionDetailView } from './session-detail-view';
+export { TrainingOverviewView } from './training-overview-view';
 export { SeasonEditView, SeasonCreateView } from './season-edit-view';

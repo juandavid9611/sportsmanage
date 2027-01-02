@@ -34,6 +34,12 @@ class TrainingSessionRepo:
             FilterExpression=Attr("workspace_id").eq(workspace_id),
         )
 
+    def list_since(self, account_id: str, day: str) -> list[dict[str, Any]]:
+        """The sessions of every category of the account from `day` on (YYYY-MM-DD; `date` is an ISO instant)."""
+        return query_all(self._table, IndexName=self._account_gsi,
+                         KeyConditionExpression=Key("account_id").eq(account_id),
+                         FilterExpression=Attr("date").gte(day))
+
     def get_many(self, session_ids: list[str], account_id: str) -> list[dict[str, Any]]:
         if not session_ids:
             return []
