@@ -84,7 +84,7 @@ export function TaskForm({ task, workspaceId }) {
     formState: { isDirty, isSubmitting },
   } = methods;
 
-  useUnsavedWarning(isDirty || diagram !== (task?.diagram || null));
+  const { dialog: unsavedDialog, leave } = useUnsavedWarning(isDirty || diagram !== (task?.diagram || null));
 
   const back = task ? paths.dashboard.trainingSessions.task(task.id) : paths.dashboard.trainingSessions.library;
 
@@ -98,7 +98,7 @@ export function TaskForm({ task, workspaceId }) {
     try {
       const saved = task ? await updateTask(task.id, body, workspaceId) : await createTask(body, workspaceId);
       toast.success(t(task ? 'update_success' : 'create_success'));
-      router.push(paths.dashboard.trainingSessions.task(saved.id));
+      leave(() => router.push(paths.dashboard.trainingSessions.task(saved.id)));
     } catch (error) {
       console.error(error);
       toast.error(error.message || t('label_session_action_error'));
@@ -111,6 +111,7 @@ export function TaskForm({ task, workspaceId }) {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      {unsavedDialog}
       <Stack spacing={3}>
         <Card sx={{ p: 3 }}>
           <Stack spacing={3}>

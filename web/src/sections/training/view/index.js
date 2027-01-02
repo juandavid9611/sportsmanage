@@ -6,6 +6,7 @@ export { WeekInboxView } from './week-inbox-view';
 export { SessionListView } from './session-list-view';
 export { SessionEditView } from './session-edit-view';
 export { TaskView, TaskCreateView } from './task-view';
+export { SessionFieldView } from './session-field-view';
 export { SessionCreateView } from './session-create-view';
 export { SessionDetailView } from './session-detail-view';
 export { SeasonEditView, SeasonCreateView } from './season-edit-view';

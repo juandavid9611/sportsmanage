@@ -150,6 +150,7 @@ export const paths = {
       new: `${ROOTS.DASHBOARD}/training-sessions/new`,
       details: (id) => `${ROOTS.DASHBOARD}/training-sessions/${id}`,
       edit: (id) => `${ROOTS.DASHBOARD}/training-sessions/${id}/edit`,
+      field: (id) => `${ROOTS.DASHBOARD}/training-sessions/${id}/field`,
     },
     finanzas: {
       root: `${ROOTS.DASHBOARD}/finanzas`,
