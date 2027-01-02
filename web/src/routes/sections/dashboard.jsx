@@ -94,6 +94,7 @@ const TrainingTaskEditPage = lazy(() => import('src/pages/dashboard/training-ses
 const TrainingTaskPage = lazy(() => import('src/pages/dashboard/training-sessions/task'));
 const TrainingSessionNewPage = lazy(() => import('src/pages/dashboard/training-sessions/new'));
 const TrainingSessionEditPage = lazy(() => import('src/pages/dashboard/training-sessions/edit'));
+const TrainingSessionFieldPage = lazy(() => import('src/pages/dashboard/training-sessions/field'));
 const TrainingSessionDetailsPage = lazy(
   () => import('src/pages/dashboard/training-sessions/details')
 );
@@ -335,6 +336,7 @@ export const dashboardRoutes = [
           { path: 'new', element: <TrainingSessionNewPage /> },
           { path: ':id', element: <TrainingSessionDetailsPage /> },
           { path: ':id/edit', element: <TrainingSessionEditPage /> },
+          { path: ':id/field', element: <TrainingSessionFieldPage /> },
         ],
       },
       {

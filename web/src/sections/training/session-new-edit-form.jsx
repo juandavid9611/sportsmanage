@@ -119,7 +119,7 @@ export function SessionNewEditForm({ currentSession }) {
     formState: { isDirty, isSubmitting },
   } = methods;
 
-  useUnsavedWarning(isDirty || exercises !== loadedExercises);
+  const { dialog: unsavedDialog, leave } = useUnsavedWarning(isDirty || exercises !== loadedExercises);
 
   const { exporting, exportSession, printer } = useTrainingPdf();
   const authorName = useAuthorName(currentSession?.createdBy);
@@ -202,8 +202,8 @@ export function SessionNewEditForm({ currentSession }) {
             toast.error(sendError.message || t('label_session_action_error'));
             // avoid a second "create" on retry: continue on the saved draft
             if (!currentSession?.id) {
-              navigate(paths.dashboard.trainingSessions.edit(saved.id), { replace: true, state });
-            };
+              leave(() => navigate(paths.dashboard.trainingSessions.edit(saved.id), { replace: true, state }));
+            }
             return;
           }
         }
@@ -211,19 +211,19 @@ export function SessionNewEditForm({ currentSession }) {
         toast.success(currentSession?.id ? t('update_success') : t('create_success'));
         if (weekId) {
           const href = weekHref(localDay(saved.date), weekId);
-          navigate(href, { state: back(href) });
+          leave(() => navigate(href, { state: back(href) }));
           return;
         }
         // Saving never changes status (a rejected session stays rejected until
         // it is sent again), so land on the tab where the session really is.
         const landingStatus = status === 'sent' ? 'sent' : saved.status;
-        navigate(`${paths.dashboard.trainingSessions.list}?status=${landingStatus}`);
+        leave(() => navigate(`${paths.dashboard.trainingSessions.list}?status=${landingStatus}`));
       } catch (error) {
         console.error(error);
         toast.error(error.message || t('label_session_action_error'));
       }
     },
-    [back, currentSession, exercises, navigate, searchParams, state, selectedWorkspace?.id, t, weekId]
+    [back, currentSession, exercises, leave, navigate, searchParams, state, selectedWorkspace?.id, t, weekId]
   );
 
   const onSaveDraft = handleSubmit((data) => persist(data, 'draft'), showFormErrors);
@@ -232,6 +232,7 @@ export function SessionNewEditForm({ currentSession }) {
   return (
     <Form methods={methods} onSubmit={onSaveDraft}>
       {printer}
+      {unsavedDialog}
       <Stack spacing={3}>
         <Card sx={{ p: 3, borderRadius: 2.5 }}>
           <Stack spacing={3}>

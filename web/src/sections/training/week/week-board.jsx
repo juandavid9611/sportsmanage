@@ -253,6 +253,7 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
             onChange={(changes) => changeDay(day.date, changes)}
             canRecord={week.createdBy === userId}
             onRecord={setRecording}
+            onField={(session) => go(paths.dashboard.trainingSessions.field(session.id))}
             onNewSession={(training) => newSession(day, training)}
             onOpen={(session) => go(paths.dashboard.trainingSessions[canEdit ? 'edit' : 'details'](session.id))}
             onRemove={(session) =>

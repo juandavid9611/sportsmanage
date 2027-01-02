@@ -31,12 +31,12 @@ const OUTCOMES = [
   { value: 'not_done', icon: 'solar:close-circle-bold' },
 ];
 
-// `simple`: the youngest categories, without effort.
-export function SessionResultDialog({ session, simple, workspaceId, onClose }) {
+// `simple`: the youngest categories, without effort. `timedMinutes`: what the clock of the pitch counted.
+export function SessionResultDialog({ session, simple, workspaceId, timedMinutes, onClose }) {
   const { t } = useTranslation();
   const { result } = session;
   const [outcome, setOutcome] = useState(result?.outcome || 'done');
-  const [minutes, setMinutes] = useState(String(result?.minutes || sessionMinutes(session) || ''));
+  const [minutes, setMinutes] = useState(String(result?.minutes || timedMinutes || sessionMinutes(session) || ''));
   const [rpe, setRpe] = useState(result?.rpe ?? null);
   const [notes, setNotes] = useState(result?.notes || '');
   const [busy, setBusy] = useState(false);
@@ -115,7 +115,12 @@ export function SessionResultDialog({ session, simple, workspaceId, onClose }) {
               helperText={
                 checked && wrongMinutes
                   ? t('training_result_minutes_needed')
-                  : t('training_result_minutes_planned', { count: sessionMinutes(session) })
+                  : [
+                      t('training_result_minutes_planned', { count: sessionMinutes(session) }),
+                      timedMinutes && t('training_result_minutes_timed', { count: timedMinutes }),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
               }
               inputProps={{ min: 1, max: 600, inputMode: 'numeric' }}
             />

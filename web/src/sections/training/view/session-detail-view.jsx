@@ -210,6 +210,16 @@ export function SessionDetailView() {
                 {t('training_reassign')}
               </Button>
             )}
+            {isCoach && session.exercises?.length > 0 && (
+              <Button
+                variant="soft"
+                color="primary"
+                startIcon={<Iconify icon="solar:stopwatch-bold" />}
+                onClick={() => go(paths.dashboard.trainingSessions.field(session.id))}
+              >
+                {t('training_field')}
+              </Button>
+            )}
             {canEdit && (
               <Button
                 variant="outlined"

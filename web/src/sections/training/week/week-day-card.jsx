@@ -12,7 +12,7 @@ import Typography from '@mui/material/Typography';
 import CardActionArea from '@mui/material/CardActionArea';
 
 import { fDate, fTime } from 'src/utils/format-time';
-import { sessionMinutes } from 'src/utils/training-week';
+import { localDay, sessionMinutes } from 'src/utils/training-week';
 import { isDue, realLoad, plannedLoad } from 'src/utils/training-load';
 
 import { Label } from 'src/components/label';
@@ -28,7 +28,7 @@ const labelHint = (offset) => {
 };
 
 // `simple`: the youngest categories, without match-day labels or loads.
-export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, canRecord, onRecord, onChange, onNewSession, onOpen, onRemove }) {
+export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, canRecord, onRecord, onField, onChange, onNewSession, onOpen, onRemove }) {
   const { t } = useTranslation();
   const isMatch = day.matchOffset === 0;
   const pending = day.trainings.filter((training) => !sessions.some((session) => session.eventId === training.id));
@@ -152,6 +152,16 @@ export function WeekDayCard({ day, plan, sessions, canEdit, simple, busy, canRec
                 </Tooltip>
               )}
             </Stack>
+            {canRecord && day.date === localDay(Date.now()) && session.exercises.length > 0 && (
+              <Button
+                fullWidth
+                size="small"
+                startIcon={<Iconify icon="solar:stopwatch-bold" />}
+                onClick={() => onField(session)}
+              >
+                {t('training_field')}
+              </Button>
+            )}
             {canRecord && isDue(session) && (
               <Button
                 fullWidth
