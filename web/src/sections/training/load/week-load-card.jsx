@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 
@@ -20,6 +22,7 @@ const SERIES = ['planned', 'real'];
 // Planned against real load, day by day. Numbers for the staff to decide with, never a diagnosis.
 export function WeekLoadCard({ week }) {
   const { t, i18n } = useTranslation();
+  const [details, setDetails] = useState(false);
   const load = weekLoad(week);
   const { planned, real } = load;
   const top = Math.max(1, ...load.days.flatMap((day) => [day.planned || 0, day.real || 0]));
@@ -133,7 +136,7 @@ export function WeekLoadCard({ week }) {
               shown(real.total),
               t('training_load_recorded', { count: real.count, total: load.sessions })
             )}
-            {figure(
+            {details && figure(
               'training_load_monotony',
               shown(ratio.monotony, 2),
               <>
@@ -142,7 +145,7 @@ export function WeekLoadCard({ week }) {
                 {t('training_load_monotony_hint')}
               </>
             )}
-            {figure(
+            {details && figure(
               'training_load_strain',
               shown(ratio.strain),
               <>
@@ -151,6 +154,11 @@ export function WeekLoadCard({ week }) {
                 {t('training_load_strain_hint')}
               </>
             )}
+            <Box sx={{ gridColumn: '1 / -1' }}>
+              <Button size="small" variant="soft" color="inherit" aria-expanded={details} onClick={() => setDetails(!details)}>
+                {t(details ? 'training_load_less' : 'training_load_more')}
+              </Button>
+            </Box>
           </Box>
         </Box>
       )}

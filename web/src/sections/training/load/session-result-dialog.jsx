@@ -44,7 +44,6 @@ export function SessionResultDialog({ session, simple, workspaceId, onClose }) {
 
   const trained = outcome !== 'not_done';
   const wrongMinutes = trained && !(Number(minutes) >= 1 && Number(minutes) <= 600);
-  const missingEffort = trained && !simple && rpe === null;
   const load = realLoad({ result: { outcome, minutes: Number(minutes) || 0, rpe } });
   const planned = plannedLoad(session);
 
@@ -63,7 +62,7 @@ export function SessionResultDialog({ session, simple, workspaceId, onClose }) {
 
   const handleSave = () => {
     setChecked(true);
-    if (wrongMinutes || missingEffort) return;
+    if (wrongMinutes) return;
     run(
       () => recordSessionResult(session.id, { outcome, minutes: trained ? Number(minutes) : 0, rpe, notes }, workspaceId),
       'training_result_saved'
@@ -96,6 +95,15 @@ export function SessionResultDialog({ session, simple, workspaceId, onClose }) {
             ))}
           </Box>
 
+          {trained && !simple && (
+            <EffortField
+              label={t('training_result_effort')}
+              hint={t('training_result_effort_hint')}
+              value={rpe}
+              onChange={setRpe}
+            />
+          )}
+
           {trained && (
             <TextField
               size="small"
@@ -111,22 +119,6 @@ export function SessionResultDialog({ session, simple, workspaceId, onClose }) {
               }
               inputProps={{ min: 1, max: 600, inputMode: 'numeric' }}
             />
-          )}
-
-          {trained && !simple && (
-            <Box>
-              <EffortField
-                label={t('training_result_effort')}
-                hint={t('training_result_effort_hint')}
-                value={rpe}
-                onChange={setRpe}
-              />
-              {checked && missingEffort && (
-                <Typography variant="caption" role="alert" sx={{ color: 'error.main' }}>
-                  {t('training_result_effort_needed')}
-                </Typography>
-              )}
-            </Box>
           )}
 
           {trained && !simple && load !== null && (

@@ -39,7 +39,7 @@ class SessionIn(CamelModel):
 
 
 class ResultIn(CamelModel):
-    """What really happened at a session. `rpe` is the average of the group, never of one player."""
+    """What really happened at a session. `rpe` is about the whole group, never one player."""
     outcome: Literal["done", "partial", "not_done"]
     minutes: int = Field(default=0, ge=0, le=600)
     rpe: int | None = Field(default=None, ge=0, le=10)

@@ -8,7 +8,7 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
 import { sessionMinutes } from 'src/utils/training-week';
-import { isDue, realLoad, plannedLoad } from 'src/utils/training-load';
+import { isDue, realLoad, effortLevel, plannedLoad } from 'src/utils/training-load';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -26,7 +26,7 @@ export function SessionResultCard({ session, canRecord, simple, workspaceId }) {
   const due = isDue(session);
   const trained = result && result.outcome !== 'not_done';
 
-  const effort = (value) => (value === null || value === undefined ? '—' : `${value} · ${t(`training_effort_${value}`)}`);
+  const effort = (value) => (value === null || value === undefined ? '—' : t(`training_effort_${effortLevel(value)}`));
   const number = (value) => (value === null ? '—' : value);
   const rows = [
     ['training_result_row_minutes', sessionMinutes(session) || '—', trained ? result.minutes : '—'],

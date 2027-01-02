@@ -3,7 +3,9 @@
 // Una carga `null` es "no se sabe"; un 0 es un descanso o una sesión que no se entrenó.
 import { localDay, sessionMinutes } from './training-week.js';
 
-export const EFFORTS = Array.from({ length: 11 }, (_, i) => i);
+// Lo que elige el entrenador, de muy suave a muy duro: cada opción guarda el centro de su tramo de la escala 0 a 10.
+export const EFFORTS = [1, 3, 5, 7, 9];
+export const effortLevel = (rpe) => Math.min(EFFORTS.length - 1, Math.floor(rpe / 2));
 
 const known = (value) => value !== null && value !== undefined;
 

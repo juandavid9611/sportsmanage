@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isDue, monotony, realLoad, weekLoad, plannedLoad } from './training-load.js';
+import { isDue, EFFORTS, monotony, realLoad, weekLoad, effortLevel, plannedLoad } from './training-load.js';
 
 const session = (day, minutes, expectedRpe, result = null) => ({
   day,
@@ -29,6 +29,11 @@ test('a load is minutes by effort, and unknown while one of them is missing', ()
   assert.equal(realLoad({ result: done(70, null) }), null);
   assert.equal(realLoad({ result: { outcome: 'not_done', minutes: 0, rpe: null } }), 0);
   assert.equal(realLoad({ result: null }), null);
+});
+
+test('each option is the centre of its part of the scale', () => {
+  assert.deepEqual(EFFORTS.map(effortLevel), [0, 1, 2, 3, 4]);
+  assert.deepEqual([0, 2, 6, 8, 10].map(effortLevel), [0, 1, 3, 4, 4]);
 });
 
 test('monotony cannot be computed when every day is the same', () => {
