@@ -2860,6 +2860,7 @@
   "training_self_reviewed": "Revisada por su autor",
   "training_diagram_newer": "Este dibujo se hizo con una versión más nueva de la app. Recarga la página para verlo.",
   "training_tab_week": "Semana",
+  "training_trail_week": "Semana del {{date}}",
   "training_week_title": "Semana de entrenamiento",
   "training_week_plan": "Planear semana",
   "training_week_previous": "Semana anterior",

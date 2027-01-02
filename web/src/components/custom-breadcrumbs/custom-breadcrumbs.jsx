@@ -18,8 +18,6 @@ export function CustomBreadcrumbs({
   sx,
   ...other
 }) {
-  const lastLink = links[links.length - 1].name;
-
   const renderHeading = (
     <Typography variant="h4" sx={{ mb: 2, ...slotProps?.heading }}>
       {heading}
@@ -30,10 +28,10 @@ export function CustomBreadcrumbs({
     <Breadcrumbs separator={<Separator />} sx={slotProps?.breadcrumbs} {...other}>
       {links.map((link, index) => (
         <BreadcrumbsLink
-          key={link.name ?? index}
+          key={index}
           link={link}
           activeLast={activeLast}
-          disabled={link.name === lastLink}
+          disabled={index === links.length - 1}
         />
       ))}
     </Breadcrumbs>

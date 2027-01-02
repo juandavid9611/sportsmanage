@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMemo, useState, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -13,7 +14,7 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
-import { useRouter, useSearchParams } from 'src/routes/hooks';
+import { useSearchParams } from 'src/routes/hooks';
 
 import { uuidv4 } from 'src/utils/uuidv4';
 import { fTimestamp } from 'src/utils/format-time';
@@ -34,6 +35,7 @@ import { Form, Field } from 'src/components/hook-form';
 import { useAuthContext } from 'src/auth/hooks';
 
 import { ExerciseCard } from './exercise-card';
+import { useTrail, weekHref } from './use-trail';
 import { useAuthorName } from './use-author-name';
 import { EffortField } from './load/effort-field';
 import { useTrainingPdf } from './pdf/use-training-pdf';
@@ -79,7 +81,9 @@ function emptyExercise() {
 
 export function SessionNewEditForm({ currentSession }) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const { back } = useTrail();
   const { selectedWorkspace } = useWorkspace();
 
   // Opened from the board of a week: ?week=&date=&event=&location=
@@ -197,26 +201,29 @@ export function SessionNewEditForm({ currentSession }) {
             console.error(sendError);
             toast.error(sendError.message || t('label_session_action_error'));
             // avoid a second "create" on retry: continue on the saved draft
-            if (!currentSession?.id) router.replace(paths.dashboard.trainingSessions.edit(saved.id));
+            if (!currentSession?.id) {
+              navigate(paths.dashboard.trainingSessions.edit(saved.id), { replace: true, state });
+            };
             return;
           }
         }
 
         toast.success(currentSession?.id ? t('update_success') : t('create_success'));
         if (weekId) {
-          router.push(`${paths.dashboard.trainingSessions.week}?date=${localDay(saved.date)}&id=${weekId}`);
+          const href = weekHref(localDay(saved.date), weekId);
+          navigate(href, { state: back(href) });
           return;
         }
         // Saving never changes status (a rejected session stays rejected until
         // it is sent again), so land on the tab where the session really is.
         const landingStatus = status === 'sent' ? 'sent' : saved.status;
-        router.push(`${paths.dashboard.trainingSessions.list}?status=${landingStatus}`);
+        navigate(`${paths.dashboard.trainingSessions.list}?status=${landingStatus}`);
       } catch (error) {
         console.error(error);
         toast.error(error.message || t('label_session_action_error'));
       }
     },
-    [currentSession, exercises, router, searchParams, selectedWorkspace?.id, t, weekId]
+    [back, currentSession, exercises, navigate, searchParams, state, selectedWorkspace?.id, t, weekId]
   );
 
   const onSaveDraft = handleSubmit((data) => persist(data, 'draft'), showFormErrors);
@@ -376,13 +383,12 @@ export function SessionNewEditForm({ currentSession }) {
             type="button"
             variant="outlined"
             color="inherit"
-            onClick={() =>
-              router.push(
-                weekId
-                  ? `${paths.dashboard.trainingSessions.week}?id=${weekId}${initialDate ? `&date=${localDay(initialDate)}` : ''}`
-                  : paths.dashboard.trainingSessions.list
-              )
-            }
+            onClick={() => {
+              const href = weekId
+                ? weekHref(localDay(initialDate || Date.now()), weekId)
+                : paths.dashboard.trainingSessions.list;
+              navigate(href, { state: back(href) });
+            }}
           >
             {t('label_close')}
           </Button>

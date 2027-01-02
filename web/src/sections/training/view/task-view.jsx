@@ -111,7 +111,7 @@ function Task({ id, edit }) {
         links={[
           { name: t('label_dashboard'), href: paths.dashboard.root },
           { name: t('task_library'), href: library },
-          { name: task.name },
+          ...(edit ? [{ name: task.name, href: taskPath(task.id) }, { name: t('edit') }] : [{ name: task.name }]),
         ]}
         sx={{ mb: 3 }}
       />

@@ -10,7 +10,6 @@ import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
 
-import { mondayOf } from 'src/utils/training-week';
 import { fDate, fDateTime, fDateRangeShortLabel } from 'src/utils/format-time';
 
 import { useGetUsers } from 'src/actions/user';
@@ -21,6 +20,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 
 import { noon } from './season/season-options';
+import { useTrail, weekHref } from './use-trail';
 import { usePendingReviews } from './use-pending-reviews';
 
 // ----------------------------------------------------------------------
@@ -46,7 +46,7 @@ const hrefOf = (row) =>
   ({
     season: () => routes.seasonDetails(row.planId),
     mesocycle: () => routes.mesocycle(row.planId, row.mesocycleId),
-    week: () => `${routes.week}?date=${mondayOf(row.week.startDate)}&id=${row.week.id}`,
+    week: () => weekHref(row.week.startDate, row.week.id),
     session: () => routes.details(row.id),
   })[row.kind]();
 
@@ -54,6 +54,7 @@ const hrefOf = (row) =>
 export function PendingReviews() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { to } = useTrail();
   const { workspaces, selectedWorkspace, selectWorkspace } = useWorkspace();
   const { users } = useGetUsers(selectedWorkspace);
   const { pending, pendingLoading, pendingError } = usePendingReviews();
@@ -64,7 +65,8 @@ export function PendingReviews() {
       const target = workspaces.find((item) => item.id === row.workspaceId);
       if (target) selectWorkspace(target);
     }
-    navigate(hrefOf(row));
+    const href = hrefOf(row);
+    navigate(href, { state: to(href, { name: t('training_inbox_title'), href: routes.inbox }) });
   };
 
   const detailOf = (row) => [

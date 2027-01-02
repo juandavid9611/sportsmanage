@@ -27,6 +27,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
+import { useTrail, weekHref } from '../use-trail';
 import { PendingReviews } from '../pending-reviews';
 import { WeekNavigator } from '../week/week-navigator';
 import { TrainingSettingsDialog } from '../training-settings-dialog';
@@ -39,6 +40,7 @@ const STATE_COLOR = { sent: 'warning', missing: 'error', rejected: 'info', appro
 export function WeekInboxView() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { to } = useTrail();
   const { workspaces, selectedWorkspace, workspaceRole, selectWorkspace } = useWorkspace();
   const isReviewer = isTrainingReviewer(workspaceRole);
 
@@ -71,7 +73,9 @@ export function WeekInboxView() {
       const target = workspaces.find((item) => item.id === row.workspaceId);
       if (target) selectWorkspace(target);
     }
-    navigate(`${paths.dashboard.trainingSessions.week}?date=${monday}&id=${row.week.id}`);
+    const href = weekHref(monday, row.week.id);
+    const here = { name: t('training_inbox_title'), href: `${paths.dashboard.trainingSessions.inbox}?date=${monday}` };
+    navigate(href, { state: to(href, here) });
   };
 
   return (

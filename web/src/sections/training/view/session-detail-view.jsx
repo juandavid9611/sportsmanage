@@ -39,13 +39,11 @@ import { useAuthContext } from 'src/auth/hooks';
 import { ExerciseCard } from '../exercise-card';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { useSimpleStage } from '../load/use-simple-stage';
+import { useTrail, weekHref, sessionTrail } from '../use-trail';
 import { SessionResultCard } from '../load/session-result-card';
 import { SessionReassignDialog } from '../session-reassign-dialog';
 
 // ----------------------------------------------------------------------
-
-const weekPath = (session) =>
-  `${paths.dashboard.trainingSessions.week}?date=${localDay(session.date)}&id=${session.microcycleId}`;
 
 const STATUS_COLOR = {
   draft: 'default',
@@ -77,6 +75,11 @@ export function SessionDetailView() {
   const { exporting, exportSession, printer } = useTrainingPdf();
 
   const isCoach = isTrainingStaff(workspaceRole);
+  const trail = useTrail(sessionTrail(session, isCoach, t));
+  const go = (href) =>
+    navigate(href, {
+      state: trail.to(href, { name: session.title, href: paths.dashboard.trainingSessions.details(session.id) }),
+    });
   const simple = useSimpleStage(isCoach ? selectedWorkspace?.id : null, session?.createdBy, session?.date);
   const { settings, settingsLoading } = useGetTrainingSettings(
     selectedWorkspace,
@@ -185,11 +188,7 @@ export function SessionDetailView() {
     <DashboardContent>
       <CustomBreadcrumbs
         heading={session.title}
-        links={[
-          { name: t('label_dashboard'), href: paths.dashboard.root },
-          { name: t('label_training_sessions'), href: paths.dashboard.trainingSessions.list },
-          { name: session.title },
-        ]}
+        links={trail.links(session.title)}
         action={
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <LoadingButton
@@ -215,7 +214,7 @@ export function SessionDetailView() {
               <Button
                 variant="outlined"
                 startIcon={<Iconify icon="solar:pen-bold" />}
-                onClick={() => navigate(paths.dashboard.trainingSessions.edit(session.id))}
+                onClick={() => go(paths.dashboard.trainingSessions.edit(session.id))}
               >
                 {t('edit')}
               </Button>
@@ -264,7 +263,16 @@ export function SessionDetailView() {
             )}
           </Stack>
         }
-        sx={{ mb: { xs: 3, md: 5 } }}
+        slotProps={{ action: { flexShrink: 1 } }}
+        sx={{
+          mb: { xs: 3, md: 5 },
+          // On a phone the buttons go under the title, which needs the whole width.
+          '& > .MuiStack-root': {
+            gap: 2,
+            flexDirection: { xs: 'column', md: 'row' },
+            alignItems: { xs: 'flex-start', md: 'center' },
+          },
+        }}
       />
 
       {printer}
@@ -276,7 +284,7 @@ export function SessionDetailView() {
               <Button
                 size="small"
                 color="inherit"
-                onClick={() => navigate(weekPath(session))}
+                onClick={() => go(weekHref(localDay(session.date), session.microcycleId))}
               >
                 {t('training_week_open')}
               </Button>
