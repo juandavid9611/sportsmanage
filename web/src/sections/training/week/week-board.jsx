@@ -16,9 +16,10 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
+import { getWeekAccess } from 'src/utils/training-session-access';
 import { atHour, localDay, sessionMinutes } from 'src/utils/training-week';
 
-import { useGetTrainingSessions } from 'src/actions/training-sessions';
+import { useGetTrainingSessions, useGetTrainingSettings } from 'src/actions/training-sessions';
 import { deleteWeek, useGetWeek, addSessionToWeek, removeSessionFromWeek } from 'src/actions/microcycles';
 
 import { Label } from 'src/components/label';
@@ -27,19 +28,22 @@ import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { LoadingScreen } from 'src/components/loading-screen';
 
+import { WeekActions } from './week-actions';
+import { WeekHistory } from './week-history';
 import { WeekDayCard } from './week-day-card';
 import { useWeekAutosave } from './use-week-autosave';
+import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { WEEK_TYPES, STATUS_COLOR } from './week-options';
 
 // ----------------------------------------------------------------------
 
-export function WeekBoard({ weekId, workspaceId, userId, authorName }) {
+export function WeekBoard({ weekId, workspaceId, role, userId, authorName }) {
   const { t } = useTranslation();
   const { week, weekLoading, weekError } = useGetWeek(workspaceId, weekId);
 
   if (weekLoading) return <LoadingScreen />;
   if (weekError || !week) return <Alert severity="error">{t('training_week_load_error')}</Alert>;
-  return <Board week={week} workspaceId={workspaceId} userId={userId} authorName={authorName} />;
+  return <Board week={week} workspaceId={workspaceId} role={role} userId={userId} authorName={authorName} />;
 }
 
 const SAVE_TEXT = {
@@ -50,17 +54,20 @@ const SAVE_TEXT = {
   conflict: 'training_week_conflict',
 };
 
-function Board({ week, workspaceId, userId, authorName }) {
+function Board({ week, workspaceId, role, userId, authorName }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { form, state, change, changeDay, flush, reset } = useWeekAutosave(week, workspaceId);
+  const { settings } = useGetTrainingSettings({ id: workspaceId }, true);
   const { sessions: allSessions } = useGetTrainingSessions({ id: workspaceId });
+
+  const { exporting, exportWeek } = useTrainingPdf();
 
   const [details, setDetails] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const canEdit = week.createdBy === userId && ['draft', 'rejected'].includes(week.status);
+  const { canEdit } = getWeekAccess(week, { role, userId });
   const plan = Object.fromEntries(form.days.map((day) => [day.date, day]));
   // Mine, in the dates of the week and in no week yet.
   const loose = canEdit
@@ -122,6 +129,8 @@ function Board({ week, workspaceId, userId, authorName }) {
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {t('training_week_summary', { count: week.sessions.length, minutes })}
             </Typography>
+            {week.version > 1 && <Label variant="outlined">{t('training_week_version', { count: week.version })}</Label>}
+            {week.late && <Label color="error">{t('training_week_late')}</Label>}
             <Box sx={{ flexGrow: 1 }} />
             {canEdit && (
               <Typography
@@ -196,12 +205,31 @@ function Board({ week, workspaceId, userId, authorName }) {
             >
               {t(details ? 'training_week_less' : 'training_week_more')}
             </Button>
+            <LoadingButton
+              size="small"
+              variant="soft"
+              color="inherit"
+              loading={exporting}
+              startIcon={<Iconify icon="mdi:file-pdf-box" />}
+              onClick={() => exportWeek({ ...week, ...form, days: week.days, plan: form.days }, authorName)}
+            >
+              {t('label_export_pdf')}
+            </LoadingButton>
             {canEdit && !week.submittedAt && (
               <Button size="small" variant="soft" color="error" onClick={() => setDeleting(true)}>
                 {t('training_week_delete')}
               </Button>
             )}
           </Stack>
+
+          <WeekActions
+            week={week}
+            workspaceId={workspaceId}
+            role={role}
+            userId={userId}
+            settings={settings}
+            beforeSubmit={flush}
+          />
         </Stack>
       </Card>
 
@@ -254,6 +282,8 @@ function Board({ week, workspaceId, userId, authorName }) {
           />
         ))}
       </Box>
+
+      <WeekHistory week={week} workspaceId={workspaceId} />
 
       <ConfirmDialog
         open={deleting}

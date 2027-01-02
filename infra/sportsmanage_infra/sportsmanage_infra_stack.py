@@ -264,6 +264,8 @@ class SportsManageInfraStack(Stack):
         training_session_table = club_table("TrainingSession")
         # Tactical-board diagrams (gzipped JSON), one row per exercise: id "{session_id}#{exercise_id}".
         training_diagram_table = club_table("TrainingDiagram")
+        # History and comments of a training week: id "{week_id}#{created_at}#{suffix}".
+        plan_review_table = club_table("PlanReview")
         # Training weeks; `start_date` is YYYY-MM-DD.
         microcycle_table = club_table("Microcycle", [
             ("workspace_start_index", "workspace_id", "start_date"),
@@ -587,6 +589,7 @@ class SportsManageInfraStack(Stack):
                 "TRAINING_SESSION_TABLE_NAME": training_session_table.table_name,
                 "TRAINING_DIAGRAM_TABLE_NAME": training_diagram_table.table_name,
                 "MICROCYCLE_TABLE_NAME": microcycle_table.table_name,
+                "PLAN_REVIEW_TABLE_NAME": plan_review_table.table_name,
                 "CLUB_TOURNAMENT_TABLE_NAME": club_tournament_table.table_name,
                 "CLUB_ROSTER_TABLE_NAME": club_roster_table.table_name,
                 "MATCH_MATCHWEEK_GSI": "matchweek_index",
@@ -661,6 +664,37 @@ class SportsManageInfraStack(Stack):
         events.Rule(self, "PaymentSchedulerRule",
             schedule=events.Schedule.cron(hour="6", minute="0"),
             targets=[targets.LambdaFunction(payment_scheduler)]
+        )
+
+        # ── Training week reminders ─────────────────────────────────────────
+        # Hourly, because each club chooses its deadline in its own timezone. Each notice is sent once.
+        training_reminders = lambda_.Function(self, "TrainingReminders",
+            function_name=f"jmanage-training-reminders-{env_name}",
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            code=lambda_.Code.from_asset("../api/lambda_function.zip"),
+            handler="services.training_reminders.handler",
+            timeout=Duration.seconds(300),
+            memory_size=256,
+            environment={
+                "ACCOUNT_TABLE_NAME": account_table.table_name,
+                "WORKSPACE_TABLE_NAME": workspace_table.table_name,
+                "MEMBERSHIPS_TABLE_NAME": memberships_table.table_name,
+                "USER_TABLE_NAME": user_table.table_name,
+                "MICROCYCLE_TABLE_NAME": microcycle_table.table_name,
+                "PLAN_REVIEW_TABLE_NAME": plan_review_table.table_name,
+                "NOTIFICATION_TABLE_NAME": notification_table.table_name,
+                **{k: environment[k] for k in ("ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY", "BASE_ACTION_URL")},
+                "ENV": env_name,
+            }
+        )
+        for table in (account_table, workspace_table, memberships_table, user_table, microcycle_table):
+            table.grant_read_data(training_reminders)
+        plan_review_table.grant_read_write_data(training_reminders)
+        notification_table.grant_read_write_data(training_reminders)
+
+        events.Rule(self, "TrainingRemindersRule",
+            schedule=events.Schedule.cron(minute="0"),
+            targets=[targets.LambdaFunction(training_reminders)]
         )
 
         CfnOutput(self, "PaymentRequestTableName",
@@ -792,6 +826,7 @@ class SportsManageInfraStack(Stack):
         votation_table.grant_read_write_data(api);
         training_diagram_table.grant_read_write_data(api)
         microcycle_table.grant_read_write_data(api)
+        plan_review_table.grant_read_write_data(api)
         training_session_table.grant_read_write_data(api);
         club_tournament_table.grant_read_write_data(api);
         club_roster_table.grant_read_write_data(api);

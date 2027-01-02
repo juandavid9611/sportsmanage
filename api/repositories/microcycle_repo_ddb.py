@@ -22,6 +22,10 @@ class MicrocycleRepo:
         item = self._table.get_item(Key={"id": microcycle_id}, ConsistentRead=True).get("Item")
         return item if item and item.get("account_id") == account_id else None
 
+    def get_in(self, microcycle_id: str, workspace_id: str, account_id: str) -> dict[str, Any] | None:
+        item = self.get(microcycle_id, account_id)
+        return item if item and item.get("workspace_id") == workspace_id else None
+
     def list_overlapping(self, workspace_id: str, account_id: str, since: str, until: str) -> list[dict[str, Any]]:
         """The weeks of a category that touch [since, until] (YYYY-MM-DD, inclusive), oldest first."""
         earliest = (date.fromisoformat(since) - timedelta(days=MAX_DAYS - 1)).isoformat()
@@ -37,21 +41,32 @@ class MicrocycleRepo:
     def create_op(self, item: dict[str, Any]) -> dict[str, Any]:
         return tx_put(self._table, item, condition="attribute_not_exists(id)")
 
-    def update_op(self, item: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
-        """Set attributes only if nobody changed the week since `item` was read."""
+    def update_op(self, item: dict[str, Any], updates: dict[str, Any], *,
+                  same_sessions: bool = False) -> dict[str, Any]:
+        """Set attributes only if nobody changed the week since `item` was read (`same_sessions`: nor its sessions)."""
         names = {"#c_updated": "updated_at", "#c_status": "status", **{f"#{k}": k for k in updates}}
         values = {":c_updated": item["updated_at"], ":c_status": item["status"], **{f":{k}": v for k, v in updates.items()}}
+        condition = "#c_updated = :c_updated AND #c_status = :c_status"
+        if same_sessions:
+            condition += " AND " + self._same_sessions(item, values)
         return tx_update(self._table, {"id": item["id"]}, "SET " + ", ".join(f"#{k} = :{k}" for k in updates),
-                         condition="#c_updated = :c_updated AND #c_status = :c_status", names=names, values=values)
+                         condition=condition, names=names, values=values)
+
+    @staticmethod
+    def _same_sessions(item: dict[str, Any], values: dict[str, Any]) -> str:
+        if not item.get("session_ids"):
+            return "attribute_not_exists(session_ids)"
+        values[":ids"] = item["session_ids"]
+        return "session_ids = :ids"
 
     def delete_op(self, item: dict[str, Any]) -> dict[str, Any]:
         """Delete the week exactly as read: same status and same sessions."""
-        ids = item.get("session_ids")
+        values = {":s": item["status"]}
+        condition = "#s = :s AND " + self._same_sessions(item, values)
         return {"Delete": {
             "TableName": self._table.name, "Key": {"id": item["id"]},
-            "ConditionExpression": "#s = :s AND " + ("session_ids = :ids" if ids else "attribute_not_exists(session_ids)"),
-            "ExpressionAttributeNames": {"#s": "status"},
-            "ExpressionAttributeValues": {":s": item["status"], **({":ids": ids} if ids else {})},
+            "ConditionExpression": condition, "ExpressionAttributeNames": {"#s": "status"},
+            "ExpressionAttributeValues": values,
         }}
 
     def link_op(self, microcycle_id: str, account_id: str, session_id: str) -> dict[str, Any]:

@@ -57,6 +57,18 @@ class TrainingSessionRepo:
                          condition="updated_at = :read AND attribute_not_exists(microcycle_id)",
                          values={":week": microcycle_id, ":now": now, ":read": session["updated_at"]})
 
+    def status_op(self, session: dict[str, Any], status: str, now: str, *, comment: str | None, reviewer: str | None,
+                  self_reviewed: bool = False) -> dict[str, Any]:
+        """Move a session with its week, only if it is still as read."""
+        return tx_update(
+            self._table, {"id": session["id"]},
+            "SET #s = :new, review_comment = :comment, reviewed_by = :reviewer, reviewed_at = :at, "
+            "self_reviewed = :own, updated_at = :now",
+            condition="updated_at = :read AND #s = :old", names={"#s": "status"},
+            values={":new": status, ":old": session["status"], ":comment": comment, ":reviewer": reviewer,
+                    ":at": now if reviewer else None, ":own": self_reviewed, ":now": now,
+                    ":read": session["updated_at"]})
+
     def unlink_op(self, session_id: str, microcycle_id: str, now: str) -> dict[str, Any]:
         return tx_update(self._table, {"id": session_id}, "SET updated_at = :now REMOVE microcycle_id",
                          condition="microcycle_id = :week AND #s IN (:draft, :rejected)", names={"#s": "status"},

@@ -59,6 +59,10 @@ from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
 from repositories.microcycle_repo_ddb import MicrocycleRepo
 from services.microcycle_service import MicrocycleService
+from repositories.plan_review_repo_ddb import PlanReviewRepo
+from services.training_notices import TrainingNotices
+from services.training_reminders import TrainingReminders
+from services.week_review_service import WeekReviewService
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from services.club_tournament_service import ClubTournamentService
@@ -425,6 +429,24 @@ def get_training_session_service() -> TrainingSessionService:
 
 def get_microcycle_service() -> MicrocycleService:
     return MicrocycleService(MicrocycleRepo(), TrainingSessionRepo(), TrainingDiagramRepo(), get_event_repo())
+
+
+def get_week_review_service() -> WeekReviewService:
+    return WeekReviewService(get_microcycle_service(), MicrocycleRepo(), TrainingSessionRepo(), PlanReviewRepo(),
+                             get_membership_service(), WorkspaceRepo(), UserRepo(), get_training_notices())
+
+
+def get_training_notices() -> TrainingNotices:
+    return TrainingNotices(get_notification_orchestator(), UserRepo(), get_membership_service())
+
+
+def get_training_reminders() -> TrainingReminders:
+    # In-app only: this job has no email sender, so it does not need the Courier token.
+    in_app = Notifications(email_sender=None, in_app_sender=DdbInAppSender(
+        repo=get_notification_repo(), onesignal=OneSignalNotificationSender()))
+    notices = TrainingNotices(in_app, UserRepo(), get_membership_service())
+    return TrainingReminders(AccountRepo(), WorkspaceRepo(), get_membership_service(), MicrocycleRepo(),
+                             PlanReviewRepo(), notices)
 
 
 def get_club_tournament_service() -> ClubTournamentService:

@@ -19,6 +19,7 @@ const formOf = (week) => ({
 
 // Saves the texts and the days of a week a moment after the last change, one request at a time.
 // state: 'saved' | 'dirty' | 'saving' | 'error' (retries on the next change or with `retry`) | 'conflict'
+// `flush` saves what is pending and answers the saved version, or false.
 // On a conflict nothing else is sent and what was typed stays on the screen until `reset`.
 export function useWeekAutosave(week, workspaceId) {
   const [form, setForm] = useState(() => formOf(week));
@@ -33,7 +34,7 @@ export function useWeekAutosave(week, workspaceId) {
   const flush = useCallback(async () => {
     clearTimeout(timerRef.current);
     if (savingRef.current) await savingRef.current;
-    if (!pendingRef.current) return !conflictRef.current;
+    if (!pendingRef.current) return updatedAtRef.current;
     if (conflictRef.current) return false;
 
     pendingRef.current = false;
@@ -42,7 +43,7 @@ export function useWeekAutosave(week, workspaceId) {
       .then((saved) => {
         updatedAtRef.current = saved.updatedAt;
         setState(pendingRef.current ? 'dirty' : 'saved');
-        return true;
+        return saved.updatedAt;
       })
       .catch((error) => {
         console.error(error);
@@ -84,6 +85,11 @@ export function useWeekAutosave(week, workspaceId) {
     setForm(formRef.current);
     setState('saved');
   }, []);
+
+  // The week moved on by another way (submitted, reviewed, a new version, another device).
+  useEffect(() => {
+    if (state === 'saved' && !pendingRef.current && week.updatedAt !== updatedAtRef.current) reset(week);
+  }, [reset, state, week]);
 
   // Leaving the page saves what was still waiting; closing the browser asks first.
   useEffect(

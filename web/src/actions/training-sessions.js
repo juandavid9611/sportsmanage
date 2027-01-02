@@ -87,6 +87,9 @@ export function useGetTrainingSettings(selectedWorkspace, enabled) {
       settings: {
         visibleToPlayers: data?.visibleToPlayers !== false,
         selfReviewEnabled: data?.selfReviewEnabled === true,
+        // Monday is 0
+        deadlineWeekday: data?.deadlineWeekday ?? 6,
+        deadlineTime: data?.deadlineTime || '20:00',
       },
       settingsLoading: isLoading,
       settingsError: error,

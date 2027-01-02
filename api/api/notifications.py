@@ -16,6 +16,7 @@ def _to_out(item: dict) -> NotificationOut:
         isUnRead="read_at" not in item,
         createdAt=item["sent_at"],
         type=item.get("category", ""),
+        actionUrl=item.get("action_url", ""),
     )
 
 

@@ -12,6 +12,16 @@ class AccountRepo:
         resp = self._table.get_item(Key={"id": account_id})
         return resp.get("Item")
     
+    def list_all(self) -> list[dict[str, Any]]:
+        """Every account, for the scheduled jobs."""
+        items, kwargs = [], {}
+        while True:
+            resp = self._table.scan(**kwargs)
+            items.extend(resp.get("Items", []))
+            if not resp.get("LastEvaluatedKey"):
+                return items
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
     def put(self, item: dict[str, Any]) -> None:
         """Create account"""
         self._table.put_item(Item=item)

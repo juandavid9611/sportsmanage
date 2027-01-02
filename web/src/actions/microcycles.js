@@ -77,3 +77,45 @@ export async function removeSessionFromWeek(id, sessionId, workspaceId) {
   await revalidateWeeks();
   return res.data;
 }
+
+// ----------------------------------------------------------------------
+
+// Every coach of the categories I review, with their week in the dates or without one.
+export function useGetWeekInbox(workspaceId, since, until) {
+  const { data, isLoading, error } = useSWR(
+    workspaceId && since ? url('/inbox', workspaceId, { since, until }) : null,
+    fetcher
+  );
+  return useMemo(() => ({ inbox: data || [], inboxLoading: isLoading, inboxError: error }), [data, error, isLoading]);
+}
+
+export function useGetWeekHistory(workspaceId, id) {
+  const { data, isLoading, error } = useSWR(workspaceId && id ? url(`/${id}/history`, workspaceId) : null, fetcher);
+  return useMemo(
+    () => ({ history: data || [], historyLoading: isLoading, historyError: error }),
+    [data, error, isLoading]
+  );
+}
+
+async function act(id, action, body, workspaceId) {
+  const res = await axios.post(url(`/${id}/${action}`, workspaceId), body);
+  await revalidateWeeks();
+  return res.data;
+}
+
+// `updatedAt` is the version on the screen: 409 when the week changed after it.
+export const submitWeek = (week, workspaceId) => act(week.id, 'submit', { updatedAt: week.updatedAt }, workspaceId);
+
+export const reviewWeek = (week, { approved, comment = '', sessions = [] }, workspaceId) =>
+  act(week.id, 'review', { updatedAt: week.updatedAt, approved, comment, sessions }, workspaceId);
+
+export const createWeekVersion = (week, sessionIds, workspaceId) =>
+  act(week.id, 'new-version', { updatedAt: week.updatedAt, sessionIds }, workspaceId);
+
+// `comment`: { text, sessionId?, replyTo? }
+export const commentWeek = (id, comment, workspaceId) => act(id, 'comments', comment, workspaceId);
+
+export async function resolveWeekComment(id, commentId, resolved, workspaceId) {
+  await axios.put(url(`/${id}/comments/${encodeURIComponent(commentId)}`, workspaceId), { resolved });
+  await mutate(url(`/${id}/history`, workspaceId));
+}

@@ -12,6 +12,8 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 
+import { useRouter } from 'src/routes/hooks';
+
 import { useBoolean } from 'src/hooks/use-boolean';
 
 import { Label } from 'src/components/label';
@@ -28,6 +30,7 @@ import { NotificationItem } from './notification-item';
 export function NotificationsDrawer({ sx, ...other }) {
   const { t } = useTranslation();
   const drawer = useBoolean();
+  const router = useRouter();
 
   const { notifications, markAllAsRead, markAsRead } = useNotificationsContext();
 
@@ -36,6 +39,18 @@ export function NotificationsDrawer({ sx, ...other }) {
   const handleChangeTab = useCallback((event, newValue) => {
     setCurrentTab(newValue);
   }, []);
+
+  // Training week notices open their week.
+  const handleOpen = useCallback(
+    (notification) => {
+      markAsRead(notification.id);
+      if (!notification.type?.startsWith('training_week') || !notification.actionUrl) return;
+      const { pathname, search } = new URL(notification.actionUrl, window.location.origin);
+      drawer.onFalse();
+      router.push(`${pathname}${search}`);
+    },
+    [drawer, markAsRead, router]
+  );
 
   const totalUnRead = notifications.filter((n) => n.isUnRead).length;
 
@@ -108,7 +123,7 @@ export function NotificationsDrawer({ sx, ...other }) {
             <Box component="li" key={notification.id} sx={{ display: 'flex' }}>
               <NotificationItem
                 notification={notification}
-                onMarkRead={() => markAsRead(notification.id)}
+                onMarkRead={() => handleOpen(notification)}
               />
             </Box>
           ))}

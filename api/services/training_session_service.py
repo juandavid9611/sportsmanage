@@ -28,8 +28,10 @@ REVIEW_FIELDS = ("reviewComment", "reviewedBy", "reviewedAt")
 SETTINGS = {
     "visibleToPlayers": "training_visible_to_players",
     "selfReviewEnabled": "training_self_review_enabled",
+    "deadlineWeekday": "training_deadline_weekday",
+    "deadlineTime": "training_deadline_time",
 }
-SETTINGS_DEFAULTS = {"visibleToPlayers": True, "selfReviewEnabled": False}
+SETTINGS_DEFAULTS = {"visibleToPlayers": True, "selfReviewEnabled": False, "deadlineWeekday": 6, "deadlineTime": "20:00"}
 
 # DynamoDB items are capped at 400KB; keep headroom for the other attributes. Diagrams do not count: own table.
 MAX_EXERCISES_BYTES = 300_000
@@ -46,10 +48,13 @@ class NotAllowed(Exception):
     """The caller may use the feature, but not on this session."""
 
 
-def training_settings(account: dict[str, Any] | None) -> dict[str, bool]:
+def training_settings(account: dict[str, Any] | None) -> dict[str, Any]:
     stored = (account or {}).get("settings") or {}
     chosen = {name: stored.get(key) for name, key in SETTINGS.items()}
-    return {name: value if isinstance(value, bool) else SETTINGS_DEFAULTS[name] for name, value in chosen.items()}
+    if isinstance(chosen["deadlineWeekday"], Decimal):  # as DynamoDB returns numbers
+        chosen["deadlineWeekday"] = int(chosen["deadlineWeekday"])
+    return {name: value if type(value) is type(SETTINGS_DEFAULTS[name]) else SETTINGS_DEFAULTS[name]
+            for name, value in chosen.items()}
 
 
 def ensure_author(item: dict[str, Any], user_id: str) -> None:
