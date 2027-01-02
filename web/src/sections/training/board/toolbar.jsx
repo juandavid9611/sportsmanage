@@ -47,7 +47,6 @@ export function BoardToolbar({
   selectedCount,
   onDelete,
   onClear,
-  onExportImage,
   selectedToken,
   onTokenChange,
   selectedArrow,
@@ -108,12 +107,6 @@ export function BoardToolbar({
             <Iconify icon="solar:restart-bold" />
           </IconButton>
         </Tooltip>
-
-        <Tooltip title={t('label_export_image')}>
-          <IconButton size="small" onClick={onExportImage}>
-            <Iconify icon="solar:download-minimalistic-bold" />
-          </IconButton>
-        </Tooltip>
       </Stack>
 
       {/* Always there, so the pitch does not jump when something is chosen. */}
@@ -172,6 +165,18 @@ export function BoardToolbar({
 
         {selectedToken && PLAYER_TYPES.includes(selectedToken.type) && (
           <PlayerFields token={selectedToken} onChange={onTokenChange} />
+        )}
+
+        {selectedToken && !PLAYER_TYPES.includes(selectedToken.type) && (
+          <Button
+            size="small"
+            variant="soft"
+            color="inherit"
+            onClick={() => onTokenChange({ rotation: ((selectedToken.rotation || 0) + 45) % 360 })}
+            startIcon={<Iconify icon="mdi:rotate-right" />}
+          >
+            {t('board_turn')}
+          </Button>
         )}
 
         {COLORED_MATERIAL.includes(selectedToken?.type) && (

@@ -3418,5 +3418,19 @@
   "board_about_arrow_link": "Une a dos jugadores para mostrar una línea o una pareja. Los sigue cuando se mueven.",
   "board_about_arrow_measure": "Muestra cuántos metros hay entre dos puntos.",
   "board_about_freehand": "Trazo libre para señalar lo que quieras. No mueve nada.",
-  "board_about_text": "Una palabra o frase corta sobre la cancha."
+  "board_about_text": "Una palabra o frase corta sobre la cancha.",
+  "board_download": "Descargar",
+  "board_download_video": "Video",
+  "board_download_video_hint": "La jugada animada, para WhatsApp",
+  "board_download_video_single": "Necesita dos pasos o más",
+  "board_download_pdf": "PDF paso a paso",
+  "board_download_pdf_hint": "Un dibujo por cada paso, para imprimir",
+  "board_download_image": "Imagen",
+  "board_download_image_hint": "Solo lo que ves ahora",
+  "board_video_making": "Creando el video…",
+  "board_video_ready": "Tu video está listo",
+  "board_video_error": "No se pudo crear el video. Inténtalo de nuevo.",
+  "board_video_unsupported": "Este navegador no puede crear videos. Prueba con Chrome, Edge o Safari actualizados, o descarga el PDF paso a paso.",
+  "board_share": "Compartir",
+  "board_turn": "Girar"
 }

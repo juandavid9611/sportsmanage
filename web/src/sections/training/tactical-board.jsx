@@ -10,9 +10,9 @@ import { trailsOf } from './board/animation';
 import { pitchLayout } from './board/pitches';
 import { BoardToolbar } from './board/toolbar';
 import { WIDE, Palette } from './board/palette';
-import { boardToPng } from './board/export-image';
 import { BoardSummary } from './board/board-summary';
 import { FormationPicker } from './board/formation-picker';
+import { drawBoard, boardToPng } from './board/export-image';
 import { MeasuredPitch, PitchBackground } from './board/pitch';
 import { PITCH, EMPTY_ARRAY, PLAYER_TYPES } from './board/config';
 import { ViewMenu, ArrangeMenu, ZoomButtons } from './board/menus';
@@ -96,7 +96,6 @@ export const TacticalBoard = forwardRef(
       readOnly = false,
       expanded = false,
       summary = true,
-      fileName = 'diagrama',
       settings = DEFAULT_SETTINGS,
     },
     ref
@@ -268,14 +267,9 @@ export const TacticalBoard = forwardRef(
 
     const getPngDataUrl = useCallback(() => boardToPng(svgRef.current, dims), [dims]);
 
-    const handleExportImage = async () => {
-      const link = document.createElement('a');
-      link.href = await getPngDataUrl();
-      link.download = `${fileName}.png`;
-      link.click();
-    };
+    const drawOn = useCallback((canvas) => drawBoard(svgRef.current, dims, canvas), [dims]);
 
-    useImperativeHandle(ref, () => ({ getPngDataUrl }), [getPngDataUrl]);
+    useImperativeHandle(ref, () => ({ drawOn, getPngDataUrl }), [drawOn, getPngDataUrl]);
 
     // ----------------------------------------------------------------------
 
@@ -360,7 +354,7 @@ export const TacticalBoard = forwardRef(
         const reach = unitsOf(22);
         const distance = ({ x, y }) => Math.hypot(x - finger.x, y - finger.y);
         const closest =
-          single && tool === 'select' && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
+          single && handlesOf(single, dims).sort((a, b) => distance(a) - distance(b))[0];
         const token = nearestToken(visible.tokens, point, dims, reach);
         const tokenDistance = token ? distance(toViewBox(token, dims)) : reach;
         if (closest && distance(closest) < tokenDistance) return { handle: closest.handle };
@@ -535,7 +529,8 @@ export const TacticalBoard = forwardRef(
       change({ tokens: [...tokens, token] });
       // A text is written right after placing it.
       if (tool === 'text') setTool('select');
-      setSelection(tool === 'text' ? [token.id] : EMPTY_ARRAY);
+      // Ready to turn or resize, with the tool still on to place more.
+      setSelection([token.id]);
     };
 
     const handlePointerUp = (evt) => {
@@ -623,7 +618,6 @@ export const TacticalBoard = forwardRef(
             selectedCount={selection.length}
             onDelete={actions.remove}
             onClear={clearBoard}
-            onExportImage={handleExportImage}
             selectedToken={selected('tokens')}
             onTokenChange={(patch) => change(updateToken(layers, single.id, patch))}
             selectedArrow={selected('arrows')}
@@ -753,14 +747,13 @@ export const TacticalBoard = forwardRef(
               })}
 
               {gesture?.kind === 'marquee' && <Marquee start={gesture.start} end={gesture.at} dims={dims} />}
+              {!readOnly && single && !drawsLines(tool) && <Handles item={single} dims={dims} />}
+              {/* Not while placing pieces: the next one could land on it and delete this one. */}
               {editing && single && (
-                <>
-                  <Handles item={single} dims={dims} />
-                  <DeleteBadge
-                    point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
-                    label={t('label_delete_selected')}
-                  />
-                </>
+                <DeleteBadge
+                  point={deleteBadgePoint(resolveLinks({ arrows: [single], tokens })[0], dims)}
+                  label={t('label_delete_selected')}
+                />
               )}
             </svg>
           </Box>

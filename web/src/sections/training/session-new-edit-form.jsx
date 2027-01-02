@@ -31,8 +31,10 @@ import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
 import { ExerciseCard } from './exercise-card';
+import { useAuthorName } from './use-author-name';
 import { useTrainingPdf } from './pdf/use-training-pdf';
 import { TaskPickerDialog } from './library/task-picker-dialog';
+import { showFormErrors, useUnsavedWarning } from './unsaved-work';
 import { SaveExerciseDialog } from './library/save-exercise-dialog';
 
 // ----------------------------------------------------------------------
@@ -80,6 +82,7 @@ export function SessionNewEditForm({ currentSession }) {
   const initialDate = currentSession?.date || searchParams.get('date');
 
   const [exercises, setExercises] = useState(currentSession?.exercises?.length ? currentSession.exercises : [emptyExercise()]);
+  const [loadedExercises] = useState(exercises);
 
   const [picking, setPicking] = useState(false);
   const [savingExercise, setSavingExercise] = useState(null);
@@ -100,10 +103,13 @@ export function SessionNewEditForm({ currentSession }) {
 
   const {
     handleSubmit,
-    formState: { isSubmitting },
+    formState: { isDirty, isSubmitting },
   } = methods;
 
+  useUnsavedWarning(isDirty || exercises !== loadedExercises);
+
   const { exporting, exportSession, printer } = useTrainingPdf();
+  const authorName = useAuthorName(currentSession?.createdBy);
 
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
@@ -132,7 +138,7 @@ export function SessionNewEditForm({ currentSession }) {
   }, []);
 
   const handleExportPdf = () =>
-    exportSession({ ...methods.getValues(), exercises, status: currentSession?.status || 'draft' });
+    exportSession({ ...methods.getValues(), exercises, status: currentSession?.status || 'draft' }, authorName);
 
   const persist = useCallback(
     async (data, status) => {
@@ -198,8 +204,8 @@ export function SessionNewEditForm({ currentSession }) {
     [currentSession, exercises, router, searchParams, selectedWorkspace?.id, t, weekId]
   );
 
-  const onSaveDraft = handleSubmit((data) => persist(data, 'draft'));
-  const onSendToAdmin = handleSubmit((data) => persist(data, 'sent'));
+  const onSaveDraft = handleSubmit((data) => persist(data, 'draft'), showFormErrors);
+  const onSendToAdmin = handleSubmit((data) => persist(data, 'sent'), showFormErrors);
 
   return (
     <Form methods={methods} onSubmit={onSaveDraft}>
@@ -282,6 +288,7 @@ export function SessionNewEditForm({ currentSession }) {
 
         {exercises.map((exercise, index) => (
           <ExerciseCard
+            authorId={currentSession?.createdBy}
             key={exercise.id}
             exercise={exercise}
             index={index}

@@ -155,7 +155,7 @@ function Task({ id, edit }) {
               }}
             >
               {task.diagram ? (
-                <SequenceBoard value={task.diagram} readOnly fileName={task.name} />
+                <SequenceBoard value={task.diagram} readOnly fileName={task.name} authorId={task.createdBy ?? null} />
               ) : (
                 <EmptyContent title={t('task_no_drawing')} sx={{ py: 6 }} />
               )}

@@ -3419,5 +3419,19 @@
   "board_about_arrow_link": "Joins two players to show a line or a pair. It follows them when they move.",
   "board_about_arrow_measure": "Shows how many metres there are between two points.",
   "board_about_freehand": "Free stroke to point out anything. It does not move anything.",
-  "board_about_text": "A word or short sentence on the pitch."
+  "board_about_text": "A word or short sentence on the pitch.",
+  "board_download": "Download",
+  "board_download_video": "Video",
+  "board_download_video_hint": "The animated play, for WhatsApp",
+  "board_download_video_single": "It needs two steps or more",
+  "board_download_pdf": "Step by step PDF",
+  "board_download_pdf_hint": "One drawing per step, to print",
+  "board_download_image": "Image",
+  "board_download_image_hint": "Only what you see now",
+  "board_video_making": "Making the video…",
+  "board_video_ready": "Your video is ready",
+  "board_video_error": "The video could not be made. Try again.",
+  "board_video_unsupported": "This browser cannot make videos. Try an updated Chrome, Edge or Safari, or download the step by step PDF.",
+  "board_share": "Share",
+  "board_turn": "Turn"
 }

@@ -1,6 +1,6 @@
 import { Text, View, Page, Image, Document, StyleSheet } from '@react-pdf/renderer';
 
-import { C, PdfNotes, PdfHeader } from './pdf-parts';
+import { C, PdfMark, PdfNotes, PdfHeader } from './pdf-parts';
 
 // ----------------------------------------------------------------------
 
@@ -13,7 +13,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12, marginBottom: 8 },
   step: { fontSize: 8, color: C.muted, marginBottom: 3 },
   newer: { fontSize: 9, color: C.muted, marginBottom: 6 },
-  page_number: { position: 'absolute', bottom: 20, left: 32, right: 32, fontSize: 8, color: C.muted, textAlign: 'center' },
+  page_number: { position: 'absolute', bottom: 20, left: 32, right: 32, fontSize: 8, color: C.muted, textAlign: 'right' },
 });
 
 function Drawings({ images, t }) {
@@ -45,11 +45,11 @@ function Drawings({ images, t }) {
 }
 
 // `items`: [{ exercise, images (PNG data urls, one per drawn step), newer }]
-export function SessionPdfDocument({ club, title, subtitle, status, objective, items, t }) {
+export function SessionPdfDocument({ club, title, author, subtitle, status, objective, items, t }) {
   return (
     <Document title={title}>
       <Page size="A4" style={s.page}>
-        <PdfHeader club={club} title={title} subtitle={subtitle} status={status} />
+        <PdfHeader club={club} title={title} author={author} subtitle={subtitle} status={status} />
         {!!objective && <Text style={s.objective}>{objective}</Text>}
 
         {items.map(({ exercise, images, newer }, index) => (
@@ -73,6 +73,25 @@ export function SessionPdfDocument({ club, title, subtitle, status, objective, i
           </View>
         ))}
 
+        <PdfMark bottom={18} />
+        <Text fixed style={s.page_number} render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
+      </Page>
+    </Document>
+  );
+}
+
+// `images`: one per drawn step; none if nothing was drawn yet.
+export function StepsPdfDocument({ club, title, author, images, t }) {
+  return (
+    <Document title={title}>
+      <Page size="A4" style={s.page}>
+        <PdfHeader club={club} title={title} author={author} />
+        {images.length > 0 ? (
+          <Drawings images={images} t={t} />
+        ) : (
+          <PdfNotes label={t('training_pdf_notes')} lines={11} />
+        )}
+        <PdfMark bottom={18} />
         <Text fixed style={s.page_number} render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
       </Page>
     </Document>

@@ -20,6 +20,7 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { TaskChoices } from './task-choices';
 import { SequenceBoard } from '../sequence-board';
+import { showFormErrors, useUnsavedWarning } from '../unsaved-work';
 
 // ----------------------------------------------------------------------
 
@@ -80,8 +81,10 @@ export function TaskForm({ task, workspaceId }) {
   });
   const {
     handleSubmit,
-    formState: { isSubmitting },
+    formState: { isDirty, isSubmitting },
   } = methods;
+
+  useUnsavedWarning(isDirty || diagram !== (task?.diagram || null));
 
   const back = task ? paths.dashboard.trainingSessions.task(task.id) : paths.dashboard.trainingSessions.library;
 
@@ -100,7 +103,7 @@ export function TaskForm({ task, workspaceId }) {
       console.error(error);
       toast.error(error.message || t('label_session_action_error'));
     }
-  });
+  }, showFormErrors);
 
   const number = (name) => (
     <Field.Text name={name} type="number" label={t(`task_${name}`)} InputLabelProps={{ shrink: true }} />
@@ -127,7 +130,12 @@ export function TaskForm({ task, workspaceId }) {
         </Card>
 
         <Card sx={{ p: 2, '&:has([data-board-expanded])': { zIndex: 'auto', overflow: 'visible' } }}>
-          <SequenceBoard value={diagram} onChange={setDiagram} fileName={task?.name || t('label_exercise')} />
+          <SequenceBoard
+            value={diagram}
+            onChange={setDiagram}
+            authorId={task?.createdBy}
+            fileName={task?.name || t('label_exercise')}
+          />
         </Card>
 
         <Stack direction="row" spacing={2} justifyContent="flex-end">

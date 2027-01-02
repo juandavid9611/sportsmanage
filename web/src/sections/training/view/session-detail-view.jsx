@@ -194,7 +194,7 @@ export function SessionDetailView() {
               color="inherit"
               loading={exporting}
               startIcon={<Iconify icon="mdi:file-pdf-box" />}
-              onClick={() => exportSession(session)}
+              onClick={() => exportSession(session, authorName)}
             >
               {t('label_export_pdf')}
             </LoadingButton>

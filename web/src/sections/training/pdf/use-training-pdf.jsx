@@ -6,7 +6,7 @@ import Box from '@mui/material/Box';
 
 import { sessionMinutes } from 'src/utils/training-week';
 import { fDate, fTime, fDateTime } from 'src/utils/format-time';
-import { clubColor, drawnFrames, pdfFileName } from 'src/utils/training-pdf';
+import { clubColor, drawnFrames, exportFileName } from 'src/utils/training-pdf';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
 
@@ -14,6 +14,7 @@ import { toast } from 'src/components/snackbar';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { download } from '../download';
 import { TacticalBoard } from '../tactical-board';
 import { blockRange } from '../season/season-options';
 import { seasonPdfData } from '../season/season-pdf-data';
@@ -49,15 +50,6 @@ async function loadLogo(url) {
     console.warn('Club logo not available for the PDF', error);
     return null;
   }
-}
-
-function download(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 // Draws every board off screen once and hands back their images.
@@ -129,7 +121,7 @@ export function useTrainingPdf() {
     }
   };
 
-  const exportSession = (session) =>
+  const exportSession = (session, author) =>
     run(async () => {
       const exercises = (session.exercises || []).map((exercise) => {
         const newer = isNewerDiagram(exercise.diagram);
@@ -153,6 +145,7 @@ export function useTrainingPdf() {
           t={t}
           club={club}
           items={items}
+          author={author}
           title={session.title || t('training_week_default_session')}
           subtitle={[
             session.date && fDateTime(session.date),
@@ -166,7 +159,20 @@ export function useTrainingPdf() {
           objective={session.objective}
         />
       ).toBlob();
-      download(blob, pdfFileName(session.title, 'sesion'));
+      download(blob, exportFileName(session.title, 'sesion'));
+    });
+
+  // One drawing, a picture per step. `diagram`: { pitchMode, pitch, frames }
+  const exportSteps = (name, { pitchMode, pitch, frames }, author) =>
+    run(async () => {
+      const [{ pdf }, { StepsPdfDocument }, club, images] = await Promise.all([
+        import('@react-pdf/renderer'),
+        import('./session-pdf-document'),
+        getClub(),
+        print(drawnFrames(frames).map((frame) => ({ pitchMode, pitch, ...frame }))),
+      ]);
+      const blob = await pdf(<StepsPdfDocument t={t} club={club} title={name} author={author} images={images} />).toBlob();
+      download(blob, exportFileName(name, 'jugada'));
     });
 
   const exportWeek = (week, authorName) =>
@@ -224,8 +230,8 @@ export function useTrainingPdf() {
             from: fDate(noon(week.startDate), 'D MMM'),
             to: fDate(noon(week.endDate), 'D MMM YYYY'),
           })}
+          author={authorName}
           subtitle={[
-            authorName,
             week.type && t(`training_week_type_${week.type}`),
             t('training_week_summary', {
               count: week.sessions.length,
@@ -237,7 +243,7 @@ export function useTrainingPdf() {
           status={t(`training_week_status_${week.status}`)}
         />
       ).toBlob();
-      download(blob, pdfFileName(`${t('training_pdf_week_file')}_${week.startDate}`, 'semana'));
+      download(blob, exportFileName(`${t('training_pdf_week_file')}_${week.startDate}`, 'semana'));
     });
 
   // `matches`: the ones of the calendar, as useGetSeasonMatches answers them.
@@ -253,18 +259,19 @@ export function useTrainingPdf() {
           t={t}
           club={club}
           title={plan.name}
-          subtitle={[blockRange(plan), authorName, plan.stage && t(`season_stage_${plan.stage}`)]
+          author={authorName}
+          subtitle={[blockRange(plan), plan.stage && t(`season_stage_${plan.stage}`)]
             .filter(Boolean)
             .join(' · ')}
           status={t(`training_week_status_${plan.status}`)}
           season={seasonPdfData(plan, matches, t)}
         />
       ).toBlob();
-      download(blob, pdfFileName(plan.name, 'temporada'));
+      download(blob, exportFileName(plan.name, 'temporada'));
     });
 
   const handleDone = useCallback((error, images) => job?.onDone(error, images), [job]);
   const printer = job && <BoardPrinter boards={job.boards} onDone={handleDone} />;
 
-  return { exporting, exportWeek, exportSeason, exportSession, printer };
+  return { exporting, exportWeek, exportSeason, exportSteps, exportSession, printer };
 }

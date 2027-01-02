@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // eslint-disable-next-line import/extensions
-import { fitDay, textOn, clubColor, pdfFileName, drawnFrames, DEFAULT_COLOR } from './training-pdf.js';
+import { fitDay, textOn, clubColor, drawnFrames, DEFAULT_COLOR, exportFileName } from './training-pdf.js';
 
 const session = (count) => ({
   exercises: Array.from({ length: count }, (_, i) => ({ name: `Ejercicio ${i + 1}` })),
@@ -22,8 +22,8 @@ test('el texto se lee sobre colores claros y oscuros', () => {
 });
 
 test('el nombre del archivo no lleva espacios ni signos prohibidos', () => {
-  assert.equal(pdfFileName('Fuerza 4/5: día 1', 'sesion'), 'Fuerza_4_5_día_1.pdf');
-  assert.equal(pdfFileName('  ', 'sesion'), 'sesion.pdf');
+  assert.equal(exportFileName('Fuerza 4/5: día 1', 'sesion'), 'Fuerza_4_5_día_1.pdf');
+  assert.equal(exportFileName('  ', 'sesion'), 'sesion.pdf');
 });
 
 test('muestra todo cuando cabe', () => {

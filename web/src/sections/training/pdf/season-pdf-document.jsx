@@ -1,6 +1,6 @@
 import { Text, View, Page, Document, StyleSheet } from '@react-pdf/renderer';
 
-import { C, PdfHeader } from './pdf-parts';
+import { C, PdfMark, PdfHeader } from './pdf-parts';
 
 // ----------------------------------------------------------------------
 // The season on landscape pages: the timeline first, then the model, the objectives and one row per mesocycle.
@@ -66,12 +66,12 @@ const bars = (blocks, color) =>
   ));
 
 // `season`: what seasonPdfData answers.
-export function SeasonPdfDocument({ club, title, subtitle, status, season, t }) {
+export function SeasonPdfDocument({ club, title, author, subtitle, status, season, t }) {
   const { months, periods, mesocycles, loads, matches, evaluations, fields, objectives } = season;
   return (
     <Document title={title}>
       <Page size="A4" orientation="landscape" style={s.page}>
-        <PdfHeader club={club} title={title} subtitle={subtitle} status={status} />
+        <PdfHeader club={club} title={title} author={author} subtitle={subtitle} status={status} />
 
         <View wrap={false}>
           <Row label="" height={10}>
@@ -213,6 +213,7 @@ export function SeasonPdfDocument({ club, title, subtitle, status, season, t }) 
           </>
         )}
 
+        <PdfMark bottom={12} />
         <Text
           fixed
           style={s.footer}
