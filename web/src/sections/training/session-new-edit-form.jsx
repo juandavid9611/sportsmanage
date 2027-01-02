@@ -13,9 +13,10 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
-import { useRouter } from 'src/routes/hooks';
+import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import { uuidv4 } from 'src/utils/uuidv4';
+import { localDay } from 'src/utils/training-week';
 import { fTimestamp } from 'src/utils/format-time';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
@@ -60,6 +61,11 @@ export function SessionNewEditForm({ currentSession }) {
   const router = useRouter();
   const { selectedWorkspace } = useWorkspace();
 
+  // Opened from the board of a week: ?week=&date=&event=&location=
+  const searchParams = useSearchParams();
+  const weekId = currentSession ? currentSession.microcycleId : searchParams.get('week');
+  const initialDate = currentSession?.date || searchParams.get('date');
+
   const [exercises, setExercises] = useState(currentSession?.exercises?.length ? currentSession.exercises : [emptyExercise()]);
 
   const SessionSchema = useMemo(() => getSessionSchema(t), [t]);
@@ -69,8 +75,8 @@ export function SessionNewEditForm({ currentSession }) {
     resolver: zodResolver(SessionSchema),
     defaultValues: {
       title: currentSession?.title || '',
-      date: currentSession?.date ? new Date(currentSession.date).getTime() : Date.now(),
-      location: currentSession?.location || '',
+      date: fTimestamp(initialDate) || Date.now(),
+      location: currentSession?.location || (!currentSession && searchParams.get('location')) || '',
       teamGroup: currentSession?.teamGroup || '',
       objective: currentSession?.objective || '',
     },
@@ -168,6 +174,7 @@ export function SessionNewEditForm({ currentSession }) {
           ...exercise,
           durationMinutes: Number(exercise.durationMinutes) || 0,
         })),
+        ...(!currentSession && weekId && { microcycleId: weekId, eventId: searchParams.get('event') }),
       };
 
       // Just under the API's limit for all the diagrams of a session (3.5 MB): only a very freehand-heavy
@@ -198,6 +205,10 @@ export function SessionNewEditForm({ currentSession }) {
         }
 
         toast.success(currentSession?.id ? t('update_success') : t('create_success'));
+        if (weekId) {
+          router.push(`${paths.dashboard.trainingSessions.week}?date=${localDay(saved.date)}&id=${weekId}`);
+          return;
+        }
         // Saving never changes status (a rejected session stays rejected until
         // it is sent again), so land on the tab where the session really is.
         const landingStatus = status === 'sent' ? 'sent' : saved.status;
@@ -207,7 +218,7 @@ export function SessionNewEditForm({ currentSession }) {
         toast.error(error.message || t('label_session_action_error'));
       }
     },
-    [currentSession?.id, exercises, router, selectedWorkspace?.id, t]
+    [currentSession, exercises, router, searchParams, selectedWorkspace?.id, t, weekId]
   );
 
   const onSaveDraft = handleSubmit((data) => persist(data, 'draft'));
@@ -324,7 +335,7 @@ export function SessionNewEditForm({ currentSession }) {
           {t('label_add_exercise')}
         </Button>
 
-        <Stack direction="row" spacing={2} justifyContent="flex-end">
+        <Stack direction="row" spacing={2} useFlexGap justifyContent="flex-end" sx={{ flexWrap: 'wrap' }}>
           <LoadingButton
             type="button"
             variant="outlined"
@@ -340,28 +351,31 @@ export function SessionNewEditForm({ currentSession }) {
             type="button"
             variant="outlined"
             color="inherit"
-            onClick={() => router.push(paths.dashboard.trainingSessions.list)}
+            onClick={() =>
+              router.push(
+                weekId
+                  ? `${paths.dashboard.trainingSessions.week}?id=${weekId}${initialDate ? `&date=${localDay(initialDate)}` : ''}`
+                  : paths.dashboard.trainingSessions.list
+              )
+            }
           >
             {t('label_close')}
           </Button>
 
           <LoadingButton
             type="button"
-            variant="soft"
+            variant={weekId ? 'contained' : 'soft'}
             loading={isSubmitting}
             onClick={onSaveDraft}
           >
-            {t('label_save_draft')}
+            {t(weekId ? 'training_week_save_session' : 'label_save_draft')}
           </LoadingButton>
 
-          <LoadingButton
-            type="button"
-            variant="contained"
-            loading={isSubmitting}
-            onClick={onSendToAdmin}
-          >
-            {t('label_send_to_admin')}
-          </LoadingButton>
+          {!weekId && (
+            <LoadingButton type="button" variant="contained" loading={isSubmitting} onClick={onSendToAdmin}>
+              {t('label_send_to_admin')}
+            </LoadingButton>
+          )}
         </Stack>
       </Stack>
     </Form>

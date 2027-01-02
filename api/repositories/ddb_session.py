@@ -73,6 +73,10 @@ def training_session_table():
     return dynamodb.Table(os.getenv("TRAINING_SESSION_TABLE_NAME"))
 
 
+def microcycle_table():
+    return dynamodb.Table(os.getenv("MICROCYCLE_TABLE_NAME"))
+
+
 def training_diagram_table():
     return dynamodb.Table(os.getenv("TRAINING_DIAGRAM_TABLE_NAME"))
 

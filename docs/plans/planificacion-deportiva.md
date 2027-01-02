@@ -56,7 +56,7 @@ Auditado sobre `origin/develop` (9519c00, 30 dic 2026). Solo leí código: no co
 - 1d. Tabla de diagramas, `schemaVersion` y lector de formatos viejos con ejemplos fijos.
 
 **Fase 2. Semana y entrega**
-- 2a. Tablas `Microcycle` y `PlanReview`, índice de sesiones y cálculo de MD.
+- 2a. Tabla `Microcycle` y cálculo de MD. La semana guarda los ids de sus sesiones, así que no hace falta un índice nuevo en `TrainingSession`; `PlanReview` llega con la 2c.
 - 2b. Tablero semanal, plantillas de 2 a 5 sesiones, copiar semana y sesión vinculada al evento.
 - 2c. Entrega, revisión parcial, comentarios y bandeja.
 - 2d. Avisos en la app y recordatorios. 2e. PDF de semana y sesión.

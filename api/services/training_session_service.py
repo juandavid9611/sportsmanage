@@ -5,11 +5,13 @@ from typing import Any
 from uuid import uuid4
 
 from api.schemas.training_sessions import ReviewIn, SessionIn
+from repositories.microcycle_repo_ddb import MicrocycleRepo
 from repositories.training_diagram_repo_ddb import (
     TrainingDiagramRepo,
     diagram_hash,
     diagram_id,
     diagram_row,
+    load_diagram,
 )
 from repositories.training_session_repo_ddb import TrainingSessionRepo
 
@@ -115,10 +117,44 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def build_session(body: SessionIn, workspace_id: str, account_id: str, user_id: str, *,
+                  microcycle_id: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """A new draft and its diagram rows, ready to store."""
+    now, session_id = _now(), uuid4().hex
+    exercises, diagrams = split_diagrams([e.model_dump() for e in body.exercises])
+    links = {"microcycle_id": microcycle_id, "event_id": body.event_id}
+    item = {
+        "id": session_id,
+        "account_id": account_id,
+        "workspace_id": workspace_id,
+        "title": body.title.strip(),
+        "date": body.date,
+        "location": body.location,
+        "team_group": body.team_group,
+        "objective": body.objective,
+        "status": DRAFT,
+        "exercises": normalize_exercises(exercises),
+        "review_comment": None,
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "created_by": user_id,
+        "created_at": now,
+        "updated_at": now,
+        **{k: v for k, v in links.items() if v},
+    }
+    return item, [diagram_row(session_id, e, account_id, d) for e, d in diagrams.items()]
+
+
+def ensure_not_in_week(item: dict[str, Any]) -> None:
+    if item.get("microcycle_id"):
+        raise InvalidTransition("The session belongs to a training week and is submitted and reviewed with it")
+
+
 class TrainingSessionService:
-    def __init__(self, repo: TrainingSessionRepo, diagrams: TrainingDiagramRepo):
+    def __init__(self, repo: TrainingSessionRepo, diagrams: TrainingDiagramRepo, microcycles: MicrocycleRepo):
         self.repo = repo
         self.diagrams = diagrams
+        self.microcycles = microcycles
 
     def list_sessions(self, workspace_id: str, account_id: str, *, summary: bool = False) -> list[dict[str, Any]]:
         """Every session of the workspace. `summary` leaves out the heavy part of each exercise. Diagrams stored in
@@ -149,29 +185,18 @@ class TrainingSessionService:
         return self._map(item, self.diagrams.get_for_session(item["id"], list(stored_hashes(item)), account_id))
 
     def create_session(self, workspace_id: str, body: SessionIn, user_id: str, account_id: str) -> dict[str, Any]:
-        now = _now()
-        session_id = uuid4().hex
-        exercises, diagrams = split_diagrams([e.model_dump() for e in body.exercises])
-        item = {
-            "id": session_id,
-            "account_id": account_id,
-            "workspace_id": workspace_id,
-            "title": body.title.strip(),
-            "date": body.date,
-            "location": body.location,
-            "team_group": body.team_group,
-            "objective": body.objective,
-            "status": DRAFT,
-            "exercises": normalize_exercises(exercises),
-            "review_comment": None,
-            "reviewed_by": None,
-            "reviewed_at": None,
-            "created_by": user_id,
-            "created_at": now,
-            "updated_at": now,
-        }
-        self.repo.put(item, [diagram_row(session_id, e, account_id, d) for e, d in diagrams.items()])
-        return self._map(item, diagrams)
+        ops = []
+        if body.microcycle_id:
+            week = self.microcycles.get(body.microcycle_id, account_id)
+            if not week or week.get("workspace_id") != workspace_id:
+                raise ValueError("The training week does not exist in this category")
+            if week["created_by"] != user_id:
+                raise NotAllowed("Only the author can change this week")
+        item, rows = build_session(body, workspace_id, account_id, user_id, microcycle_id=body.microcycle_id)
+        if body.microcycle_id:
+            ops.append(self.microcycles.link_op(body.microcycle_id, account_id, item["id"]))
+        self.repo.put(item, rows, extra_ops=ops)
+        return self._map(item, {row["exercise_id"]: load_diagram(row) for row in rows})
 
     def update_session(
         self, session_id: str, workspace_id: str, account_id: str, body: SessionIn, user_id: str
@@ -213,7 +238,9 @@ class TrainingSessionService:
         if item["status"] not in EDITABLE_STATUSES:
             raise InvalidTransition(f"A session in status '{item['status']}' cannot be deleted")
         self.repo.delete(session_id, account_id, expected_statuses=list(EDITABLE_STATUSES),
-                         diagram_ids=[diagram_id(session_id, e) for e in stored_hashes(item)])
+                         diagram_ids=[diagram_id(session_id, e) for e in stored_hashes(item)],
+                         extra_ops=[self.microcycles.unlink_op(item["microcycle_id"], account_id, session_id)]
+                         if item.get("microcycle_id") else [])
         return True
 
     def reassign_author(
@@ -226,6 +253,7 @@ class TrainingSessionService:
             return None
         if item["status"] not in EDITABLE_STATUSES:
             raise InvalidTransition(f"A session in status '{item['status']}' cannot change its author")
+        ensure_not_in_week(item)
         now = _now()
         self.repo.update(
             session_id,
@@ -242,6 +270,7 @@ class TrainingSessionService:
         if not item:
             return None
         ensure_author(item, user_id)
+        ensure_not_in_week(item)
         ensure_sendable(item["status"])
         # A resubmission starts a fresh review cycle.
         self.repo.update(
@@ -255,6 +284,7 @@ class TrainingSessionService:
                 "updated_at": _now(),
             },
             expected_statuses=list(SENDABLE_STATUSES),
+            expected_updated_at=item.get("updated_at"),
         )
         return self.get_session(session_id, workspace_id, account_id)
 
@@ -265,6 +295,7 @@ class TrainingSessionService:
         item = self._get_raw(session_id, workspace_id, account_id)
         if not item:
             return None
+        ensure_not_in_week(item)
         self_reviewed = item.get("created_by") == reviewer_id
         if self_reviewed and not allow_self_review:
             raise NotAllowed("You cannot review your own session")
@@ -321,6 +352,8 @@ class TrainingSessionService:
                 }
                 for e in item.get("exercises", [])
             ],
+            "microcycleId": item.get("microcycle_id"),
+            "eventId": item.get("event_id"),
             "reviewComment": item.get("review_comment"),
             "reviewedBy": item.get("reviewed_by"),
             "reviewedAt": item.get("reviewed_at"),

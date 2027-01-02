@@ -31,6 +31,9 @@ class SessionIn(CamelModel):
     team_group: str = Field(default="", max_length=100)
     objective: str = Field(default="", max_length=2000)
     exercises: list[ExerciseIn] = Field(default_factory=list, max_length=50)
+    # Optional links, taken only when creating: the training week and the calendar event it is for.
+    microcycle_id: str | None = Field(default=None, max_length=100)
+    event_id: str | None = Field(default=None, max_length=100)
 
 
 class ReviewIn(CamelModel):

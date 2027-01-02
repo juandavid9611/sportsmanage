@@ -12,7 +12,11 @@ function withWorkspace(path, workspaceId) {
 }
 
 function revalidateSessions() {
-  return mutate((key) => typeof key === 'string' && key.startsWith(TRAINING_ENDPOINT));
+  // The board of a week shows its sessions.
+  return mutate(
+    (key) =>
+      typeof key === 'string' && (key.startsWith(TRAINING_ENDPOINT) || key.startsWith(endpoints.microcycles))
+  );
 }
 
 // ----------------------------------------------------------------------

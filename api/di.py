@@ -57,6 +57,8 @@ from repositories.tournament_invitation_repo_ddb import TournamentInvitationRepo
 from repositories.training_diagram_repo_ddb import TrainingDiagramRepo
 from repositories.training_session_repo_ddb import TrainingSessionRepo
 from services.training_session_service import TrainingSessionService
+from repositories.microcycle_repo_ddb import MicrocycleRepo
+from services.microcycle_service import MicrocycleService
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
 from services.club_tournament_service import ClubTournamentService
@@ -418,7 +420,11 @@ def get_tournament_stats_service() -> TournamentStatsService:
 
 
 def get_training_session_service() -> TrainingSessionService:
-    return TrainingSessionService(TrainingSessionRepo(), TrainingDiagramRepo())
+    return TrainingSessionService(TrainingSessionRepo(), TrainingDiagramRepo(), MicrocycleRepo())
+
+
+def get_microcycle_service() -> MicrocycleService:
+    return MicrocycleService(MicrocycleRepo(), TrainingSessionRepo(), TrainingDiagramRepo(), get_event_repo())
 
 
 def get_club_tournament_service() -> ClubTournamentService:

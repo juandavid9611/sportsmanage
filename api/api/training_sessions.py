@@ -40,7 +40,7 @@ router = APIRouter(
 )
 
 
-def _run(fn):
+def run_service(fn, missing: str = "Training session not found"):
     """Map service errors to HTTP: invalid input 400, not theirs 403, wrong state 409, missing 404."""
     try:
         result = fn()
@@ -51,8 +51,11 @@ def _run(fn):
     except (InvalidTransition, StatusConflict) as e:
         raise HTTPException(status_code=409, detail=str(e) or "Session status changed, reload and retry")
     if result is None:
-        raise HTTPException(status_code=404, detail="Training session not found")
+        raise HTTPException(status_code=404, detail=missing)
     return result
+
+
+_run = run_service
 
 
 @router.get("", dependencies=[Depends(ALL_ROLES)])

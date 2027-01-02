@@ -13,6 +13,7 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import { paths } from 'src/routes/paths';
 
 import { fDate } from 'src/utils/format-time';
+import { localDay } from 'src/utils/training-week';
 import { isTrainingStaff, getSessionAccess, isTrainingReviewer } from 'src/utils/training-session-access';
 
 import { useGetUsers } from 'src/actions/user';
@@ -39,6 +40,9 @@ import { ExerciseCard } from '../exercise-card';
 import { SessionReassignDialog } from '../session-reassign-dialog';
 
 // ----------------------------------------------------------------------
+
+const weekPath = (session) =>
+  `${paths.dashboard.trainingSessions.week}?date=${localDay(session.date)}&id=${session.microcycleId}`;
 
 const STATUS_COLOR = {
   draft: 'default',
@@ -166,12 +170,11 @@ export function SessionDetailView() {
     );
   }
 
-  const { canEdit, canReview, canReassign, selfReviewBlocked } = getSessionAccess(session, {
+  const { canEdit, canSend, canReview, canReassign, selfReviewBlocked } = getSessionAccess(session, {
     role: workspaceRole,
     userId: user?.id,
     selfReviewEnabled: settings.selfReviewEnabled,
   });
-  const canSend = canEdit;
 
   return (
     <DashboardContent>
@@ -251,6 +254,22 @@ export function SessionDetailView() {
       />
 
       <Stack spacing={3}>
+        {isCoach && session.microcycleId && (
+          <Alert
+            severity="info"
+            action={
+              <Button
+                size="small"
+                color="inherit"
+                onClick={() => navigate(weekPath(session))}
+              >
+                {t('training_week_open')}
+              </Button>
+            }
+          >
+            {t('training_week_session_hint')}
+          </Alert>
+        )}
         {selfReviewBlocked && !settingsLoading && (
           <Alert severity="info">{t('training_self_review_blocked')}</Alert>
         )}
