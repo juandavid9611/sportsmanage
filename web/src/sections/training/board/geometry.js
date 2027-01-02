@@ -82,15 +82,6 @@ export function tokenRotateHandlePoint(center, type, scale, rotation) {
   return { x: center.x + dist * Math.cos(rad), y: center.y + dist * Math.sin(rad) };
 }
 
-export function pentagonPoints(cx, cy, r, rotationDeg = -90) {
-  const pts = [];
-  for (let i = 0; i < 5; i += 1) {
-    const angle = ((rotationDeg + i * 72) * Math.PI) / 180;
-    pts.push([cx + r * Math.cos(angle), cy + r * Math.sin(angle)]);
-  }
-  return pts;
-}
-
 // ----------------------------------------------------------------------
 // Lines. An arrow may have a control point (cx, cy): then it is a quadratic curve.
 

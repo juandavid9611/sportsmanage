@@ -43,16 +43,16 @@ export const TOKEN_TYPES = [
   { type: 'ball', color: '#212121', icon: 'mdi:soccer', labelKey: 'label_ball' },
   {
     type: 'mini_goal',
-    color: '#455a64',
+    color: '#eceff1',
     icon: 'emojione-monotone:goal-net',
     labelKey: 'label_mini_goal',
   },
   { type: 'hurdle', color: '#e64a19', icon: 'mdi:fence', labelKey: 'label_hurdle' },
   { type: 'pole', color: '#fbc02d', icon: 'mdi:map-marker', labelKey: 'label_pole' },
-  { type: 'ladder', color: '#78909c', icon: 'mdi:ladder', labelKey: 'label_ladder' },
+  { type: 'ladder', color: '#fdd835', icon: 'mdi:ladder', labelKey: 'label_ladder' },
   { type: 'marker', color: DEFAULT_MARKER_COLOR, icon: 'mdi:circle', labelKey: 'label_marker' },
   { type: 'agility_ring', color: '#f9a825', icon: 'mdi:vector-circle-variant', labelKey: 'label_agility_ring' },
-  { type: 'mat', color: '#6d4c41', icon: 'mdi:rectangle-outline', labelKey: 'label_mat' },
+  { type: 'mat', color: '#1e88e5', icon: 'mdi:rectangle-outline', labelKey: 'label_mat' },
   { type: 'dummy', color: '#e65100', icon: 'mdi:human', labelKey: 'label_dummy' },
   { type: 'goal_f7', color: '#eceff1', icon: 'emojione-monotone:goal-net', labelKey: 'label_goal_f7' },
   { type: 'goal_f11', color: '#eceff1', icon: 'emojione-monotone:goal-net', labelKey: 'label_goal_f11' },
@@ -99,7 +99,7 @@ export const ARROW_TYPES = [
   },
   {
     type: 'air_pass',
-    color: '#1565c0',
+    color: '#4fc3f7',
     dash: '2 5',
     icon: 'mdi:arrow-top-right-bold-outline',
     labelKey: 'label_arrow_air_pass',
@@ -152,7 +152,7 @@ export const isPlaying = (token) => PLAYER_TYPES.includes(token.type) && token.t
 
 
 export const TOKEN_RADIUS = 14;
-export const BALL_RADIUS = 7;
+export const BALL_RADIUS = 8.5;
 export const EMPTY_ARRAY = [];
 export const EMPTY_DIAGRAM = {
   pitchMode: 'half',

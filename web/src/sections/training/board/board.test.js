@@ -209,3 +209,13 @@ test('deshacer y rehacer', () => {
 test('cada figura de la barra tiene su propio tipo', () => {
   assert.equal(new Set(TOKEN_TYPES.map((item) => item.type)).size, TOKEN_TYPES.length);
 });
+
+test('a zone is drawn with the chosen look, and the usual one without it', () => {
+  const look = { color: '#ef5350', style: 'hatch' };
+  const drawn = createZone('circle', { x: 50, y: 50 }, { x: 60, y: 50 }, 'z', look);
+  assert.equal(drawn.color, look.color);
+  assert.equal(drawn.style, look.style);
+  const points = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 10 }];
+  assert.equal(createPolygon(points, 'p', look).style, 'hatch');
+  assert.equal(createPolygon(points, 'p').style, 'solid');
+});

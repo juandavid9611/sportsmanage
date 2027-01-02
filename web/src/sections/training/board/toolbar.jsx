@@ -1,31 +1,33 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Tab from '@mui/material/Tab';
-import Box from '@mui/material/Box';
-import Tabs from '@mui/material/Tabs';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { Iconify } from 'src/components/iconify';
 
+import { WIDE } from './palette';
+import { ZoneFields } from './zone-fields';
 import { ArrowFields } from './arrow-fields';
 import { PlayerFields } from './player-fields';
-import { FormationPicker } from './formation-picker';
 import { HsvColorPicker } from '../hsv-color-picker';
 import {
-  CATEGORIES,
   TOOL_CONFIG,
   PLAYER_TYPES,
-  ZONE_STYLE_OPTIONS,
 } from './config';
 
 // ----------------------------------------------------------------------
+
+// What to do with the chosen tool.
+function hintOf(tool) {
+  if (tool === 'arrow_link') return 'board_link_hint';
+  if (tool === 'zone_polygon') return 'board_hint_polygon';
+  if (tool === 'freehand' || tool.startsWith('zone_')) return 'board_hint_drag';
+  return tool.startsWith('arrow_') ? 'board_hint_arrow' : 'board_hint_place';
+}
 
 const COLORED_MATERIAL = ['marker', 'plate', 'bibs', 'text'];
 
@@ -34,60 +36,52 @@ export function BoardToolbar({
   onToolChange,
   pitchControl,
   menus,
-  formationFormat,
+  multiple,
+  onMultiple,
+  onSelectAll,
+  onDuplicate,
   canUndo,
   onUndo,
   canRedo,
   onRedo,
-  hasSelection,
   selectedCount,
   onDelete,
   onClear,
   onExportImage,
-  onFormation,
   selectedToken,
   onTokenChange,
   selectedArrow,
   onArrowChange,
   onStraighten,
-  selectedZone,
-  onZoneChange,
+  zoneLook,
+  onZoneLook,
   freehandColor,
   onFreehandColorChange,
 }) {
   const { t } = useTranslation();
-  const [activeCategory, setActiveCategory] = useState('players');
-  const activeCategoryDef = CATEGORIES.find((cat) => cat.key === activeCategory) || CATEGORIES[0];
+  const selecting = tool === 'select';
 
   return (
     <Stack spacing={1}>
-      <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">
-        <ToggleButtonGroup exclusive size="small" value={tool} onChange={onToolChange}>
-          <ToggleButton value="select">
-            <Tooltip title={t('label_select_move')}>
-              <Box component="span" display="flex">
-                <Iconify icon="mdi:cursor-move" />
-              </Box>
-            </Tooltip>
-          </ToggleButton>
-        </ToggleButtonGroup>
-
-        <Tabs
-          value={activeCategory}
-          onChange={(_, next) => setActiveCategory(next)}
-          variant="scrollable"
-          allowScrollButtonsMobile
-          sx={{ minHeight: 32 }}
+      <Stack
+        direction="row"
+        alignItems="center"
+        sx={{
+          gap: 1,
+          overflowX: 'auto',
+          '& > *': { flexShrink: 0 },
+          [WIDE]: { flexWrap: 'wrap', overflow: 'visible' },
+        }}
+      >
+        <Button
+          size="small"
+          variant={selecting ? 'contained' : 'soft'}
+          aria-pressed={selecting}
+          onClick={(event) => onToolChange(event, 'select')}
+          startIcon={<Iconify icon="mdi:cursor-move" />}
         >
-          {CATEGORIES.map((cat) => (
-            <Tab
-              key={cat.key}
-              value={cat.key}
-              label={t(cat.labelKey)}
-              sx={{ minHeight: 32, py: 0, minWidth: 'auto', px: 1.5 }}
-            />
-          ))}
-        </Tabs>
+          {t('label_select_move')}
+        </Button>
 
         {pitchControl}
 
@@ -109,18 +103,6 @@ export function BoardToolbar({
 
         {menus}
 
-        <Tooltip title={t('label_delete_selected')}>
-          <span>
-            <IconButton
-              size="small"
-              disabled={!hasSelection}
-              onClick={onDelete}
-            >
-              <Iconify icon="solar:trash-bin-trash-bold" />
-            </IconButton>
-          </span>
-        </Tooltip>
-
         <Tooltip title={t('label_clear_board')}>
           <IconButton size="small" onClick={onClear}>
             <Iconify icon="solar:restart-bold" />
@@ -132,37 +114,61 @@ export function BoardToolbar({
             <Iconify icon="solar:download-minimalistic-bold" />
           </IconButton>
         </Tooltip>
-
-        {selectedCount > 0 && (
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {`${selectedCount} ${t('label_selected_count')}`}
-          </Typography>
-        )}
       </Stack>
 
-      <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">
-        <ToggleButtonGroup exclusive size="small" value={tool} onChange={onToolChange}>
-          {activeCategoryDef.tools.map((toolKey) => {
-            const cfg = TOOL_CONFIG[toolKey];
-            return (
-              <ToggleButton key={toolKey} value={toolKey}>
-                <Tooltip title={t(cfg.labelKey)}>
-                  <Box component="span" display="flex" sx={{ color: toolKey === 'text' ? 'text.primary' : cfg.color }}>
-                    <Iconify icon={cfg.icon} />
-                  </Box>
-                </Tooltip>
-              </ToggleButton>
-            );
-          })}
-        </ToggleButtonGroup>
-
-        {tool === 'arrow_link' && (
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {t('board_link_hint')}
+      {/* Always there, so the pitch does not jump when something is chosen. */}
+      <Stack
+        direction="row"
+        flexWrap="wrap"
+        gap={1}
+        alignItems="center"
+        sx={{ px: 1.5, py: 0.5, minHeight: 48, borderRadius: 1, bgcolor: (theme) => theme.palette.background.neutral }}
+      >
+        {!selectedCount && (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {selecting ? t('board_select_hint') : `${t(TOOL_CONFIG[tool].labelKey)}: ${t(hintOf(tool))}`}
           </Typography>
         )}
-
-        {activeCategory === 'players' && <FormationPicker format={formationFormat} onChoose={onFormation} />}
+        {selecting && !selectedCount && (
+          <Button size="small" color="inherit" onClick={onSelectAll}>
+            {t('board_select_all')}
+          </Button>
+        )}
+        {selectedCount > 0 && (
+          <>
+            <Typography variant="subtitle2">{t('board_selected', { count: selectedCount })}</Typography>
+            <Button
+              size="small"
+              variant="soft"
+              color="error"
+              onClick={onDelete}
+              startIcon={<Iconify icon="solar:trash-bin-trash-bold" />}
+            >
+              {t('delete')}
+            </Button>
+            <Button
+              size="small"
+              variant="soft"
+              color="inherit"
+              onClick={onDuplicate}
+              startIcon={<Iconify icon="mdi:content-duplicate" />}
+            >
+              {t('board_duplicate')}
+            </Button>
+          </>
+        )}
+        {selecting && (
+          <Button
+            size="small"
+            variant="soft"
+            aria-pressed={multiple}
+            color={multiple ? 'primary' : 'inherit'}
+            onClick={() => onMultiple(!multiple)}
+            startIcon={<Iconify icon={multiple ? 'mdi:checkbox-marked-outline' : 'mdi:checkbox-multiple-blank-outline'} />}
+          >
+            {t('board_multiple')}
+          </Button>
+        )}
 
         {selectedToken && PLAYER_TYPES.includes(selectedToken.type) && (
           <PlayerFields token={selectedToken} onChange={onTokenChange} />
@@ -195,35 +201,7 @@ export function BoardToolbar({
           <ArrowFields key={selectedArrow.id} arrow={selectedArrow} onChange={onArrowChange} onStraighten={onStraighten} />
         )}
 
-        {selectedZone && (
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Stack direction="row" spacing={0.5} alignItems="center">
-              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                {t('label_color')}
-              </Typography>
-              <HsvColorPicker
-                value={selectedZone.color}
-                onChange={(color) => onZoneChange({ color })}
-              />
-            </Stack>
-            <ToggleButtonGroup
-              exclusive
-              size="small"
-              value={selectedZone.style || 'solid'}
-              onChange={(_, next) => next && onZoneChange({ style: next })}
-            >
-              {ZONE_STYLE_OPTIONS.map((opt) => (
-                <ToggleButton key={opt.value} value={opt.value}>
-                  <Tooltip title={t(opt.labelKey)}>
-                    <Box component="span" display="flex">
-                      <Iconify icon={opt.icon} />
-                    </Box>
-                  </Tooltip>
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-          </Stack>
-        )}
+        {zoneLook && <ZoneFields look={zoneLook} onChange={onZoneLook} />}
 
         {tool === 'freehand' && (
           <Stack direction="row" spacing={0.5} alignItems="center">

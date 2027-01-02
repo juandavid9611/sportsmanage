@@ -73,7 +73,7 @@ test('reconoce un diagrama de una versión más nueva', () => {
 
 test('un ejercicio sin dibujo empieza con la cancha nueva; uno viejo conserva la suya', () => {
   assert.equal(readDiagram(null).pitch.format, 'f11');
-  assert.equal(readDiagram({}).pitch.area, 'half_right');
+  assert.equal(readDiagram({}).pitch.area, 'full');
   [SINGLE, BEFORE_DRAWINGS, SEQUENCE].forEach((old) => assert.equal(readDiagram(old).pitch, null));
   const saved = writeDiagram({ ...readDiagram(SINGLE), pitch: { ...readDiagram(null).pitch, area: 'free', length: 30 } });
   assert.deepEqual([saved.pitch.area, saved.pitch.length], ['free', 30]);
