@@ -20,6 +20,12 @@ def reviewed_categories(memberships, workspaces, user_id: str, account_id: str) 
     return {i: names[i] for i in sorted(names) if i in reviewed}
 
 
+def active_coaches(memberships, workspace_id: str, account_id: str) -> set[str]:
+    return {m["user_id"] for m in memberships.list_workspace_memberships(workspace_id)
+            if m.get("account_id") == account_id and m.get("role") == "coach"
+            and (m.get("status") or "active") == "active"}
+
+
 class PlanHistory:
     def __init__(self, reviews: PlanReviewRepo, users):
         self.reviews = reviews

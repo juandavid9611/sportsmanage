@@ -31,6 +31,17 @@ export const EMPTY_FILTERS = {
   space: '',
 };
 
+// Lo que suele trabajar cada tipo de ejercicio. El entrenador lo puede cambiar en su sesión.
+const CONTENT_OF = {
+  technique: 'technical',
+  possession: 'tactical',
+  small_sided: 'tactical',
+  situation: 'tactical',
+  finishing: 'technical',
+  set_piece: 'set_pieces',
+  physical: 'physical',
+};
+
 const plain = (text) =>
   (text || '')
     .normalize('NFD')
@@ -69,6 +80,8 @@ export function taskToExercise(task, id, labels) {
     id,
     name: task.name,
     durationMinutes: task.durationMinutes || '',
+    content: CONTENT_OF[task.kind] || null,
+    moment: task.moment || null,
     instructions: parts.filter(Boolean).join('\n\n'),
     diagram: task.diagram ? structuredClone(task.diagram) : null,
   };

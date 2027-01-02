@@ -21,7 +21,7 @@ import { TaskChoices } from './task-choices';
 
 function SaveExercise({ exercise, workspaceId, onClose }) {
   const { t } = useTranslation();
-  const methods = useForm({ defaultValues: { moment: '', kind: '', physical: '', ageGroups: [] } });
+  const methods = useForm({ defaultValues: { moment: exercise.moment || '', kind: '', physical: '', ageGroups: [] } });
   const {
     handleSubmit,
     formState: { isSubmitting },

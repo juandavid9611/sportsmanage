@@ -190,7 +190,8 @@ def test_summary_leaves_out_the_heavy_fields_and_the_detail_brings_them(api):
     summary = api("coach1", "GET", view="summary").json()[0]["exercises"][0]
     assert detail["diagram"]["tokens"][0]["x"] == 1.5
     assert (full["instructions"], full["diagram"], full["hasDiagram"]) == ("Dos toques", None, True)
-    assert summary == {"id": "e1", "name": "Rondo 4v2", "durationMinutes": 15, "hasDiagram": True}
+    assert summary == {"id": "e1", "name": "Rondo 4v2", "durationMinutes": 15, "hasDiagram": True,
+                       "content": None, "moment": None}
     assert api("coach1", "GET", view="other").status_code == 422
 
 

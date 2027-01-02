@@ -89,6 +89,18 @@ export function useGetWeekInbox(workspaceId, since, until) {
   return useMemo(() => ({ inbox: data || [], inboxLoading: isLoading, inboxError: error }), [data, error, isLoading]);
 }
 
+// What each coach of the categories I review planned and trained in some whole weeks.
+export function useGetTrainingOverview(workspaceId, since, until) {
+  const { data, isLoading, error } = useSWR(
+    workspaceId && since ? url('/overview', workspaceId, { since, until }) : null,
+    fetcher
+  );
+  return useMemo(
+    () => ({ overview: data || [], overviewLoading: isLoading, overviewError: error }),
+    [data, error, isLoading]
+  );
+}
+
 export function useGetWeekHistory(workspaceId, id) {
   const { data, isLoading, error } = useSWR(workspaceId && id ? url(`/${id}/history`, workspaceId) : null, fetcher);
   return useMemo(

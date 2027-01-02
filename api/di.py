@@ -67,6 +67,7 @@ from services.plan_history import PlanHistory
 from services.season_plan_service import SeasonPlanService
 from services.training_notices import TrainingNotices
 from services.training_reminders import TrainingReminders
+from services.training_overview_service import TrainingOverviewService
 from services.week_review_service import WeekReviewService
 from repositories.club_tournament_repo_ddb import ClubTournamentRepo
 from repositories.club_roster_repo_ddb import ClubRosterRepo
@@ -448,6 +449,11 @@ def get_week_review_service() -> WeekReviewService:
 def get_season_plan_service() -> SeasonPlanService:
     return SeasonPlanService(SeasonPlanRepo(), get_microcycle_service(), PlanHistory(PlanReviewRepo(), UserRepo()),
                              get_membership_service(), WorkspaceRepo(), get_training_notices())
+
+
+def get_training_overview_service() -> TrainingOverviewService:
+    return TrainingOverviewService(MicrocycleRepo(), TrainingSessionRepo(), SeasonPlanRepo(),
+                                   PlanHistory(PlanReviewRepo(), UserRepo()), get_membership_service(), WorkspaceRepo())
 
 
 def get_training_notices() -> TrainingNotices:
