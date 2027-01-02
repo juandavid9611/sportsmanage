@@ -20,7 +20,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { fDate } from 'src/utils/format-time';
-import { atHour, addDays, countDays, suggestDays, TEMPLATE_SIZES } from 'src/utils/training-week';
+import { atHour, addDays, mondayOf, countDays, suggestDays, TEMPLATE_SIZES } from 'src/utils/training-week';
 
 import { createWeek, useGetWeeks, useGetWeekCalendar } from 'src/actions/microcycles';
 
@@ -28,15 +28,17 @@ import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
 
 import { LABEL_COLOR } from './week-options';
+import { mesocycleObjective } from '../season/season-context';
 
 // ----------------------------------------------------------------------
 
-export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, startDate }) {
+// `season`: the one of the coach, if any. It gives the first objective and the usual days.
+export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, startDate, season }) {
   const { t } = useTranslation();
 
   const [start, setStart] = useState(startDate);
   const [end, setEnd] = useState(addDays(startDate, 6));
-  const [objective, setObjective] = useState('');
+  const [objective, setObjective] = useState(() => mesocycleObjective(season, startDate));
   const [picked, setPicked] = useState(null); // null: still the suggestion
   const [copyId, setCopyId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -55,7 +57,12 @@ export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, star
 
   // The trainings already on the calendar are the best first suggestion.
   const fromCalendar = calendar.filter((day) => day.trainings.length).map((day) => day.date);
-  const suggested = fromCalendar.length ? fromCalendar : (calendar.length && suggestDays(calendar, 3)) || [];
+  // Then the usual days of the season.
+  const simple = season?.stage === 'initiation';
+  const usual = (date) => season?.trainingDays.find((day) => addDays(mondayOf(date), day.weekday) === date);
+  const fromSeason = calendar.filter((day) => day.matchOffset !== 0 && usual(day.date)).map((day) => day.date);
+  const suggested =
+    [fromCalendar, fromSeason].find((days) => days.length) || (calendar.length && suggestDays(calendar, 3)) || [];
   const selected = (picked || suggested).filter((day) => day >= start && day <= end);
 
   const sameDays = (days) => days.length === selected.length && days.every((day) => selected.includes(day));
@@ -75,17 +82,20 @@ export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, star
         const days = calendar.filter((day) => selected.includes(day.date));
         body.days = days.map((day) => ({
           date: day.date,
-          orientation: day.suggestedOrientation,
-          load: day.suggestedLoad,
+          orientation: simple ? null : day.suggestedOrientation,
+          load: simple ? null : day.suggestedLoad,
         }));
         body.sessions = days.flatMap((day) => {
-          const title = day.suggestedOrientation
+          const title = day.suggestedOrientation && !simple
             ? t(`training_orientation_${day.suggestedOrientation}`)
             : t('training_week_default_session');
-          if (!day.trainings.length) return [{ title, date: atHour(day.date) }];
+          if (!day.trainings.length) {
+            const { time, location } = usual(day.date) || {};
+            return [{ title, date: atHour(day.date, time), location: location || '' }];
+          }
           return day.trainings.map((training) => ({
             title,
-            date: training.allDay ? atHour(day.date) : training.start,
+            date: training.allDay ? atHour(day.date, usual(day.date)?.time) : training.start,
             location: training.location,
             eventId: training.id,
           }));
@@ -121,12 +131,12 @@ export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, star
           {t('training_week_on_calendar')}
         </Typography>
       )}
-      {day.suggestedOrientation && (
+      {day.suggestedOrientation && !simple && (
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {t(`training_orientation_${day.suggestedOrientation}`)}
         </Typography>
       )}
-      {day.matchLabel && <Label color={LABEL_COLOR(day.matchOffset)}>{day.matchLabel}</Label>}
+      {day.matchLabel && !simple && <Label color={LABEL_COLOR(day.matchOffset)}>{day.matchLabel}</Label>}
     </Stack>
   ));
 
@@ -180,6 +190,13 @@ export function WeekCreateDialog({ onClose, onCreated, workspaceId, userId, star
                   label={t('training_week_from_calendar')}
                   variant={!copyId && sameDays(fromCalendar) ? 'filled' : 'outlined'}
                   onClick={() => choose(fromCalendar)}
+                />
+              )}
+              {fromSeason.length > 0 && (
+                <Chip
+                  label={t('season_training_days')}
+                  variant={!copyId && sameDays(fromSeason) ? 'filled' : 'outlined'}
+                  onClick={() => choose(fromSeason)}
                 />
               )}
               {calendar.length > 0 &&

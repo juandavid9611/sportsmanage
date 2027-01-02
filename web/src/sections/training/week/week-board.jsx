@@ -34,27 +34,20 @@ import { WeekDayCard } from './week-day-card';
 import { useWeekAutosave } from './use-week-autosave';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { WEEK_TYPES, STATUS_COLOR } from './week-options';
+import { SaveState, SaveProblem } from '../plan/save-state';
 
 // ----------------------------------------------------------------------
 
-export function WeekBoard({ weekId, workspaceId, role, userId, authorName }) {
+export function WeekBoard({ weekId, workspaceId, role, userId, authorName, simple }) {
   const { t } = useTranslation();
   const { week, weekLoading, weekError } = useGetWeek(workspaceId, weekId);
 
   if (weekLoading) return <LoadingScreen />;
   if (weekError || !week) return <Alert severity="error">{t('training_week_load_error')}</Alert>;
-  return <Board week={week} workspaceId={workspaceId} role={role} userId={userId} authorName={authorName} />;
+  return <Board week={week} workspaceId={workspaceId} role={role} userId={userId} authorName={authorName} simple={simple} />;
 }
 
-const SAVE_TEXT = {
-  saved: 'training_week_saved',
-  dirty: 'training_week_saving',
-  saving: 'training_week_saving',
-  error: 'training_week_save_error',
-  conflict: 'training_week_conflict',
-};
-
-function Board({ week, workspaceId, role, userId, authorName }) {
+function Board({ week, workspaceId, role, userId, authorName, simple }) {
   const { t } = useTranslation();
   const router = useRouter();
   const { form, state, change, changeDay, flush, reset } = useWeekAutosave(week, workspaceId);
@@ -132,41 +125,18 @@ function Board({ week, workspaceId, role, userId, authorName }) {
             {week.version > 1 && <Label variant="outlined">{t('training_week_version', { count: week.version })}</Label>}
             {week.late && <Label color="error">{t('training_week_late')}</Label>}
             <Box sx={{ flexGrow: 1 }} />
-            {canEdit && (
-              <Typography
-                variant="caption"
-                role="status"
-                sx={{ color: ['error', 'conflict'].includes(state) ? 'error.main' : 'text.secondary' }}
-              >
-                {t(SAVE_TEXT[state])}
-              </Typography>
-            )}
+            {canEdit && <SaveState state={state} />}
           </Stack>
 
-          {state === 'conflict' && (
-            <Alert
-              severity="warning"
-              action={
-                <Button size="small" color="inherit" onClick={() => mutate((key) => typeof key === 'string' && key.includes(week.id)).then((all) => reset(all.find((item) => item?.id === week.id) || week))}>
-                  {t('training_week_conflict_reload')}
-                </Button>
-              }
-            >
-              {t('training_week_conflict_hint')}
-            </Alert>
-          )}
-          {state === 'error' && (
-            <Alert
-              severity="error"
-              action={
-                <Button size="small" color="inherit" onClick={flush}>
-                  {t('training_week_retry')}
-                </Button>
-              }
-            >
-              {t('training_week_save_error_hint')}
-            </Alert>
-          )}
+          <SaveProblem
+            state={state}
+            onRetry={flush}
+            onReload={() =>
+              mutate((key) => typeof key === 'string' && key.includes(week.id)).then((all) =>
+                reset(all.find((item) => item?.id === week.id) || week)
+              )
+            }
+          />
 
           <Box sx={{ gap: 2, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '3fr 1fr' } }}>
             {text('objective', 'training_week_objective', 1)}
@@ -272,6 +242,7 @@ function Board({ week, workspaceId, role, userId, authorName }) {
             plan={plan[day.date] || {}}
             sessions={week.sessions.filter((session) => session.day === day.date)}
             canEdit={canEdit}
+            simple={simple}
             busy={busy}
             onChange={(changes) => changeDay(day.date, changes)}
             onNewSession={(training) => newSession(day, training)}

@@ -62,6 +62,9 @@ from services.microcycle_service import MicrocycleService
 from repositories.training_task_repo_ddb import TrainingTaskRepo
 from services.training_task_service import TrainingTaskService
 from repositories.plan_review_repo_ddb import PlanReviewRepo
+from repositories.season_plan_repo_ddb import SeasonPlanRepo
+from services.plan_history import PlanHistory
+from services.season_plan_service import SeasonPlanService
 from services.training_notices import TrainingNotices
 from services.training_reminders import TrainingReminders
 from services.week_review_service import WeekReviewService
@@ -440,6 +443,11 @@ def get_microcycle_service() -> MicrocycleService:
 def get_week_review_service() -> WeekReviewService:
     return WeekReviewService(get_microcycle_service(), MicrocycleRepo(), TrainingSessionRepo(), PlanReviewRepo(),
                              get_membership_service(), WorkspaceRepo(), UserRepo(), get_training_notices())
+
+
+def get_season_plan_service() -> SeasonPlanService:
+    return SeasonPlanService(SeasonPlanRepo(), get_microcycle_service(), PlanHistory(PlanReviewRepo(), UserRepo()),
+                             get_membership_service(), WorkspaceRepo(), get_training_notices())
 
 
 def get_training_notices() -> TrainingNotices:

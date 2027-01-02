@@ -26,6 +26,7 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 
 import { PlanningTabs } from '../planning-tabs';
+import { SeasonInbox } from '../season/season-inbox';
 import { WeekNavigator } from '../week/week-navigator';
 
 // ----------------------------------------------------------------------
@@ -79,6 +80,7 @@ export function WeekInboxView() {
         sx={{ mb: 3 }}
       />
       <PlanningTabs value="inbox" role={workspaceRole} />
+      <SeasonInbox />
       <WeekNavigator monday={monday} onChange={(date) => setParams(date ? { date } : {})} />
 
       <Stack direction="row" useFlexGap spacing={1} sx={{ mb: 3, flexWrap: 'wrap' }}>

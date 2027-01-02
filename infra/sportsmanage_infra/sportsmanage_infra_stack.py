@@ -266,10 +266,14 @@ class SportsManageInfraStack(Stack):
         training_diagram_table = club_table("TrainingDiagram")
         # Task library, and the favourite tasks of each person (rows without `account_id`).
         training_task_table = club_table("TrainingTask")
-        # History and comments of a training week: id "{week_id}#{created_at}#{suffix}".
+        # History and comments of a training week or a season: id "{plan_id}#{created_at}#{suffix}".
         plan_review_table = club_table("PlanReview")
         # Training weeks; `start_date` is YYYY-MM-DD.
         microcycle_table = club_table("Microcycle", [
+            ("workspace_start_index", "workspace_id", "start_date"),
+        ])
+        # Season plans, with their periods and mesocycles; `start_date` is YYYY-MM-DD.
+        season_plan_table = club_table("SeasonPlan", [
             ("workspace_start_index", "workspace_id", "start_date"),
         ])
         club_tournament_table = club_table("ClubTournament")
@@ -592,6 +596,7 @@ class SportsManageInfraStack(Stack):
                 "TRAINING_DIAGRAM_TABLE_NAME": training_diagram_table.table_name,
                 "TRAINING_TASK_TABLE_NAME": training_task_table.table_name,
                 "MICROCYCLE_TABLE_NAME": microcycle_table.table_name,
+                "SEASON_PLAN_TABLE_NAME": season_plan_table.table_name,
                 "PLAN_REVIEW_TABLE_NAME": plan_review_table.table_name,
                 "CLUB_TOURNAMENT_TABLE_NAME": club_tournament_table.table_name,
                 "CLUB_ROSTER_TABLE_NAME": club_roster_table.table_name,
@@ -830,6 +835,7 @@ class SportsManageInfraStack(Stack):
         training_diagram_table.grant_read_write_data(api)
         training_task_table.grant_read_write_data(api)
         microcycle_table.grant_read_write_data(api)
+        season_plan_table.grant_read_write_data(api)
         plan_review_table.grant_read_write_data(api)
         training_session_table.grant_read_write_data(api);
         club_tournament_table.grant_read_write_data(api);
