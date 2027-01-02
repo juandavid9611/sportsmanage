@@ -33,7 +33,14 @@ export function ExerciseCard({
   const handleField = (field) => (evt) => onChange({ ...exercise, [field]: evt.target.value });
 
   return (
-    <Card sx={{ p: 2, borderRadius: 2.5 }}>
+    <Card
+      sx={{
+        p: 2,
+        borderRadius: 2.5,
+        // Every card starts its own stacking level, which would leave the full-screen board under the side menu.
+        '&:has([data-board-expanded])': { zIndex: 'auto', overflow: 'visible' },
+      }}
+    >
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: expanded.value ? 2 : 0 }}>
         <Avatar
           sx={{

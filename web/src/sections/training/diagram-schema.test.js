@@ -51,7 +51,8 @@ test('guardar y volver a abrir no pierde nada, tampoco lo desconocido', () => {
     const withExtra = { ...old, campoNuevo: { a: 1 } };
     const read = readDiagram(withExtra);
     const saved = writeDiagram(read);
-    assert.equal(saved.schemaVersion, 1);
+    assert.equal(saved.schemaVersion, 2);
+    assert.equal('pitch' in saved, false);
     assert.deepEqual(saved.campoNuevo, { a: 1 });
     assert.deepEqual(readDiagram(saved), read);
   });
@@ -64,8 +65,17 @@ test('un solo paso lo puede abrir la app vieja; varios no se guardan dos veces',
 });
 
 test('reconoce un diagrama de una versión más nueva', () => {
-  assert.equal(isNewerDiagram({ schemaVersion: 2 }), true);
-  assert.equal(isNewerDiagram({ schemaVersion: 1 }), false);
+  assert.equal(isNewerDiagram({ schemaVersion: 3 }), true);
+  assert.equal(isNewerDiagram({ schemaVersion: 2 }), false);
   assert.equal(isNewerDiagram(SINGLE), false);
   assert.equal(isNewerDiagram(null), false);
+});
+
+test('un ejercicio sin dibujo empieza con la cancha nueva; uno viejo conserva la suya', () => {
+  assert.equal(readDiagram(null).pitch.format, 'f11');
+  assert.equal(readDiagram({}).pitch.area, 'half_right');
+  [SINGLE, BEFORE_DRAWINGS, SEQUENCE].forEach((old) => assert.equal(readDiagram(old).pitch, null));
+  const saved = writeDiagram({ ...readDiagram(SINGLE), pitch: { ...readDiagram(null).pitch, area: 'free', length: 30 } });
+  assert.deepEqual([saved.pitch.area, saved.pitch.length], ['free', 30]);
+  assert.deepEqual(readDiagram(saved).pitch, saved.pitch);
 });
