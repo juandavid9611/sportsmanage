@@ -16,8 +16,9 @@ import { paths } from 'src/routes/paths';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
 
 import { uuidv4 } from 'src/utils/uuidv4';
-import { localDay } from 'src/utils/training-week';
 import { fTimestamp } from 'src/utils/format-time';
+import { plannedLoad } from 'src/utils/training-load';
+import { localDay, sessionMinutes } from 'src/utils/training-week';
 
 import { useWorkspace } from 'src/workspace/workspace-provider';
 import {
@@ -30,9 +31,13 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 
+import { useAuthContext } from 'src/auth/hooks';
+
 import { ExerciseCard } from './exercise-card';
 import { useAuthorName } from './use-author-name';
+import { EffortField } from './load/effort-field';
 import { useTrainingPdf } from './pdf/use-training-pdf';
+import { useSimpleStage } from './load/use-simple-stage';
 import { TaskPickerDialog } from './library/task-picker-dialog';
 import { showFormErrors, useUnsavedWarning } from './unsaved-work';
 import { SaveExerciseDialog } from './library/save-exercise-dialog';
@@ -46,6 +51,7 @@ export function getSessionSchema(t) {
     location: zod.string().optional(),
     teamGroup: zod.string().optional(),
     objective: zod.string().optional(),
+    expectedRpe: zod.number().nullable(),
   });
 }
 
@@ -98,10 +104,13 @@ export function SessionNewEditForm({ currentSession }) {
       location: currentSession?.location || (!currentSession && searchParams.get('location')) || '',
       teamGroup: currentSession?.teamGroup || '',
       objective: currentSession?.objective || '',
+      expectedRpe: currentSession?.expectedRpe ?? null,
     },
   });
 
   const {
+    watch,
+    setValue,
     handleSubmit,
     formState: { isDirty, isSubmitting },
   } = methods;
@@ -110,6 +119,11 @@ export function SessionNewEditForm({ currentSession }) {
 
   const { exporting, exportSession, printer } = useTrainingPdf();
   const authorName = useAuthorName(currentSession?.createdBy);
+
+  const { user } = useAuthContext();
+  const simple = useSimpleStage(selectedWorkspace?.id, currentSession?.createdBy || user?.id, initialDate);
+  const expectedRpe = watch('expectedRpe');
+  const load = plannedLoad({ exercises, expectedRpe });
 
   const handleAddExercise = useCallback(() => {
     setExercises((prev) => [...prev, emptyExercise()]);
@@ -153,6 +167,7 @@ export function SessionNewEditForm({ currentSession }) {
         location: data.location || '',
         teamGroup: data.teamGroup || '',
         objective: data.objective || '',
+        expectedRpe: data.expectedRpe,
         exercises: exercises.map((exercise) => ({
           ...exercise,
           durationMinutes: Number(exercise.durationMinutes) || 0,
@@ -283,6 +298,19 @@ export function SessionNewEditForm({ currentSession }) {
                 />
               </Box>
             </Box>
+
+            {!simple && (
+              <EffortField
+                label={t('training_effort_planned')}
+                hint={
+                  load === null
+                    ? t('training_effort_planned_hint')
+                    : t('training_load_planned_sum', { minutes: sessionMinutes({ exercises }), effort: expectedRpe, load })
+                }
+                value={expectedRpe}
+                onChange={(value) => setValue('expectedRpe', value, { shouldDirty: true })}
+              />
+            )}
           </Stack>
         </Card>
 

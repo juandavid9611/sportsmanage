@@ -3,7 +3,7 @@ import pytest
 
 import di
 from api.microcycles import router
-from repositories.ddb_session import club_event_table, microcycle_table, training_diagram_table
+from repositories.ddb_session import club_event_table, microcycle_table, training_diagram_table, training_session_table
 from tests.finance.test_expenses_support import ACC
 from tests.training.test_training_sessions_api import BODY, OTHER_WS, WS, Api
 
@@ -86,11 +86,15 @@ def test_invalid_weeks_store_nothing(api, bad):
 
 def test_copying_a_week_moves_sessions_and_drawings(api):
     week = api.new_week()
-    api("coach1", "POST", body={**BODY, "microcycleId": week["id"]})
+    sid = api("coach1", "POST", body={**BODY, "microcycleId": week["id"], "expectedRpe": 6}).json()["id"]
+    training_session_table().update_item(Key={"id": sid}, UpdateExpression="SET #r = :r", ExpressionAttributeNames={
+        "#r": "result"}, ExpressionAttributeValues={":r": {"outcome": "done", "minutes": 60, "rpe": 7, "notes": "",
+                                                          "recorded_by": "coach1", "recorded_at": "x"}})
     copy = api.new_week(startDate="2027-01-18", endDate="2027-01-24", copyFrom=week["id"], objective="", days=[])
     session = copy["sessions"][0]
     assert (session["day"], session["date"], session["status"]) == (
         "2027-01-19", "2027-01-19T23:00:00+00:00", "draft")
+    assert (session["expectedRpe"], session["result"]) == (6, None)  # the plan is copied, what happened is not
     full = api("coach1", "GET", f"/{session['id']}").json()["exercises"][0]
     assert full["diagram"] == BODY["exercises"][0]["diagram"] and full["instructions"] == "Dos toques"
     assert copy["objective"] == "Salida limpia" and copy["days"][2]["orientation"] == "strength"

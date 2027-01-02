@@ -36,6 +36,8 @@ export function getSessionAccess(session, { role, userId, selfReviewEnabled = fa
     canReview: pendingReview && (!isAuthor || selfReviewEnabled),
     // Le tocaría revisarla, pero es suya y el club no lo permite.
     selfReviewBlocked: pendingReview && isAuthor && !selfReviewEnabled,
+    // Cómo salió lo cuenta su autor, aunque el plan no esté aprobado.
+    canRecord: isTrainingStaff(role) && ownsIt,
     canReassign: alone && role === 'admin' && editable,
   };
 }

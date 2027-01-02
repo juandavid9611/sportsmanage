@@ -32,9 +32,11 @@ import { WeekActions } from './week-actions';
 import { WeekHistory } from './week-history';
 import { WeekDayCard } from './week-day-card';
 import { useWeekAutosave } from './use-week-autosave';
+import { WeekLoadCard } from '../load/week-load-card';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
 import { WEEK_TYPES, STATUS_COLOR } from './week-options';
 import { SaveState, SaveProblem } from '../plan/save-state';
+import { SessionResultDialog } from '../load/session-result-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -59,6 +61,7 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
   const [details, setDetails] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(null);
 
   const { canEdit } = getWeekAccess(week, { role, userId });
   const plan = Object.fromEntries(form.days.map((day) => [day.date, day]));
@@ -245,6 +248,8 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
             simple={simple}
             busy={busy}
             onChange={(changes) => changeDay(day.date, changes)}
+            canRecord={week.createdBy === userId}
+            onRecord={setRecording}
             onNewSession={(training) => newSession(day, training)}
             onOpen={(session) => router.push(paths.dashboard.trainingSessions[canEdit ? 'edit' : 'details'](session.id))}
             onRemove={(session) =>
@@ -254,7 +259,18 @@ function Board({ week, workspaceId, role, userId, authorName, simple }) {
         ))}
       </Box>
 
+      {!simple && week.sessions.length > 0 && <WeekLoadCard week={week} />}
+
       <WeekHistory week={week} workspaceId={workspaceId} />
+
+      {recording && (
+        <SessionResultDialog
+          session={recording}
+          simple={simple}
+          workspaceId={workspaceId}
+          onClose={() => setRecording(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={deleting}

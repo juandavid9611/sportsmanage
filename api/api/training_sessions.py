@@ -12,11 +12,12 @@ from auth import (
     get_workspace_role,
 )
 from api.schemas.accounts import AccountSettings, UpdateAccount
-from api.schemas.training_sessions import AuthorIn, ReviewIn, SessionIn, TrainingSettingsIn
+from api.schemas.training_sessions import AuthorIn, ResultIn, ReviewIn, SessionIn, TrainingSettingsIn
 from di import get_account_service, get_membership_service, get_training_session_service
 from repositories.training_session_repo_ddb import StatusConflict
 from services.account_service import AccountService
 from services.membership_service import MembershipService
+from services.microcycle_service import account_timezone
 from services.training_session_service import (
     SETTINGS,
     STAFF_ROLES,
@@ -165,6 +166,32 @@ async def delete_session(
 ):
     _run(lambda: svc.delete_session(session_id, workspace_id, account_id, user.get("sub", "")) or None)
     return {"deleted_session_id": session_id}
+
+
+@router.put("/{session_id}/result", dependencies=[Depends(AUTHORS)])
+async def record_result(
+    session_id: str,
+    body: ResultIn,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    accounts: AccountService = Depends(get_account_service),
+    svc: TrainingSessionService = Depends(get_training_session_service),
+):
+    """What was really trained: only its author, from the day of the session on."""
+    tz = account_timezone(accounts.get(account_id))
+    return _run(lambda: svc.record_result(session_id, workspace_id, account_id, body, user.get("sub", ""), tz))
+
+
+@router.delete("/{session_id}/result", dependencies=[Depends(AUTHORS)])
+async def clear_result(
+    session_id: str,
+    workspace_id: str = Query(...),
+    account_id: str = Depends(get_account_id),
+    user: dict = Depends(get_current_user),
+    svc: TrainingSessionService = Depends(get_training_session_service),
+):
+    return _run(lambda: svc.clear_result(session_id, workspace_id, account_id, user.get("sub", "")))
 
 
 @router.post("/{session_id}/send", dependencies=[Depends(AUTHORS)])

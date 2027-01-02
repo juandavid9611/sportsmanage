@@ -188,7 +188,7 @@ class MicrocycleService:
                           "diagram": drawings.get(e["id"], e.get("diagram"))} for e in raw.get("exercises", [])]
             sessions.append(SessionIn(title=raw["title"], date=new_date, location=raw.get("location", ""),
                                       team_group=raw.get("team_group", ""), objective=raw.get("objective", ""),
-                                      exercises=exercises))
+                                      expected_rpe=raw.get("expected_rpe"), exercises=exercises))
         return fields, sessions
 
     def update_week(self, week_id: str, workspace_id: str, account_id: str, body: WeekUpdateIn, user_id: str,

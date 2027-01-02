@@ -38,6 +38,8 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { ExerciseCard } from '../exercise-card';
 import { useTrainingPdf } from '../pdf/use-training-pdf';
+import { useSimpleStage } from '../load/use-simple-stage';
+import { SessionResultCard } from '../load/session-result-card';
 import { SessionReassignDialog } from '../session-reassign-dialog';
 
 // ----------------------------------------------------------------------
@@ -75,6 +77,7 @@ export function SessionDetailView() {
   const { exporting, exportSession, printer } = useTrainingPdf();
 
   const isCoach = isTrainingStaff(workspaceRole);
+  const simple = useSimpleStage(isCoach ? selectedWorkspace?.id : null, session?.createdBy, session?.date);
   const { settings, settingsLoading } = useGetTrainingSettings(
     selectedWorkspace,
     isTrainingReviewer(workspaceRole)
@@ -172,7 +175,7 @@ export function SessionDetailView() {
     );
   }
 
-  const { canEdit, canSend, canReview, canReassign, selfReviewBlocked } = getSessionAccess(session, {
+  const { canEdit, canSend, canReview, canReassign, canRecord, selfReviewBlocked } = getSessionAccess(session, {
     role: workspaceRole,
     userId: user?.id,
     selfReviewEnabled: settings.selfReviewEnabled,
@@ -339,6 +342,15 @@ export function SessionDetailView() {
             </Stack>
           )}
         </Card>
+
+        {isCoach && (
+          <SessionResultCard
+            session={session}
+            canRecord={canRecord}
+            simple={simple}
+            workspaceId={selectedWorkspace?.id}
+          />
+        )}
 
         {session.exercises?.map((exercise, index) => (
           <ExerciseCard

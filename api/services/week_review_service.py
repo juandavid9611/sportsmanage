@@ -123,7 +123,7 @@ class WeekReviewService:
             "week": {k: item.get(k) for k in ("start_date", "end_date", "type", "objective", "match_plan",
                                               "principles", "set_pieces", "days")},
             "sessions": [{
-                **{k: s.get(k) for k in ("id", "title", "date", "location", "objective")},
+                **{k: s.get(k) for k in ("id", "title", "date", "location", "objective", "expected_rpe")},
                 "exercises": [{k: e.get(k) for k in ("name", "duration_minutes", "instructions")}
                               for e in s.get("exercises", [])],
             } for s in sessions.values()],

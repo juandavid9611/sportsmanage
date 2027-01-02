@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -31,9 +31,19 @@ class SessionIn(CamelModel):
     team_group: str = Field(default="", max_length=100)
     objective: str = Field(default="", max_length=2000)
     exercises: list[ExerciseIn] = Field(default_factory=list, max_length=50)
+    # Planned effort of the group, 0 to 10 (RPE). Left out by webs that do not know it: what was stored is kept.
+    expected_rpe: int | None = Field(default=None, ge=0, le=10)
     # Optional links, taken only when creating: the training week and the calendar event it is for.
     microcycle_id: str | None = Field(default=None, max_length=100)
     event_id: str | None = Field(default=None, max_length=100)
+
+
+class ResultIn(CamelModel):
+    """What really happened at a session. `rpe` is the average of the group, never of one player."""
+    outcome: Literal["done", "partial", "not_done"]
+    minutes: int = Field(default=0, ge=0, le=600)
+    rpe: int | None = Field(default=None, ge=0, le=10)
+    notes: str = Field(default="", max_length=2000)
 
 
 class ReviewIn(CamelModel):
